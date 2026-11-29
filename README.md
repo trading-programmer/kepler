@@ -8,6 +8,8 @@ your phone.
 > Status: **0.1 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
 
+![The orbit: your Claude sessions around the live Earth; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
+
 ## What it does
 
 - **The orbit.** Every Claude session you run (hosted by Kepler, or open in other Claude clients) is a card around the
@@ -25,6 +27,13 @@ your phone.
 - **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a watchdog that
   learns what to watch from your tools, the Holodeck (3D holograms of systems), the live Earth, and the integrations
   below. Anyone can write one — see [docs/plugins.md](docs/plugins.md).
+
+| | |
+|---|---|
+| ![The Marketplace](docs/screenshots/marketplace.jpg) | ![The morning edition](docs/screenshots/news.jpg) |
+| **The Marketplace:** put your Kepler together; each plugin has a page with its setup as a checklist. | **The morning edition:** a newspaper about your work, every morning. |
+
+<sub>The screenshots show made-up data.</sub>
 
 ## Quick start
 
