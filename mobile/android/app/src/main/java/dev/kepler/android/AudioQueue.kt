@@ -1,0 +1,185 @@
+package dev.kepler.android
+
+import android.content.Context
+import android.media.MediaPlayer
+import android.media.audiofx.Visualizer
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+/**
+ * Sequential MP3 playback queue. Enqueue byte arrays (complete MP3s),
+ * they play back-to-back. `awaitIdle()` suspends until queue is empty AND
+ * nothing is currently playing.
+ *
+ * `onChunkStart(text, durationMs)` fires when a chunk becomes audible, with
+ * the sentence it speaks. While a chunk plays, its output level is metered
+ * through [Visualizer] and published to [LevelMeter].
+ */
+class AudioQueue(
+    private val context: Context,
+    private val onChunkStart: ((text: String, durationMs: Int) -> Unit)? = null,
+) {
+
+    companion object {
+        private const val TAG = "AudioQueue"
+        private const val METER_INTERVAL_MS = 33L
+        // Waveform RMS below this is treated as "no signal yet" — some OEM
+        // builds hand out a Visualizer that only ever reports silence.
+        private const val SIGNAL_FLOOR = 0.004f
+    }
+
+    private class Chunk(val bytes: ByteArray, val text: String)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val queue = ArrayDeque<Chunk>()
+    private var workerJob: Job? = null
+    private val _isIdle = MutableStateFlow(true)
+    val isIdle: StateFlow<Boolean> = _isIdle
+
+    // Adaptive peak across the whole answer: the Visualizer may report the
+    // signal pre- or post-volume depending on the device, so normalise.
+    @Volatile private var peak = 0.08f
+
+    fun enqueue(bytes: ByteArray, text: String = "") {
+        _isIdle.value = false
+        scope.launch {
+            mutex.withLock { queue.addLast(Chunk(bytes, text)) }
+            ensureWorker()
+        }
+    }
+
+    private suspend fun ensureWorker() {
+        val shouldStart = mutex.withLock {
+            if (workerJob?.isActive == true) false else true
+        }
+        if (!shouldStart) return
+        workerJob = scope.launch { drainLoop() }
+    }
+
+    private suspend fun drainLoop() {
+        while (true) {
+            val next = mutex.withLock { queue.removeFirstOrNull() }
+            if (next == null) {
+                _isIdle.value = true
+                return
+            }
+            try { playOne(next) } catch (e: Exception) {
+                Log.e(TAG, "playOne error", e)
+            }
+        }
+    }
+
+    private suspend fun playOne(chunk: Chunk) = suspendCancellableCoroutine<Unit> { cont ->
+        val tmp = File(context.cacheDir, "q_${System.currentTimeMillis()}_${chunk.bytes.size}.mp3")
+        val mp = MediaPlayer()
+        var meter: Meter? = null
+        var completed = false
+        fun finish() {
+            if (completed) return
+            completed = true
+            meter?.release()
+            try { mp.release() } catch (_: Exception) {}
+            tmp.delete()
+            if (!cont.isCompleted) cont.resume(Unit)
+        }
+        try {
+            tmp.writeBytes(chunk.bytes)
+            mp.setDataSource(tmp.absolutePath)
+            mp.setOnCompletionListener { finish() }
+            mp.setOnErrorListener { _, what, extra ->
+                Log.w(TAG, "MediaPlayer error $what/$extra")
+                finish()
+                true
+            }
+            mp.prepare()
+            meter = attachMeter(mp.audioSessionId)
+            onChunkStart?.invoke(chunk.text, mp.duration)
+            mp.start()
+            cont.invokeOnCancellation { finish() }
+        } catch (e: Exception) {
+            Log.e(TAG, "setup error", e)
+            finish()
+        }
+    }
+
+    suspend fun awaitIdle() {
+        isIdle.first { it }
+    }
+
+    fun release() {
+        try { scope.cancel() } catch (_: Exception) {}
+        queue.clear()
+        _isIdle.value = true
+    }
+
+    /** Polls one player's waveform ~30x/s and publishes the RMS as the speaking level. */
+    private inner class Meter(private val visualizer: Visualizer, private val sessionId: Int) {
+        private val lock = Any()
+        private var released = false
+        @Volatile private var heard = false
+        private val job = scope.launch {
+            val buf = ByteArray(visualizer.captureSize)
+            while (isActive) {
+                delay(METER_INTERVAL_MS)
+                val ok = synchronized(lock) {
+                    !released && try { visualizer.getWaveForm(buf) == Visualizer.SUCCESS } catch (_: IllegalStateException) { false }
+                }
+                if (!ok) continue
+                var sum = 0.0
+                for (b in buf) {
+                    val v = ((b.toInt() and 0xFF) - 128) / 128.0
+                    sum += v * v
+                }
+                val rms = sqrt(sum / buf.size).toFloat()
+                if (rms > SIGNAL_FLOOR && !heard) {
+                    heard = true
+                    Log.i(TAG, "playback level live (session $sessionId, rms=$rms)")
+                }
+                if (!heard) continue // no real signal (yet) — leave the avatar on its own model
+                peak = max(max(rms, peak * 0.985f), 0.05f)
+                LevelMeter.publish((rms / peak).coerceIn(0f, 1f).pow(0.8f))
+            }
+        }
+
+        fun release() {
+            job.cancel()
+            if (!heard) Log.w(TAG, "Visualizer reported only silence on session $sessionId — modelled envelope used")
+            synchronized(lock) {
+                released = true
+                try { visualizer.release() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    // Null when the device refuses a Visualizer on this session — the avatar
+    // then keeps its modelled speech envelope.
+    private fun attachMeter(sessionId: Int): Meter? = try {
+        val v = Visualizer(sessionId)
+        val range = Visualizer.getCaptureSizeRange()
+        v.captureSize = 512.coerceIn(range[0], range[1])
+        v.enabled = true
+        Meter(v, sessionId)
+    } catch (e: Exception) {
+        Log.w(TAG, "Visualizer unavailable on session $sessionId: ${e.message}")
+        null
+    }
+}

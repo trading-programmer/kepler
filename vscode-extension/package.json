@@ -1,0 +1,114 @@
+{
+  "name": "kepler-vscode",
+  "displayName": "Kepler",
+  "description": "Kepler in VS Code: the orbit of your sessions, Claude session tabs driven by your Kepler server, the knowledge net and the Deep Space theme.",
+  "version": "0.1.0",
+  "publisher": "kepler",
+  "license": "Apache-2.0",
+  "private": true,
+  "engines": { "vscode": "^1.100.0" },
+  "categories": ["Other", "Themes"],
+  "activationEvents": ["onStartupFinished", "onWebviewPanel:keplerSession", "onWebviewPanel:keplerOrbit"],
+  "main": "./extension.js",
+  "contributes": {
+    "themes": [
+      { "label": "Kepler Deep Space", "uiTheme": "vs-dark", "path": "./themes/kepler-deep-space-color-theme.json" }
+    ],
+    "colors": [
+      { "id": "kepler.orbIdle", "description": "Status bar orb: the assistant is idle.", "defaults": { "dark": "#7cc8ff", "light": "#1f6fb8", "highContrast": "#7cc8ff" } },
+      { "id": "kepler.orbThinking", "description": "Status bar orb: the assistant is thinking.", "defaults": { "dark": "#ffb86b", "light": "#a35a00", "highContrast": "#ffb86b" } },
+      { "id": "kepler.orbSpeaking", "description": "Status bar orb: the assistant is speaking.", "defaults": { "dark": "#d6ecff", "light": "#0b4a8a", "highContrast": "#ffffff" } },
+      { "id": "kepler.orbDnd", "description": "Status bar orb: do not disturb.", "defaults": { "dark": "#ff8a7a", "light": "#b3261e", "highContrast": "#ff8a7a" } }
+    ],
+    "viewsContainers": {
+      "secondarySidebar": [
+        { "id": "keplerSide", "title": "Kepler", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "keplerSide": [
+        { "id": "keplerNet", "name": "Knowledge Net", "type": "webview", "initialSize": 7 }
+      ]
+    },
+    "commands": [
+      { "command": "kepler.menu", "title": "Kepler: Menu", "icon": "$(circle-filled)" },
+      { "command": "kepler.ask", "title": "Kepler: Ask" },
+      { "command": "kepler.analyzeSelection", "title": "Kepler: Analyze Selection" },
+      { "command": "kepler.ticketDraft", "title": "Kepler: Draft Ticket from Selection" },
+      { "command": "kepler.openGraph", "title": "Kepler: Knowledge Net", "icon": "$(circuit-board)" },
+      { "command": "kepler.openHud", "title": "Kepler: HUD", "icon": "$(radio-tower)" },
+      { "command": "kepler.toggleDnd", "title": "Kepler: Do Not Disturb (On/Off)", "icon": "$(bell-slash)" },
+      { "command": "kepler.openInBrowser", "title": "Kepler: Open the Orbit in the Browser", "icon": "$(link-external)" },
+      { "command": "kepler.openBacklog", "title": "Kepler: Open Backlog", "icon": "$(project)" },
+      { "command": "kepler.openWatchdog", "title": "Kepler: Open Watchdog" },
+      { "command": "kepler.reloadViews", "title": "Kepler: Reload Views", "icon": "$(refresh)" },
+      { "command": "kepler.applyWorkbench", "title": "Kepler: Apply Workbench Setup" },
+      { "command": "kepler.revertWorkbench", "title": "Kepler: Revert Workbench Setup" },
+      { "command": "kepler.newSession", "title": "Kepler: New Session", "icon": "$(comment-discussion)" },
+      { "command": "kepler.openSession", "title": "Kepler: Open Session…", "icon": "$(history)" },
+      { "command": "kepler.openOrbit", "title": "Kepler: Orbit", "icon": "$(globe)" },
+      { "command": "kepler.pairPhone", "title": "Kepler: Pair Phone", "icon": "$(device-mobile)" },
+      { "command": "kepler.setToken", "title": "Kepler: Set Remote Access Token" },
+      { "command": "kepler.acceptEdit", "title": "Kepler: Accept Claude's Change", "icon": "$(check)" },
+      { "command": "kepler.rejectEdit", "title": "Kepler: Reject Claude's Change", "icon": "$(close)" }
+    ],
+    "keybindings": [
+      { "command": "kepler.ask", "key": "ctrl+alt+j", "mac": "cmd+alt+j" },
+      { "command": "kepler.openOrbit", "key": "ctrl+alt+o", "mac": "cmd+alt+o" },
+      { "command": "kepler.menu", "key": "ctrl+alt+shift+j", "mac": "cmd+alt+shift+j" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "kepler.openOrbit", "when": "view == keplerNet", "group": "navigation@0" },
+        { "command": "kepler.toggleDnd", "when": "view == keplerNet", "group": "navigation@1" },
+        { "command": "kepler.newSession", "when": "view == keplerNet", "group": "navigation@2" },
+        { "command": "kepler.reloadViews", "when": "view == keplerNet", "group": "navigation@3" },
+        { "command": "kepler.openSession", "when": "view == keplerNet", "group": "more@0" },
+        { "command": "kepler.openInBrowser", "when": "view == keplerNet", "group": "more@2" },
+        { "command": "kepler.pairPhone", "when": "view == keplerNet", "group": "more@3" }
+      ],
+      "editor/title": [
+        { "command": "kepler.acceptEdit", "when": "resourceScheme == kepler-diff", "group": "navigation@0" },
+        { "command": "kepler.rejectEdit", "when": "resourceScheme == kepler-diff", "group": "navigation@1" }
+      ],
+      "commandPalette": [
+        { "command": "kepler.acceptEdit", "when": "false" },
+        { "command": "kepler.rejectEdit", "when": "false" }
+      ],
+      "editor/context": [
+        { "command": "kepler.analyzeSelection", "when": "editorHasSelection", "group": "kepler@1" },
+        { "command": "kepler.ticketDraft", "when": "editorHasSelection", "group": "kepler@2" }
+      ]
+    },
+    "configuration": {
+      "title": "Kepler",
+      "properties": {
+        "kepler.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8081",
+          "description": "Address of your Kepler server. A server on another machine also needs its remote-access token (Kepler: Set Remote Access Token)."
+        },
+        "kepler.graphRefreshMinutes": {
+          "type": "number",
+          "default": 30,
+          "description": "How often the Knowledge Net view pulls a fresh graph (minutes)."
+        },
+        "kepler.attachSelection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Send the editor's selection (its file, lines and text) along with a message in a Kepler session tab."
+        },
+        "kepler.attachOpenFile": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tell a Kepler session tab which file the editor has open when there is no selection to send."
+        },
+        "kepler.escapeStopsClaude": {
+          "type": "boolean",
+          "default": false,
+          "description": "Escape in a Kepler session tab stops a running turn. Off: Escape only closes what is open (a popup, the diff, a picture); the Stop button stops."
+        }
+      }
+    }
+  }
+}

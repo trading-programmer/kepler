@@ -1,0 +1,271 @@
+import express from "express";
+import { start, send, answer, interrupt, background, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile } from "../assistant/sessionHost.js";
+import { readout } from "../assistant/sessionReadout.js";
+import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
+import { deckState, onDeckChange } from "../assistant/deck.js";
+import { agentQuota } from "../assistant/agents/quota.js";
+import { hide, unhidden, unhideAll } from "../assistant/orbitHidden.js";
+import { jobOf } from "../assistant/operator.js";
+import { claudeReserve } from "../assistant/claudeReserve.js";
+
+// The sessions Kepler drives itself (assistant/sessionHost.js): the VS Code session tab starts and resumes them, follows
+// one over SSE, and sends the owner's messages, answers, interrupts and mode changes.
+export default function createSessionsRouter() {
+  const router = express.Router();
+
+  // Thrown errors become { error } responses with their status (400/404/409), else 500.
+  const handle = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req, res));
+    } catch (e) {
+      res.status(e.status ?? 500).json({ error: e.message });
+    }
+  };
+
+  // Open in Claude Code (the panel or a terminal): the deck has it from the hooks, and Kepler does not host it. The
+  // deck keeps a session whose window closed until its prune (no SessionEnd then), so force overrides this.
+  const openElsewhere = (sessionId) => !hosts(sessionId) && deckState().some((d) => d.id === sessionId);
+
+  router.get("/sessions", handle(() => ({ sessions: list() })));
+
+  // Resume's list (Open Session…): Claude Code's sessions and each ACP agent's (Copilot's), newest
+  // first. One Kepler keeps (dormant()) is marked so — woken as it ran — and listed even where its agent's list lacks it;
+  // an ACP name is the one Kepler kept (Copilot renames nothing). An agent that could not be read says why in errors.
+  // ?providers=claude (a comma list): those providers' only — a new session's folder picker (assistant/orbitHost.js) does
+  // not wait for Copilot's look, a process of its own.
+  router.get("/sessions/recent", handle(async (req) => {
+    const only = req.query.providers ? new Set(String(req.query.providers).split(",")) : null;
+    const wanted = (provider) => !only || only.has(provider);
+    const errors = {};
+    const [claude, ...acp] = await Promise.all([
+      wanted("claude") && isProviderReady("claude") ? recentSessions().then((l) => l.map((s) => ({ ...s, provider: "claude" }))) : [],
+      ...providers().filter((p) => p.key !== "claude" && wanted(p.key)).map((p) => recentAcp(p.key).catch((e) => { errors[p.key] = e.message; return []; })),
+    ]);
+    const asleep = new Map(dormant().filter((k) => wanted(k.provider)).map((k) => [k.sessionId, k]));
+    const listed = [...claude, ...acp.flat()];
+    const rest = [...asleep.values()].filter((k) => !listed.some((s) => s.sessionId === k.sessionId))
+      .map((k) => ({ sessionId: k.sessionId, provider: k.provider, title: k.title || k.sessionId, cwd: k.cwd, gitBranch: null, lastModified: Date.parse(k.lastAt) }));
+    const sessions = [...listed, ...rest].sort((a, b) => b.lastModified - a.lastModified).map((s) => ({
+      ...s, title: (s.provider !== "claude" && asleep.get(s.sessionId)?.title) || s.title,
+      hosted: hosts(s.sessionId), dormant: asleep.has(s.sessionId), openElsewhere: s.provider === "claude" && openElsewhere(s.sessionId),
+    }));
+    return { sessions, errors };
+  }));
+
+  router.post("/sessions", handle(async (req) => {
+    const { cwd, provider, model, permissionMode, effort, resume, chrome, prompt, force } = req.body ?? {};
+    // The deck sees Claude Code's sessions only: a Copilot session is not checked.
+    if (resume && !force && (provider ?? "claude") === "claude" && openElsewhere(resume)) throw Object.assign(new Error("Claude Code has this session open: two drivers would interleave its transcript"), { status: 409 });
+    const meta = await start({ cwd, provider, model, permissionMode, effort, resume, chrome: chrome === true });
+    if (prompt) send(meta.key, prompt);
+    return meta;
+  }));
+
+  // A dormant session of Kepler's (one a restart ended) started again as it ran — unless the panel took it meanwhile.
+  router.post("/sessions/wake", handle(async (req) => {
+    const sessionId = String(req.body?.sessionId ?? "");
+    if (openElsewhere(sessionId)) throw Object.assign(new Error("Claude Code has this session open: two drivers would interleave its transcript"), { status: 409 });
+    return wake(sessionId);
+  }));
+
+  router.delete("/sessions/dormant/:sessionId", handle((req) => { forget(req.params.sessionId); return { ok: true }; }));
+  // A card laid aside in an orbit ({ hidden: { key: its lastAt in ms } }): away on every device until it moves on.
+  router.post("/sessions/hide", handle((req) => { hide(req.body?.hidden); pushOrbits(); return { ok: true }; }));
+  router.delete("/sessions/hide", handle(() => { unhideAll(); pushOrbits(); return { ok: true }; }));
+
+  // A provider's models for the picker of a session on another one (Claude Code's or an ACP agent's).
+  router.get("/sessions/models", handle(async (req) => ({ models: await providerModels(String(req.query.provider ?? "claude"), String(req.query.cwd ?? process.cwd())) })));
+
+  // The orbit: every session at a glance — the ones Kepler drives, and those the Claude Code panel
+  // or a terminal has open, as the deck knows them from the hooks (read only here: one driver per session). A Kepler
+  // session fires the hooks too: the deck's entry of one it hosts stays out. Its live sessions only. Before the hooks fire, the panel's sessions of the last day from their transcripts (looked at on an
+  // orbit's connect when older than 3 min, then every 3 min while one is open — each look costs a few hundred ms; titled as
+  // the panel lists them); and Kepler's own a restart ended, dormant until a click wakes them. Each card's repo is the
+  // one its transcript works in (sessionRepo, counted in the background), else its folder's.
+  const RECENT_EVERY_MS = 180_000;
+  const orbits = new Set(); // the push of each open orbit stream
+  const pushOrbits = () => { for (const push of orbits) push(); };
+  let recent = [], recentAt = 0, recentRead = null, recentTimer = null;
+  function readRecent() {
+    if (recentRead) return;
+    recentRead = claudeCodeSessions(Date.now() - 86_400_000)
+      .then((l) => {
+        recent = l;
+        pushOrbits();
+        const ids = [...l, ...overview(), ...dormant(), ...deckState().filter((d) => !d.kind).map((d) => ({ sessionId: d.id }))].map((x) => x.sessionId);
+        tallyRepos(ids).then(pushOrbits, (e) => console.warn(`[sessions] the repos of the sessions were not counted: ${e.message}`));
+      }, (e) => console.warn(`[sessions] the panel's sessions were not read: ${e.message}`))
+      .finally(() => { recentAt = Date.now(); recentRead = null; });
+  }
+  const repoOf = (cwd) => (cwd ? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : null);
+  // The deck's entries Kepler asks the owner on itself — a fact check (assistant/factChecks.js), an on-call alert
+  // (brain/modules/onCall/alert.js), a driven session's question (assistant/operator.js): no session, so not a card
+  // among the sessions (they showed as the panel's), but the orbit's side column, with their open card.
+  const ASKING = /^(?:fact-check$|on-call:|operator:)/;
+  // deck: deckState(), read once per push for both.
+  function keplerAsks(deck) {
+    return deck.filter((d) => ASKING.test(d.id) && d.card?.status === "open").map((d) => ({
+      id: d.card.id, kind: d.card.kind ?? null, title: d.card.title ?? null, label: d.repo ?? null, result: d.card.result || null, question: d.card.question,
+      options: d.card.options ?? [], help: d.card.help ?? null, createdAt: d.lastAt,
+    }));
+  }
+  function orbitSessions(deck) {
+    const own = overview(), sleeping = dormant(), seen = recent;
+    const taken = (id) => hosts(id) || own.some((o) => o.sessionId === id) || deck.some((d) => d.id === id) || sleeping.some((k) => k.sessionId === id);
+    // A panel session the deck follows: the name the panel lists it under.
+    const read = new Map(seen.map((r) => [r.sessionId, r]));
+    const panel = deck
+      .filter((d) => !d.kind && !ASKING.test(d.id) && !hosts(d.id) && !own.some((o) => o.sessionId === d.id))
+      .map((d) => ({
+        key: `panel:${d.id}`, kind: "panel", provider: "claude", sessionId: d.id, cwd: d.cwd, repo: sessionRepo(d.id) ?? d.repo,
+        title: read.get(d.id)?.title ?? (String(d.prompt ?? "").split("\n")[0].slice(0, 120) || null),
+        status: d.card?.status === "open" ? "waiting" : d.status, since: d.turnAt ?? d.lastAt, lastAt: d.lastAt,
+        tail: d.card?.status === "open" ? d.card.question : d.command?.running ? d.command.text : d.edits?.at(-1)?.file ?? null,
+        card: d.card?.status === "open" ? { id: d.card.id, question: d.card.question, options: d.card.options ?? [] } : null,
+      }));
+    const quiet = seen.filter((r) => !taken(r.sessionId)).map((r) => {
+      const at = new Date(r.lastModified).toISOString();
+      return { key: `panel:${r.sessionId}`, kind: "panel", provider: "claude", sessionId: r.sessionId, cwd: r.cwd, repo: sessionRepo(r.sessionId) ?? repoOf(r.cwd), title: r.title, status: "idle", since: at, lastAt: at, tail: null };
+    });
+    const asleep = sleeping.filter((k) => !deck.some((d) => d.id === k.sessionId)).map((k) => ({
+      key: `dormant:${k.sessionId}`, kind: "dormant", provider: k.provider, sessionId: k.sessionId, cwd: k.cwd, repo: sessionRepo(k.sessionId) ?? k.repo ?? repoOf(k.cwd),
+      title: k.title, modelChoice: k.model, status: "dormant", since: k.lastAt, lastAt: k.lastAt, tail: null,
+    }));
+    // operator: the task Kepler drives in it for the owner (assistant/operator.js).
+    return [...own.map((o) => ({ ...o, kind: "kepler", repo: o.repo ?? repoOf(o.cwd), operator: jobOf(o.key) })), ...panel, ...quiet, ...asleep];
+  }
+  router.get("/sessions/orbit/stream", (req, res) => {
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.flushHeaders?.();
+    // The gauges of the providers ready here: a Copilot-only install shows no Claude gauge, and the other way round.
+    const readyQuotas = () => Object.fromEntries(providers().filter((p) => p.key === "claude" || p.key === "copilot").map((p) => [p.key, agentQuota(p.key)]));
+    let last = "", timer = null, due = 0;
+    const push = () => {
+      clearTimeout(timer);
+      timer = null;
+      // With what runs out (assistant/agents/quota.js): the day's background budget on Claude — the orbit's gauge around
+      // the sun — and whether background work is held (assistant/claudeReserve.js). And what Kepler asks on itself (keplerAsks). Less the cards the owner laid aside
+      // (assistant/orbitHidden.js — on every device), how many for the orbit's "N hidden" chip.
+      const deck = deckState();
+      const every = orbitSessions(deck), sessions = unhidden(every);
+      const json = JSON.stringify({ sessions, hidden: every.length - sessions.length, asks: keplerAsks(deck), quotas: readyQuotas(), reserve: claudeReserve() });
+      if (json !== last) { last = json; res.write(`event: sessions\ndata: ${json}\n\n`); }
+    };
+    // A push within ms, unless one is due sooner.
+    const soon = (ms) => {
+      if (timer && due <= Date.now() + ms) return;
+      clearTimeout(timer);
+      due = Date.now() + ms;
+      timer = setTimeout(push, ms);
+    };
+    // The panel's sessions: read now when older than their interval, then every 3 min while an orbit is open (the
+    // extension closes the stream while its orbit is hidden).
+    if (Date.now() - recentAt > RECENT_EVERY_MS) readRecent();
+    recentTimer ??= setInterval(readRecent, RECENT_EVERY_MS);
+    orbits.add(push);
+    push();
+    // Kepler's sessions say when they change: a streamed token at most every 1.5 s (the card's tail may lag that much),
+    // an item or a status within 300 ms; the deck when its hooks or Kepler change it (assistant/deck.js). What says nothing
+    // (the budget, a repo counted, the deck's pruning) every 15 s.
+    const off = onChange((key, event) => soon(event === "delta" ? 1500 : 300));
+    const offDeck = onDeckChange(() => soon(300));
+    const tick = setInterval(push, 15_000);
+    const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+    req.on("close", () => {
+      off(); offDeck(); clearInterval(tick); clearInterval(ping); clearTimeout(timer);
+      orbits.delete(push);
+      if (!orbits.size) { clearInterval(recentTimer); recentTimer = null; }
+    });
+  });
+
+  router.get("/sessions/:key/stream", (req, res) => {
+    let detach;
+    try {
+      res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+      res.flushHeaders?.();
+      // ?since=<rev>&from=<item id>&whole=<id>,<id>: what the client has already (assistant/sessionHost.js attach) — only
+      // the rest comes, and the items it holds cut.
+      const since = req.query.since == null ? null : Number(req.query.since);
+      const whole = req.query.whole ? String(req.query.whole).split(",") : [];
+      detach = attach(req.params.key, res, { since, from: req.query.from == null ? null : String(req.query.from), whole });
+    } catch (e) {
+      res.write(`event: gone\ndata: ${JSON.stringify({ error: e.message })}\n\n`);
+      return res.end();
+    }
+    req.on("close", detach);
+  });
+
+  // The session's slash commands for the composer's "/" list (sessionHost asks the CLI once per session; the first
+  // ask waits for that answer).
+  router.get("/sessions/:key/commands", handle(async (req) => ({ commands: await commands(req.params.key) })));
+  router.post("/sessions/:key/messages", handle((req) => { send(req.params.key, req.body?.text, { images: req.body?.images ?? [], files: req.body?.files ?? [], ide: req.body?.ide ?? null }); return { ok: true }; }));
+  router.post("/sessions/:key/asks/:id", handle((req) => { answer(req.params.key, req.params.id, req.body ?? {}); return { ok: true }; }));
+  // An edit in VS Code's diff editor, in the window the owner was in last (assistant/ide.js); 409 with none connected.
+  router.post("/sessions/:key/items/:id/diff", handle((req) => { showDiff(req.params.key, req.params.id); return { ok: true }; }));
+  // What a round changed (assistant/sessionRounds.js; the chat's diff viewer, media/diff.js): the rounds kept, the files
+  // rounds from..to changed (to left out: one round), one of them whole (file: its absolute path).
+  const roundOf = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw Object.assign(new Error(`${name}: a round's number`), { status: 400 }); return n; };
+  router.get("/sessions/:key/rounds", handle((req) => roundList(req.params.key)));
+  router.get("/sessions/:key/rounds/files", handle((req) => {
+    const from = roundOf(req.query.from, "from");
+    return roundFiles(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from);
+  }));
+  router.get("/sessions/:key/rounds/file", handle((req) => {
+    const from = roundOf(req.query.from, "from");
+    if (!req.query.file) throw Object.assign(new Error("file: the file's path"), { status: 400 });
+    return roundFile(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from, String(req.query.file));
+  }));
+  router.post("/sessions/:key/interrupt", handle(async (req) => { await interrupt(req.params.key); return { ok: true }; }));
+  // A running Bash command or sub-agent to the background, the turn going on (assistant/sessionHost.js background()):
+  // { toolUseId } that call, none every foreground task; a refusal (none such, background tasks off) is a 409 the tab says.
+  router.post("/sessions/:key/background", handle(async (req) => { await background(req.params.key, req.body?.toolUseId ? String(req.body.toolUseId) : undefined); return { ok: true }; }));
+  router.post("/sessions/:key/mode", handle(async (req) => { await setMode(req.params.key, String(req.body?.mode ?? "")); return { ok: true }; }));
+  router.post("/sessions/:key/effort", handle(async (req) => { await setEffort(req.params.key, String(req.body?.effort ?? "")); return { ok: true }; }));
+  router.post("/sessions/:key/model", handle(async (req) => { await setModel(req.params.key, String(req.body?.model ?? "")); return { ok: true }; }));
+  router.post("/sessions/:key/title", handle(async (req) => { await rename(req.params.key, req.body?.title); return { ok: true }; }));
+  // What the owner pinned in the chat (assistant/sessionBookmarks.js): the list, and { id, pinned } to pin an item or take it
+  // off — answered with the new list, which the session's stream carries to every tab too.
+  router.get("/sessions/:key/bookmarks", handle((req) => ({ bookmarks: pinsOf(req.params.key) })));
+  router.post("/sessions/:key/bookmarks", handle((req) => {
+    const { id, pinned } = req.body ?? {};
+    if (typeof id !== "string" || typeof pinned !== "boolean") throw Object.assign(new Error("a bookmark is { id, pinned: true or false }"), { status: 400 });
+    return { bookmarks: pin(req.params.key, id, pinned) };
+  }));
+  // Fork from here (the chat's button on a reply): { id } of the reply — a new session with the conversation up to it,
+  // answered with its meta (assistant/sessionHost.js fork).
+  router.post("/sessions/:key/fork", handle(async (req) => {
+    if (typeof req.body?.id !== "string") throw Object.assign(new Error("fork: { id } of a reply"), { status: 400 });
+    return fork(req.params.key, req.body.id);
+  }));
+  // Chrome on or off (the chat's settings panel): { on } — the session started again on its transcript with it, answered
+  // with its meta under the new key (assistant/sessionHost.js setChrome).
+  router.post("/sessions/:key/chrome", handle(async (req) => {
+    if (typeof req.body?.on !== "boolean") throw Object.assign(new Error("chrome: { on: true or false }"), { status: 400 });
+    return setChrome(req.params.key, req.body.on);
+  }));
+  // Read aloud (the chat's button on a turn's Done line, assistant/sessionReadout.js): { id } of the turn's result —
+  // answered with the spoken summary and its audio, { text, audio: base64 mp3 }.
+  router.post("/sessions/:key/readout", handle(async (req) => {
+    const id = req.body?.id;
+    if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
+    return readout(turnText(req.params.key, id));
+  }));
+
+  // Dictation for the composer (assistant/dictation.js): Kepler records, the realtime transcription writes as the owner speaks —
+  // the live text over SSE, the settled transcript as the stop's answer.
+  router.post("/dictation", handle((req, res) => {
+    const gone = new AbortController();
+    res.on("close", () => { if (!res.writableFinished) gone.abort(); });
+    return startDictation({ signal: gone.signal });
+  }));
+  router.get("/dictation/stream", (req, res) => {
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.flushHeaders?.();
+    req.on("close", attachDictation(res));
+  });
+  router.post("/dictation/stop", handle(() => stopDictation()));
+  router.delete("/dictation", handle(() => cancelDictation()));
+  router.delete("/sessions/:key", handle((req) => { close(req.params.key); return { ok: true }; }));
+
+  return router;
+}

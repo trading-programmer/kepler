@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}';">
+<title>Kepler</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 48%, #0a0f16 0%, #04060a 78%);
+    color: #e6ebf2; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  /* Explicit size: without it the canvas takes its backing size
+     (viewport × devicePixelRatio) and is magnified on scaled displays. */
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .hud { position: absolute; pointer-events: none; letter-spacing: .26em; text-transform: uppercase; }
+  #mode { top: 18px; left: 0; right: 0; text-align: center; font-size: 10px; color: #6b7380; }
+  #mode b { color: #9fd8ff; font-weight: 500; }
+  #sub { left: 8%; right: 8%; bottom: 8%; text-align: center; font-size: 12.5px; line-height: 1.6;
+    letter-spacing: .04em; text-transform: none; color: #c9d6e6;
+    font-family: ui-sans-serif, system-ui, sans-serif; min-height: 3.2em; }
+  #sub::after { content: "▍"; color: #7dd3fc; opacity: 0; }
+  #sub.live::after { opacity: 1; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud" id="mode"><b>LINKING</b></div>
+  <div class="hud" id="sub"></div>
+  <script nonce="{{nonce}}" src="{{scriptUri}}"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+/* The Kepler view's look, for what the orbit took over from it (the Backlog and On-call
+   stations): its buttons, fields, section heads, error lines and overlays, for whatever lies in a .kit — in the orbit
+   the chat's style (session.html) draws every button, textarea and .hint its own way. */
+@keyframes kit-fade { from { opacity: 0; } }
+@keyframes kit-rise { from { opacity: 0; transform: translateY(6px); } }
+.kit button { font: 500 12.5px var(--sans); color: var(--ink); cursor: pointer; }
+.kit button:disabled { opacity: .55; cursor: default; }
+.kit input, .kit textarea, .kit select { font: 12.5px var(--sans); color: var(--ink); background: var(--sunk); border: 1px solid var(--edge); border-radius: 8px; }
+.kit textarea { max-height: none; }
+.kit :is(input, textarea, select):focus { outline: 1px solid var(--ice); outline-offset: -1px; }
+.kit :is(input, textarea)::placeholder { color: var(--dim); }
+.kit .hint { flex: initial; text-align: left; white-space: normal; overflow: visible; font: 11.5px/1.4 var(--sans); color: var(--mute); }
+.kit .offline { margin: 16px 12px; color: var(--mute); font-size: 12.5px; }
+.kit .btn { height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid rgba(200,215,255,.16); background: transparent;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.kit .btn:hover, .kit .btn:focus-visible { border-color: rgba(124,200,255,.55); outline: none; }
+.kit .btn.primary { border-color: rgba(124,200,255,.45); background: rgba(124,200,255,.10); color: var(--ice-hi); }
+.kit .btn.danger { color: var(--red); border-color: rgba(255,107,107,.35); }
+.kit .btn.sm { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+.kit .ib { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  border-radius: 8px; border: 1px solid rgba(200,215,255,.16); background: transparent; color: var(--soft); }
+.kit .ib:hover, .kit .ib:focus-visible { color: var(--ink); border-color: rgba(124,200,255,.55); outline: none; }
+.kit .ib.bare { border-color: transparent; color: var(--mute); }
+.kit .btn.quiet { color: var(--soft); }
+.kit .ib.ok { color: var(--green); }
+.kit .ib.on { color: var(--amber); border-color: rgba(255,184,107,.45); }
+.kit .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.kit .err { width: 100%; color: var(--red); font-size: 12px; }
+.kit .err:empty { display: none; }
+.kit .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 18px 16px 8px; }
+.kit .sec-h .k { font: 500 10.5px var(--mono); letter-spacing: .14em; color: var(--soft); }
+.kit .sec-h .n { font-size: 12px; color: var(--mute); text-align: right; }
+.kit .box { margin: 0 12px; }
+
+/* an overlay: a dialog over the station it belongs to */
+.kit .ov { position: absolute; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 8px;
+  background: rgba(5,8,15,.6); backdrop-filter: blur(2px); animation: kit-fade .15s ease-out; }
+.kit .ovbox { width: 100%; max-width: 460px; max-height: 100%; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
+  background: var(--card2); border: 1px solid rgba(124,200,255,.30); box-shadow: 0 8px 28px rgba(0,0,0,.5); animation: kit-rise .2s ease-out; }
+.kit .ovhead { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.kit .ovhead .ovt { font: 600 15px var(--display); }
+.kit .ovhead .ib { margin-left: auto; }
+.kit .ovbody { display: grid; gap: 8px; padding: 12px 14px 14px; overflow-y: auto; }
+.kit .ovbody h3 { margin: 10px 0 0; font: 500 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
+.kit .ovbody h3:first-child { margin-top: 0; }
+.kit .ovbody label { display: grid; gap: 4px; color: var(--mute); font-size: 12px; }
+.kit .ovbody label.check { display: flex; align-items: flex-start; gap: 8px; color: var(--ink); }
+.kit .ovbody label.check input { width: auto; margin-top: 2px; }
+.kit .ovbody input, .kit .ovbody textarea, .kit .ovbody select { width: 100%; padding: 7px 10px; resize: vertical; }
+.kit .ovbody .code { font-family: var(--mono); font-size: 11.5px; }
+.kit .ovbody .hint { margin: 0; }
+.kit .ovfoot { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.kit .ovfoot .err { flex: 1; width: auto; min-width: 0; }
+.kit .ovfoot .err:empty { display: block; }

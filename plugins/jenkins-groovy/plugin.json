@@ -1,0 +1,27 @@
+{
+  "id": "jenkins-groovy",
+  "name": "Jenkins Groovy",
+  "version": "0.1.0",
+  "description": "Jenkins' script console for Kepler: Groovy scripts run on your Jenkins with the controller's full rights, for other plugins that need it and, if you switch it on, for your Claude sessions after your explicit yes.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "work",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "claudeTools", "label": "Tools for Claude sessions", "help": "A Groovy tool in your Claude sessions: it runs a script on the Jenkins controller with full rights (it can read every credential), each time only after your explicit yes. Kepler runs a shared MCP server and registers it in Claude Code by itself. Takes effect after a restart.", "type": "bool", "default": false }
+  ],
+  "setup": {
+    "summary": "Runs Groovy scripts through Jenkins' script console, with the Jenkins plugin's URL, user and API token. The user needs administrator rights on Jenkins (Overall/Administer). Other plugins use it for fixed jobs (e.g. reading a pipeline's credentials); a Claude session can use it only if you switch its tools on, and every script waits for your yes.",
+    "cost": "Nothing.",
+    "steps": [
+      "Set up the **Jenkins** plugin first: this one uses its URL, user and API token.",
+      "Make sure that user may use the script console (Manage Jenkins › Script Console needs Overall/Administer).",
+      "Press **Test connection**: it runs a one-line script.",
+      "Optional: switch on **Tools for Claude sessions** and restart, if your Claude sessions should be able to run Groovy (each script after your yes)."
+    ]
+  }
+}

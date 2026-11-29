@@ -1,0 +1,662 @@
+// The fact checks (assistant/factChecks.js): which facts are queued, what a worker's verdicts do,
+// how the card asks Alex and what his answer does to the fact. core/db.js is in memory under node --test.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import db, {
+  insertMemory, readMemory, getFactCheck, readFactChecks, updateFactCheck, factCheckStats, factsAwaitingOwner, insertSessionRun, updateSessionRun, addRunEvent,
+} from "../../core/db.js";
+import { openCards, answerCard, deckState } from "../../assistant/deck.js";
+import {
+  enqueue, parseResearch, settleResearch, startResearch, researchPrompt, readAnswer, askIfDue, factAnswered, cardOf, statementOf, FACT_SESSION,
+  factHelp, followHelp, parseHelp, helpPrompt, helpFailure, followRuns, trainingCards, prepareTraining, factLater, factShowAside, questionsOverview,
+  queuedChecks, enqueueWhenChanged,
+} from "../../assistant/factChecks.js";
+import { resultOf } from "../../assistant/runs.js";
+import { guard } from "../../scripts/delegate-guard.mjs";
+import { getConfig } from "../../core/config.js";
+
+const vec = new Array(512).fill(0.01);
+const fact = (content, set = {}) => {
+  const id = Number(insertMemory({ content, embedding: vec, source: set.source ?? "session" }).lastInsertRowid);
+  const cols = Object.keys(set).filter((k) => k !== "source");
+  if (cols.length) db.prepare(`UPDATE memories SET ${cols.map((k) => `${k} = @${k}`).join(", ")} WHERE id = @id`).run({ ...set, id });
+  return id;
+};
+const rowOf = (factId) => db.prepare(`SELECT * FROM fact_checks WHERE fact = ?`).get(factId);
+const settle = () => new Promise((r) => setTimeout(r, 50));
+const conf = { askEveryMs: 30 * 60_000 };
+const here = async () => true;
+const same = async (t) => t;
+
+test("used facts and the evaluator's pending notes go to research, his notes too; unused, pinned and synced notes stay out", () => {
+  const used = fact("proxy listens on 8080", { recall_count: 3 });
+  const pending = fact("The china cert has a wildcard SAN", { source: "claude-code", review_state: "pending", evaluation_status: "outdated" });
+  const unused = fact("nobody ever asked about this");
+  const pinned = fact("pinned and recalled", { recall_count: 9, protected_flag: 1 });
+  const note = fact("a synced note, recalled", { source: "claude-code", recall_count: 5 });
+  // Recalled once is not used yet: one session's 14 searches queued 19 checks at about $0.88 each.
+  const once = fact("recalled by a single search", { recall_count: 1 });
+  enqueue();
+  assert.deepEqual([rowOf(used).origin, rowOf(used).state, rowOf(pending).origin, rowOf(pending).state], ["used", "queued", "review", "queued"]);
+  assert.deepEqual([unused, pinned, note, once].map(rowOf), [undefined, undefined, undefined, undefined]);
+  const again = db.prepare(`SELECT COUNT(*) AS n FROM fact_checks`).get().n;
+  enqueue();
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM fact_checks`).get().n, again); // once per fact
+  assert.equal(factsAwaitingOwner().has(pending), false); // researched first
+});
+
+test("the research: one fact, looked up as a session would, its decision read from its last json block", () => {
+  const p = researchPrompt({ id: 7, createdAt: "2026-09-12T10:00:00Z", source: "chat", content: "Sam owns the passkey topic", evaluationStatus: "outdated", staleReason: "Sam left" }, { root: "C:/Git/Work/ACME", repos: ["billing-service"] });
+  assert.match(p, /The fact \(2026-09-12, from a chat with Alex\):\nSam owns the passkey topic\nKepler's evaluator thinks it is outdated: Sam left/);
+  assert.match(p, /Never check out, switch, pull, stash or write a file/);
+  assert.doesNotMatch(p, /budget is small|a few direct reads/); // as far as the fact needs
+  assert.match(p, /"ask": no source you can reach decides it, and it is important/);
+  assert.doesNotMatch(p, /Alex's notes|one of Alex's notes/);
+  const note = researchPrompt({ createdAt: "2026-09-12T10:00:00Z", source: "claude-code", name: "china proxy", content: "x" }, { root: "C:/Git", repos: ["a"] });
+  assert.match(note, /Alex's own note "china proxy"/);
+  assert.match(note, /"text" adds your words at its end, dated/);
+  assert.deepEqual(parseResearch('first ```json\n{"decision":"keep"}\n``` then\n```json\n{"decision":"text","text":"Since 1.25 it is 80.","wrong":"Der Port ist nicht mehr 8080.","reason":"r","source":"x.cs:3","missing":"ignored"}\n```'),
+    { decision: "text", text: "Since 1.25 it is 80.", reason: "r", source: "x.cs:3", missing: null, wrong: "Der Port ist nicht mehr 8080." });
+  // Words that name nothing wrong are a confirmation (18 of 52 such "updates" said the fact still held).
+  assert.deepEqual(parseResearch('```json\n{"decision":"text","text":"Re-checked 2026-11-19: still correct, and it also pins SDK 10.0.400.","wrong":null,"reason":"Gilt weiterhin.","source":"global.json:3"}\n```'),
+    { decision: "true", text: null, reason: "Gilt weiterhin.", source: "global.json:3", missing: null, wrong: null });
+  assert.equal(parseResearch('```json\n{"decision":"text","text":"Still holds.","wrong":"Nichts.","source":"a.cs:1"}\n```').decision, "true");
+  assert.match(researchPrompt({ createdAt: "2026-09-12T10:00:00Z", source: "chat", content: "x" }, { root: "C:/Git", repos: ["a"] }),
+    /A fact that holds is "true", however much more you found/);
+  assert.equal(parseResearch('```json\n{"decision":"maybe"}\n```'), null);
+  assert.equal(parseResearch('```json\n{"decision":"text","text":""}\n```'), null); // words or nothing
+  assert.equal(parseResearch("no block"), null);
+  // A German quote closed with an ASCII one is repaired.
+  assert.equal(parseResearch('```json\n{"decision":"ask","reason":"Steht als „offen" im Ticket.","missing":"Wer ist zuständig?"}\n```').missing, "Wer ist zuständig?");
+});
+
+test("the research decides: true confirms (only on a source), false archives, words replace it, keep leaves it; only the important unknown goes to Alex", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const ids = ["confirmed", "on the net", "wrong", "moved", "trivia", "important", "nothing"].map((t) => fact(`fact ${t}`, { recall_count: 2 }));
+  enqueue();
+  const row = (id) => ({ ...rowOf(id), state: "checking" });
+  const json = (d) => "Looked it up.\n```json\n" + JSON.stringify(d) + "\n```";
+  const stored = [];
+  const store = async (text, f) => { stored.push([text, f.id]); return fact(text, { source: "factcheck" }); };
+  await settleResearch(row(ids[0]), json({ decision: "true", reason: "Steht im Code.", source: "gateway.tf:12" }), { store });
+  await settleResearch(row(ids[1]), json({ decision: "true", reason: "Das Netz sagt es.", source: "knowledge_search" }), { store });
+  await settleResearch(row(ids[2]), json({ decision: "false", reason: "Nie so gewesen.", source: "PROJ-1" }), { store });
+  await settleResearch(row(ids[3]), json({ decision: "text", text: "Until 2026-09-22, it ran on 8080.", wrong: "8080 gilt nicht mehr.", reason: "Seit 1.25 anders.", source: "proxy.yaml" }), { store });
+  await settleResearch(row(ids[4]), json({ decision: "keep", reason: "Wer das Retro organisiert hat, steht nirgends; unwichtig." }), { store });
+  await settleResearch(row(ids[5]), json({ decision: "ask", reason: "Kein Ticket nennt den Owner.", source: "CODEOWNERS", missing: "Wer ist für den Router zuständig?" }), { store });
+  await settleResearch(row(ids[6]), "no decision at all", { store });
+  assert.ok(readMemory(ids[0]).confirmedAt);
+  assert.deepEqual([readMemory(ids[1]).confirmedAt, readMemory(ids[1]).archivedAt, rowOf(ids[1]).answer], [null, null, "unknown"]); // the net is nobody's word
+  assert.ok(readMemory(ids[2]).archivedAt);
+  assert.ok(readMemory(ids[3]).archivedAt);
+  assert.deepEqual(stored, [["Until 2026-09-22, it ran on 8080.", ids[3]]]);
+  assert.equal(rowOf(ids[3]).correction, readMemory(rowOf(ids[3]).correction).id);
+  assert.deepEqual([readMemory(ids[4]).archivedAt, readMemory(ids[4]).confirmedAt], [null, null]);
+  // Settled ones are Kepler's, held like Alex's answers; none of them waits for him.
+  assert.deepEqual([0, 1, 2, 3, 4].map((i) => [rowOf(ids[i]).state, rowOf(ids[i]).decidedBy, rowOf(ids[i]).answer]),
+    [["done", "kepler", "true"], ["done", "kepler", "unknown"], ["done", "kepler", "false"], ["done", "kepler", "other"], ["done", "kepler", "unknown"]]);
+  const asked = rowOf(ids[5]);
+  assert.deepEqual([asked.state, asked.decidedBy, JSON.parse(asked.help).reason], ["ask", null, "Kein Ticket nennt den Owner. Wer ist für den Router zuständig?"]);
+  assert.deepEqual([rowOf(ids[6]).state, rowOf(ids[6]).attempts], ["queued", 1]); // no decision: once more
+  assert.deepEqual(factsAwaitingOwner(), new Set([ids[5]]));
+  assert.equal(factCheckStats().bySource.session, undefined); // Kepler's decisions say nothing about the sources
+});
+
+test("the research on one of his notes: true keeps it, false carries out the evaluator's view, words go at its end, keep drops the doubt", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kepler-note-")), "project_x.md");
+  const body = "---\nname: project_x\n---\n\nPhase 0/1 not yet built\n";
+  fs.writeFileSync(file, body);
+  const note = (t, extra = {}) => fact(t, { source: "claude-code", review_state: "pending", evaluation_status: "needs-update", ...extra });
+  const [kept, moved, unknown] = [note("still right"), note("Phase 0/1 not yet built", { source_path: file }), note("nobody can tell")];
+  enqueue();
+  const json = (d) => "```json\n" + JSON.stringify(d) + "\n```";
+  await settleResearch({ ...rowOf(kept), state: "checking" }, json({ decision: "true", reason: "r", source: "commit abc" }));
+  await settleResearch({ ...rowOf(moved), state: "checking" }, json({ decision: "text", text: "Phase 0/1 built, Phase 2 open.", wrong: "Phase 0/1 ist gebaut.", reason: "r", source: "PR #12" }));
+  await settleResearch({ ...rowOf(unknown), state: "checking" }, json({ decision: "keep", reason: "r" }));
+  assert.deepEqual([readMemory(kept).reviewState, !!readMemory(kept).confirmedAt], ["rejected", true]);
+  assert.equal(fs.readFileSync(file, "utf8"), `${body.trimEnd()}\n\n**Update ${new Date().toLocaleDateString("sv-SE")} (Kepler, fact check):** Phase 0/1 built, Phase 2 open.\n`);
+  assert.equal(readMemory(moved).reviewState, "approved");
+  assert.equal(readMemory(unknown).reviewState, "rejected"); // not pending again on the next tick
+  enqueue();
+  assert.deepEqual([kept, moved, unknown].map((id) => rowOf(id).state), ["done", "done", "done"]);
+  // Words that say it still holds are no update: confirmed, nothing appended ("Re-checked …: still correct").
+  const other = path.join(path.dirname(file), "project_y.md");
+  fs.writeFileSync(other, body);
+  const holds = note("still holds", { source_path: other });
+  enqueue();
+  await settleResearch({ ...rowOf(holds), state: "checking" }, json({ decision: "text", text: "Re-checked: still correct, unchanged.", wrong: null, reason: "Gilt weiterhin.", source: "commit def" }));
+  assert.equal(fs.readFileSync(other, "utf8"), body);
+  assert.deepEqual([readMemory(holds).reviewState, !!readMemory(holds).confirmedAt, rowOf(holds).answer, rowOf(holds).verdict], ["rejected", true, "true", "confirmed"]);
+});
+
+test("one research run at a time, the evaluator's doubts first, only while no other run is under way and Claude's plan has room", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const used = fact("the router caches markets", { recall_count: 9 });
+  const doubted = fact("the proxy runs on :80", { review_state: "pending", evaluation_status: "outdated" });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact NOT IN (?, ?)`).run(used, doubted); // the facts of the tests before
+  const started = [];
+  const start = async (opts) => { started.push(opts); return { runId: `r${started.length}` }; };
+  const c = { runBudgetUsd: 3, model: null };
+  await startResearch(c, { start, quota: () => ({ percentUsed: 40, session: { percentUsed: 85 } }) });
+  assert.equal(started.length, 0); // the 5-hour window nearly used up
+  await startResearch(c, { start, quota: () => null });
+  assert.deepEqual([started.length, started[0].title, started[0].readOnly, started[0].maxBudgetUsd, rowOf(doubted).state, rowOf(doubted).runId], [1, `Fact check: #${doubted}`, "strict", 3, "checking", "r1"]);
+  await startResearch(c, { start, quota: () => null });
+  assert.equal(started.length, 1); // one at a time
+  assert.equal(rowOf(used).state, "queued");
+});
+
+// "1 waiting" read as waiting for Alex, and nothing said what or for what.
+test("the queue says what it waits for beside its count, and lists its facts — none of them is Alex's", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const f = fact("the bridge relays every orbit event", { recall_count: 3 });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact != ?`).run(f);
+  const started = [];
+  const start = async (opts) => { started.push(opts); return { runId: `r${started.length}` }; };
+  const c = { runBudgetUsd: 3, model: null };
+  await startResearch(c, { start, quota: () => ({ percentUsed: 95 }) });
+  assert.equal(started.length, 0);
+  assert.equal(questionsOverview().waitsFor, "room in Claude's quota");
+  assert.deepEqual(queuedChecks().map((q) => [q.fact, q.origin, q.since === rowOf(f).createdAt]), [["the bridge relays every orbit event", "used", true]]);
+  await startResearch(c, { start, quota: () => null });
+  assert.equal(started.length, 1);
+  assert.deepEqual([questionsOverview().queued, questionsOverview().waitsFor, queuedChecks().length], [0, null, 0], "it moved: nothing waits");
+});
+
+test("the tick reads the candidates when the net changed, else every 15 min", () => {
+  // read every minute, they were half of the time Kepler's own code held the loop, for 9 new checks.
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const t0 = Date.now() + 86_400_000; // past any read an earlier test's tick left
+  const recalled = fact("The router caches each market for an hour");
+  enqueueWhenChanged(t0);
+  db.prepare(`UPDATE memories SET recall_count = 2 WHERE id = ?`).run(recalled); // a recall: no write the count sees
+  enqueueWhenChanged(t0 + 60_000);
+  assert.equal(rowOf(recalled), undefined, "the net did not change: not read again within 15 min");
+  enqueueWhenChanged(t0 + 15 * 60_000);
+  assert.equal(rowOf(recalled).state, "queued", "15 min on: read again");
+  const stored = fact("The proxy listens on 8080", { recall_count: 2 });
+  enqueueWhenChanged(t0 + 16 * 60_000);
+  assert.equal(rowOf(stored).state, "queued", "a fact stored: read at the next tick");
+});
+
+test("Alex gets one card at a time, only when present and his half hour is over; his answer settles it", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const a = fact("The SFT whitelist is kept per region", { recall_count: 4 });
+  const b = fact("The EMEA login broke on the 26th", { recall_count: 2 });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact NOT IN (?, ?)`).run(a, b); // the facts of the tests before
+  for (const id of [a, b]) updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable" });
+  await askIfDue(conf, { present: async () => false, shortenText: same, online: false });
+  assert.equal(readFactChecks("asked").length, 0); // away: nothing
+  const cfg = getConfig(), backlogBefore = cfg.backlog;
+  cfg.backlog = { ...backlogBefore, enabled: true }; // with Kepler's own backlog on, a finding can go there
+  await askIfDue(conf, { present: here, shortenText: same, online: false }); // off the network: the card at once, no Help me run first
+  cfg.backlog = backlogBefore;
+  const [asked] = readFactChecks("asked");
+  assert.equal(asked.fact, a);
+  const card = openCards().find((c) => c.id === asked.cardId);
+  assert.deepEqual([card.question, card.options, card.session], ["The SFT whitelist is kept per region", ["True", "False", "Backlog", "Don't know"], FACT_SESSION]);
+  assert.equal(deckState().find((s) => s.id === FACT_SESSION).card.kind, "fact");
+  await askIfDue(conf, { present: here, shortenText: same, online: false });
+  assert.equal(readFactChecks("asked").length, 1); // one at a time
+
+  answerCard(asked.cardId, "False, it is one list for all");
+  await settle();
+  assert.deepEqual([getFactCheck(asked.id).state, getFactCheck(asked.id).answer, getFactCheck(asked.id).reason], ["done", "false", "it is one list for all"]);
+  assert.ok(readMemory(a).archivedAt);
+  assert.equal(deckState().some((s) => s.id === FACT_SESSION), false); // its entry leaves with the answer
+
+  await askIfDue(conf, { present: here, shortenText: same, online: false });
+  assert.equal(readFactChecks("asked").length, 0); // the next one waits its half hour
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false });
+  assert.equal(readFactChecks("asked")[0].fact, b);
+});
+
+test("nothing waiting to be asked: no presence probe (a PowerShell each minute with every check done, 2026-10-30)", async () => {
+  db.prepare(`UPDATE fact_checks SET state = 'done'`).run();
+  let probes = 0;
+  await askIfDue({ askEveryMs: 0 }, { present: async () => { probes++; return true; }, shortenText: same, online: false });
+  assert.equal(probes, 0);
+});
+
+test("his answers: yes, no and his own words, on a used fact and on a note the evaluator doubted", async () => {
+  assert.deepEqual(readAnswer("True"), { answer: "true", reason: null });
+  assert.deepEqual(readAnswer("stimmt nicht: das ist seit 1.24 anders"), { answer: "false", reason: "das ist seit 1.24 anders" });
+  assert.deepEqual(readAnswer("Ja, aber nur in EMEA"), { answer: "true", reason: "aber nur in EMEA" });
+  assert.deepEqual(readAnswer("Jonas does that now"), { answer: "other", reason: "Jonas does that now" });
+  // "No idea" is no correction of the fact (it would have become its text).
+  for (const t of ["Don't know", "keine Ahnung", "Weiß nicht"]) assert.deepEqual(readAnswer(t), { answer: "unknown", reason: null });
+  // Typed on a note card, which has no Don't-know button: "No idea" read as False, and a False on a note flagged outdated
+  // deletes its file. Nor is "not sure" his own words to rewrite the fact from.
+  for (const t of ["No idea", "no clue", "Not sure", "nicht sicher", "Keine Ahnung.", "weiß ich nicht", "dunno"]) assert.equal(readAnswer(t).answer, "unknown", t);
+  assert.deepEqual(readAnswer("keine Ahnung, frag Jonas"), { answer: "unknown", reason: "frag Jonas" });
+  assert.deepEqual(readAnswer("nein, seit 1.25 anders"), { answer: "false", reason: "seit 1.25 anders" });
+
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const asked = (id, extra = {}) => { const r = rowOf(id); updateFactCheck(r.id, { state: "asked", askedAt: new Date().toISOString(), ...extra }); return r.id; };
+  // The checker refuted it and left a correction; Alex says it is true: it comes back, the correction goes.
+  const refuted = fact("Sam owns the passkey topic", { recall_count: 2 });
+  const wrongFix = fact("Nobody owns the passkey topic", { source: "factcheck" });
+  enqueue();
+  db.prepare(`UPDATE memories SET archived_at = ? WHERE id = ?`).run(new Date().toISOString(), refuted);
+  await factAnswered(asked(refuted, { verdict: "refuted", correction: wrongFix }), "True");
+  assert.deepEqual([readMemory(refuted).archivedAt, !!readMemory(refuted).confirmedAt, !!readMemory(wrongFix).archivedAt], [null, true, true]);
+
+  // His own words replace the fact.
+  const moved = fact("Priya owns the billing deployments", { recall_count: 2 });
+  enqueue();
+  let newId;
+  await factAnswered(asked(moved), "Jonas does that now", {
+    correctFact: async (f, reason) => `${reason}: billing deployments`,
+    store: async (text) => (newId = fact(text, { source: "factcheck" })),
+  });
+  assert.ok(readMemory(moved).archivedAt);
+  assert.equal(readMemory(newId).content, "Jonas does that now: billing deployments");
+  assert.equal(rowOf(moved).correction, newId);
+  // Nothing stored (the store refused): the fact stays.
+  const kept = fact("The QA stage runs 1.24", { recall_count: 2 });
+  enqueue();
+  await factAnswered(asked(kept), "1.25 since Monday", { correctFact: async () => "x", store: async () => null });
+  assert.equal(readMemory(kept).archivedAt, null);
+
+  // A note the evaluator doubted: true keeps it (the evaluator's verdict rejected).
+  const note = fact("The proxy runs on :80 in china", { source: "claude-code", review_state: "pending", evaluation_status: "outdated" });
+  enqueue();
+  const checking = fact("The proxy has a health probe", { recall_count: 2 });
+  enqueue();
+  await factAnswered(rowOf(checking).id, "False"); // with the checker, no question yet: nothing happens
+  assert.deepEqual([rowOf(checking).state, readMemory(checking).archivedAt], ["queued", null]);
+  await factAnswered(asked(note), "True");
+  assert.deepEqual([readMemory(note).reviewState, !!readMemory(note).confirmedAt], ["rejected", true]);
+
+  // His own words on one of his notes go at its end, dated; the note stays whole (a model's rewrite of it from
+  // "still waiting for Cariad's response" shrank a 60-line note to nine).
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kepler-note-")), "user_career.md");
+  const body = "---\nname: user_career\n---\n\n**Employment**: sixty lines of it\n\n**Position**: waits for the proposal\n";
+  fs.writeFileSync(file, body);
+  const career = fact("Alex's employment and the pending proposal", { source: "claude-code", review_state: "pending", evaluation_status: "outdated", source_path: file });
+  enqueue();
+  await factAnswered(asked(career), "still waiting for Cariad's response", { correctFact: async () => { throw new Error("no rewrite of a note"); } });
+  assert.equal(fs.readFileSync(file, "utf8"), `${body.trimEnd()}\n\n**Update ${new Date().toLocaleDateString("sv-SE")} (Alex, fact check):** still waiting for Cariad's response\n`);
+
+  // A mined fact the evaluator doubted: false archives it (not only a review state, as Curation's approve does).
+  const doubted = fact("Jenkins pipelines are legacy", { review_state: "pending", evaluation_status: "outdated" });
+  enqueue();
+  await factAnswered(asked(doubted), "False");
+  assert.deepEqual([!!readMemory(doubted).archivedAt, readMemory(doubted).reviewState], [true, "approved"]);
+
+  const stats = factCheckStats();
+  assert.equal(stats.bySource.session.other, 2);
+});
+
+test("the card says where the fact is from and what the checker found", async () => {
+  const f = { source: "session", createdAt: "2026-09-12T08:00:00Z", content: "x", description: "the note's line", name: "proxy-port", evaluationStatus: "outdated", staleReason: "1.24 moved it" };
+  assert.deepEqual(await cardOf({ origin: "used" }, f, { shortenText: same }),
+    { question: "x", result: "from a Claude Code session, 2026-09-12 — no source decides it · True confirms it, False archives it, Don't know leaves it as it is" });
+  // However long the evidence, it stays whole on the card, and what the answer does after it.
+  const long = (await cardOf({ origin: "used", evidence: "e".repeat(400) }, f, { shortenText: same })).result;
+  assert.ok(long.includes("e".repeat(400)) && long.endsWith(" · True confirms it, False archives it, Don't know leaves it as it is"));
+  // One of the owner's notes: asked by its name, no model in between, with what False does to it.
+  const never = async () => { throw new Error("no model for a note"); };
+  assert.deepEqual(await cardOf({ origin: "review" }, { ...f, source: "claude-code" }, { shortenText: never }),
+    { question: 'Does your note "proxy-port" still hold? True keeps it as it is; False deletes it.', result: "the note's line — the evaluator calls it outdated: 1.24 moved it" });
+  assert.match((await cardOf({ origin: "review" }, { ...f, source: "claude-code", evaluationStatus: "needs-update" }, { shortenText: never })).question,
+    /True keeps it as it is; False agrees with the evaluator and changes nothing\.$/);
+  assert.match((await cardOf({ origin: "review" }, { ...f, source: "claude-code", evaluationStatus: "needs-update", proposedContent: "new" }, { shortenText: never })).question,
+    /False takes the evaluator's rewrite\.$/);
+  assert.equal((await cardOf({ origin: "review" }, f, { shortenText: same })).result, "from a Claude Code session, 2026-09-12 — the evaluator calls it outdated: 1.24 moved it · True confirms it, False archives it");
+});
+
+test("a model that answers like a chat is not asked: the fact is, whole", () => {
+  const fact = "Kepler delegates work to registered VS Code Claude sessions (not fresh SDK agents); on one machine an employee mode plans, monitors and builds Harbor";
+  assert.equal(statementOf('"Kepler hands work to registered VS Code sessions."', fact), "Kepler hands work to registered VS Code sessions.");
+  assert.equal(statementOf("Understood. I've absorbed the full context: - **Kepler** is Alex's personal assistant", fact), fact);
+  assert.equal(statementOf("", fact), fact);
+  assert.equal(statementOf("Verstanden. Hier ist die Aussage: …", fact), fact);
+  // Longer than the model was asked for: whole all the same, on one line (Alex, no text cut short).
+  const long = "Die Knowledge-Net enthält 1.340+ Fakten über 583 Entitäten (Repos, Tickets, Personen, Services, Pipelines, Themen)\nmit animierter Graphvisualisierung, Filtern, Suche und einer Zeitleiste der Änderungen";
+  assert.equal(statementOf(long, fact), long.replace("\n", " "));
+});
+
+test("Help me: the question's run goes first, the card follows with its recommendation, his answer after it is marked assisted", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const id = fact("ACME deployments need automated integration tests for config-layer interactions", { recall_count: 2 });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact != ?`).run(id);
+  updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable" });
+  const started = [];
+  const start = async (opts) => { started.push(opts); return { runId: "help-run-1" }; };
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, start });
+  const [asked] = readFactChecks("asked");
+  assert.equal(started.length, 1);
+  const [run] = started;
+  assert.deepEqual([run.readOnly, run.workspace, run.limited, run.mine], ["strict", "none", false, false]);
+  assert.match(run.input, /config-layer interactions/);
+  assert.match(run.input, /no source decides it/); // the card's context, though no card is on the deck yet
+  assert.match(run.input, /Never check out, switch, pull, stash or write a file/);
+  assert.match(run.input, /"recommend": "true" \| "false"/);
+  assert.equal(deckState().some((s) => s.id === FACT_SESSION), false); // the card waits for it
+  await factHelp(asked.id, { start });
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, start });
+  assert.equal(started.length, 1); // while it runs: nothing
+
+  insertSessionRun({ id: "help-run-1", kind: "new", input: run.input, workspace: "none", mine: false });
+  updateSessionRun("help-run-1", { status: "running" });
+  assert.equal(followHelp(), true);
+  updateSessionRun("help-run-1", { status: "done" });
+  addRunEvent("help-run-1", { type: "result", summary: 'Found nothing that says so.\n```json\n{"recommend":"false","verified":true,"text":null,"reason":"Eine Empfehlung, kein Fakt.","source":null}\n```' });
+  assert.equal(followHelp(), false);
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, start });
+  const card = deckState().find((s) => s.id === FACT_SESSION).card;
+  assert.deepEqual([card.question, card.help], [asked.question, { state: "done", recommend: "false", verified: true, text: null, reason: "Eine Empfehlung, kein Fakt.", source: null }]);
+
+  const before = factCheckStats().bySource.session ?? {};
+  answerCard(getFactCheck(asked.id).cardId, "False");
+  await settle();
+  assert.deepEqual([getFactCheck(asked.id).answer, getFactCheck(asked.id).assisted], ["false", 1]);
+  assert.deepEqual(factCheckStats().bySource.session ?? {}, before); // a recommended answer says nothing about the source
+});
+
+test("the strict fence: a run on Alex's checkouts reads, and nothing else", () => {
+  const strict = (c) => guard(c, null, { readOnly: "strict" });
+  for (const ok of ["git -C C:/Git/Work/ACME/billing-service show origin/HEAD:README.md", "git -C x log --oneline origin/HEAD -- a.cs",
+    "git -C x grep -n Whitelist origin/HEAD", "git -C x fetch", "rg Foo C:/Git/Work/ACME 2>&1", "git -C x log -1 > $null", "Get-Content C:/x/a.md | Select-String port"]) {
+    assert.equal(strict(ok), null, ok);
+  }
+  for (const bad of ["git -C x checkout origin/HEAD~3", "git -C x switch main", "git -C x pull", "git -C x stash", "rm -rf x", "echo hi > notes.txt",
+    "Set-Content -Path a.txt -Value 1", "git -C x commit -m y"]) {
+    assert.ok(strict(bad), bad);
+  }
+  assert.equal(guard("git checkout agent/x", null, { readOnly: true }), null); // a review's own worktree still may
+  // What only lists or reads, though a changing word is in it (`git branch -r` and `git remote -v` refused
+  // some 65 times, `git merge-base`, `git log --grep=reset`, a path with "config" in it).
+  for (const ok of ["git -C x branch -r", "git branch -a --contains abc123", "git -C x remote -v", "git remote get-url origin", "git config --get remote.origin.url",
+    "git tag -l v1.*", "git stash list", "git worktree list", "git merge-base origin/master HEAD", "git log --grep=reset --oneline",
+    "git show origin/HEAD:Pipelines/azure-config-importer/import.groovy", "git log -- src/commit-handler.ts", "terraform version", "grep -rn \"git reset\" docs"]) {
+    assert.equal(strict(ok), null, ok);
+  }
+  for (const bad of ["git branch -D agent/x", "git branch new-feature", "git remote add other https://x", "git config user.name x", "git tag v9",
+    "git stash pop", "git worktree add ../wt", "echo $(git checkout -b x)", "git -C x -c core.x=1 checkout main"]) {
+    assert.ok(strict(bad), bad);
+  }
+  assert.match(guard("git merge origin/master", null, { readOnly: true }), /only reads/);
+  assert.equal(guard("git merge-base origin/master HEAD", null, { readOnly: true }), null);
+});
+
+test("a run that failed after its answer still gives its decision; one a restart cut off costs its fact no attempt", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const a = fact("The EMEA gateway pins TLS 1.2", { recall_count: 2 }), b = fact("Nobody knows who owns the router", { recall_count: 2 });
+  enqueue();
+  const run = (id, error, words) => {
+    insertSessionRun({ id, kind: "new", template: null, input: "x", title: "Fact check: #1", repoPath: null, workspace: "none", model: null });
+    updateSessionRun(id, { status: "failed", error });
+    if (words) addRunEvent(id, { type: "result", summary: words });
+    addRunEvent(id, { type: "result", summary: `Run ended: ${error}` });
+  };
+  // Its budget ran out after it had answered (a run with all fifteen verdicts was dropped).
+  run("fc-budget", "error_max_budget_usd", 'Checked.\n```json\n{"decision": "true", "reason": "r", "source": "gateway.tf:12"}\n```');
+  updateFactCheck(rowOf(a).id, { state: "checking", runId: "fc-budget" });
+  // A restart cut the other one off: no attempt counted.
+  run("fc-restart", "orphaned by server restart", null);
+  updateFactCheck(rowOf(b).id, { state: "checking", runId: "fc-restart" });
+  await followRuns();
+  assert.deepEqual([rowOf(a).verdict, !!readMemory(a).confirmedAt], ["confirmed", true]);
+  assert.deepEqual([rowOf(b).state, rowOf(b).attempts], ["queued", 0]);
+  // The API refused the next one before it began: a failure, no answer, no attempt (an expired login ended
+  // six runs in six minutes as "done", and 23 facts went to Alex unchecked).
+  const refused = resultOf({ type: "result", subtype: "success", is_error: true, result: "Failed to authenticate: OAuth session expired and could not be refreshed" });
+  assert.deepEqual([refused.status, refused.error], ["failed", "api error: Failed to authenticate: OAuth session expired and could not be refreshed"]);
+  assert.deepEqual(resultOf({ type: "result", subtype: "success", is_error: false, result: "Checked." }), { status: "done", error: null, summary: "Checked." });
+  run("fc-auth", refused.error, null);
+  updateFactCheck(rowOf(b).id, { state: "checking", runId: "fc-auth" });
+  await followRuns();
+  assert.deepEqual([rowOf(b).state, rowOf(b).attempts], ["queued", 0]);
+  // Two runs that ended without a decision: Alex gets it, with why.
+  for (const [i, id] of ["fc-empty-1", "fc-empty-2"].entries()) {
+    insertSessionRun({ id, kind: "new", template: null, input: "x", title: "Fact check: #2", repoPath: null, workspace: "none", model: null });
+    updateSessionRun(id, { status: "done" });
+    addRunEvent(id, { type: "result", summary: "I could not decide." });
+    updateFactCheck(rowOf(b).id, { state: "checking", runId: id });
+    await followRuns();
+    assert.equal(rowOf(b).state, i ? "ask" : "queued");
+  }
+  assert.equal(JSON.parse(rowOf(b).help).state, "failed");
+});
+
+test("a confirmed fact is settled: no check of it again, however often it is recalled", () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const confirmed = fact("The SFT whitelist is kept per region", { recall_count: 5, confirmed_at: "2026-10-20T08:00:00Z" });
+  const open = fact("The router function caches markets for 5 minutes", { recall_count: 2 });
+  enqueue();
+  assert.equal(rowOf(confirmed), undefined);
+  assert.equal(rowOf(open).state, "queued");
+  // The owner's answer to a watchdog alert is their verdict on record, no claim to check.
+  const verdict = fact("Watchdog 2026-10-20 (EU): Disk full — Alex: a false alarm: maintenance.", { source: "oncall", recall_count: 4 });
+  enqueue();
+  assert.equal(rowOf(verdict), undefined);
+});
+
+test("a reflection's fact is Kepler's reflection on the card and in the queue, not a chat with Alex", async () => {
+  const { originOf } = await import("../../assistant/factChecks.js");
+  const r = fact("Alex prefers big-bang refactors when the path is clear", { source: "chat", source_context: JSON.stringify({ kind: "reflection", insightTs: "2026-09-20T08:00:00Z" }) });
+  assert.equal(originOf(readMemory(r)), "reflection");
+  assert.equal(originOf({ source: "chat", sourceContext: JSON.stringify({ kind: "chat" }) }), "chat");
+  assert.match((await cardOf({ origin: "used" }, readMemory(r), { shortenText: async (t) => t })).result, /^from Kepler's reflection on a day, /);
+  db.prepare(`UPDATE memories SET recall_count = 2 WHERE id = ?`).run(r);
+  enqueue();
+  assert.equal(rowOf(r).source, "reflection");
+});
+
+test("a fact no source decides: Help me recommends Don't know, the card offers it and the fact stays as it is; a note gets neither", async () => {
+  const used = helpPrompt({ createdAt: "2026-09-16T10:00:00Z", source: "chat", content: "x" }, { question: "q", context: "c", options: ["True", "False", "Don't know"] }, { root: "C:/Git", repos: ["a"] });
+  assert.match(used, /"recommend": "true" \| "false" \| "text" \| "unknown"/);
+  assert.match(used, /recommend unknown — never true for what you could not check/);
+  const note = helpPrompt({ createdAt: "2026-09-16T10:00:00Z", source: "claude-code", content: "x" }, { question: "q", context: "c", options: ["True", "False"] }, { root: "C:/Git", repos: ["a"] });
+  assert.doesNotMatch(note, /unknown/);
+  assert.deepEqual(parseHelp('```json\n{"recommend":"unknown","verified":false,"text":null,"reason":"Keine Quelle entscheidet es.","source":null}\n```'),
+    { recommend: "unknown", verified: false, text: null, reason: "Keine Quelle entscheidet es.", source: null });
+
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const id = fact("Jordan reviews nullability first", { recall_count: 2 });
+  enqueue();
+  updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable", help: JSON.stringify({ state: "done", recommend: "unknown", verified: false, text: null, reason: "r", source: null }) });
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false });
+  const [asked] = readFactChecks("asked");
+  assert.deepEqual(openCards().find((c) => c.id === asked.cardId).options.at(-1), "Don't know");
+  answerCard(asked.cardId, "Don't know");
+  await settle();
+  assert.deepEqual([getFactCheck(asked.id).state, getFactCheck(asked.id).answer], ["done", "unknown"]);
+  assert.deepEqual([readMemory(id).archivedAt, readMemory(id).confirmedAt], [null, null]); // neither archived nor confirmed
+
+  const pending = fact("The china proxy runs on :80", { source: "claude-code", review_state: "pending", evaluation_status: "outdated" });
+  enqueue();
+  updateFactCheck(rowOf(pending).id, { state: "ask", help: JSON.stringify({ state: "done", recommend: "unknown", verified: false, text: null, reason: "r", source: null }) });
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false });
+  const noteCard = openCards().find((c) => c.id === rowOf(pending).cardId);
+  assert.equal(noteCard.options.includes("Don't know"), false);
+});
+
+test("Training: the open questions, verified recommendations first, then leans, the asked one too; one answered there leaves the deck's card alone", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const asked = fact("The router function runs on Flex Consumption", { recall_count: 9 });
+  const advised = fact("billing deploys from the dev-stage tag", { recall_count: 2 });
+  const waiting = fact("The SFT whitelist is kept per region and needs a restart of the case service to take effect", { recall_count: 2 });
+  const leaning = fact("Cadence posts its digest at noon", { recall_count: 5 });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact NOT IN (?, ?, ?, ?)`).run(asked, advised, waiting, leaning);
+  for (const id of [asked, advised, waiting, leaning]) updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable" });
+  const advice = { state: "done", recommend: "true", verified: true, text: null, reason: "Steht im Workflow.", source: "deploy.yml:4" };
+  const lean = { state: "done", recommend: "true", verified: false, text: null, reason: "Nichts widerlegt es.", source: null };
+  updateFactCheck(rowOf(advised).id, { help: JSON.stringify(advice) });
+  updateFactCheck(rowOf(leaning).id, { help: JSON.stringify(lean) });
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false }); // the most recalled one, without its run
+  assert.equal(rowOf(asked).state, "asked");
+
+  let cards = await trainingCards();
+  assert.deepEqual(cards.map((c) => c.checkId), [rowOf(advised).id, rowOf(leaning).id, rowOf(asked).id, rowOf(waiting).id]);
+  assert.deepEqual([cards[0].help, cards[0].options.slice(0, 2), cards[1].help, cards[2].help], [advice, ["True", "False"], lean, { state: "idle" }]);
+  assert.equal(cards[3].question, "The SFT whitelist is kept per region and needs a restart of the case service to take effect"); // whole until shortened
+  assert.match(cards[3].result, /no source decides it/);
+  await prepareTraining({ shortenText: async (t) => `Kurz: ${t.slice(0, 20)}` });
+  cards = await trainingCards();
+  assert.deepEqual(cards.map((c) => c.question), ["Kurz: billing deploys from", "Kurz: Cadence posts its di", "The router function runs on Flex Consumption", "Kurz: The SFT whitelist is"]); // the asked one keeps its card's
+
+  await factAnswered(rowOf(advised).id, "True");
+  assert.deepEqual([rowOf(advised).state, rowOf(advised).answer, rowOf(advised).assisted], ["done", "true", 1]);
+  assert.ok(deckState().some((s) => s.id === FACT_SESSION)); // the deck's question stays
+  await factAnswered(rowOf(asked).id, "False");
+  assert.equal(deckState().some((s) => s.id === FACT_SESSION), false); // the deck's own one, answered on the phone
+
+  // Help me on a waiting question, at most three runs at a time.
+  const started = [];
+  await factHelp(rowOf(waiting).id, { start: async (o) => { started.push(o); return { runId: "train-help" }; } });
+  assert.match(started[0].input, /Kurz: The SFT whitelist/);
+  const more = [fact("Jonas owns the billing deployments", { recall_count: 2 }), fact("Harbor builds on Copilot", { recall_count: 2 }), fact("Cadence runs every hour", { recall_count: 2 })];
+  enqueue();
+  for (const id of more) updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable" });
+  await factHelp(rowOf(more[0]).id, { start: async () => ({ runId: "train-help-2" }) });
+  await factHelp(rowOf(more[1]).id, { start: async () => ({ runId: "train-help-3" }) });
+  await assert.rejects(factHelp(rowOf(more[2]).id, { start: async () => ({ runId: "never" }) }), /3 Help me runs are reading already/);
+  insertSessionRun({ id: "train-help", kind: "new", input: "x", workspace: "none", mine: false });
+  updateSessionRun("train-help", { status: "done" });
+  addRunEvent("train-help", { type: "result", summary: '```json\n{"recommend":"text","text":"Pro Region, ohne Neustart.","reason":"r","source":"PROJ-1"}\n```' });
+  followHelp(); // the other two runs are gone: their buttons are back
+  assert.deepEqual((await trainingCards()).filter((c) => c.checkId === rowOf(waiting).id)[0].help, { state: "done", recommend: "text", verified: false, text: "Pro Region, ohne Neustart.", reason: "r", source: "PROJ-1" });
+  assert.deepEqual(JSON.parse(rowOf(more[0]).help), { state: "failed", error: "The run is gone." });
+  db.prepare(`UPDATE fact_checks SET state = 'done'`).run();
+});
+
+test("Later: the open question laid aside — the deck asks none until the next day, Show brings it back at once", async () => {
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const a = fact("The router function runs on Flex Consumption", { recall_count: 3 });
+  const b = fact("Harbor builds on Copilot", { recall_count: 2 });
+  enqueue();
+  db.prepare(`UPDATE fact_checks SET state = 'done' WHERE fact NOT IN (?, ?)`).run(a, b);
+  for (const id of [a, b]) updateFactCheck(rowOf(id).id, { state: "ask", verdict: "undecidable" });
+  updateFactCheck(rowOf(a).id, { help: JSON.stringify({ state: "done", recommend: "true", verified: true, text: null, reason: "r", source: "s" }) });
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false });
+  assert.equal(rowOf(a).state, "asked");
+
+  const aside = factLater();
+  assert.deepEqual([rowOf(a).state, aside.id, deckState().some((s) => s.id === FACT_SESSION)], ["ask", rowOf(a).id, false]);
+  assert.ok(Date.parse(aside.until) > Date.now());
+  await askIfDue({ askEveryMs: 0 }, { present: here, shortenText: same, online: false });
+  assert.equal(readFactChecks("asked").length, 0); // none until the next day, not the other one either
+  assert.equal(questionsOverview().aside.id, rowOf(a).id);
+  assert.ok((await trainingCards()).some((c) => c.checkId === rowOf(a).id)); // the Training tab keeps it
+
+  await factShowAside({ online: false });
+  assert.deepEqual([rowOf(a).state, deckState().some((s) => s.id === FACT_SESSION), questionsOverview().aside], ["asked", true, null]);
+  answerCard(rowOf(a).cardId, "True");
+  await settle();
+  assert.throws(() => factLater(), /no fact question is open/);
+});
+
+test("a note Alex answered stays his: for 60 days the evaluator neither asks again nor archives, a stuck one is released, then its check is asked again", async () => {
+  const { autoActionFor } = await import("../../brain/modules/memorySync/evaluator.js");
+  const { releaseAnsweredNotes, factCheckCandidates, ANSWER_HOLDS_MS } = await import("../../core/db.js");
+  const note = fact("Billing Investigator: Phase 0/1 not yet built", { source: "claude-code", review_state: "pending", evaluation_status: "needs-update" });
+  enqueue();
+  const check = rowOf(note);
+  updateFactCheck(check.id, { state: "done", answer: "other", reason: "Phase 0/1 built, Phase 2 open", answeredAt: new Date().toISOString() });
+  // His answer changed the file, the sync reset the note, the evaluator flags the new text (42 such notes).
+  db.prepare(`UPDATE memories SET review_state = 'none' WHERE id = ?`).run(note);
+  assert.deepEqual(autoActionFor({ id: note }, { evaluationStatus: "needs-update", confidence: 0.9 }, {}), { reviewState: "rejected", archivedAt: null });
+  assert.deepEqual(autoActionFor({ id: note }, { evaluationStatus: "outdated", confidence: 0.99 }, {}), { reviewState: "rejected", archivedAt: null });
+  assert.deepEqual(autoActionFor({ id: note }, { evaluationStatus: "current", confidence: 0.9 }, {}), { reviewState: "none", archivedAt: null });
+
+  // One flagged before the hold existed: released by the next evaluation pass, and no new question for it.
+  db.prepare(`UPDATE memories SET review_state = 'pending' WHERE id = ?`).run(note);
+  assert.ok(releaseAnsweredNotes(new Date(Date.now() - ANSWER_HOLDS_MS).toISOString()) >= 1);
+  assert.equal(readMemory(note).reviewState, "rejected");
+  assert.equal(factCheckCandidates().some((c) => c.id === note), false);
+
+  // Two months on his answer has run out: the evaluator may flag it, and the done check is asked from the start.
+  updateFactCheck(check.id, { answeredAt: new Date(Date.now() - 61 * 86_400_000).toISOString() });
+  db.prepare(`UPDATE memories SET review_state = 'pending' WHERE id = ?`).run(note);
+  assert.equal(autoActionFor({ id: note }, { evaluationStatus: "needs-update", confidence: 0.9 }, {}).reviewState, "pending");
+  enqueue();
+  const again = rowOf(note);
+  assert.deepEqual([again.id, again.state, again.origin, again.answer, again.answeredAt, again.reason], [check.id, "queued", "review", null, null, null]);
+
+  // A pending note whose check a worker settled without Alex comes back too.
+  const settled = fact("checked by the worker only", { source: "claude-code", review_state: "pending" });
+  enqueue();
+  updateFactCheck(rowOf(settled).id, { state: "done", verdict: "confirmed", checkedAt: new Date().toISOString() });
+  enqueue();
+  assert.equal(rowOf(settled).state, "queued");
+});
+
+test("a True on one of his notes holds while the note reads so, however long; a changed note is asked again", async () => {
+  const { autoActionFor } = await import("../../brain/modules/memorySync/evaluator.js");
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const note = fact("The SFT whitelist is kept per region", { source: "claude-code", review_state: "pending", evaluation_status: "needs-update", content_hash: "h1" });
+  enqueue();
+  const check = rowOf(note);
+  updateFactCheck(check.id, { state: "asked", askedAt: new Date().toISOString() }); // its research left it to him
+  await factAnswered(check.id, "True");
+  assert.equal(getFactCheck(check.id).contentHash, "h1");
+  // Three months on, the note unchanged: his True stands (it came back after 60 days though nothing changed).
+  updateFactCheck(check.id, { answeredAt: new Date(Date.now() - 90 * 86_400_000).toISOString() });
+  db.prepare(`UPDATE memories SET review_state = 'pending' WHERE id = ?`).run(note);
+  assert.equal(autoActionFor({ id: note }, { evaluationStatus: "needs-update", confidence: 0.9 }, {}).reviewState, "rejected");
+  enqueue();
+  assert.equal(rowOf(note).state, "done");
+  // The note was rewritten: a new text, a new question.
+  db.prepare(`UPDATE memories SET content_hash = 'h2' WHERE id = ?`).run(note);
+  assert.equal(autoActionFor({ id: note }, { evaluationStatus: "needs-update", confidence: 0.9 }, {}).reviewState, "pending");
+  enqueue();
+  assert.equal(rowOf(note).state, "queued");
+});
+
+test("a True holds a note only while it reads so: rewritten three days on, it is judged and asked again", async () => {
+  const { autoActionFor } = await import("../../brain/modules/memorySync/evaluator.js");
+  const { listMemoriesNeedingEval } = await import("../../core/db/knowledge.js");
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const note = fact("Hotfixes go through the release train", { source: "claude-code", review_state: "pending", evaluation_status: "needs-update", content_hash: "h1" });
+  enqueue();
+  const check = rowOf(note);
+  await factAnswered(check.id, "True");
+  // a True three days old kept the rewritten note from evaluation and fact checks for its 60 days.
+  updateFactCheck(check.id, { answeredAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  db.prepare(`UPDATE memories SET content_hash = 'h2', review_state = 'pending', last_evaluated_at = NULL WHERE id = ?`).run(note);
+  assert.ok(listMemoriesNeedingEval({ source: "claude-code" }).some((m) => m.id === note));
+  assert.equal(autoActionFor({ id: note }, { evaluationStatus: "needs-update", confidence: 0.9 }, {}).reviewState, "pending");
+  enqueue();
+  assert.equal(rowOf(note).state, "queued");
+
+  // His own words changed the note (appended): that answer holds the new text for its 60 days, as before.
+  db.prepare(`DELETE FROM fact_checks`).run();
+  const other = fact("The proxy listens on 8080", { source: "claude-code", review_state: "pending", evaluation_status: "outdated", content_hash: "h1" });
+  enqueue();
+  updateFactCheck(rowOf(other).id, { state: "done", answer: "other", reason: "since 1.24 on 80", answeredAt: new Date().toISOString() });
+  db.prepare(`UPDATE memories SET content_hash = 'h2', last_evaluated_at = NULL WHERE id = ?`).run(other);
+  assert.ok(!listMemoriesNeedingEval({ source: "claude-code" }).some((m) => m.id === other));
+  enqueue();
+  assert.equal(rowOf(other).state, "done");
+});
+
+test("a decision that cannot be carried out ends its check, not the queue", async () => {
+  // a note's words to append, the note gone from disk — settleResearch threw on every tick.
+  const gone = fact("The proxy note says it listens on 80", { source: "claude-code", source_path: "C:/nowhere/missing-note.md", review_state: "pending" });
+  const other = fact("The router caches each market for an hour", { recall_count: 2 });
+  enqueue();
+  const decided = (id, json) => {
+    insertSessionRun({ id, kind: "new", template: null, input: "x", title: "Fact check", repoPath: null, workspace: "none", model: null });
+    updateSessionRun(id, { status: "done" });
+    addRunEvent(id, { type: "result", summary: "Checked.\n```json\n" + json + "\n```" });
+  };
+  decided("fc-gone", '{"decision": "text", "text": "It listens on 8080.", "wrong": "Nicht mehr 80.", "reason": "r", "source": "proxy.tf:3"}');
+  decided("fc-other", '{"decision": "true", "reason": "r", "source": "router.js:9"}');
+  updateFactCheck(rowOf(gone).id, { state: "checking", runId: "fc-gone" });
+  updateFactCheck(rowOf(other).id, { state: "checking", runId: "fc-other" });
+  await followRuns();
+  assert.deepEqual([rowOf(gone).state, /^Not carried out: /.test(rowOf(gone).reason)], ["done", true]);
+  assert.deepEqual([rowOf(other).verdict, !!readMemory(other).confirmedAt], ["confirmed", true]);
+});

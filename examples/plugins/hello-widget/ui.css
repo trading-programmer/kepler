@@ -1,0 +1,4 @@
+/* Hello widget: the counter big, the button beside it. Scoped under .hw so the orbit's own styles stay untouched. */
+.hw { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hw-n { font: 600 28px var(--display, system-ui); color: var(--ice, #7cc8ff); min-width: 2ch; }
+.hw-err { flex-basis: 100%; color: #ff6b6b; font-size: 12px; }

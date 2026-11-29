@@ -1,0 +1,26 @@
+{
+  "id": "live-earth",
+  "name": "Live Earth",
+  "version": "0.1.0",
+  "description": "The Earth at the orbit's centre as five weather satellites see it right now (public NOAA, EUMETSAT and JMA imagery via CIRA/RAMMB SLIDER; the night side from NASA's Black Marble).",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "fun",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": true,
+  "server": "server.js",
+  "settings": [
+    { "key": "diskIntervalMinutes", "label": "New disk image every", "help": "Minutes between two looks for a new Meteosat full disk (the phone's and tablet's Earth). A new one comes every 15 minutes.", "type": "number", "default": 15, "min": 15, "max": 1440, "advanced": true },
+    { "key": "mapIntervalMinutes", "label": "New globe map every", "help": "Minutes between two rounds over the five satellites for the desktop's turning globe (~2.8 MB a round).", "type": "number", "default": 30, "min": 15, "max": 1440, "advanced": true }
+  ],
+  "setup": {
+    "summary": "Fetches the newest full-disk pictures of five geostationary weather satellites (GOES-East and GOES-West by NOAA, Himawari-9 by JMA, Meteosat 0° and IODC by EUMETSAT) from CIRA/RAMMB SLIDER at Colorado State University and turns them into the globe at the orbit's centre, lit as the Sun stands now. The night side is NASA Earth Observatory's Black Marble 2016 (public domain), shipped with Kepler.",
+    "cost": "Free, no account: public imagery, a few MB per hour of download.",
+    "docsUrl": "https://slider.cira.colostate.edu/",
+    "steps": [
+      "Nothing to set up: the first globe appears a minute or two after the start."
+    ]
+  }
+}

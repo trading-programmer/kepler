@@ -1,0 +1,32 @@
+{
+  "id": "morning-edition",
+  "name": "Morning edition",
+  "version": "0.1.0",
+  "description": "A newspaper every morning: the front page of your day and one page per area of your work.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "paperName", "label": "Name of the paper", "help": "Printed on the masthead. Empty: The Morning Orbit (in German: Der Morgenkurier).", "type": "text", "default": "" },
+    { "key": "desks", "label": "Desks", "help": "One page per area of your work, one per line: Name: repo, repo. Tick your repositories below, then rename a page in the field if you like (Backend: billing-service). An entry ending in * takes every repo starting so (web-*). Empty: one page per repository folder, or a single Code page.", "type": "list", "default": [], "choices": "auto" },
+    { "key": "secondLanguage", "label": "Second language", "help": "The edition also translated into this language, switchable in the paper (one more model call each morning).", "type": "select", "default": "",
+      "options": [{ "value": "", "label": "None" }, { "value": "en", "label": "English" }, { "value": "de", "label": "German" }] },
+    { "key": "deskTeams", "label": "Your teams", "help": "With the Jira & Confluence plugin on a board several teams share: the teams whose stories belong on the desk pages. Every other team gets a page of its own. The teams are read from Jira's team field.", "type": "list", "default": [], "choices": "auto" }
+  ],
+  "setup": {
+    "summary": "Every morning on the days you pick: a front page of your day and a page per area of your work, written from what your other plugins bring.",
+    "cost": "A few model calls each morning on your Anthropic API key (usually cents a day)",
+    "docsUrl": "https://www.anthropic.com/pricing#api",
+    "steps": [
+      "Pick the **time** and the **weekdays** in Settings › Work › Morning briefing. A day without an edition flows into the next one (Monday's covers the weekend).",
+      "Optional: name your **desks**, one page per area of your work, e.g. `Backend: billing-service, payments-api`. Without them each repository folder gets a page.",
+      "Optional: a **second language** for the paper; with the Jira & Confluence plugin, **your teams** — every other team on the board gets a page of its own.",
+      "The edition is written from what your other plugins bring: git activity, GitHub, Jenkins, Teams, mail and calendar, and the weather at your home location."
+    ]
+  }
+}

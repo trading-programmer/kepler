@@ -1,0 +1,17 @@
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app/build/
+/app/release/
+# Copied from ../../vscode-extension/media at build time
+/app/src/main/assets/avatar/avatar.js
+# Release signing material never goes into the repository
+*.jks
+*.keystore

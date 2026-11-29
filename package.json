@@ -1,0 +1,52 @@
+{
+  "name": "kepler",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A personal engineering aide: an orbit of your Claude sessions, a knowledge net of what you and your code know, and plugins for the tools you work with.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "kepler": "node runner.js",
+    "test": "node --import ./test/setup.mjs --test \"test/**/*.test.js\" \"brain/modules/**/test/*.test.js\"",
+    "voice": "node assistant/voiceCompanion.js",
+    "supervise": "node scripts/supervise.js",
+    "stop": "node scripts/stop.js",
+    "autostart": "powershell -ExecutionPolicy Bypass -File scripts/install-autostart.ps1"
+  },
+  "keywords": [
+    "assistant",
+    "claude",
+    "agent",
+    "knowledge-graph",
+    "vscode",
+    "orbit"
+  ],
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@anthropic-ai/sdk": "^0.128.0",
+    "@azure/msal-node": "^3.6.4",
+    "@google/genai": "^1.50.1",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "axios": "^1.8.2",
+    "better-sqlite3": "^12.9.0",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "form-data": "^4.0.0",
+    "multer": "^2.1.1",
+    "node-ical": "^0.27.2",
+    "pngjs": "^5.0.0",
+    "qrcode": "1.5.4",
+    "sanitize-html": "^2.17.3",
+    "zod": "^4.3.6"
+  },
+  "optionalDependencies": {
+    "node-record-lpcm16": "^1.0.1",
+    "uiohook-napi": "^1.5.4"
+  }
+}

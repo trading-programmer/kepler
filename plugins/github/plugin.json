@@ -1,0 +1,36 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "version": "0.1.0",
+  "description": "GitHub Actions runs of your repositories: red builds that concern you flagged with their cause, and an offer to re-run failed jobs. github.com or GitHub Enterprise.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "code",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "apiUrl", "label": "API URL", "help": "https://api.github.com for github.com; for GitHub Enterprise Server your host (https://github.example.com), /api/v3 is added.", "type": "text", "default": "https://api.github.com" },
+    { "key": "repos", "label": "Watched repositories", "help": "Repositories whose workflow runs are followed, as owner/name (e.g. acme/web-app). Empty: the local repositories you committed to in the last two weeks whose origin is on this GitHub.", "type": "list", "choices": true, "default": [] },
+    { "key": "login", "label": "Your GitHub login", "help": "A run you started concerns you. Empty: the login the token belongs to.", "type": "text", "default": "" },
+    { "key": "branches", "label": "Shared branches", "help": "A failure on one of these concerns you whoever started it. A * stands for any text (release/*).", "type": "list", "default": ["main", "master", "develop", "release/*"] },
+    { "key": "wakeOnFailure", "label": "A fresh failure wakes the proactive check", "help": "A red run that concerns you is mentioned right away instead of at the next regular check.", "type": "bool", "default": true },
+    { "key": "syncIntervalMinutes", "label": "Fetch runs every", "help": "Minutes between two reads of the runs. Takes effect after a restart.", "type": "number", "default": 5, "min": 1, "max": 1440, "advanced": true },
+    { "key": "requiresWorkNetwork", "label": "Only on the work network", "help": "Wait while the work network is down: for a GitHub Enterprise only reachable over a VPN. Takes effect after a restart.", "type": "bool", "default": false, "advanced": true }
+  ],
+  "secrets": [
+    { "env": "GH_TOKEN", "label": "Access token", "help": "A token that can read the watched repositories' Actions (and write them, to re-run jobs). GITHUB_TOKEN in the environment works too.", "url": "https://github.com/settings/personal-access-tokens/new", "required": true }
+  ],
+  "setup": {
+    "summary": "Follows the GitHub Actions runs of your repositories. A failed run you started, or one on a shared branch, is read for its cause (the failing step and its error lines) and mentioned like a colleague would; a flaky one can be re-run with one yes.",
+    "cost": "Free: GitHub's REST API within its rate limit (a few requests per repository every few minutes). No model calls.",
+    "docsUrl": "https://docs.github.com/en/rest/actions/workflow-runs",
+    "steps": [
+      "Create a token: on github.com a **fine-grained personal access token** (Settings › Developer settings) with access to the repositories you want followed, permission **Actions: Read and write** (write only to re-run jobs) and **Metadata: Read**. A classic token needs the `repo` and `workflow` scopes.",
+      "GitHub Enterprise Server: set **API URL** to `https://<your host>/api/v3` and create the token there.",
+      "Paste the token, list the repositories as `owner/name` (or leave the list empty to follow the ones you committed to recently), and press **Test connection**."
+    ]
+  }
+}

@@ -1,0 +1,126 @@
+# Configuration
+
+The setup wizard (`http://localhost:8081/setup`) writes everything below for you; Settings in the orbit changes it later.
+This page is for the curious and for setups the wizard does not cover.
+
+## Where things live
+
+| File | What |
+|---|---|
+| `data/config.json` | every setting; reloaded live when the file changes; never committed |
+| `data/secrets.env` | API keys and tokens written by the wizard and Settings |
+| `.env` (repo root, optional) | your own environment variables; they win over `data/secrets.env` |
+| `data/prompts/<name>.md` | your own copy of a prompt template from `prompts/` (e.g. `persona.md`) |
+| `data/plugins/<id>/` | plugins installed from the marketplace |
+| `data/kepler.db` | the database; daily copies in `data/backups/` |
+
+Delete `data/` to start over.
+
+## Claude
+
+Kepler talks to Claude through the Claude Agent SDK: with an **Anthropic API key** (`ANTHROPIC_API_KEY`, paid per
+use), or through a cloud provider (below). The daily budget caps what background work on Claude may spend. The wizard's models
+step picks this and, for the chat and the background work each, Claude or GitHub Copilot: one of the two is enough.
+
+| Key | Default | |
+|---|---|---|
+| `model` | `claude-sonnet-5-5` | chat |
+| `fastModel` | `claude-haiku-5-5` | background tasks, quick answers |
+| `deep.model` | `claude-opus-5-5` | deep mode in the orbit's chat |
+| `budget.dailyUsd` | `3` | background spend per local day; your own requests are never held |
+
+### Amazon Bedrock, Google Vertex AI, Microsoft Foundry
+
+The Agent SDK runs the Claude Code CLI, which reads its own provider variables. Leave the Anthropic key empty in the
+wizard and set them in `.env` (or your environment) instead:
+
+```bash
+# Amazon Bedrock
+CLAUDE_CODE_USE_BEDROCK=1
+AWS_REGION=us-east-1            # plus your usual AWS credentials (profile, SSO or keys)
+
+# Google Vertex AI
+CLAUDE_CODE_USE_VERTEX=1
+CLOUD_ML_REGION=global
+ANTHROPIC_VERTEX_PROJECT_ID=your-project-id   # plus gcloud application-default credentials
+
+# Microsoft Foundry
+CLAUDE_CODE_USE_FOUNDRY=1                     # plus the Foundry resource variables from Claude Code's documentation
+```
+
+See Claude Code's documentation on third-party integrations for the full list and the model names each platform uses.
+
+## GitHub Copilot
+
+Kepler's own model calls can run on GitHub Copilot instead, through the Copilot CLI in ACP mode (`copilot --acp`,
+signed in with `/login`). Two choices, each `claude` (default) or `copilot`:
+
+| Key | Default | |
+|---|---|---|
+| `llm.chatProvider` | `claude` | every chat (yours, colleagues' in Teams, deep mode) and what you start yourself: buttons, the holodeck |
+| `llm.backgroundProvider` | `claude` | the work nobody waits for: digests, the brain, fact checks, watchdog rounds |
+| `copilot.model` | Copilot's default | chats, what you start yourself, and runs |
+| `copilot.fastModel` | Copilot's default | background work |
+| `copilot.dailyRequests` | `50` | premium requests background work may use per local day; your own requests are never held |
+
+The model ids are Copilot's own (like `claude-haiku-4.5`); on Copilot the Claude model settings do not apply. Copilot
+bills each call as one premium request times the model's multiplier, so a cheap model (0.33x) stretches the budget.
+Kepler runs its own Copilot processes with their own home (`data/copilot/`): no custom instructions, none of your
+Copilot plugins or MCP servers. Background work gets no tools. A chat gets none of Copilot's built-ins, only Kepler's
+tools over MCP on Kepler's own port (`/mcp/tools`, loopback, a token per kind of turn made at each start) and the
+shared hub servers; a colleague's turn reaches the same read-only set as on Claude. Deep mode works in the workspace
+root with Copilot's built-ins and the repos' instruction files. Runs on Copilot see only its reading tools (view, grep,
+glob, web fetch) and their MCP servers: Kepler's knowledge server always, plus your own from Claude Code
+(`~/.claude.json`); those do not reach chats. The setup's VS Code step registers the knowledge server with the Copilot
+CLI too (`copilot mcp add kepler-knowledge`), so the orbit's Copilot sessions have it. A new session starts on the
+chat's provider; with both choices on Copilot, Kepler needs no Claude at all.
+
+## You
+
+`identity`: `ownerName`, `assistantName` (default "Kepler"), `language` (`en` or `de`), `timezone` (IANA, default
+this machine's), `location` (`{ name, lat, lon }`, for the weather), `about` (a few lines the prompts use), `aliases`
+(other spellings of your name, your git and chat logins).
+
+## Memory (embeddings)
+
+`embeddings.provider`: `voyage` (`VOYAGE_API_KEY`), `openai` (`OPENAI_API_KEY`), `ollama` (`embeddings.ollamaUrl`,
+default `http://127.0.0.1:11434`) or `local` (no account; matches shared words rather than meaning). `embeddings.model`
+names the model. Changing the provider later means re-embedding what is stored: Settings › Knowledge › Re-embed.
+
+## Voice
+
+`voice.tts.provider`: `openai`, `elevenlabs` (`ELEVENLABS_API_KEY`, `voice.tts.voice` = a voice id) or `none`.
+`voice.stt.provider`: `openai` or `none`. Push-to-talk on the PC (F8) needs [SoX](https://sourceforge.net/projects/sox/)
+on your PATH.
+
+## Your code
+
+`workspace.repoRoots`: the folders that hold your git repositories. `workspace.repoRoot`: the working folder, where
+the assistant's own code work starts (deep chat, research, fact checks and watchdog runs open there and read the
+CLAUDE.md they find there) and where the atlas looks up repositories listed by name alone (default: the first
+root). `atlas.repos`: the repositories the atlas maps (empty = off).
+
+Optional `workNetwork.checkRepo`: a git remote that only answers on your work network (VPN). Tasks that need that
+network wait while it is down.
+
+## Phone and other devices
+
+Remote access is off until a token exists. Settings › Phone & remote (or the wizard's phone step) creates
+`KEPLER_LAN_TOKEN` and shows a QR code for the Android app. `remote.publicUrl` is the address the phone should use when
+it is not the PC's LAN address — for example your Tailscale name. Don't expose the port to the internet.
+
+## Plugins
+
+`plugins.<id>.enabled` switches a plugin; its other settings sit next to it (`plugins.<id>.<key>`), its secrets in
+`data/secrets.env`. Each plugin's `plugin.json` lists them with their help texts. `plugins.registryUrl` points the
+marketplace at another registry. Changes to plugins take effect after a restart.
+
+## Running it
+
+| | |
+|---|---|
+| `npm start` | the server in this terminal |
+| `npm run kepler` | server plus the voice companion (where SoX exists), with a coloured log |
+| `npm run supervise` | server and voice restarted when they exit (also what the Windows tray runs) |
+| `npm run autostart` | Windows: a logon task with a tray icon |
+| `PORT=8099 npm start` | another port |

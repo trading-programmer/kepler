@@ -1,0 +1,44 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "version": "0.1.0",
+  "description": "Music and podcasts: what plays, the assistant's radio, playlists and new episodes.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "media",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [],
+  "secrets": [
+    {
+      "env": "SPOTIFY_CLIENT_ID",
+      "label": "Spotify client ID",
+      "help": "The Client ID of the app you create in the Spotify developer dashboard (see the setup steps).",
+      "url": "https://developer.spotify.com/dashboard",
+      "required": true
+    },
+    {
+      "env": "SPOTIFY_CLIENT_SECRET",
+      "label": "Spotify client secret",
+      "help": "The Client secret shown in the same app's settings.",
+      "url": "https://developer.spotify.com/dashboard",
+      "required": true
+    }
+  ],
+  "setup": {
+    "summary": "Connect your Spotify account through an app you create yourself in Spotify's developer dashboard. The assistant then knows your listening, plays and controls music, runs its own radio from your taste, builds playlists and follows your podcasts.",
+    "cost": "Free to connect; controlling playback (play, pause, skip, the radio) needs Spotify Premium",
+    "docsUrl": "https://developer.spotify.com/documentation/web-api/tutorials/getting-started",
+    "steps": [
+      "Open the [Spotify developer dashboard](https://developer.spotify.com/dashboard), sign in with your Spotify account and click **Create app**. Any name and description will do; under *Which API/SDKs are you planning to use?* tick **Web API**.",
+      "Add the redirect URI `{{origin}}/api/spotify/callback` exactly as written and save. Spotify accepts `127.0.0.1`, not `localhost`.",
+      "In the app's **Settings** copy the **Client ID** into `SPOTIFY_CLIENT_ID`, and under *View client secret* the secret into `SPOTIFY_CLIENT_SECRET`.",
+      "Restart Kepler with this plugin enabled, then sign in to your account: **Connect** in Settings › Connections, on the Music widget or in the Media station. Spotify asks once for listening history, top artists and tracks, playback state and control, your library, and your playlists (private and public).",
+      "**Development mode:** a new app is in Spotify's development mode, which is all you need for your own account (add other users under *User Management* if anyone else should connect). In this mode Spotify refuses its recommendations, audio features, related artists and featured playlists to apps, and hides the tracks of its own editorial playlists — so the assistant's picks come from its own curator, checked against Spotify's search, and related artists from Deezer's public API.",
+      "Playback control needs **Spotify Premium** and an open Spotify client (desktop app, web player or phone) to play on; \"This PC\" in the device list starts the desktop app or the web player for you."
+    ]
+  }
+}

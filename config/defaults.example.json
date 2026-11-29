@@ -1,0 +1,134 @@
+{
+  "_comment": "Kepler config template. The setup wizard (/setup) writes data/config.json for you; this file shows the shape and the defaults. Copy keys into data/config.json to change them — it is reloaded when it changes. Secrets (API keys, tokens) never go here: they live in data/secrets.env, set in the wizard or Settings. Claude: an Anthropic API key (secret ANTHROPIC_API_KEY) through the Claude Agent SDK; model is the chat's, fastModel background work's unless a task says otherwise; budget.dailyUsd caps background spend per local day. Amazon Bedrock, Google Vertex and Microsoft Foundry work through the Claude Code CLI's own environment variables.",
+  "identity": {
+    "_comment": "Who Kepler belongs to and how it speaks. language: en | de. timezone: an IANA name (empty = this machine's). location: for the weather and the morning edition (optional). about: a few lines on your role and work, given to the assistant as context. aliases: other spellings of your name, git logins, e-mail addresses — so your own commits and messages are recognised as yours.",
+    "ownerName": "Your Name",
+    "assistantName": "Kepler",
+    "language": "en",
+    "timezone": "",
+    "location": null,
+    "about": "",
+    "aliases": []
+  },
+  "model": "claude-sonnet-5-5",
+  "fastModel": "claude-haiku-5-5",
+  "budget": {
+    "dailyUsd": 3
+  },
+  "llm": {
+    "_comment": "Pre-spawned Claude CLI processes for voice and dashboard turns, ~150 MB each with their MCP servers. atBoot: warm them at start (else a key is warm only after its first turn). idleMinutes: close a warm process nobody took for that long (0 = never).",
+    "warmPool": {
+      "atBoot": false,
+      "idleMinutes": 30
+    }
+  },
+  "embeddings": {
+    "_comment": "The knowledge net's vectors. provider: voyage (secret VOYAGE_API_KEY) | openai (OPENAI_API_KEY) | ollama (ollamaUrl) | local (no API, lower quality).",
+    "provider": "voyage",
+    "model": "voyage-3-lite",
+    "ollamaUrl": "http://127.0.0.1:11434"
+  },
+  "voice": {
+    "_comment": "tts.provider: openai (OPENAI_API_KEY) | elevenlabs (ELEVENLABS_API_KEY) | none. stt.provider: openai | none.",
+    "tts": {
+      "provider": "none",
+      "voice": "",
+      "model": ""
+    },
+    "stt": {
+      "provider": "none"
+    }
+  },
+  "workspace": {
+    "_comment": "repoRoots: the folders your git repos live under (the Git station, repo lookups, the session miner's scopes). repoRoot: the working folder — deep chat, research, fact checks and watchdog runs start there and read its CLAUDE.md; atlas repos listed by name alone are looked up there (default: the first root).",
+    "repoRoots": [],
+    "repoRoot": null
+  },
+  "atlas": {
+    "_comment": "The atlas learns the code of the repos listed here: a repo's folder name under workspace.repoRoot, or { \"root\": \"/path\", \"repos\": [\"name\"] } for repos under another folder. Empty: the atlas is off. dailyBudgetUsd: unit descriptions written by the model per day (0 = none); nameBudgetUsd: cluster names per day.",
+    "repos": [],
+    "dailyBudgetUsd": 2,
+    "nameBudgetUsd": 0.25
+  },
+  "remote": {
+    "_comment": "publicUrl: how the phone reaches this machine (LAN address or Tailscale name). The phone pairs with the secret KEPLER_LAN_TOKEN.",
+    "publicUrl": ""
+  },
+  "workNetwork": {
+    "_comment": "Optional: a git checkout whose remote is only reachable on your work network (VPN). Tasks that need the work network wait while it is down. Empty: no gate.",
+    "checkRepo": "",
+    "intervalSeconds": 60
+  },
+  "memory": {
+    "_comment": "The knowledge net. dedupThreshold: cosine at which a new fact counts as one already stored. ticketProjects: the Jira-style keys that count as tickets (PROJ for PROJ-123); the atlassian plugin adds the projects it follows.",
+    "similarityThreshold": 0.35,
+    "topK": 5,
+    "maxMemories": 500,
+    "dedupThreshold": 0.86,
+    "recencyHalfLifeDays": 14,
+    "recencyWeight": 0.2,
+    "ticketProjects": [],
+    "sessionStart": true,
+    "sessionStartFacts": 5
+  },
+  "factChecks": {
+    "_comment": "Facts the assistant checks against their sources itself, asking you only what no source decides.",
+    "enabled": true,
+    "askEveryMinutes": 30,
+    "runBudgetUsd": 3,
+    "helpBudgetUsd": 1
+  },
+  "deep": {
+    "_comment": "Deep work in the dashboard chat: a full Claude Code session in your repos. mode: auto | manual | always.",
+    "mode": "auto",
+    "maxTurns": 60
+  },
+  "brainReflection": {
+    "enabled": false,
+    "intervalSeconds": 14400,
+    "lookbackHours": 48
+  },
+  "brainProactive": {
+    "_comment": "The assistant speaks up on its own. muteWindow: hours it stays quiet. minSeverityForVoice / minSeverityForPhone: low | med | high.",
+    "enabled": false,
+    "intervalSeconds": 3600,
+    "triggerDebounceMs": 180000,
+    "lookbackHours": 24,
+    "muteWindow": {
+      "startHour": 22,
+      "endHour": 7
+    },
+    "minSeverityForVoice": "med",
+    "minSeverityForPhone": "high"
+  },
+  "brainSessionMiner": {
+    "_comment": "Facts mined from your idle Claude Code transcripts.",
+    "enabled": false,
+    "intervalSeconds": 7200,
+    "maxFilesPerCycle": 8,
+    "idleMinutes": 45,
+    "backfillDays": 7
+  },
+  "runs": {
+    "_comment": "The one-shot runs Kepler starts: deep research, fact checks, watchdog rounds.",
+    "reviewModel": "",
+    "maxParallelRuns": 2,
+    "readingTools": []
+  },
+  "mcpHub": {
+    "_comment": "MCP servers Kepler runs once for every session, over HTTP on 127.0.0.1: [{ name, port, command?, args? }].",
+    "servers": []
+  },
+  "setup": {
+    "completedAt": null
+  },
+  "plugins": {
+    "_comment": "Each plugin's switch and settings, as plugins.<id> — set them in Settings › Plugins.",
+    "teams": {
+      "enabled": false
+    },
+    "github": {
+      "enabled": false
+    }
+  }
+}

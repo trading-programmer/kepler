@@ -1,0 +1,98 @@
+/* What the on-call module is at (media/oncall.js): the orbit's On-call station — its head, the last day's line, its
+   rounds, the ignored alerts, its signals, the changes. All of it under .oc (a .kit: its section heads, buttons —
+   media/kit.css); the station's width, not the window's, sets one column or two. */
+.oc { container-type: inline-size; }
+.oc .tpanel { margin: 0 12px; border-radius: 12px; border: 1px solid rgba(200,215,255,.12); overflow: hidden; }
+.oc .ocgrid { display: grid; grid-template-columns: minmax(0, 1fr); padding-bottom: 16px; }
+@container (min-width: 700px) { .oc .ocgrid { grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); column-gap: 4px; } }
+.oc .oc-head { display: grid; gap: 12px; margin: 12px 12px 0; padding: 14px; border-radius: 12px; border: 1px solid rgba(95,215,160,.30); background: rgba(95,215,160,.05); }
+.oc .oc-head.run { border-color: rgba(124,200,255,.35); background: rgba(124,200,255,.06); }
+.oc .oc-head.blind, .oc .oc-head.alert { border-color: rgba(255,184,107,.45); background: rgba(255,184,107,.07); }
+.oc .oc-st { display: flex; gap: 12px; align-items: flex-start; }
+.oc .oc-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--green); background: rgba(95,215,160,.12); }
+.oc .oc-head.run .oc-ic { color: var(--ice); background: rgba(124,200,255,.14); }
+.oc .oc-head.blind .oc-ic, .oc .oc-head.alert .oc-ic { color: var(--amber); background: rgba(255,184,107,.14); }
+.oc .oc-h { font: 600 16px var(--display); color: var(--ink); }
+.oc .oc-head.blind .oc-h, .oc .oc-head.alert .oc-h { color: var(--amber); }
+.oc .oc-sub { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--soft); }
+.oc .oc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc .oc-chips > span { padding: 3px 8px; border-radius: 6px; background: rgba(200,215,255,.06); font-size: 11.5px; color: var(--mute); }
+.oc .oc-chips b { font: 500 11.5px var(--mono); color: var(--said); }
+.oc .oc-chips em { font-style: normal; } .oc .oc-chips em.fail { color: var(--red); } .oc .oc-chips em.alert, .oc .oc-chips > span.alert { color: var(--amber); }
+
+/* the last day */
+.oc .oc-line { position: relative; height: 54px; margin: 0 12px; border-radius: 12px; border: 1px solid rgba(200,215,255,.12); background: var(--card2); overflow: hidden; }
+.oc .oc-band { position: absolute; top: 0; bottom: 0; border-left: 1px solid rgba(255,184,107,.5);
+  background: repeating-linear-gradient(135deg, rgba(255,184,107,.11) 0 6px, rgba(255,184,107,.03) 6px 12px); }
+.oc .oc-hr { position: absolute; top: 0; bottom: 16px; width: 1px; background: var(--line); }
+.oc .oc-hl { position: absolute; bottom: 3px; transform: translateX(-50%); font: 9.5px var(--mono); color: var(--dim); }
+.oc .oc-ev { position: absolute; top: 31px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px; background: rgba(124,200,255,.5); }
+.oc .oc-now { position: absolute; top: 0; bottom: 0; right: 0; width: 2px; background: var(--ice); opacity: .6; }
+.oc .oc-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+.oc .oc-dot.ok { background: var(--green); } .oc .oc-dot.alert { background: var(--amber); } .oc .oc-dot.fail { background: var(--red); }
+.oc .oc-dot.run { background: var(--ice); } .oc .oc-dot.dim { background: var(--sunk); box-shadow: inset 0 0 0 1.5px var(--mute); }
+.oc .oc-line .oc-dot { position: absolute; top: 12px; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 0; cursor: pointer; transition: transform .12s; }
+.oc .oc-line .oc-dot:hover, .oc .oc-line .oc-dot:focus-visible { transform: scale(1.35); outline: none; }
+.oc .oc-key { display: inline-block; width: 7px; height: 7px; margin: 0 4px 0 8px; border-radius: 50%; }
+.oc .oc-key.ok { background: var(--green); } .oc .oc-key.alert { background: var(--amber); } .oc .oc-key.fail { background: var(--red); }
+.oc .oc-key.ev { width: 2px; height: 8px; border-radius: 1px; background: rgba(124,200,255,.6); }
+
+/* rounds */
+.oc .oc-r { border-bottom: 1px solid var(--line); } .oc .oc-r:last-child { border-bottom: 0; }
+.oc .oc-rh { display: grid; grid-template-columns: 9px 72px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; width: 100%; padding: 9px 12px;
+  border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.oc .oc-rh:hover, .oc .oc-rh:focus-visible { background: rgba(200,215,255,.03); outline: none; }
+.oc .oc-rt { font: 11px var(--mono); color: var(--soft); white-space: nowrap; }
+.oc .oc-rx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.oc .oc-kind { margin-right: 4px; font: 500 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.oc .oc-rr { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.oc .oc-r.open .oc-rr svg { transform: rotate(180deg); }
+.oc .oc-ans { padding: 1px 6px; border-radius: 5px; font: 500 10px var(--mono); }
+.oc .oc-ans.ok { color: var(--green); background: rgba(95,215,160,.10); } .oc .oc-ans.fail { color: var(--red); background: rgba(255,107,107,.10); }
+.oc .oc-ans.dim { color: var(--mute); background: rgba(200,215,255,.06); }
+.oc .oc-rd { padding: 0 12px 12px 31px; font-size: 12.5px; line-height: 1.5; color: var(--said); }
+.oc .oc-rd p { margin: 6px 0; overflow-wrap: anywhere; }
+.oc .oc-rd ul { margin: 2px 0 6px; padding-left: 16px; color: var(--soft); } .oc .oc-rd li { overflow-wrap: anywhere; }
+.oc .oc-dk { margin-top: 8px; font: 500 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.oc .oc-check b { font-weight: 500; color: var(--amber); }
+.oc .oc-meta { margin-top: 8px; font: 10.5px var(--mono); color: var(--dim); }
+.oc .oc-empty { padding: 12px; font-size: 12.5px; color: var(--mute); }
+.oc .oc-more { display: block; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ice); font-size: 12px; text-align: left; cursor: pointer; }
+.oc .oc-more:hover, .oc .oc-more:focus-visible { background: rgba(124,200,255,.05); outline: none; }
+
+/* signals */
+.oc .oc-sig { padding-bottom: 6px; }
+.oc .oc-g + .oc-g { border-top: 1px solid var(--line); }
+.oc .oc-gh { display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px 4px; font: 500 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.oc .oc-gh span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc .oc-sg { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(40px, 1fr) auto auto; column-gap: 10px; align-items: center; padding: 4px 12px; font-size: 12.5px; }
+/* Retire: shown on the row's hover or focus, so the readings stay calm. */
+.oc .oc-sx { opacity: 0; }
+.oc .oc-sg:hover .oc-sx, .oc .oc-sx:focus-visible { opacity: 1; }
+@media (hover: none) { .oc .oc-sx { opacity: .6; } }
+.oc .oc-more.oc-inline { display: inline; width: auto; margin-left: 8px; padding: 0; border: 0; background: none; font-size: 11px; }
+.oc .oc-more.oc-inline:disabled { color: var(--mute); cursor: default; }
+.oc .oc-sn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--said); }
+.oc .oc-sp { display: block; width: 100%; height: 22px; }
+.oc .oc-sp polyline { fill: none; stroke: var(--ice); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.oc .oc-sp .u { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.oc .oc-sv { min-width: 54px; font: 11.5px var(--mono); color: var(--ink); text-align: right; white-space: nowrap; }
+.oc .oc-sv small { font-size: 10.5px; color: var(--dim); }
+.oc .oc-se { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--mute); }
+.oc .oc-sg.alert .oc-sn, .oc .oc-sg.alert .oc-sv { color: var(--amber); } .oc .oc-sg.alert .oc-sp polyline { stroke: var(--amber); }
+.oc .oc-sg.fail .oc-sn { color: var(--red); }
+
+/* ignored */
+.oc .oc-ig { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.oc .oc-ig:last-child { border-bottom: 0; }
+.oc .oc-igw { min-width: 0; color: var(--said); }
+.oc .oc-igt { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.oc .oc-igw small { display: block; margin-top: 2px; font-size: 11px; color: var(--mute); }
+.oc .oc-igu { font: 10.5px var(--mono); color: var(--mute); white-space: nowrap; }
+
+/* changes */
+.oc .oc-c { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.oc .oc-c:last-child { border-bottom: 0; }
+.oc .oc-cx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--mute); } .oc .oc-cx b { font-weight: 500; color: var(--said); }
+.oc .oc-to { padding: 0; border: 0; background: transparent; font: 10.5px var(--mono); color: var(--ice); white-space: nowrap; cursor: pointer; }
+.oc .oc-to.open { color: var(--amber); cursor: default; }

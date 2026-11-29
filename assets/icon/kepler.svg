@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Kepler: one tilted orbit, lit from above, with the Sun in amber at its left end and a planet in white on it; the
+     orbit breaks around both (a mask, so the gaps stay true on any background); the centre a cyan point. The master for
+     32 px and up (scripts/build-icons.mjs); kepler-small.svg is the same for 16–24 px. -->
+<defs>
+  <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101724"/><stop offset="1" stop-color="#090D16"/></linearGradient>
+  <!-- top to bottom on the tile: the ellipse's rotation taken back out of the gradient -->
+  <linearGradient id="orbit" x1="0" y1="56" x2="0" y2="200" gradientUnits="userSpaceOnUse" gradientTransform="rotate(36 128 128)">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset=".25" stop-color="#DCEFFA"/><stop offset=".5" stop-color="#7DBFE2"/>
+    <stop offset=".72" stop-color="#3A799F"/><stop offset=".9" stop-color="#1C3F59"/><stop offset="1" stop-color="#142B40"/>
+  </linearGradient>
+  <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A00"/><stop offset="1" stop-color="#FFA41C"/></linearGradient>
+  <mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+    <rect width="256" height="256" fill="#FFFFFF"/>
+    <circle cx="64" cy="162" r="25.6" fill="#000000"/>
+    <circle cx="154.8" cy="71.2" r="21" fill="#000000"/>
+  </mask>
+</defs>
+<rect x="4" y="4" width="248" height="248" rx="42" fill="url(#tile)"/>
+<rect x="4.5" y="4.5" width="247" height="247" rx="41.5" fill="none" stroke="#FFFFFF" stroke-opacity=".09"/>
+<g mask="url(#gaps)"><ellipse cx="128" cy="128" rx="98" ry="41" transform="rotate(-36 128 128)" fill="none" stroke="url(#orbit)" stroke-width="10.7"/></g>
+<circle cx="128" cy="128" r="10.1" fill="#3BBDF8" fill-opacity=".16"/>
+<circle cx="128" cy="128" r="4.7" fill="#3BBDF8"/>
+<circle cx="64" cy="162" r="16.5" fill="url(#sun)"/>
+<circle cx="154.8" cy="71.2" r="12.4" fill="#FFFFFF"/>
+</svg>

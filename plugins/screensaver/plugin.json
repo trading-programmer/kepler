@@ -1,0 +1,34 @@
+{
+  "id": "screensaver",
+  "name": "Screensaver",
+  "version": "0.1.0",
+  "description": "Every display black, the turning Earth on one, until a key or a click; then a short spoken greeting with what came in while you were away.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "fun",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "platforms": ["win32"],
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "greeting", "label": "Greeting", "help": "When it ends: two sentences on what came in while you were away (one fast-model call), spoken unless do-not-disturb is on.", "type": "bool", "default": true },
+    { "key": "addressAs", "label": "Address you by", "help": "How the greeting opens: your first name, the honorific below, or either at random.", "type": "select", "default": "name",
+      "options": [{ "value": "name", "label": "First name" }, { "value": "honorific", "label": "Honorific" }, { "value": "either", "label": "Either, at random" }] },
+    { "key": "honorific", "label": "Honorific", "help": "The form of address for the formal greeting, e.g. Sir or Ma'am. Empty: always your first name.", "type": "text", "default": "" },
+    { "key": "quiet", "label": "Quiet while it runs", "help": "Windows' power mode Best power efficiency and the processors' turbo off while it runs (the fan quiets down); set back at the end.", "type": "bool", "default": true },
+    { "key": "nightFrom", "label": "Night from", "help": "From this hour the screens dim to 10 % (where they let their brightness be set) and a warm light filter lies over the Earth.", "type": "number", "default": 18, "min": 0, "max": 23 },
+    { "key": "nightUntil", "label": "Night until", "help": "The hour the night ends.", "type": "number", "default": 7, "min": 0, "max": 23 }
+  ],
+  "setup": {
+    "summary": "A screensaver started from the orbit's moon button: every display black, the live Earth turning on the one the orbit is on. A key or a click ends it, the mouse moving does not (a mouse jiggler would end it at once). It is not a lock: whoever presses a key is in. At night it dims the screens and warms the colours.",
+    "cost": "Free. The greeting makes one fast-model call and, unless do-not-disturb is on, one text-to-speech call each time it ends.",
+    "docsUrl": "https://www.electronjs.org/",
+    "steps": [
+      "The screensaver's windows are an Electron app, installed with the plugin: in a terminal, in Kepler's folder, run `npm install --prefix plugins/screensaver` (about 100 MB).",
+      "The Earth comes from the Live Earth plugin; without it the screens stay black.",
+      "Restart Kepler, then press the moon button in the orbit's bar."
+    ]
+  }
+}

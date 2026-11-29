@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Everything Kepler writes at runtime: config, secrets, the database, caches, logs.
+data/
+logs/
+*.log
+npm-debug.log*
+
+# Local overrides of environment variables
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Android
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/app/google-services.json
+mobile/android/*.jks
+mobile/android/*.keystore

@@ -1,0 +1,46 @@
+/* The knowledge net, the fact checks, the atlas (media/knowledge.js): the orbit's Knowledge station. All of it under .kn
+   (a .kit: its section heads — media/kit.css); the station's width, not the window's, sets one column or two. */
+.kn { container-type: inline-size; }
+.kn .kngrid { display: grid; grid-template-columns: minmax(0, 1fr); padding-bottom: 16px; }
+@container (min-width: 760px) { .kn .kngrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 4px; } }
+.kn .tpanel { margin: 0 12px; border-radius: 12px; border: 1px solid rgba(200,215,255,.12); overflow: hidden; }
+.kn .kn-pad { padding: 10px 12px 12px; display: grid; gap: 6px; }
+.kn .kn-head { display: grid; gap: 8px; margin: 12px 12px 0; padding: 14px; border-radius: 12px; border: 1px solid rgba(124,200,255,.30); background: rgba(124,200,255,.05); }
+.kn .kn-h { font: 600 16px var(--display); color: var(--ink); }
+.kn .kn-sub { font-size: 12.5px; color: var(--soft); }
+.kn .kn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.kn .kn-chips > span { padding: 3px 8px; border-radius: 6px; background: rgba(200,215,255,.06); font-size: 11.5px; color: var(--mute); }
+.kn .kn-chips b { font: 500 11.5px var(--mono); color: var(--said); }
+.kn .kn-chips > span.amber, .kn .kn-chips > span.amber b { color: var(--amber); }
+.kn .kn-sh { margin-top: 6px; font: 500 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.kn .kn-line { font-size: 12.5px; color: var(--soft); }
+.kn .kn-line b { color: var(--said); font-weight: 600; }
+.kn .kn-err { font-size: 12.5px; color: var(--red); }
+.kn .kn-empty { padding: 10px 12px; font-size: 12.5px; color: var(--mute); }
+.kn .kn-pad > .kn-empty { padding: 2px 0; }
+/* a row: its text on one line (all of it on hover), its figure on the right */
+.kn .kn-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 12.5px; }
+.kn .kn-t { flex: 1; min-width: 0; color: var(--said); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kn .kn-t.mono { font: 500 11.5px var(--mono); }
+.kn .kn-m { flex: none; font: 500 10.5px var(--mono); color: var(--mute); }
+/* by source: a bar each */
+.kn .kn-bar { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12px; }
+.kn .kn-bl { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kn .kn-bt { height: 6px; border-radius: 3px; background: rgba(200,215,255,.06); overflow: hidden; }
+.kn .kn-bt i { display: block; height: 100%; border-radius: 3px; background: rgba(124,200,255,.55); }
+.kn .kn-bar b { font: 500 11px var(--mono); color: var(--said); min-width: 44px; text-align: right; }
+/* a settled check */
+.kn .kn-ck, .kn .kn-now { display: grid; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.kn .kn-ck:first-child, .kn .kn-now:first-child { border-top: 0; }
+.kn .kn-now { display: flex; align-items: baseline; gap: 8px; background: rgba(124,200,255,.04); }
+.kn .kn-ckh { display: flex; align-items: center; gap: 8px; }
+.kn .kn-ckh .kn-m:last-child { margin-left: auto; }
+.kn .kn-f { font-size: 12.5px; line-height: 1.45; color: var(--said); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.kn .kn-fix { font-size: 12.5px; line-height: 1.45; color: var(--ice-hi, var(--ice)); }
+.kn .kn-src { font: 500 10.5px var(--mono); color: var(--mute); word-break: break-all; }
+.kn .kn-pill { flex: none; padding: 1px 7px; border-radius: 99px; font: 600 10px var(--mono); border: 1px solid var(--edge); color: var(--soft); }
+.kn .kn-pill.ok { color: var(--green); border-color: rgba(95,215,160,.4); }
+.kn .kn-pill.bad { color: var(--red); border-color: rgba(255,107,107,.4); }
+.kn .kn-pill.ice, .kn .kn-pill.run { color: var(--ice); border-color: var(--ice-edge); }
+.kn .kn-pill.dim { color: var(--mute); }
+.kn .kn-bad { color: var(--red); font-weight: 600; }

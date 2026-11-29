@@ -1,0 +1,562 @@
+// The orbit's Settings station: every setting Kepler reads, as core/settingsSchema.js describes it (api/settings.js) —
+// the groups on the left, the one picked on the right: its help, its sections, a row per setting with the control its
+// type wants, a quiet ↺ where it is not at its default. A change is saved as it is made, no save button: the row says
+// "Saving…", then a brief ✓ — or, in red, why the server refused it, the input as it was left. What is read only at
+// startup says "after restart", and the bar on top counts what waits for one. The search looks through every group,
+// the advanced ones too. Beside the settings: the service on this PC (VS Code only, the extension runs it), the
+// plugins (each one's switch, keys, settings and connection test) and the marketplace, the connections, pairing a
+// phone, and the background tasks. The orbit's host reads all of it while the station shows (assistant/orbitHost.js).
+// Its style: media/settings.css.
+//
+// mountSettings({ root, post, state, keep, active, inVsCode, mutedChats, unmute }): root the station's element (an
+// .st); post(m) to the host; state, keep(patch) what it keeps over reloads (the group picked, "Show advanced", the
+// plugins tab and the plugins unfolded); active() whether it shows; inVsCode whether the extension is there to run the
+// service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again. It returns { render,
+// receive(state, saved), error(errors, paths), connections(list), embeddings(d), bgHealth(map), service(m),
+// plugins(list), pluginResult(m), showPlugin(id), pair(m), identity(m) }.
+function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, intro, openMarket }) {
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const when = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const ago = (iso) => {
+  if (!iso) return "never";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+};
+const every = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`);
+const isUrl = (s) => /^https?:\/\//.test(String(s ?? ""));
+// A value as the reset's title says it: a list's items, a switch's on or off.
+const WEEK = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const said = (v) => (Array.isArray(v) ? v.join(", ") || "empty" : typeof v === "boolean" ? (v ? "on" : "off") : v === null || v === "" ? "empty" : String(v));
+
+let data = null;                          // GET /api/settings: { groups, settings, restartPending, models }
+let conns = null, bg = null;              // the connections, the background tasks: null until read
+let emb = null, reembedAsked = false;     // the embeddings' space and re-embed (GET /api/embeddings), a Re-embed on its way
+let plugs = null;                         // the plugins (core/plugins.js pluginSummaries): null until read
+let group = kept.group ?? null;           // the group picked (kept)
+let advanced = kept.advanced === true;    // "Show advanced" (kept)
+const openPl = new Set(kept.openPlugins ?? []); // the plugins unfolded (kept)
+let q = "";                               // the search, lower case
+let who = "the assistant";                // the assistant's name, once the page knows it (identity)
+const Who = () => who.charAt(0).toUpperCase() + who.slice(1);
+const pending = new Map();                // path → the value on its way (a reset: the default it goes back to)
+const failed = new Map();                 // path → { why, value }: refused — the reason in red, the input kept
+const saved = new Map();                  // path → when its save came back: the brief ✓
+let svc = { status: null, busy: null, note: "", error: "" }, svcTimer = 0; // the service (extension.js onService)
+const bgBusy = new Set();                 // a task's button: clicked, not read since
+const plBusy = new Map();                 // plugin id → the action on its way (patch, test, install, uninstall)
+const plNote = new Map();                 // plugin id → { ok, text }: a test's outcome, a refusal, an install's word
+const enabling = new Map();               // plugin id → the switch as sent, until the plugins come back saying so
+const drafts = new Map();                 // "<id>:<ENV>" → a key typed and not saved yet (never drawn into the HTML)
+const changedNow = new Set();             // plugins installed or uninstalled since the server started: a restart applies it
+const armed = new Set();                  // a two-step button pressed once (restart, install, uninstall)
+let restarting = null;                    // null | "busy" | { error }
+let pairing = null, pairBusy = false;     // the pairing code ({ url, payload, svg } | { error }), its ask on the way
+let lastHtml = "", drawing = false;
+
+root.innerHTML = `<div class="st-top"><div class="st-h">Settings</div>
+    <input class="st-q" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
+    <button type="button" class="st-advsw" role="switch" aria-checked="${advanced}"><span class="st-sw" aria-hidden="true"></span>Show advanced</button></div>
+  <div class="st-body"></div>`;
+const qEl = root.querySelector(".st-q"), advEl = root.querySelector(".st-advsw"), body = root.querySelector(".st-body");
+
+const entry = (path) => data.settings.find((e) => e.path === path);
+// What a row shows: the input while it is refused or on its way, else what the server runs on.
+const current = (e) => (failed.has(e.path) ? failed.get(e.path).value : pending.has(e.path) ? pending.get(e.path) : e.value);
+const shows = (e) => advanced || !e.advanced;
+const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginName(e.plugin)].some((x) => String(x ?? "").toLowerCase().includes(q));
+// A select's choices; the value the server has, when it is none of them (a hand-edited config, a model not listed),
+// too. A model left empty follows another (the review model, the main model): its first choice says so. Picked, it is
+// a reset.
+const follows = (e) => e.type === "model" && e.default == null;
+function choices(e) {
+  let xs = e.type === "model" ? data.models.map((m) => ({ value: m, label: m })) : e.options;
+  if (follows(e)) {
+    const base = e.defaultFrom ? `Same as ${entry(e.defaultFrom).label.toLowerCase()}` : "Default";
+    xs = [{ value: "", label: `${base}${e.isDefault && e.value ? ` · ${e.value}` : ""}` }, ...xs];
+  }
+  const v = current(e);
+  return v == null || v === "" || xs.some((o) => String(o.value) === String(v)) ? xs : [...xs, { value: v, label: String(v) }];
+}
+// The choice a select shows: the "follows" one while the setting is unset.
+const chosen = (e) => (follows(e) && e.isDefault && !pending.has(e.path) && !failed.has(e.path) ? "" : String(current(e) ?? ""));
+
+// ── a row: its label and help, its control, how its save went ──
+function control(e) {
+  const v = current(e), p = esc(e.path), label = esc(e.label);
+  const n = (k) => (e[k] == null ? "" : ` ${k}="${esc(e[k])}"`);
+  switch (e.type) {
+    case "bool": return `<button type="button" class="st-sw" role="switch" aria-checked="${!!v}" aria-label="${label}" data-bool="${p}"></button>`;
+    case "number": return `<span class="st-num"><input type="number" data-path="${p}" value="${esc(v)}"${n("min")}${n("max")}${n("step")} aria-label="${label}"><span class="st-unit">${esc(e.unit)}</span></span>`;
+    case "text": return `<input type="text" class="st-text" data-path="${p}" value="${esc(v)}" aria-label="${label}" autocomplete="off" spellcheck="false">`;
+    case "textarea": return `<textarea data-path="${p}" rows="4" aria-label="${label}" spellcheck="false">${esc(v)}</textarea>`;
+    case "select": case "model":
+      return `<select data-path="${p}" aria-label="${label}">${choices(e).map((o) => `<option value="${esc(o.value)}"${String(o.value) === chosen(e) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
+    case "days": // the weekdays, each on or off (Monday first)
+      return `<span class="st-days" role="group" aria-label="${label}">${WEEK.map(([d, l]) => `<button type="button" data-day="${p}" data-d="${d}" aria-pressed="${(v ?? []).includes(d)}">${l}</button>`).join("")}</span>`;
+    case "list":
+      return `<div class="st-list">${(v ?? []).map((x, i) => `<span class="st-chip">${esc(x)}<button type="button" data-rm="${p}" data-i="${i}" title="Remove" aria-label="Remove ${esc(x)}">×</button></span>`).join("")}
+        <input class="st-add" data-add="${p}" placeholder="Add…" aria-label="Add to ${label}" autocomplete="off" spellcheck="false"></div>`;
+  }
+  throw new Error(`no control for a setting of type "${e.type}" (${e.path})`);
+}
+function row(e, mark) {
+  const p = e.path, f = failed.get(p), wide = e.type === "textarea" || e.type === "list", due = data.restartPending.includes(p);
+  const st = pending.has(p) ? '<span class="st-st">Saving…</span>' : saved.has(p) ? '<span class="st-st ok" role="status" aria-label="Saved">✓</span>' : "";
+  const reset = e.isDefault ? '<span class="st-reset" aria-hidden="true"></span>'
+    : `<button type="button" class="st-reset" data-reset="${esc(p)}" title="Back to the default: ${esc(said(e.default).slice(0, 120))}" aria-label="Reset ${esc(e.label)}">↺</button>`;
+  const tags = (e.restart ? `<span class="st-tag${due ? " due" : ""}" title="${due ? "Changed: it applies once the server restarts" : "Read as the server starts"}">after restart</span>` : "")
+    + (e.advanced && (mark || advanced) ? '<span class="st-tag">advanced</span>' : "");
+  const label = `<div class="st-l"><div class="st-lt"><span title="${esc(p)}">${esc(e.label)}</span>${tags}</div>${e.help ? `<div class="st-help">${esc(e.help)}</div>` : ""}</div>`;
+  return `<div class="st-row t-${e.type}${wide ? " wide" : ""}${f ? " bad" : ""}">${label}
+    ${wide ? `<div class="st-c">${st}${reset}</div><div class="st-w">${control(e)}</div>` : `<div class="st-c">${st}${control(e)}${reset}</div>`}
+    ${f ? `<div class="st-err">${esc(f.why)}</div>` : ""}</div>`;
+}
+const sec = (name, inner, side = "") => `<section class="st-sec"><div class="st-sh"><span>${esc(name)}</span>${side ? `<span class="n">${side}</span>` : ""}</div><div class="st-box">${inner}</div></section>`;
+// The rows by their section, in the schema's order; name(e) is what a section is called (the search adds the plugin).
+function sections(entries, mark = false, name = (e) => e.section) {
+  const by = new Map();
+  for (const e of entries) by.set(name(e), [...(by.get(name(e)) ?? []), e]);
+  return [...by].map(([title, xs]) => sec(title, xs.map((e) => row(e, mark)).join(""))).join("");
+}
+const hiddenNote = (n) => (n ? `<div class="st-more">${plural(n, "advanced setting")} hidden · <button type="button" class="st-link" data-adv>Show advanced</button></div>` : "");
+
+// A button that asks once more before it acts: the first press arms it for 4 s, the second goes.
+function armedTwice(key) {
+  if (armed.delete(key)) return true;
+  armed.add(key);
+  setTimeout(() => { if (armed.delete(key)) render(); }, 4000);
+  render();
+  return false;
+}
+
+// ── General: the service on this PC, as the extension sees it ──
+const SVC_BUSY = { install: "Installing…", uninstall: "Uninstalling…", restart: "Restarting…" };
+function serviceSection() {
+  const s = svc.status, b = svc.busy;
+  const [dot, head, sub] = !s ? ["", "Checking…", ""]
+    : s.installed && s.tray && s.up ? ["up", "Runs as a service", "In the background from your logon on, with its tray icon: right-click it for the logs, a restart, or to quit."]
+    : s.installed && s.tray ? ["wait", `The service is starting ${who}…`, "Its tray runs; the server answers in a moment."]
+    : s.installed ? ["", "Installed, its tray not running", "It starts at your next logon — or now."]
+    : s.up ? ["up", "Runs in a console", "It ends with its console window. As a service it starts at every logon, in the background, with a tray icon for its logs."]
+    : ["", `${Who()} is not running`, "As a service it starts at every logon, in the background, with a tray icon for its logs."];
+  const btn = (action, label, primary = false) => `<button type="button" class="btn sm${primary ? " primary" : ""}" data-svc="${action}"${b ? " disabled" : ""}>${label}</button>`;
+  const acts = !s ? "" : s.installed ? `${s.tray ? btn("restart", "Restart") : btn("install", "Start it now", true)}${btn("uninstall", "Uninstall")}` : btn("install", "Install as a service", true);
+  const msg = b ? SVC_BUSY[b] : svc.error || svc.note;
+  return sec(`${Who()} on this PC`, `<div class="st-svc"><div class="st-svch"><i class="${dot}"></i>${esc(head)}</div>${sub ? `<p>${esc(sub)}</p>` : ""}
+    ${acts ? `<div class="st-acts">${acts}</div>` : ""}${msg ? `<p class="st-svcm${svc.error && !b ? " err" : ""}">${esc(msg)}</p>` : ""}</div>`);
+}
+// ── General: the setup wizard again — every step shows what is set; one skipped before (the voice, the phone)
+// can be done now. The host opens it (orbit:openSetup). ──
+function setupSection() {
+  return sec("Setup", `<div class="st-pad"><p class="st-help">The setup wizard again: every step shows what is set and can change it, and a step you skipped (the voice, the phone) can be done now.</p>
+    <div class="st-acts"><button type="button" class="btn sm" data-setup-open>Open the setup</button></div></div>`);
+}
+// ── General: getting to know each other (media/intro.js) — the conversation that writes the owner's profile, which
+// chat, voice, Teams drafts, the sessions and the morning edition follow; done again, or the profile read and changed ──
+function introSection() {
+  if (!intro) return "";
+  return sec("Getting to know you", `<div class="st-pad"><p class="st-help">A conversation with ${esc(who)} about how you work and how you like to be talked to; from it ${esc(who)} writes your profile, which the chat, the voice, Teams drafts, the sessions and the morning edition follow. Skipped, ${esc(who)} stays neutral. You can talk again at any time, and read, change or delete the profile.</p>
+    <div class="st-acts"><button type="button" class="btn sm primary" data-intro-start>Talk</button><button type="button" class="btn sm" data-intro-profile>Your profile</button></div></div>`);
+}
+// While General shows, the service's state every 3 s (none while an action runs: its answer comes by itself).
+const svcShows = () => inVsCode && active() && !!data && !q && group === "general";
+function svcWatch() {
+  if (svcTimer || !svcShows()) return;
+  post({ type: "ext:service", action: "status" });
+  svcTimer = setInterval(() => {
+    if (!svcShows()) { clearInterval(svcTimer); svcTimer = 0; return; }
+    if (!svc.busy) post({ type: "ext:service", action: "status" });
+  }, 3000);
+}
+
+// ── Teams' panel: the chats muted from their header (orbit.js teamsMute) ──
+function mutedSection() {
+  const xs = mutedChats();
+  return sec("Muted chats", xs.length ? xs.map((c) => `<div class="st-row"><div class="st-l"><div class="st-lt">${esc(c.name)}</div></div>
+      <div class="st-c"><button type="button" class="btn sm" data-unmute="${esc(c.id)}">Unmute</button></div></div>`).join("")
+    : '<div class="st-empty">No muted chats.</div>', xs.length ? "they never wait for you and wake nothing" : "");
+}
+
+// ── Plugins: each one's switch, state, keys, settings and test; the marketplace ──
+const pluginName = (id) => plugs?.find((p) => p.id === id)?.name ?? id;
+const runs = (p) => p.state === "active";
+const switchedOn = (p) => (enabling.has(p.id) ? enabling.get(p.id) : p.enabled);
+// On or off as configured, not as it runs: a restart applies it. A plugin this system cannot run, or whose manifest or
+// start failed, waits on no restart.
+const pluginPending = () => (plugs ?? []).filter((p) => p.state !== "unsupported" && p.state !== "error" && p.enabled !== runs(p));
+function pluginState(p) {
+  if (p.state === "unsupported") return ["off", "Not for this system"];
+  if (p.state === "error") return ["error", "Error"];
+  const on = switchedOn(p);
+  if (on !== runs(p)) return ["wait", on ? "On after a restart" : "Off after a restart"];
+  return on ? ["on", "Active"] : ["off", "Off"];
+}
+const CATEGORIES = [["communication", "Communication"], ["productivity", "Productivity"], ["work", "Work"], ["code", "Code"], ["media", "Media"], ["system", "System"], ["fun", "Fun"]];
+function noteOf(id) {
+  const n = plNote.get(id);
+  return n ? `<div class="st-plnote ${n.ok ? "ok" : "err"}" role="status">${esc(n.text)}</div>` : "";
+}
+function secretRow(p, s) {
+  const k = `${p.id}:${s.env}`, busy = plBusy.has(p.id) ? " disabled" : "";
+  const link = isUrl(s.url) ? ` <a href="#" data-open="${esc(s.url)}">Get one</a>` : "";
+  return `<div class="st-row wide"><div class="st-l"><div class="st-lt"><i class="st-dot ${s.set ? "ok" : s.required === false ? "off" : "missing"}" title="${s.set ? "Set" : "Not set"}"></i>${esc(s.label)}<span class="st-tag">${esc(s.env)}</span>${s.required === false ? '<span class="st-tag">optional</span>' : ""}</div>
+      ${s.help || link ? `<div class="st-help">${esc(s.help)}${link}</div>` : ""}</div>
+    <div class="st-c">${s.set ? `<span class="st-st">set</span><button type="button" class="btn sm" data-pl-clear="${esc(p.id)}" data-env="${esc(s.env)}"${busy}>Clear</button>` : ""}</div>
+    <div class="st-w st-secw"><input type="password" class="st-text" data-secret="${esc(k)}" placeholder="${s.set ? "Replace it: paste the new one" : "Paste it here"}" aria-label="${esc(s.label)}" autocomplete="off" spellcheck="false">
+      <button type="button" class="btn sm" data-pl-save="${esc(p.id)}" data-env="${esc(s.env)}"${busy}>Save</button></div></div>`;
+}
+function pluginDetails(p) {
+  const parts = [];
+  if (p.reason) parts.push(`<div class="st-plr${p.state === "error" ? " err" : ""}">${esc(p.reason)}</div>`);
+  if (p.secrets?.length) parts.push(sec("Keys", p.secrets.map((s) => secretRow(p, s)).join(""), "stored on this computer, never shown again"));
+  const own = data ? data.settings.filter((e) => e.plugin === p.id) : [];
+  parts.push(sections(own.filter(shows)), hiddenNote(own.filter((e) => !shows(e)).length));
+  if (p.id === "teams") parts.push(mutedSection());
+  const busy = plBusy.get(p.id);
+  const test = p.hasTest ? `<button type="button" class="btn sm" data-pl-test="${esc(p.id)}"${busy ? " disabled" : ""}>${busy === "test" ? "Testing…" : "Test connection"}</button>` : "";
+  const page = `<button type="button" class="btn sm" data-market-page="${esc(p.id)}">Its page in the Marketplace</button>`;
+  const by = [p.author && `by ${esc(p.author)}`, isUrl(p.homepage) && `<a href="#" data-open="${esc(p.homepage)}">Homepage</a>`].filter(Boolean).join(" · ");
+  parts.push(`<div class="st-placts">${test}${page}${by ? `<span class="st-plby">${by}</span>` : ""}</div>${noteOf(p.id)}`);
+  return `<div class="st-pldx">${parts.join("")}</div>`;
+}
+function pluginCard(p) {
+  const open = openPl.has(p.id), [cls, label] = pluginState(p);
+  return `<div class="st-pl${open ? " open" : ""}" data-pl="${esc(p.id)}">
+    <div class="st-plh"><button type="button" class="st-plt" data-pl-open="${esc(p.id)}" aria-expanded="${open}"><i class="st-chev" aria-hidden="true"></i>${/^data:image\/(svg\+xml|png);base64,/.test(p.icon ?? "") ? `<img class="st-pli" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b>
+        <span class="st-plv">${esc(p.version)} · ${p.builtin ? "built in" : p.local ? "local" : "installed"}</span></button>
+      <span class="st-plst ${cls}"><i></i>${label}</span>
+      </div>
+    <div class="st-pld">${esc(p.description)}</div>
+    ${open ? pluginDetails(p) : noteOf(p.id)}</div>`;
+}
+function installedView() {
+  if (!plugs) return '<div class="st-empty">Reading the plugins…</div>';
+  const on = plugs.filter((p) => switchedOn(p) && p.state !== "unsupported");
+  if (!on.length) return '<div class="st-more">No plugin is on: switch some on in the Marketplace.</div>';
+  const known = new Set(CATEGORIES.map(([c]) => c));
+  const cats = [...CATEGORIES, [null, "Other"]];
+  return cats.map(([c, title]) => {
+    const xs = on.filter((p) => (c === null ? !known.has(p.category) : p.category === c));
+    return xs.length ? `<section class="st-sec"><div class="st-sh"><span>${title}</span><span class="n">${plural(xs.length, "plugin")}</span></div><div class="st-pls">${xs.map(pluginCard).join("")}</div></section>` : "";
+  }).join("");
+}
+function pluginsView() {
+  return `<div class="st-mkbar"><span>Find, add, switch on and set up plugins in the Marketplace.</span><button type="button" class="btn sm primary" data-market>Open the Marketplace</button></div>
+    ${installedView()}`;
+}
+
+// ── Connections: what each one needs and whether it has it ──
+function connectionsView() {
+  if (!conns) return sec("Connections", '<div class="st-empty">Reading…</div>');
+  const row = (c) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${c.ok ? "ok" : c.optional ? "off" : "missing"}" title="${c.ok ? "Ready" : c.optional ? "Off" : "Missing"}"></i>${esc(c.label)}${c.kind === "plugin" && c.state !== "active" ? '<span class="st-tag">off</span>' : ""}</div>
+      ${c.detail ? `<div class="st-help st-in">${esc(c.detail)}</div>` : ""}</div>
+      <div class="st-c">${c.connect ? `<button type="button" class="btn sm primary" data-open="${esc(c.connect)}" title="Sign in in your browser">Connect</button>` : ""}${c.plugin ? `<button type="button" class="btn sm" data-market-page="${esc(c.plugin)}">Set up</button>` : c.open ? `<button type="button" class="btn sm" data-goto="${esc(c.open)}">Open</button>` : ""}</div></div>`;
+  const core = conns.filter((c) => c.kind === "core"), pl = conns.filter((c) => c.kind === "plugin");
+  return sec("Core", core.map(row).join(""), `${core.filter((c) => c.ok).length} of ${core.length} ready`)
+    + embeddingsSection()
+    + (pl.length ? sec("Plugins", pl.map(row).join(""), `${pl.filter((c) => c.ok).length} of ${pl.length} ready`) : "");
+}
+
+// ── The embeddings' space (GET /api/embeddings): the configured provider and model against the space the stored vectors
+// are in. A change of provider or model leaves recall blind until every vector is embedded again (Re-embed). ──
+function embeddingsSection() {
+  if (!emb) return "";
+  const r = emb.reembed ?? {};
+  const running = r.state === "running";
+  const state = running ? `Re-embedding: ${r.done ?? 0} of ${r.total ?? "?"} vectors`
+    : emb.mismatch ? `The stored vectors are in ${emb.stored}, the configured space is ${emb.current}: recall finds nothing until they are embedded again.`
+    : `Every vector is in ${emb.current}.`;
+  const err = r.state === "failed" || r.error ? `<div class="st-err st-in">The last re-embed failed: ${esc(r.error ?? "unknown error")}</div>` : "";
+  const button = running ? "" : `<button type="button" class="btn sm${emb.mismatch ? " primary" : ""}" data-reembed${reembedAsked ? " disabled" : ""}>Re-embed</button>`;
+  return sec("Embeddings", `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${emb.mismatch && !running ? "missing" : "ok"}"></i>${esc(emb.provider ?? "")}${emb.model ? ` · ${esc(emb.model)}` : ""}</div>
+      <div class="st-help st-in">${esc(state)}</div>${err}</div><div class="st-c">${button}</div></div>`);
+}
+
+// ── Phone & remote: the pairing code the app scans ──
+function pairSection() {
+  const r = conns?.find((c) => c.id === "remote");
+  const status = r ? `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${r.ok ? "ok" : "off"}"></i>Remote access</div><div class="st-help st-in">${esc(r.detail)}</div></div></div>` : "";
+  const inner = pairing?.error ? `<div class="st-err st-pad">${esc(pairing.error)}</div><div class="st-pad st-acts"><button type="button" class="btn sm" data-pair>Try again</button></div>`
+    : pairing ? `<div class="st-pair"><div class="st-qr" aria-label="Pairing code">${pairing.svg}</div><div class="st-pairt">
+        <p>Scan this code with the phone app: it carries this server's address and its remote-access token.</p>
+        <p class="st-pairu">${esc(pairing.url)}</p>
+        <p>Anyone with this code reaches the server as you do: keep it to yourself.</p>
+        <div class="st-acts"><button type="button" class="btn sm" data-pair-hide>Hide the code</button></div></div></div>`
+    : `<div class="st-pad"><p class="st-help">The app needs this server's address and a token. Showing the code turns remote access on: the token is made the first time.</p>
+        <div class="st-acts"><button type="button" class="btn sm primary" data-pair${pairBusy ? " disabled" : ""}>${pairBusy ? "Making the code…" : "Show the pairing code"}</button></div></div>`;
+  return sec("Pair a phone", status + inner);
+}
+
+// ── System: the background tasks (background.js bgHealth), stopped or started until the next restart ──
+function bgSection() {
+  if (!bg) return sec("Background tasks", '<div class="st-empty">Reading…</div>');
+  const names = Object.keys(bg).sort();
+  const stateOf = (t) => (!t.enabled ? "off" : t.consecutiveErrors > 0 ? "error" : "ok");
+  const rows = names.map((name) => {
+    const t = bg[name], st = stateOf(t), off = bgBusy.has(name) ? " disabled" : "";
+    const btn = (action, label) => `<button type="button" class="btn sm" data-bg="${esc(name)}" data-act="${action}"${off}>${label}</button>`;
+    const ran = t.lastRunAt ? `${when(t.lastRunAt)}${t.lastDurationMs != null ? ` · took ${+(t.lastDurationMs / 1000).toFixed(1)} s` : ""}` : "";
+    return `<div class="st-bgr ${st}"><span class="st-bgn" title="${esc(name)}"><i class="st-dot ${st}"></i><span>${esc(name)}</span></span>
+      <span class="st-bgs">${st === "error" && t.consecutiveErrors > 1 ? `error ×${t.consecutiveErrors}` : st}</span><span class="st-bgi">${every(t.intervalSeconds)}</span>
+      <span class="st-bgt" title="${esc(ran)}">${ago(t.lastRunAt)}</span><span class="st-bga">${t.enabled ? `${btn("restart", "Restart")}${btn("stop", "Stop")}` : btn("restart", "Start")}</span>
+      ${t.lastError ? `<span class="st-bge${st === "error" ? " bad" : ""}" title="${esc(t.lastError)}">${esc(t.lastError)}</span>` : ""}</div>`;
+  }).join("");
+  const failing = names.filter((n) => stateOf(bg[n]) === "error").length, stopped = names.filter((n) => !bg[n].enabled).length;
+  const side = [plural(names.length, "task"), failing && `${failing} failing`, stopped && `${stopped} off`].filter(Boolean).join(" · ");
+  return `${sec("Background tasks", `<div class="st-bgr head"><span>Task</span><span>State</span><span class="st-bgi">Every</span><span>Last run</span><span></span></div>${rows}`, side)}
+    <div class="st-note">Stop and Start hold until the server restarts; then every task runs as its settings say.</div>`;
+}
+
+// ── the page: a group, or what the search found ──
+function groupView(g) {
+  const head = `<div class="st-gh"><h2>${esc(g.label)}</h2>${g.help ? `<p>${esc(g.help)}</p>` : ""}</div>`;
+  if (g.id === "plugins") return head + pluginsView();
+  const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
+  const rows = sections(all.filter(shows));
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), rows]
+    : g.id === "connections" ? [connectionsView(), rows]
+    : g.id === "remote" ? [rows, pairSection()]
+    : g.id === "system" ? [rows, bgSection()]
+    : [rows];
+  const inner = parts.join("");
+  return `${head}${inner || (hidden ? "" : '<div class="st-more">Nothing to set here.</div>')}${hiddenNote(hidden)}`;
+}
+function searchView() {
+  const hits = data.settings.filter(matches);
+  if (!hits.length) return `<div class="st-gh"><h2>No matches</h2><p>No setting matches “${esc(q)}”.</p></div>`;
+  const name = (e) => (e.plugin ? `${pluginName(e.plugin)} › ${e.section}` : e.section);
+  return `<div class="st-gh"><h2>${plural(hits.length, "match", "matches")}</h2><p>For “${esc(q)}”, in every group, the advanced ones too.</p></div>`
+    + data.groups.filter((g) => hits.some((e) => e.group === g.id)).map((g) => `<div class="st-hit"><button type="button" class="st-hg" data-group="${esc(g.id)}" title="Open ${esc(g.label)}">${esc(g.label)}</button>
+      ${sections(hits.filter((e) => e.group === g.id), true, name)}</div>`).join("");
+}
+// What waits on a restart: the settings read at start, the plugins switched, installed or uninstalled.
+function banner() {
+  const due = [...data.restartPending.map((p) => entry(p).label), ...pluginPending().map((p) => p.name), ...[...changedNow].map(pluginName)];
+  if (!due.length) return "";
+  const act = restarting === "busy" ? '<span class="st-bn">Restarting… this page reconnects when the server is back.</span>'
+    : `<button type="button" class="btn sm${armed.has("restart") ? " primary" : ""}" data-restart>${armed.has("restart") ? "Click again to restart" : "Restart now"}</button>`;
+  return `<div class="st-banner" title="${esc(due.join(" · "))}"><i></i><span>${due.length === 1 ? "1 change applies" : `${due.length} changes apply`} after a restart</span>
+    ${restarting?.error ? `<span class="st-berr">${esc(restarting.error)}</span>` : ""}${act}</div>`;
+}
+function nav() {
+  return data.groups.map((g) => {
+    const due = g.id === "plugins" ? pluginPending().length + changedNow.size > 0 : data.settings.some((e) => e.group === g.id && data.restartPending.includes(e.path));
+    return `<button type="button" class="${!q && g.id === group ? "on" : ""}" data-group="${esc(g.id)}"${!q && g.id === group ? ' aria-current="true"' : ""}>${esc(g.label)}${due ? '<i class="st-due" title="A change here applies after a restart"></i>' : ""}</button>`;
+  }).join("");
+}
+
+// Drawn only when it changed. What has the focus keeps it — a field being typed in its caret and what was typed and
+// not saved yet (the service's state comes every 3 s, the tasks every 15), a switch toggled by its key. A key typed
+// and not saved is put back into its field (never into the HTML).
+const FOCUS_KEYS = ["path", "add", "bool", "group", "secret"];
+function draw(html) {
+  if (html === lastHtml) return;
+  const a = document.activeElement, k = a && body.contains(a) ? FOCUS_KEYS.find((x) => a.dataset[x] != null) : null;
+  const at = k ? { sel: `[data-${k}="${CSS.escape(a.dataset[k])}"]`, typed: "defaultValue" in a && a.value !== a.defaultValue ? a.value : null,
+    start: a.selectionStart, end: a.selectionEnd } : null;
+  drawing = true;
+  try { lastHtml = html; body.innerHTML = html; } finally { drawing = false; }
+  for (const el of body.querySelectorAll("[data-secret]")) if (drafts.has(el.dataset.secret)) el.value = drafts.get(el.dataset.secret);
+  const el = at && body.querySelector(at.sel);
+  if (!el) return;
+  if (at.typed !== null) el.value = at.typed;
+  el.focus({ preventScroll: true });
+  if (typeof at.start === "number" && typeof el.selectionStart === "number") el.setSelectionRange(at.start, at.end);
+}
+function render() {
+  if (!active()) return;
+  advEl.setAttribute("aria-checked", String(advanced));
+  if (!data) { draw('<div class="offline">Reading the settings…</div>'); return; }
+  if (!data.groups.some((g) => g.id === group)) group = data.groups[0].id;
+  draw(`${banner()}<div class="st-grid"><nav class="st-nav" aria-label="Setting groups">${nav()}</nav>
+    <div class="st-main">${q ? searchView() : groupView(data.groups.find((g) => g.id === group))}</div></div>`);
+  svcWatch();
+}
+
+// ── saving: at once, one path a message; the host answers with the whole state or why not ──
+function save(path, value) {
+  const e = entry(path);
+  failed.delete(path);
+  saved.delete(path);
+  pending.set(path, value === null ? e.default : value);
+  post({ type: "orbit:settingsSave", changes: { [path]: value } });
+  render();
+}
+// A field let go or Enter: saved when it says something else than the row did.
+function commit(el) {
+  const e = entry(el.dataset.path);
+  if (e.type === "number" && el.value.trim() === "") { lastHtml = ""; render(); return; } // emptied: back to what is saved
+  const value = e.type === "number" ? Number(el.value) : el.value;
+  if (e.type === "number" ? value !== current(e) : value !== String(current(e) ?? "")) save(e.path, value);
+}
+function add(el) {
+  const e = entry(el.dataset.add), x = el.value.trim(), xs = current(e) ?? [];
+  el.value = "";
+  if (x && !xs.includes(x)) save(e.path, [...xs, x]);
+}
+// A plugin's change ({ enabled } or { secrets }) through the host; its answer comes as the plugins again.
+function patchPlugin(id, change) {
+  plBusy.set(id, "patch");
+  plNote.delete(id);
+  post({ type: "orbit:pluginPatch", id, ...change });
+  render();
+}
+function saveSecret(id, env) {
+  const k = `${id}:${env}`, value = (body.querySelector(`[data-secret="${CSS.escape(k)}"]`)?.value ?? "").trim();
+  if (!value) return;
+  drafts.delete(k);
+  patchPlugin(id, { secrets: { [env]: value } });
+}
+
+qEl.addEventListener("input", () => { q = qEl.value.trim().toLowerCase(); render(); });
+root.addEventListener("input", (ev) => { if (ev.target.dataset?.secret) drafts.set(ev.target.dataset.secret, ev.target.value); });
+root.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button, a[data-open]");
+  if (!b || !root.contains(b)) return;
+  const d = b.dataset;
+  if (d.group) { group = d.group; q = ""; qEl.value = ""; keep({ group }); render(); root.scrollTo({ top: 0 }); return; }
+  if (b === advEl || b.hasAttribute("data-adv")) { advanced = !advanced; keep({ advanced }); render(); return; }
+  if (b.hasAttribute("data-setup-open")) { post({ type: "orbit:openSetup" }); return; }
+  if (b.hasAttribute("data-intro-start")) { intro.start(); return; }
+  if (b.hasAttribute("data-intro-profile")) { intro.profile(); return; }
+  if (d.bool) { save(d.bool, !current(entry(d.bool))); return; }
+  if (d.reset) { save(d.reset, null); return; }
+  if (d.rm) { const e = entry(d.rm); save(e.path, current(e).filter((_, i) => i !== Number(d.i))); return; }
+  // A weekday on or off, the week in its order; the last one stays (a setting of no day is no setting: switch it off).
+  if (d.day) {
+    const e = entry(d.day), xs = current(e) ?? [], day = d.d;
+    const next = WEEK.map(([x]) => x).filter((x) => (x === day ? !xs.includes(day) : xs.includes(x)));
+    if (next.length) save(e.path, next);
+    return;
+  }
+  if (d.svc) { post({ type: "ext:service", action: d.svc }); return; } // the extension asks first, then says it is busy
+  if (d.unmute) { unmute(d.unmute); return; }
+  if (d.open) { ev.preventDefault(); post({ type: "orbit:openLink", url: d.open }); return; }
+  if (d.bg) { bgBusy.add(d.bg); post({ type: "orbit:bgTask", name: d.bg, action: d.act }); render(); return; }
+  if (d.plOpen) {
+    if (!openPl.delete(d.plOpen)) openPl.add(d.plOpen);
+    keep({ openPlugins: [...openPl] });
+    render();
+    return;
+  }
+  if (b.hasAttribute("data-market")) { openMarket(); return; }
+  if (d.marketPage) { openMarket(d.marketPage); return; }
+  if (d.plSave) { saveSecret(d.plSave, d.env); return; }
+  if (d.plClear) { patchPlugin(d.plClear, { secrets: { [d.env]: null } }); return; }
+  if (d.plTest) { plBusy.set(d.plTest, "test"); plNote.delete(d.plTest); post({ type: "orbit:pluginTest", id: d.plTest }); render(); return; }
+  if (b.hasAttribute("data-restart")) {
+    if (!armedTwice("restart")) return;
+    restarting = "busy";
+    post({ type: "orbit:restart" });
+    render();
+    return;
+  }
+  if (b.hasAttribute("data-reembed")) { reembedAsked = true; post({ type: "orbit:reembed" }); render(); return; }
+  if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
+  if (b.hasAttribute("data-pair-hide")) { pairing = null; render(); return; }
+  if (d.goto) {
+    group = d.goto;
+    q = "";
+    qEl.value = "";
+    keep({ group });
+    render();
+    root.scrollTo({ top: 0 });
+  }
+});
+root.addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (el.tagName !== "SELECT" || !el.dataset.path) return;
+  const e = entry(el.dataset.path);
+  const o = choices(e).find((x) => String(x.value) === el.value);
+  save(e.path, follows(e) && o.value === "" ? null : o.value);
+});
+root.addEventListener("keydown", (ev) => {
+  const el = ev.target;
+  if (ev.key !== "Enter" || ev.isComposing) return;
+  if (el.dataset.add) { ev.preventDefault(); add(el); return; }
+  if (el.dataset.secret) { ev.preventDefault(); const [id, env] = el.dataset.secret.split(":"); saveSecret(id, env); return; }
+  if (el.dataset.path && el.tagName === "INPUT") { ev.preventDefault(); commit(el); }
+});
+// Let go: a text or a number saved; not while the station is drawn again (a field replaced is no field let go).
+root.addEventListener("focusout", (ev) => {
+  const el = ev.target;
+  if (!drawing && el.dataset?.path && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) commit(el);
+});
+
+return {
+  render,
+  // The whole state: as the station opens, and as a save's answer (saved: its paths — their ✓).
+  receive(s, savedPaths = []) {
+    data = s;
+    for (const p of savedPaths) {
+      pending.delete(p);
+      failed.delete(p);
+      const t = Date.now();
+      saved.set(p, t);
+      setTimeout(() => { if (saved.get(p) === t) { saved.delete(p); render(); } }, 1600);
+    }
+    render();
+  },
+  // A save refused (paths: the ones it sent): each its reason — the lot is refused when one is wrong — and the input kept.
+  error(errors, paths) {
+    for (const p of paths) {
+      // (a second save of it refused too: the input as the first refusal kept it)
+      failed.set(p, { why: errors[p] ?? Object.values(errors).join(" · "), value: pending.has(p) ? pending.get(p) : current(entry(p)) });
+      pending.delete(p);
+    }
+    render();
+  },
+  connections(list) { conns = list; render(); },
+  // The embeddings' space and a re-embed's progress.
+  embeddings(d) { emb = d; reembedAsked = false; render(); },
+  bgHealth(map) { bg = map; bgBusy.clear(); render(); },
+  // The plugins as the server has them: a switch sent shows as sent until they say the same.
+  plugins(list) {
+    plugs = list;
+    for (const p of list) {
+      if (enabling.has(p.id) && enabling.get(p.id) === p.enabled) enabling.delete(p.id);
+      if (plBusy.get(p.id) === "patch") plBusy.delete(p.id);
+    }
+    render();
+  },
+  // A plugin's own settings, from its Marketplace page: the group, the plugin unfolded, scrolled to.
+  showPlugin(id) {
+    group = "plugins";
+    q = "";
+    qEl.value = "";
+    openPl.add(id);
+    keep({ group, openPlugins: [...openPl] });
+    render();
+    body.querySelector(`[data-pl="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
+  },
+  // What a plugin action came to: { id, action: patch | test | install | uninstall | restart, ok, detail?, error? }.
+  pluginResult(m) {
+    if (m.action === "restart") { if (!m.ok) restarting = { error: m.error ?? "The server did not restart" }; render(); return; }
+    plBusy.delete(m.id);
+    if (m.action === "test") plNote.set(m.id, { ok: m.ok, text: m.detail || m.error || (m.ok ? "Connected." : "The test failed.") });
+    else if (m.action === "patch") {
+      if (!m.ok) { enabling.delete(m.id); plNote.set(m.id, { ok: false, text: `Not saved — ${m.error}` }); }
+    } else if (m.action === "install" || m.action === "uninstall") {
+      if (m.ok) {
+        changedNow.add(m.id);
+        plNote.set(m.id, { ok: true, text: m.action === "install" ? "Installed: it runs after a restart." : "Uninstalled: it is gone after a restart." });
+      } else plNote.set(m.id, { ok: false, text: m.error ?? `Not ${m.action === "install" ? "installed" : "uninstalled"}` });
+    }
+    render();
+  },
+  // The pairing code: { url, payload, svg } or { error }.
+  pair(m) { pairing = m; pairBusy = false; render(); },
+  // The assistant's name, for the station's words.
+  identity(m) { if (m?.assistant?.trim()) { who = m.assistant.trim(); lastHtml = ""; render(); } },
+  // The extension's answer about the service: its state and, while an action runs, busy; after it its note or error.
+  service(m) {
+    if (m.status !== undefined) svc.status = m.status;
+    svc.busy = m.busy ?? null;
+    if (m.busy) { svc.note = ""; svc.error = ""; }
+    if (m.note !== undefined) { svc.note = m.note; svc.error = ""; }
+    if (m.error) svc.error = m.error;
+    render();
+  },
+};
+}

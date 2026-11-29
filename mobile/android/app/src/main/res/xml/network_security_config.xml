@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain http is allowed here because a self-hosted server is often reached by a LAN or Tailscale IP address, and
+  network_security_config can only name domains, not IP ranges. The app itself refuses to save an http:// server
+  unless its host is private (loopback, 10/8, 172.16/12, 192.168/16, link-local, 100.64/10, fc00::/7, *.local,
+  *.ts.net, single-label names; see ServerLink.isPrivateHost) — public hosts need https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

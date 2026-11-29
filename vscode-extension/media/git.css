@@ -1,0 +1,262 @@
+/* The Git station (media/git.js): the repos on the left, the one picked in the middle, what was picked in it on the
+   right. Everything under .gx: the orbit's own classes (.pill, .card, .repo, .file …) stay out of it. */
+.gx { --gx-violet: #B79CFF; grid-template-columns: 290px minmax(0, 1fr) 400px; grid-template-rows: minmax(0, 1fr); color: var(--ink); font: 13px/1.5 var(--sans); position: relative; }
+.gx [hidden] { display: none !important; }
+.gx button { font: 500 12px var(--sans); color: var(--said); cursor: pointer; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
+.gx button:hover:not(:disabled) { color: var(--ink); border-color: rgba(200,215,255,.3); }
+.gx button:disabled { opacity: .5; cursor: default; }
+.gx button.gx-pri { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+.gx button.gx-ghost { background: transparent; border-color: transparent; color: var(--mute); padding: 3px 6px; }
+.gx button.gx-ghost:hover:not(:disabled) { color: var(--ink); background: var(--card); border-color: var(--edge); }
+.gx button.gx-danger:hover:not(:disabled) { color: var(--red); border-color: rgba(255,107,107,.45); }
+.gx button:focus-visible, .gx [tabindex]:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
+.gx input, .gx select { font: 12.5px var(--sans); color: var(--ink); background: var(--sunk); border: 1px solid var(--edge); border-radius: 8px; padding: 5px 9px; }
+.gx input:focus, .gx select:focus { outline: none; border-color: var(--ice-edge); }
+.gx-kicker { font: 600 9.5px var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--dim); }
+.gx-pill { font: 600 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 2px 7px; border-radius: 99px; border: 1px solid var(--edge); color: var(--mute); white-space: nowrap; }
+.gx-pill.ok { color: var(--green); border-color: rgba(95,215,160,.4); background: var(--add-bg); }
+.gx-pill.warn { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
+.gx-pill.bad { color: var(--red); border-color: rgba(255,107,107,.45); background: var(--del-bg); }
+.gx-ab { font: 600 11px var(--mono); white-space: nowrap; }
+.gx-ab .up { color: var(--ice); } .gx-ab .down { color: var(--amber); }
+.gx-empty { color: var(--mute); font-size: 12px; padding: 16px 8px; }
+
+/* ── the repos ── */
+.gx-repos { border-right: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--card2); }
+.gx-rhead { padding: 12px 12px 8px; display: grid; gap: 8px; }
+.gx-rhead h2 { margin: 0; font: 600 15px var(--display); }
+.gx-rhead input { width: 100%; }
+.gx-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.gx-chips button { padding: 2px 9px; font-size: 11px; border-radius: 99px; }
+.gx-chips button[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+.gx-rlist { overflow: auto; padding: 0 6px 8px; }
+.gx button.gx-rgroup { display: flex; align-items: center; gap: 6px; width: calc(100% - 4px); margin: 8px 2px 2px; padding: 3px 6px; background: transparent; border: 0; border-radius: 6px; color: var(--dim); }
+.gx button.gx-rgroup:hover { background: var(--card); color: var(--soft); }
+.gx-rgroup svg { flex: none; transition: transform .15s; transform: rotate(90deg); }
+.gx-rgroup[aria-expanded="false"] svg { transform: none; }
+.gx-rgroup .gx-kicker { color: inherit; }
+.gx-rgroup .n { font: 600 10px var(--mono); color: var(--dim); }
+.gx-rgroup .hint { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.gx-repo { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 1px 9px; align-items: center; padding: 6px 8px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
+.gx-repo:hover { background: var(--card); }
+.gx-repo[aria-selected="true"] { background: var(--card); border-color: var(--ice-edge); }
+.gx-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); grid-row: span 2; }
+.gx-dot.left, .gx-dot.skipped { background: var(--amber); } .gx-dot.error { background: var(--red); } .gx-dot.off, .gx-dot.none { background: var(--dim); }
+.gx-repo .nm { font: 600 12.5px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-repo .br { font: 500 10.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 2; }
+.gx-repo .side { grid-row: span 2; display: grid; justify-items: end; gap: 1px; }
+.gx-flags { display: flex; gap: 5px; }
+.gx-flag { font: 600 10px var(--mono); color: var(--mute); }
+.gx-flag.dirty { color: var(--amber); } .gx-flag.conf { color: var(--red); }
+.gx-syncbar { border-top: 1px solid var(--line); padding: 10px 12px; display: grid; gap: 6px; font-size: 11.5px; color: var(--soft); }
+.gx-syncbar .row { display: flex; align-items: center; gap: 8px; }
+.gx-syncbar .row span { flex: 1; }
+.gx-bar { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.gx-bar i { display: block; height: 100%; background: var(--ice); transition: width .4s; }
+
+/* ── the repo ── */
+.gx-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
+.gx-head { padding: 14px 18px 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line2); }
+.gx-title { display: grid; gap: 1px; min-width: 0; flex: 1 1 220px; }
+.gx-title h3 { margin: 0; font: 600 18px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-path { font: 500 10.5px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-cur { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 9px; border: 1px solid var(--edge); background: var(--card); font: 600 12px var(--mono); color: var(--ink); max-width: 420px; }
+.gx-cur span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-cur svg { color: var(--ice); flex: none; }
+.gx-acts { display: flex; gap: 6px; }
+.gx-acts button { display: inline-flex; align-items: center; gap: 5px; }
+.gx-n { font: 600 10px var(--mono); padding: 0 5px; border-radius: 99px; background: var(--amber-soft); color: var(--amber); }
+.gx-n.up { background: var(--ice-soft); color: var(--ice); }
+.gx-banner { margin: 10px 18px 0; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--amber-edge); background: var(--amber-soft); color: var(--amber); font-size: 12px; display: flex; gap: 10px; align-items: center; }
+.gx-banner span { flex: 1; }
+.gx-tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.gx-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 9px 12px 8px; color: var(--mute); font-weight: 600; }
+.gx-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ice); }
+.gx-tabs .c { font: 600 10px var(--mono); margin-left: 5px; padding: 0 5px; border-radius: 99px; background: var(--line); color: var(--soft); }
+.gx-tabs .c.warn { background: var(--amber-soft); color: var(--amber); }
+.gx-pane { overflow: auto; min-height: 0; padding: 4px 14px 18px; }
+
+/* branches */
+.gx-sec { display: flex; align-items: center; gap: 8px; margin: 12px 4px 4px; }
+.gx-sec .gx-kicker { flex: 1; }
+.gx-bn { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 8px; cursor: pointer; min-height: 30px; }
+.gx-bn:hover { background: var(--card); }
+.gx-bn[aria-selected="true"] { background: var(--card); box-shadow: inset 2px 0 0 var(--ice); }
+.gx-bn .ic { color: var(--mute); display: grid; place-items: center; }
+.gx-bn.cur .ic { color: var(--ice); }
+.gx-bn .nm { font: 500 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-bn.cur .nm { color: var(--ink); font-weight: 700; }
+.gx-bn .up-name { font: 500 10.5px var(--mono); color: var(--dim); margin-left: 6px; }
+.gx-bn .hov { display: none; gap: 4px; }
+.gx-bn:hover .hov, .gx-bn:focus-within .hov { display: flex; }
+.gx-bn:hover .meta, .gx-bn:focus-within .meta { display: none; }
+.gx-bn .meta { display: flex; gap: 6px; align-items: center; }
+.gx-when { font: 500 10.5px var(--mono); color: var(--dim); }
+.gx-indent { padding-left: 26px; }
+
+/* sync */
+.gx-sync { display: grid; gap: 14px; max-width: 780px; padding-top: 10px; }
+.gx-card { border: 1px solid var(--line); border-radius: 12px; background: var(--card2); padding: 12px 14px; display: grid; gap: 10px; }
+.gx-card h4 { margin: 0; font: 600 13px var(--display); display: flex; align-items: center; gap: 10px; }
+.gx-card h4 span { flex: 1; }
+.gx-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; }
+.gx-opt .lbl { font-weight: 600; font-size: 12.5px; }
+.gx-opt .hint { grid-column: 1; font-size: 11.5px; color: var(--mute); }
+.gx-opt .ctl { grid-row: span 2; grid-column: 2; }
+.gx .gx-switch { width: 34px; height: 20px; border-radius: 99px; background: var(--line); border: 1px solid var(--edge); position: relative; padding: 0; }
+.gx .gx-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--mute); transition: left .15s; }
+.gx .gx-switch[aria-checked="true"] { background: var(--ice-soft); border-color: var(--ice-edge); }
+.gx .gx-switch[aria-checked="true"]::after { left: 16px; background: var(--ice); }
+.gx-run { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 2px 12px; padding: 8px 0; border-top: 1px solid var(--line2); }
+.gx-run:first-of-type { border-top: 0; }
+.gx-run time { font: 600 11px var(--mono); color: var(--mute); }
+.gx-run ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; color: var(--soft); }
+.gx-run li { display: flex; gap: 7px; align-items: baseline; }
+.gx-run li::before { content: "·"; color: var(--dim); width: 10px; flex: none; text-align: center; }
+.gx-run li.ff::before { content: "↓"; color: var(--green); }
+.gx-run li.merge::before { content: "⑂"; color: var(--ice); }
+.gx-run li.prune::before { content: "✕"; color: var(--mute); }
+.gx-run li.deleted::before { content: "−"; color: var(--red); font-weight: 700; }
+.gx-run li.restored::before { content: "+"; color: var(--green); font-weight: 700; }
+.gx-run li.conflict, .gx-run li.kept { color: var(--amber); }
+.gx-run li.conflict::before { content: "!"; color: var(--amber); font-weight: 700; }
+.gx-run li.kept::before { content: "○"; color: var(--amber); }
+.gx-run li.skip { color: var(--mute); } .gx-run li.skip::before { content: "–"; }
+.gx-run li.error { color: var(--red); } .gx-run li.error::before { content: "×"; color: var(--red); }
+.gx-run .b { font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
+.gx-run button.gx-ghost { padding: 0 4px; color: var(--ice); }
+
+/* ── the detail ── */
+.gx-detail { border-left: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--card2); }
+.gx-dhead { padding: 14px 16px 10px; border-bottom: 1px solid var(--line2); display: grid; gap: 6px; }
+.gx-dhead .subj { font: 600 14px var(--mono); line-height: 1.35; word-break: break-all; }
+.gx-dhead .meta { font: 500 11px var(--mono); color: var(--mute); display: flex; gap: 10px; flex-wrap: wrap; }
+.gx-dhead .body { font-size: 12px; color: var(--soft); }
+.gx-dhead .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.gx-dbody { overflow: auto; min-height: 0; padding: 8px 10px 16px; display: grid; align-content: start; gap: 4px; }
+.gx-mini { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 6px 8px; border-radius: 8px; }
+.gx-mini:hover { background: var(--card); }
+.gx-mini .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.gx-mini .m { font: 500 10.5px var(--mono); color: var(--dim); }
+.gx-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; font-size: 12px; padding: 4px 6px; }
+.gx-kv dt { color: var(--mute); } .gx-kv dd { margin: 0; font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+
+/* ── what the station says: git's word on a refusal, and the questions before a delete ── */
+.gx-toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: min(720px, calc(100% - 40px)); padding: 9px 14px; border-radius: 10px;
+  border: 1px solid var(--edge); background: var(--card); box-shadow: 0 12px 30px rgba(0,0,0,.45); font-size: 12.5px; z-index: 5; display: flex; gap: 10px; align-items: center; }
+.gx-toast.bad { border-color: rgba(255,107,107,.45); color: var(--del-fg); }
+.gx-toast.ok { border-color: rgba(95,215,160,.4); color: var(--add-fg); }
+.gx-modal { position: absolute; inset: 0; background: rgba(4,6,10,.6); display: grid; place-items: center; z-index: 6; }
+.gx-modal > div { width: min(460px, calc(100% - 40px)); padding: 16px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card); display: grid; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+.gx-modal h4 { margin: 0; font: 600 14px var(--display); }
+.gx-modal p { margin: 0; font-size: 12.5px; color: var(--soft); }
+.gx-modal label { display: grid; gap: 4px; font-size: 12px; color: var(--soft); }
+.gx-modal label.inline { display: flex; align-items: center; gap: 8px; }
+.gx-modal .row { display: flex; gap: 8px; justify-content: flex-end; }
+.gx-modal > div.wide { width: min(720px, calc(100% - 40px)); }
+.gx-list { max-height: 320px; overflow: auto; display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--sunk); font: 12px var(--mono); }
+.gx-list > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-list span { color: var(--dim); }
+.gx-modal details summary { cursor: pointer; font-size: 12px; color: var(--mute); margin-bottom: 6px; }
+.gx-spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--ice-edge); border-top-color: var(--ice); border-radius: 50%; animation: gx-spin .8s linear infinite; }
+@keyframes gx-spin { to { transform: rotate(360deg); } }
+
+/* History: the filter, the commits with their graph, refs as chips */
+.gx-hbar { display: flex; gap: 8px; align-items: center; margin: 10px 0 8px; position: sticky; top: 0; z-index: 1; background: color-mix(in srgb, var(--sunk) 92%, transparent); padding: 4px 0; }
+.gx-hbar input { flex: 1; min-width: 0; }
+.gx-hbar button[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+.gx-hist { display: grid; }
+.gx-commit { display: grid; grid-template-columns: var(--gw, 0px) minmax(0, 1fr) 130px 52px 62px; align-items: center; height: 28px; padding-right: 8px; border-radius: 7px; cursor: pointer; gap: 0 8px; }
+.gx-commit:hover { background: var(--card); }
+.gx-commit[aria-selected="true"] { background: var(--card); box-shadow: inset 0 0 0 1px var(--ice-edge); }
+.gx-commit svg { overflow: visible; display: block; }
+.gx-commit .msg { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.gx-commit .msg .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-commit :is(.au, .dt, .sha) { font: 500 11px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-commit .dt { text-align: right; } .gx-commit .sha { color: var(--dim); }
+.gx-ref { font: 600 10px var(--mono); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--edge); color: var(--soft); white-space: nowrap; flex: 0 1 auto; min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.gx-commit .msg .s { flex: 1 0 40%; }
+.gx-ref.more { flex: none; color: var(--mute); }
+.gx-ref.head { color: var(--on-ice); background: var(--ice); border-color: var(--ice); }
+.gx-ref.local { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+.gx-ref.remote { color: var(--gx-violet); border-color: rgba(183,156,255,.35); }
+.gx-ref.tag { color: var(--amber); border-color: var(--amber-edge); }
+.gx button.gx-more { margin: 8px auto; display: block; }
+.gx-mini { cursor: pointer; }
+
+/* a commit up close: its message, its files, a file's diff */
+.gx-dhead .csubj { font: 600 14px var(--sans); line-height: 1.4; }
+.gx-dhead .cbody { font-size: 12px; color: var(--soft); white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.gx-dhead .refs { display: flex; gap: 4px; flex-wrap: wrap; }
+.gx button.gx-link { background: transparent; border: 0; padding: 0 2px; color: var(--ice); font: 500 11px var(--mono); }
+.gx button.gx-link:hover { text-decoration: underline; }
+.gx-files { display: grid; }
+.gx-file { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 8px; border-radius: 7px; cursor: pointer; }
+.gx-file:hover { background: var(--card); }
+.gx-file[aria-selected="true"] { background: var(--card); box-shadow: inset 2px 0 0 var(--ice); }
+.gx-file .st { font: 700 11px var(--mono); text-align: center; }
+.gx-file .st.M { color: var(--amber); } .gx-file .st.A { color: var(--green); } .gx-file .st.D { color: var(--red); } .gx-file .st.R, .gx-file .st.C { color: var(--gx-violet); }
+.gx-file .fn { font: 500 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-file .dir { color: var(--dim); }
+.gx-file .lines { font: 600 10.5px var(--mono); color: var(--mute); }
+.gx-file .lines .a { color: var(--add-fg); } .gx-file .lines .d { color: var(--del-fg); }
+.gx-diff { border: 1px solid var(--line); border-radius: 10px; overflow: auto; background: var(--sunk); }
+.gx-diff .hunk { font: 500 10.5px var(--mono); color: var(--dim); padding: 3px 6px 3px 10px; background: var(--line2); display: flex; align-items: center; gap: 4px; position: sticky; left: 0; }
+.gx-diff .hunk span { flex: 1; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.gx-diff .hunk button { padding: 1px 6px; font-size: 11px; }
+.gx-diff .l { display: grid; grid-template-columns: 38px 38px max-content; font: 12px/1.55 var(--mono); min-width: 100%; }
+.gx-diff .l i { font-style: normal; color: var(--dim); text-align: right; padding-right: 8px; user-select: none; }
+.gx-diff .l code { white-space: pre; padding-right: 12px; font: inherit; }
+.gx-diff .l.add { background: var(--add-bg); } .gx-diff .l.add code { color: var(--add-fg); }
+.gx-diff .l.del { background: var(--del-bg); } .gx-diff .l.del code { color: var(--del-fg); }
+.gx-diff .l .w { background: rgba(95,215,160,.28); border-radius: 3px; } .gx-diff .l.del .w { background: rgba(255,107,107,.28); }
+/* Split (git.js splitHTML): old | new, a change's lines side by side, long lines wrapped. */
+.gx-diff .s { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px minmax(0, 1fr); font: 12px/1.55 var(--mono); }
+.gx-diff .s i { font-style: normal; color: var(--dim); text-align: right; padding-right: 8px; user-select: none; }
+.gx-diff .s > i:nth-child(3) { border-left: 1px solid var(--line); }
+.gx-diff .s code { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 12px; font: inherit; min-width: 0; }
+.gx-diff .s .add { background: var(--add-bg); } .gx-diff .s code.add { color: var(--add-fg); }
+.gx-diff .s .del { background: var(--del-bg); } .gx-diff .s code.del { color: var(--del-fg); }
+.gx-diff .s .gap { background: var(--line2); }
+.gx-diff .s .w { background: rgba(95,215,160,.28); border-radius: 3px; } .gx-diff .s .del .w { background: rgba(255,107,107,.28); }
+/* A file's diff wide in the middle (git.js drawWide): over the list it came from, which keeps its scroll underneath. */
+.gx-main > .gx-pane, .gx-main > .gx-wide { grid-row: 2; grid-column: 1; }
+.gx-wide { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; z-index: 2; background: var(--sunk); }
+.gx-wbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line2); min-width: 0; }
+.gx-wfile { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px var(--mono); color: var(--ink); }
+.gx-wfile .st { font: 700 11px var(--mono); margin-right: 8px; }
+.gx-wfile .st.M { color: var(--amber); } .gx-wfile .st.A { color: var(--green); } .gx-wfile .st.D { color: var(--red); } .gx-wfile .st.R, .gx-wfile .st.C { color: var(--gx-violet); }
+.gx-wfile .dir { color: var(--dim); font-weight: 500; }
+.gx-wbar .lines { font: 600 11px var(--mono); white-space: nowrap; } .gx-wbar .lines .a { color: var(--add-fg); } .gx-wbar .lines .d { color: var(--del-fg); }
+.gx-wnav { display: inline-flex; align-items: center; gap: 2px; font: 500 11px var(--mono); color: var(--mute); white-space: nowrap; }
+.gx-wnav button { font-size: 14px; padding: 0 7px; }
+.gx-seg { display: inline-flex; gap: 2px; }
+.gx-seg button[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+.gx-wbody { overflow: auto; min-height: 0; padding: 10px 14px 18px; }
+
+/* worktrees: a path, its branch, what is wrong with it */
+.gx-wt .nm { font-size: 11.5px; }
+.gx-wt .meta, .gx-wt .hov { gap: 5px; }
+
+/* Changes: unstaged, staged, conflicts; the message; a file's hunks each with its own buttons */
+.gx-changes { display: grid; gap: 12px; padding-top: 10px; max-width: 980px; }
+.gx-fsec { border: 1px solid var(--line); border-radius: 11px; background: var(--card2); padding-bottom: 4px; }
+.gx-fsec .fh { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line2); margin-bottom: 2px; }
+.gx-fsec .fh .gx-kicker { flex: 1; }
+.gx-file.gx-chg { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+.gx-chg .hov { display: flex; gap: 2px; visibility: hidden; }
+.gx-chg:hover .hov, .gx-chg:focus-within .hov, .gx-chg[aria-selected="true"] .hov { visibility: visible; }
+.gx-chg .hov button { padding: 0 6px; font-size: 13px; line-height: 20px; }
+.gx-file .st.U { color: var(--green); }
+.gx-commitbox { border: 1px solid var(--line); border-radius: 11px; background: var(--card); padding: 10px; display: grid; gap: 8px; }
+.gx-commitbox textarea { min-height: 84px; resize: vertical; font: 13px/1.45 var(--sans); color: var(--ink); background: var(--sunk); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; }
+.gx-commitbox textarea:focus { outline: none; border-color: var(--ice-edge); }
+.gx-commitbox .row { display: flex; gap: 8px; align-items: center; }
+.gx-commitbox label { display: flex; gap: 6px; align-items: center; color: var(--soft); font-size: 12px; flex: 1; }
+.gx-commitbox .who { font: 500 11px var(--mono); color: var(--dim); }
+
+/* Stashes, the operation's banner, a reset's choices */
+.gx-stash .nm code { font: 600 11px var(--mono); color: var(--dim); margin-right: 6px; }
+.gx-banner button { flex: none; }
+.gx-banner button.gx-pri { color: var(--on-ice); }
+.gx-modal label.inline input[type="radio"] { margin: 0; }

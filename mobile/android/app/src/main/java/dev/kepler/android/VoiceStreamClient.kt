@@ -1,0 +1,107 @@
+package dev.kepler.android
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+sealed class VoiceStreamEvent {
+    data class Transcript(val text: String) : VoiceStreamEvent()
+    // `text` is the sentence this MP3 speaks — drives the live subtitles.
+    data class Audio(val seq: Int, val base64: String, val text: String = "") : VoiceStreamEvent()
+    data class ReplyText(val text: String) : VoiceStreamEvent()
+    object Done : VoiceStreamEvent()
+    data class Error(val message: String) : VoiceStreamEvent()
+}
+
+/**
+ * POST /api/voice/ask-stream: a recorded or typed question, the answer as NDJSON (transcript, one MP3 per sentence,
+ * the reply's text). [chatId]: the owner's conversation ([CHAT_ID], shared with the server's dashboard); a call sends
+ * `dashboard:call:<cardId>` (the server's fast path for a session question).
+ */
+class VoiceStreamClient(private val cfg: ServerConfig) {
+
+    companion object {
+        const val CHAT_ID = "dashboard:owner"
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun stream(audioFile: File, chatId: String = CHAT_ID): Flow<VoiceStreamEvent> = flow {
+        val mediaType = if (audioFile.name.endsWith(".wav", true)) "audio/wav" else "audio/mp4"
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "audio",
+                audioFile.name,
+                audioFile.asRequestBody(mediaType.toMediaType()),
+            )
+            .addFormDataPart("chatId", chatId)
+            .build()
+        emitAll(execute(body))
+    }.flowOn(Dispatchers.IO)
+
+    // Typed question: same endpoint and spoken pipeline, the server skips speech recognition.
+    fun streamText(text: String, chatId: String = CHAT_ID): Flow<VoiceStreamEvent> = flow {
+        val body = buildJsonObject {
+            put("text", text)
+            put("chatId", chatId)
+        }.toString().toRequestBody("application/json".toMediaType())
+        emitAll(execute(body))
+    }.flowOn(Dispatchers.IO)
+
+    private fun execute(body: RequestBody): Flow<VoiceStreamEvent> = flow {
+        val req = Server.request(cfg, Server.url(cfg, "/api/voice/ask-stream")).post(body).build()
+
+        Server.streaming.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                emit(VoiceStreamEvent.Error("HTTP ${resp.code}"))
+                return@use
+            }
+            val reader = resp.body?.charStream()?.buffered() ?: run {
+                emit(VoiceStreamEvent.Error("empty body"))
+                return@use
+            }
+            reader.useLines { lines ->
+                for (line in lines) {
+                    if (line.isBlank()) continue
+                    val ev = parseEvent(line) ?: continue
+                    emit(ev)
+                }
+            }
+        }
+    }
+
+    private fun parseEvent(line: String): VoiceStreamEvent? {
+        return try {
+            val obj = json.parseToJsonElement(line).jsonObject
+            when (obj["type"]?.jsonPrimitive?.content) {
+                "transcript" -> VoiceStreamEvent.Transcript(obj["text"]?.jsonPrimitive?.content ?: "")
+                "audio" -> VoiceStreamEvent.Audio(
+                    obj["seq"]?.jsonPrimitive?.int ?: 0,
+                    obj["base64"]?.jsonPrimitive?.content ?: "",
+                    obj["text"]?.jsonPrimitive?.content ?: "",
+                )
+                "reply_text" -> VoiceStreamEvent.ReplyText(obj["text"]?.jsonPrimitive?.content ?: "")
+                "done" -> VoiceStreamEvent.Done
+                "error" -> VoiceStreamEvent.Error(obj["message"]?.jsonPrimitive?.content ?: "unknown")
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

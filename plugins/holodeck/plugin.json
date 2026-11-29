@@ -1,0 +1,14 @@
+{
+  "id": "holodeck",
+  "name": "Holodeck",
+  "version": "0.1.0",
+  "description": "3D holograms of systems and things, built while the model writes them.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "fun",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": true,
+  "server": "server.js"
+}

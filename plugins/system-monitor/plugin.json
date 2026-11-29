@@ -1,0 +1,27 @@
+{
+  "id": "system-monitor",
+  "name": "System monitor",
+  "version": "0.1.0",
+  "description": "The machine's CPU and memory with the assistant's share of them in the orbit's System widget, and memory reserved for the server.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "system",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "platforms": ["win32"],
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "memoryReserveMb", "label": "Memory reserved for the server", "help": "RAM (MB) Windows never pages out of the server: its own memory and its database cache. Not the Claude sessions; other programs page more instead. 0: none.", "type": "number", "default": 512, "min": 0, "max": 2048 }
+  ],
+  "setup": {
+    "summary": "The System widget in the orbit: the CPU over the last 10 minutes and the RAM in use, how much of each is the server and its sessions, and the three busiest other programs. Optionally reserves memory for the server, so a machine short of RAM does not page it out.",
+    "cost": "Free. Sampling runs only while the widget is open (one PowerShell process, every 10 s).",
+    "docsUrl": "https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-setprocessworkingsetsizeex",
+    "steps": [
+      "Nothing to set up: open the orbit's System widget.",
+      "Optional: set the memory reserved for the server (512 MB by default; 0 turns it off)."
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "teams",
+  "name": "Microsoft Teams",
+  "version": "0.1.0",
+  "description": "Reads your Teams chats, drafts and (if you allow it) sends replies, and keeps your colleagues and conversations in the knowledge net.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "communication",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    {
+      "key": "autoReply",
+      "label": "Auto-replies to colleagues",
+      "help": "Off by default. When on, the assistant answers colleagues in Teams on its own — from YOUR Microsoft account, signed with its name — for the people whose reply mode is auto (while Absence mode is on) and, if Answer when mentioned is on, anyone who @-mentions it. Everything it writes goes out under your account without you seeing it first: try Settings › Teams › Dry run before you switch this on.",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "secrets": [
+    {
+      "env": "CLIENT_ID",
+      "label": "Application (client) ID",
+      "help": "The Application (client) ID of the app you registered in Microsoft Entra ID (see the setup steps).",
+      "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+      "required": true
+    },
+    {
+      "env": "TENANT_ID",
+      "label": "Directory (tenant) ID",
+      "help": "The Directory (tenant) ID shown on the same page. Needed when the app accepts accounts of your organization only (the usual choice); leave it empty for an app that accepts any work or school account.",
+      "required": false
+    }
+  ],
+  "setup": {
+    "summary": "Sign in with your Microsoft 365 work or school account through an app you register yourself in Microsoft Entra ID. Kepler reads your 1:1 chats and the group chats you watch, drafts replies for you, and only answers on its own if you switch auto-replies on.",
+    "cost": "Free (needs a Microsoft 365 work or school account with Teams)",
+    "docsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+    "steps": [
+      "Open the [Microsoft Entra admin center](https://entra.microsoft.com) (or the Azure portal) and go to **Identity › Applications › App registrations › New registration**. Name it, e.g. `Kepler`; under *Supported account types* pick **Accounts in this organizational directory only**; leave the redirect URI empty and register.",
+      "In the new app open **Authentication** and set **Allow public client flows** to **Yes**, then save. Kepler signs in with the device code flow and needs no client secret.",
+      "Open **API permissions › Add a permission › Microsoft Graph › Delegated permissions** and add `Chat.ReadWrite` (read your chats and their members, hide or leave a chat) and `ChatMessage.Send` (send messages and reactions). Neither needs admin consent in a default tenant; if your organization blocks user consent, ask an administrator to grant consent for these two.",
+      "On the app's **Overview** copy the **Application (client) ID** into `CLIENT_ID` and the **Directory (tenant) ID** into `TENANT_ID`.",
+      "Restart Kepler with this plugin enabled. The first Teams poll starts the sign-in: the orbit (and the log) shows a code — open https://microsoft.com/devicelogin, enter it and sign in with your work account. Kepler keeps the session in `data/msal_cache.json` and asks again only when Microsoft ends it.",
+      "Group chats: under **Settings › Teams** list words of the group chats' names in **Watched group chats** and switch on **Read group chats**. 1:1 chats are read as soon as you are signed in.",
+      "Auto-replies stay **off** until you switch them on above. Until then the assistant only reads, drafts on request and tells you what waits; turn on **Dry run** first to see what it would have written."
+    ]
+  }
+}

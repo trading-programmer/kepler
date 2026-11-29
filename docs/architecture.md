@@ -1,0 +1,80 @@
+# How Kepler is built
+
+Kepler is one Node.js process (no build step, ES modules) that keeps a SQLite database, runs background tasks, talks to
+Claude through the Claude Agent SDK, and serves one UI — the orbit — to VS Code, a browser and the Android app.
+
+```
+                 ┌────────────── the orbit (one page) ──────────────┐
+  VS Code ──┐    │ sessions as cards around the Earth, the chat,    │
+  browser ──┼──► │ stations (Knowledge, Research, Git, Settings, …) │ ◄── SSE + POST per page (api/orbit.js)
+  phone  ───┘    │ and widgets from plugins                          │
+                 └──────────────────────────────────────────────────┘
+                                     │
+                         assistant/orbitHost.js  (one host per page: polls, actions, plugin messages)
+                                     │
+  ┌──────────────────────────────────┴───────────────────────────────────────────┐
+  │ server.js → secrets, data/, plugins activated → app.js (access, routes, tasks)│
+  │                                                                              │
+  │  core/        config · identity · secrets · plugins · db · llm · embeddings  │
+  │  assistant/   chat brain · knowledge net · atlas · sessions · voice           │
+  │  brain/       reflection · memory sync · session miner · proactive check     │
+  │  plugins/     teams · atlassian · github · jenkins · mail-calendar · spotify │
+  │               watchdog · morning-edition · holodeck · live-earth …           │
+  └──────────────────────────────────────────────────────────────────────────────┘
+        │                         │                              │
+   Claude Agent SDK        data/kepler.db (SQLite)         mcp/knowledge-server.mjs
+   (your API key)          data/config.json                (Claude sessions query the
+                           data/secrets.env                 knowledge net and the atlas)
+```
+
+## Start-up
+
+`server.js` loads the secrets (`data/secrets.env`, `.env`, the environment), makes sure `data/` and a config exist,
+discovers and activates the plugins, and only then imports `app.js`. Activation first means every registry — chat
+tools, routes, background tasks — includes the plugins' contributions from the beginning. Until the setup wizard is
+finished, only the wizard and the orbit's static pages run; no background task starts.
+
+## The pieces
+
+**The chat brain** (`assistant/chatAgent.js`) answers every channel: the orbit's chat, voice, and (with the Teams
+plugin) colleagues. The owner's channels get every tool; anyone else gets a read-only core set. Warm pre-spawned Claude
+processes keep the first token fast; anything that changes per turn goes into a context block, never the system prompt.
+
+**The knowledge net** (`assistant/memoryStore.js` and friends) is one table of facts with embeddings and entity tags.
+Facts come from conversations, from Claude session transcripts (the session miner), from your Claude Code memory notes,
+from plugins. Hygiene deduplicates, write-time resolution merges rephrasings and retires what a newer fact supersedes,
+fact checks research doubtful facts against their sources.
+
+**The atlas** (`assistant/atlas/`) learns a map of your code from git history and the build system: units (projects,
+packages, modules), which units change together, who changes what, and which facts are about which code. Claude
+sessions reach it through the knowledge MCP server (`atlas_lookup`, `atlas_changes_with`).
+
+**Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a card in the
+orbit, a chat with tool calls, permissions, sub-agents, the round's diff, bookmarks, fork and resume. A session can run
+on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fork, primer, IDE context and background
+tasks); only the providers ready on this machine are offered, and a new session starts on the chat's.
+
+**Runs** (`assistant/runs.js`) are one-shot agent runs Kepler starts on its own — a deep research, a fact check, a
+watchdog round — strictly reading, behind the guard (`scripts/delegate-guard.mjs`).
+
+**Providers** (`core/providers.js`): Kepler's own model calls go to Claude (`core/llm.js`, `brain/llm.js`) or, where
+the owner picked it, to GitHub Copilot (`core/acpLlm.js`: Copilot CLI processes in ACP mode, isolated, a session per
+call) — `llm.chatProvider` for the chat and what the owner starts, `llm.backgroundProvider` for the rest, runs included.
+A chat turn on Copilot reaches Kepler's tools over HTTP MCP on Kepler's own server (`assistant/toolsMcp.js`), served
+only while a turn of that kind is in flight. Background work stops for the day at its budget
+(`assistant/claudeReserve.js`): dollars on Claude, premium requests on Copilot. Neither provider is required: with
+both choices on Copilot, Kepler runs without Claude, and what reads Claude Code's own files (the session deck's hooks,
+the session miner, the memory notes) finds nothing and stays quiet.
+
+**Plugins** (`core/plugins.js`, `core/pluginContext.js`) add everything optional. See [plugins.md](plugins.md).
+
+## Data
+
+Everything Kepler writes lives in `data/` (ignored by git): `config.json` (settings, reloaded live), `secrets.env`,
+`kepler.db` (SQLite, WAL; checkpoints in a worker thread, a daily backup in `data/backups/`), caches, logs. Delete
+`data/` to start over.
+
+## Safety
+
+See [SECURITY.md](../SECURITY.md): loopback by default, token for remote devices, no cross-site requests, secrets never
+returned, outward actions only on the owner's channels, unattended runs fenced.

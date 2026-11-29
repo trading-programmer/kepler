@@ -1,0 +1,38 @@
+{
+  "id": "jenkins",
+  "name": "Jenkins",
+  "version": "0.1.0",
+  "description": "Your Jenkins pipelines: failed builds read for their cause, and the pipelines and consoles at hand for Claude sessions through a shared MCP server.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "work",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "url", "label": "Jenkins URL", "help": "The address you open Jenkins at, e.g. https://jenkins.example.com (http works too).", "type": "text", "default": "" },
+    { "key": "user", "label": "User", "help": "The Jenkins user the API token belongs to.", "type": "text", "default": "" },
+    { "key": "folders", "label": "Watched folders", "help": "Folders or jobs whose pipelines are followed, as Jenkins names them (e.g. Backend, or Backend/web-app). Empty: every job at the top level, a folder there opened one level.", "type": "list", "choices": true, "default": [] },
+    { "key": "analysis", "label": "Failure analysis", "help": "A failed build of a watched pipeline is read and its cause written down: one fast-model call per failed build.", "type": "bool", "default": true },
+    { "key": "analysedPipelines", "label": "Analysed pipelines", "help": "Only pipelines whose folder, name or branch contains one of these are analysed (e.g. master, release, prod). Empty: every watched one.", "type": "list", "choices": true, "default": [] },
+    { "key": "analysisIntervalMinutes", "label": "Look for failures every", "help": "Minutes between two looks for new failed builds. Takes effect after a restart.", "type": "number", "default": 360, "min": 5, "max": 1440, "advanced": true },
+    { "key": "claudeTools", "label": "Tools for Claude sessions", "help": "Your pipelines and consoles (and builds, after your explicit yes) in your Claude sessions: Kepler runs a shared MCP server and registers it in Claude Code by itself. Takes effect after a restart.", "type": "bool", "default": true },
+    { "key": "requiresWorkNetwork", "label": "Only on the work network", "help": "Wait while the work network is down: for a Jenkins only reachable over a VPN. Takes effect after a restart.", "type": "bool", "default": false, "advanced": true }
+  ],
+  "secrets": [
+    { "env": "JENKINS_TOKEN", "label": "API token", "help": "In Jenkins: your name (top right) › Configure (or Security) › API Token › Add new token.", "required": true }
+  ],
+  "setup": {
+    "summary": "Connects any Jenkins (http or https) with a user and an API token. Failed builds of the watched pipelines are read for their cause and show up in the morning edition; Claude sessions can list pipelines, read consoles and (after your explicit yes) trigger builds.",
+    "cost": "Jenkins itself costs nothing here. The failure analysis makes one fast-model call per failed build, a fraction of a cent each.",
+    "docsUrl": "https://www.jenkins.io/doc/book/using/remote-access-api/",
+    "steps": [
+      "Open Jenkins, click your name in the top right, then **Configure** (newer versions: **Security**) and **Add new token** under *API Token*. Copy the token.",
+      "Enter the Jenkins URL, your Jenkins user name and the token here.",
+      "Optional: list the folders to follow under **Watched folders** (as Jenkins shows them, e.g. `Backend` or `Backend/web-app`). Empty follows every job at the top level.",
+      "Press **Test connection**."
+    ]
+  }
+}

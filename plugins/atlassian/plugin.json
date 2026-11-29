@@ -1,0 +1,48 @@
+{
+  "id": "atlassian",
+  "name": "Jira & Confluence",
+  "version": "0.1.0",
+  "description": "Your Jira sprint and your teams' stories in the knowledge net and the morning edition; Confluence pages as a research source.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "work",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "jiraUrl", "label": "Jira address", "help": "e.g. https://your-company.atlassian.net (Jira Cloud) or https://jira.example.com (Server / Data Center).", "type": "text", "default": "" },
+    { "key": "auth", "label": "Sign-in", "help": "Cloud: your Atlassian e-mail and an API token. Server / Data Center: a personal access token. Automatic picks Cloud for *.atlassian.net.", "type": "select", "default": "auto",
+      "options": [{ "value": "auto", "label": "Automatic" }, { "value": "cloud", "label": "Cloud (e-mail + API token)" }, { "value": "server", "label": "Server / Data Center (personal access token)" }] },
+    { "key": "email", "label": "Account e-mail", "help": "Jira Cloud only: the e-mail of the Atlassian account the API token belongs to.", "type": "text", "default": "" },
+    { "key": "projects", "label": "Projects", "help": "The project keys to follow, e.g. PROJ. Their stories reach the knowledge net and the morning edition.", "type": "list", "default": [] },
+    { "key": "boardId", "label": "Board", "help": "The id of the board whose sprint is yours (the number in the board's URL). Empty: the first Scrum board of the first project.", "type": "text", "default": "" },
+    { "key": "jql", "label": "Extra filter (JQL)", "help": "Narrows the stories followed, e.g. component = Payments. Empty: every story, bug and task of the projects.", "type": "text", "default": "" },
+    { "key": "teamField", "label": "Team field", "help": "On a board several teams share: the field that names each issue's team (its name, e.g. Team, or its id). Empty: one team.", "type": "text", "default": "" },
+    { "key": "storyPointsField", "label": "Story points field", "help": "Empty: found by name (Story Points, Story point estimate).", "type": "text", "default": "", "advanced": true },
+    { "key": "sprintField", "label": "Sprint field", "help": "Empty: found by its type.", "type": "text", "default": "", "advanced": true },
+    { "key": "epicLinkField", "label": "Epic link field", "help": "Empty: found by its type; on Cloud the parent epic is read as well.", "type": "text", "default": "", "advanced": true },
+    { "key": "acceptanceField", "label": "Acceptance criteria field", "help": "Empty: a field named Acceptance Criteria, when there is one.", "type": "text", "default": "", "advanced": true },
+    { "key": "confluenceUrl", "label": "Confluence address", "help": "Empty on Atlassian Cloud: your Jira site's /wiki. Server / Data Center: e.g. https://confluence.example.com.", "type": "text", "default": "" },
+    { "key": "confluenceSpace", "label": "Confluence space", "help": "The space searches and new pages use unless they name one. Empty: all spaces.", "type": "text", "default": "" },
+    { "key": "requiresWorkNetwork", "label": "Only on the work network", "help": "The syncs wait while the work network (VPN) is out of reach.", "type": "bool", "default": false, "advanced": true },
+    { "key": "claudeTools", "label": "Tools for Claude sessions", "help": "Jira and Confluence in your Claude sessions: Kepler runs a shared MCP server and registers it in Claude Code by itself. Takes effect after a restart.", "type": "bool", "default": true }
+  ],
+  "secrets": [
+    { "env": "JIRA_TOKEN", "label": "Jira API token", "help": "Cloud: an API token of your Atlassian account. Server / Data Center: a personal access token.", "url": "https://id.atlassian.com/manage-profile/security/api-tokens", "required": true },
+    { "env": "CONFLUENCE_TOKEN", "label": "Confluence token", "help": "Only when Confluence takes another token than Jira (Server / Data Center). Empty: the Jira token." }
+  ],
+  "setup": {
+    "summary": "Connects your Jira and Confluence: your sprint and your teams' stories in the knowledge net and the morning edition, Confluence pages in research.",
+    "cost": "Free with your Jira account",
+    "docsUrl": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "steps": [
+      "**Jira Cloud** (`*.atlassian.net`): create an API token at [id.atlassian.com › Security › API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Enter your Jira address, the e-mail of your Atlassian account and the token.",
+      "**Jira Server / Data Center**: in Jira open your profile › **Personal Access Tokens** › **Create token**. Enter your Jira address and the token; no e-mail is needed.",
+      "Enter the **project key(s)** to follow, e.g. `PROJ`. When several teams share one board, name the **team field** so each team's stories stay apart.",
+      "**Confluence** uses the same token on Cloud. On Server / Data Center enter its address and, if it takes its own, a personal access token of Confluence.",
+      "Press **Test connection**."
+    ]
+  }
+}

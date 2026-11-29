@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src {{cspSource}} data:; media-src blob:; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}';">
+<title>Knowledge Net</title>
+<style>
+  :root {
+    --ink: #e6ebf2; --mute: #6c7690; --line: rgba(200,215,255,.12);
+    --panel: rgba(6,8,16,.9); --accent: #9fd6ff; --gold: #ffc46e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden;
+    background: #07041a;
+    color: var(--ink); font: 12px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  /* Explicit size: a canvas is a replaced element, inset alone would leave it
+     at its backing size (viewport × devicePixelRatio) and magnify everything
+     on scaled displays. */
+  canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  #fg { pointer-events: none; }
+
+  .hud { position: absolute; pointer-events: none; font-family: ui-monospace, "Cascadia Code", monospace; }
+  .hud.tl { top: 14px; left: 16px; }
+  .hud.tr { top: 14px; right: 16px; text-align: right; }
+  /* No backdrop-filter over the canvases: a blur re-renders with every frame
+     below it, which kept the GPU busy all day. */
+  .hud.panel { background: rgba(4,6,14,.8);
+    border: .5px solid rgba(200,215,255,.10); border-radius: 8px; padding: 10px 14px; z-index: 5; }
+  .hud.br { bottom: 14px; right: 16px; }
+
+  .title { font-size: 10px; letter-spacing: .28em; text-transform: uppercase; color: var(--mute); }
+  .stat { font-size: 19px; font-weight: 300; letter-spacing: .04em; color: var(--ink); }
+  .stat small { font-size: 10px; letter-spacing: .18em; color: var(--mute); margin-left: 6px; text-transform: uppercase; }
+
+  /* Chat: type to the assistant — it answers aloud, like the voice does. */
+  #chat { pointer-events: auto; margin-top: 10px; width: min(340px, calc(100vw - 230px)); }
+  #chatLog { max-height: 28vh; overflow-y: auto; margin-bottom: 8px;
+    font: 12px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  #chatLog:empty { display: none; }
+  #chatLog .q { color: var(--mute); margin-bottom: 4px; }
+  #chatLog .a { color: var(--ink); white-space: pre-wrap; }
+  #chatLog .a.pending { color: var(--mute); font-style: italic; }
+  #chatLog .a.err { color: #ff8a8a; }
+  #chatInput { width: 100%; padding: 6px 9px; background: rgba(255,255,255,.04);
+    border: .5px solid var(--line); border-radius: 5px; color: var(--ink);
+    font: 12px ui-sans-serif, system-ui, sans-serif; outline: none; }
+  #chatInput:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(125,211,252,.12); }
+  #chatInput::placeholder { color: #4a515c; }
+  #chatHint { margin-top: 5px; font: 8.5px ui-monospace, monospace; letter-spacing: .12em;
+    text-transform: uppercase; color: #4a5268; }
+
+  #panel { position: absolute; top: 0; right: 0; bottom: 0; width: 340px;
+    background: var(--panel);
+    border-left: 1px solid rgba(255,196,90,.35); box-shadow: -30px 0 60px rgba(255,196,90,.06);
+    padding: 16px 16px 18px;
+    overflow-y: auto; transform: translateX(105%); transition: transform .32s cubic-bezier(.22,.9,.3,1); }
+  #panel.open { transform: none; }
+  #panel h2 { margin: 0 0 2px; font: 300 15px/1.3 ui-sans-serif, system-ui; letter-spacing: .01em; color: var(--gold); }
+  #panel .sub { font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--mute); margin-bottom: 14px; }
+  #panel .fact { padding: 9px 0; border-top: .5px solid rgba(255,255,255,.06); font-size: 12px; line-height: 1.55; }
+  #panel .fact .meta { font-family: ui-monospace, monospace; font-size: 8.5px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--mute); margin-bottom: 3px; }
+  #close { position: absolute; top: 12px; right: 14px; cursor: pointer; color: var(--mute);
+    font-size: 15px; line-height: 1; }
+  #close:hover { color: var(--ink); }
+
+  #avatarBtn, #subsBtn, #chatBtn { position: static; display: block; margin-top: 6px; pointer-events: auto; cursor: pointer;
+    font: 500 9.5px ui-monospace, monospace; letter-spacing: .2em; text-transform: uppercase;
+    padding: 7px 12px; border-radius: 5px; color: var(--mute);
+    background: rgba(255,255,255,.03); border: .5px solid var(--line); }
+  #avatarBtn:hover, #subsBtn:hover, #chatBtn:hover { color: var(--ink); }
+  #avatarBtn.on, #subsBtn.on, #chatBtn.on { color: #9fd6ff; border-color: rgba(125,200,255,.4); }
+  #avatarBtn .dot, #subsBtn .dot, #chatBtn .dot { display: inline-block; width: 6px; height: 6px; border-radius: 99px; margin-right: 7px;
+    vertical-align: 1px; background: #6c7690; }
+  #avatarBtn.on .dot, #subsBtn.on .dot, #chatBtn.on .dot { background: #5fbcff; box-shadow: 0 0 8px #5fbcff; }
+
+  /* Subtitles: a fixed 3-line window, newest line at the bottom; older
+     lines slide up and fade out instead of growing the box. Centred at the
+     bottom. */
+  #subs { position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 6px);
+    width: min(720px, calc(100% - 64px)); z-index: 6; pointer-events: none;
+    padding: 9px 18px; border-radius: 8px;
+    background: rgba(4,6,14,.86);
+    border: .5px solid rgba(200,215,255,.10);
+    opacity: 0; transition: opacity .45s ease, transform .45s ease; }
+  #subs.show { opacity: 1; transform: translate(-50%, 0); }
+  #subsLines { max-height: 4.5em; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    font: 400 14px/1.5 ui-sans-serif, system-ui, sans-serif; text-align: center; letter-spacing: .01em; }
+  #subsLines.clip { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.4em);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 1.4em); }
+  #subsLines .said { color: #aeb8cc; }
+  #subsLines .now { color: var(--ink); text-shadow: 0 0 12px rgba(125,200,255,.25); }
+
+  /* Side-bar widths: the HUD panels must not collide. */
+  @media (max-width: 520px) {
+    .hud.panel { padding: 8px 10px; }
+    .stat { font-size: 16px; }
+  }
+
+  #toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--mute); }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <canvas id="fg"></canvas>
+
+  <div class="hud tl panel" id="hudTL">
+    <div class="title">Knowledge Net</div>
+    <div id="chat" hidden>
+      <div id="chatLog"></div>
+      <input id="chatInput" type="text" placeholder="Ask…" spellcheck="false" autocomplete="off">
+      <div id="chatHint">Enter send · Esc close · / open</div>
+    </div>
+  </div>
+
+  <div class="hud tr panel" id="hudTR">
+    <div class="stat"><span id="nNodes">—</span><small>nodes</small></div>
+    <div class="stat"><span id="nEdges">—</span><small>links</small></div>
+    <div class="stat"><span id="nFacts">—</span><small>facts</small></div>
+    <div id="avatarBtn" class="toggle on" title="Avatar on/off"><span class="dot"></span>Avatar</div>
+    <div id="subsBtn" class="toggle on" title="Show what the assistant says as subtitles"><span class="dot"></span>Subtitles</div>
+    <div id="chatBtn" class="toggle" title="Type to the assistant — it answers aloud (/ opens, Esc closes)"><span class="dot"></span>Chat</div>
+  </div>
+
+  <div id="subs"><div id="subsLines"></div></div>
+
+  <div id="toast">establishing link…</div>
+
+  <div id="panel">
+    <div id="close">✕</div>
+    <h2 id="pTitle"></h2>
+    <div class="sub" id="pSub"></div>
+    <div id="pFacts"></div>
+  </div>
+
+  <script nonce="{{nonce}}" src="{{avatarUri}}"></script>
+  <script nonce="{{nonce}}" src="{{scriptUri}}"></script>
+</body>
+</html>

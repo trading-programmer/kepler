@@ -1,0 +1,207 @@
+// Kepler drives a session for the owner (assistant/operator.js): which session takes a task, the task with the owner's rules, a
+// question Kepler answers when they is sure and hands the owner otherwise (a card, the phone), and the report when the turn
+// is over. A fake session host, judge and phone stand in.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createOperator, answerFrom, sessionOf, rules } from "../../assistant/operator.js";
+import { pickAnswer } from "../../assistant/deck.js";
+process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+function fakeHost({ sessions = [], asleep = [] } = {}) {
+  const all = new Map(sessions.map((x) => [x.key, { status: "idle", ...x, items: [], asks: [] }]));
+  const watchers = new Set(), calls = { sent: [], answered: [], started: [], woken: [], modes: [] };
+  let n = 0;
+  const emit = (key, event) => { for (const fn of watchers) fn(key, event); };
+  const meta = ({ items, asks, ...m }) => m;
+  const add = (key, init) => { all.set(key, { status: "idle", items: [], asks: [], ...init, key }); return meta(all.get(key)); };
+  const host = {
+    overview: () => [...all.values()].map(meta),
+    list: () => [...all.values()].map(meta),
+    dormant: () => asleep.filter((k) => ![...all.values()].some((s) => s.sessionId === k.sessionId)),
+    wake: async (sessionId) => { calls.woken.push(sessionId); const k = asleep.find((x) => x.sessionId === sessionId); return add(`woke-${sessionId}`, { ...k, permissionMode: "default" }); },
+    start: async (opts) => { calls.started.push(opts); return add("new-1", { cwd: opts.cwd, title: opts.title, permissionMode: opts.permissionMode }); },
+    setMode: async (key, mode) => { calls.modes.push([key, mode]); },
+    send: (key, text, opts) => {
+      const s = all.get(key), id = `u${++n}`;
+      calls.sent.push({ key, text, opts });
+      s.items.push({ id, kind: "user", text, from: opts.from });
+      s.status = "working";
+      emit(key, "item");
+      return id;
+    },
+    answer: (key, id, a) => {
+      const s = all.get(key);
+      if (!s.asks.some((x) => x.id === id)) throw Object.assign(new Error("that question is no longer open"), { status: 404 });
+      calls.answered.push({ key, id, ...a });
+      s.asks = s.asks.filter((x) => x.id !== id);
+      s.status = "working";
+      emit(key, "item");
+    },
+    asksOf: (key) => all.get(key).asks,
+    itemsAfter: (key, id) => { const items = all.get(key).items, i = id ? items.findIndex((x) => x.id === id) : -1; return items.slice(i + 1); },
+    onChange: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
+    // What the session does meanwhile.
+    say: (key, item) => { all.get(key).items.push(item); emit(key, "item"); },
+    ask: (key, ask) => { const s = all.get(key); s.asks.push(ask); s.items.push({ ...ask, kind: "ask" }); s.status = "waiting"; emit(key, "item"); },
+    done: (key, { ok = true } = {}) => { const s = all.get(key); s.items.push({ id: `r${++n}`, kind: "result", ok, subtype: ok ? "success" : "error_during_execution", error: ok ? null : "interrupted" }); emit(key, "item"); s.status = "idle"; emit(key, "meta"); },
+    end: (key) => { all.get(key).status = "ended"; emit(key, "meta"); },
+  };
+  return { host, calls };
+}
+
+function rig({ sessions, asleep, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt." } = {}) {
+  const { host, calls } = fakeHost({ sessions, asleep });
+  const out = { cards: [], bound: [], dropped: [], asked: [], reports: [], llm: [] };
+  const op = createOperator({
+    host,
+    llm: async (args) => { out.llm.push(args); return args.caller === "operator-judge" ? { json: await (typeof verdict === "function" ? verdict(args) : verdict) } : { text: summary }; },
+    cards: { create: (c) => { out.cards.push(c); return `card-${out.cards.length}`; }, bind: (id, s) => out.bound.push([id, s]), drop: (s) => out.dropped.push(s), pick: pickAnswer },
+    deliver: { ask: async (message, card) => { out.asked.push({ message, card }); }, report: async (message) => { out.reports.push(message); } },
+    resolveRepo: (name) => ({ "web-app": { name: "web-app", path: "C:/code/web-app" }, kepler: { name: "Kepler", path: "C:/code/Kepler" } })[String(name).toLowerCase()] ?? null,
+    log: { warn() {} },
+  });
+  return { op, host, calls, out };
+}
+
+const QUESTION = { id: "a1", tool: "AskUserQuestion", input: { questions: [{ question: "Which store?", options: [{ label: "Blob" }, { label: "Table" }] }] } };
+
+test("a task goes to the free session it names, with the owner's rules unseen in the chat", async () => {
+  const { op, calls } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app", lastAt: "2026-10-31T08:00:00Z" }] });
+  const r = await op.assign({ task: "Add a retry to the KQL client", title: "KQL retry", session: "billing" });
+  assert.deepEqual(r, { key: "k1", session: "billing main", repo: "web-app", how: "free" });
+  assert.equal(calls.sent[0].text, "Add a retry to the KQL client");
+  assert.equal(calls.sent[0].opts.from, "kepler");
+  assert.equal(calls.sent[0].opts.context, `(${rules()})`);
+  assert.deepEqual(op.jobOf("k1").title, "KQL retry");
+});
+
+test("a repository's latest idle session takes it; a busy one never does", async () => {
+  const { op } = rig({ sessions: [
+    { key: "old", title: "older", repo: "web-app", lastAt: "2026-10-30T08:00:00Z" },
+    { key: "new", title: "newer", repo: "web-app", lastAt: "2026-10-31T08:00:00Z" },
+    { key: "busy", title: "billing main", repo: "web-app", status: "working", lastAt: "2026-10-31T09:00:00Z" },
+  ] });
+  assert.equal((await op.assign({ task: "x", title: "x", repo: "web-app" })).key, "new");
+  await assert.rejects(op.assign({ task: "y", title: "y", session: "billing main" }), { status: 409, message: /billing main is working/ });
+  // Named but busy, the repository given too: a free one there.
+  assert.equal((await op.assign({ task: "y", title: "y", session: "billing main", repo: "web-app" })).key, "old");
+});
+
+test("without a free session one asleep there wakes in Bypass, else a new one starts", async () => {
+  const { op, calls } = rig({ asleep: [{ sessionId: "s-9", title: "billing main", cwd: "C:/code/web-app", repo: "web-app", lastAt: "2026-10-31T07:00:00Z" }] });
+  const woken = await op.assign({ task: "x", title: "x", repo: "web-app" });
+  assert.equal(woken.how, "woken");
+  assert.deepEqual(calls.woken, ["s-9"]);
+  assert.deepEqual(calls.modes, [["woke-s-9", "bypassPermissions"]]);
+  const fresh = await op.assign({ task: "Build the operator", title: "Operator", repo: "Kepler" });
+  assert.equal(fresh.how, "new");
+  assert.deepEqual(calls.started, [{ cwd: "C:/code/Kepler", permissionMode: "bypassPermissions", title: "Operator" }]);
+  await assert.rejects(op.assign({ task: "x", title: "x", repo: "nowhere" }), { status: 404 });
+});
+
+test("a question Kepler is sure of he answers himself, in the owner's name and marked as his", async () => {
+  const { op, host, calls, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }], verdict: { sure: true, answers: { "Which store?": "Blob" }, why: "the task says blob" } });
+  await op.assign({ task: "Keep the templates in blob storage", title: "Templates", session: "Billing" });
+  host.say("k1", { id: "t1", kind: "text", text: "Looking at the store." });
+  host.ask("k1", QUESTION);
+  await tick();
+  assert.deepEqual(calls.answered, [{ key: "k1", id: "a1", answers: { "Which store?": "Blob" }, from: "kepler" }]);
+  assert.match(out.llm[0].question, /Keep the templates in blob storage[\s\S]*Looking at the store\.[\s\S]*Which store\?/);
+  assert.equal(out.cards.length, 0);
+});
+
+test("a question he is not sure of goes to the owner as a card, on the phone too, and his answer to the session", async () => {
+  const { op, host, calls, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app", cwd: "C:/code/web-app" }] });
+  await op.assign({ task: "Move the templates", title: "Templates", session: "Billing" });
+  host.ask("k1", QUESTION);
+  await tick();
+  assert.equal(calls.answered.length, 0);
+  assert.equal(out.cards[0].question, "Which store?");
+  assert.deepEqual(out.cards[0].options, ["Blob", "Table"]);
+  assert.deepEqual(out.cards[0].owner, { kind: "operator", key: "k1", askId: "a1", label: "billing main" });
+  assert.match(out.cards[0].result, /a product decision/);
+  assert.deepEqual(out.bound, [["card-1", sessionOf("a1")]]);
+  assert.match(out.asked[0].message, /^Question from billing main: Which store\?\n1\) Blob\n2\) Table/);
+  assert.equal(out.asked[0].card.id, "card-1");
+  op.answered(out.cards[0].owner, "2");
+  assert.deepEqual(calls.answered, [{ key: "k1", id: "a1", answers: { "Which store?": "Table" } }]);
+  assert.ok(out.dropped.includes(sessionOf("a1")));
+});
+
+test("a card whose question the owner answered in the session himself goes", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }] });
+  await op.assign({ task: "x", title: "x", session: "Billing" });
+  host.ask("k1", QUESTION);
+  await tick();
+  host.answer("k1", "a1", { answers: { "Which store?": "Blob" } }); // in the session tab
+  assert.deepEqual(out.dropped, [sessionOf("a1")]);
+  op.answered(out.cards[0].owner, "1"); // the card answered late, from the phone: nothing left to answer
+});
+
+test("the turn's end reaches the owner with a summary, and the session is free again", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }], summary: "The retry is in, tests green." });
+  await op.assign({ task: "Add a retry", title: "KQL retry", session: "Billing" });
+  host.say("k1", { id: "t1", kind: "text", text: "Added the retry; 12 tests pass." });
+  host.done("k1");
+  assert.equal(op.jobOf("k1"), null);
+  await tick();
+  assert.deepEqual(out.reports, ["billing main with “KQL retry” is done. The retry is in, tests green."]);
+  assert.match(out.llm.at(-1).question, /Added the retry; 12 tests pass\./);
+});
+
+test("an interrupted turn and an ended session are reported as such", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "A", repo: "web-app" }, { key: "k2", title: "B", repo: "web-app" }] });
+  await op.assign({ task: "x", title: "one", session: "A" });
+  await op.assign({ task: "y", title: "two", session: "B" });
+  host.done("k1", { ok: false });
+  host.end("k2");
+  await tick();
+  assert.deepEqual(out.reports.sort(), ["A with “one” was interrupted (interrupted).", "B with “two” ended before it was done."]);
+});
+
+test("a new session is named after its task: the report says the name once", async () => {
+  const { op, host, out } = rig({ summary: "" });
+  const r = await op.assign({ task: "Build the operator", title: "Operator", repo: "Kepler" });
+  host.done(r.key);
+  await tick();
+  assert.deepEqual(out.reports, ["“Operator” is done."]);
+});
+
+test("the owner answering in the session while the judge thinks: no card for a question already answered", async () => {
+  let release;
+  const judged = new Promise((r) => { release = r; });
+  const { op, host, calls, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }], verdict: () => judged });
+  await op.assign({ task: "x", title: "x", session: "Billing" });
+  host.ask("k1", QUESTION);
+  host.answer("k1", "a1", { answers: { "Which store?": "Table" } }); // the owner, in the tab
+  release({ sure: false, why: "unsure" });
+  await tick(); await tick();
+  assert.deepEqual(calls.answered, [{ key: "k1", id: "a1", answers: { "Which store?": "Table" } }]);
+  assert.equal(out.cards.length, 0);
+});
+
+test("a session that ends with a question open takes its card along", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }] });
+  await op.assign({ task: "x", title: "x", session: "Billing" });
+  host.ask("k1", QUESTION);
+  await tick();
+  assert.equal(out.cards.length, 1);
+  host.end("k1");
+  assert.deepEqual(out.dropped, [sessionOf("a1")]);
+  assert.equal(op.jobOf("k1"), null);
+});
+
+test("the owner's words become the session's answer: an option by number or name, allow or deny with his reason", () => {
+  const perm = { tool: "Bash", input: { command: "rm -rf dist" } };
+  assert.deepEqual(answerFrom(perm, "ja", pickAnswer), { allow: true });
+  assert.deepEqual(answerFrom(perm, "1", pickAnswer), { allow: true });
+  assert.deepEqual(answerFrom(perm, "2", pickAnswer), { allow: false, message: "The user declined this." });
+  assert.deepEqual(answerFrom(perm, "nein, erst die Tests", pickAnswer), { allow: false, message: "erst die Tests" });
+  assert.deepEqual(answerFrom(perm, "Ja!", pickAnswer), { allow: true });
+  // More than a bare yes is his words, not a yes: "ja nicht löschen" once allowed the deletion.
+  assert.deepEqual(answerFrom(perm, "ja nicht löschen", pickAnswer), { allow: false, message: "ja nicht löschen" });
+  assert.deepEqual(answerFrom(QUESTION, "Antwort 1", pickAnswer), { answers: { "Which store?": "Blob" } });
+  assert.deepEqual(answerFrom(QUESTION, "Cosmos, wie besprochen", pickAnswer), { answers: { "Which store?": "Cosmos, wie besprochen" } });
+});

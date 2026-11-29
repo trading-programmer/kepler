@@ -1,0 +1,13 @@
+{
+  "id": "hello-widget",
+  "name": "Hello widget",
+  "version": "0.1.0",
+  "description": "An example: a widget in the orbit with a counter that lives on the server. Copy this folder to data/plugins/ and restart Kepler.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "fun",
+  "defaultEnabled": true,
+  "server": "server.js",
+  "ui": { "scripts": ["ui.js"], "styles": ["ui.css"] }
+}

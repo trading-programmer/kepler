@@ -1,0 +1,117 @@
+{
+  "id": "watchdog",
+  "name": "Watchdog",
+  "version": "0.2.0",
+  "description": "Learns what to watch from your connected tools, judges each signal against its own history, and alerts you when something is really off.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "system",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    {
+      "key": "brief",
+      "label": "What should I watch?",
+      "help": "In your own words: the systems that matter, where problems show, what is noise. The survey takes it as its brief; a change starts a new survey.",
+      "placeholder": "e.g. Our production API and its database on Azure (West Europe and East US) and the nightly Jenkins release jobs. Staging and dev are not my business: no signals, no alerts for them. Deployments run through GitHub Actions (\"Deploy\"): before blaming one, check whether the failures spread over many users or come from one, and whether a part the deploy did not touch fails the same way. Known noise: the payment provider's sandbox answers 502 now and then. Off the VPN the internal systems cannot answer: that is no finding.",
+      "type": "textarea",
+      "default": ""
+    },
+    {
+      "key": "watchEveryMinutes",
+      "label": "Look every (minutes)",
+      "help": "How often the watcher reads its signals. This costs no AI: a round only starts when a value breaks with its own history or something changed.",
+      "type": "number",
+      "default": 10,
+      "min": 2,
+      "max": 240
+    },
+    {
+      "key": "morningAt",
+      "label": "Morning round at",
+      "help": "A daily round at this local time (HH:MM) looks at the last 24 hours before your day starts. Empty: no morning round.",
+      "type": "text",
+      "default": "07:00"
+    },
+    {
+      "key": "dailyBudgetUsd",
+      "label": "Budget per day (USD)",
+      "help": "Rounds and surveys wait once today's have cost this much; the watching itself goes on.",
+      "type": "number",
+      "default": 2,
+      "min": 0.1,
+      "max": 50
+    },
+    {
+      "key": "runBudgetUsd",
+      "label": "Budget per round (USD)",
+      "help": "The most one investigation round or survey may spend.",
+      "type": "number",
+      "default": 1,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "key": "model",
+      "label": "Model for rounds",
+      "help": "The model the rounds and surveys run on. Empty: the fast model. A stronger model explains more and costs more.",
+      "type": "model",
+      "default": "",
+      "advanced": true
+    },
+    {
+      "key": "afterChangeMinutes",
+      "label": "Let a change settle for (minutes)",
+      "help": "A deployment or change waits this long before a round looks at it.",
+      "type": "number",
+      "default": 60,
+      "min": 1,
+      "max": 1440,
+      "advanced": true
+    },
+    {
+      "key": "changeGapMinutes",
+      "label": "Change rounds apart (minutes)",
+      "help": "Change rounds are at least this far apart; the changes in between go together.",
+      "type": "number",
+      "default": 60,
+      "min": 1,
+      "max": 1440,
+      "advanced": true
+    },
+    {
+      "key": "cooldownMinutes",
+      "label": "Same signal again after (minutes)",
+      "help": "A signal that just had a round gets no new one for this long.",
+      "type": "number",
+      "default": 120,
+      "min": 1,
+      "max": 2880,
+      "advanced": true
+    },
+    {
+      "key": "resurveyDays",
+      "label": "Survey again after (days)",
+      "help": "How old the watch plan may get before a survey looks at the tools again.",
+      "type": "number",
+      "default": 7,
+      "min": 1,
+      "max": 90,
+      "advanced": true
+    }
+  ],
+  "setup": {
+    "summary": "The watchdog surveys the tools this machine can reach — the MCP servers of your Claude setup and Kepler's active plugins such as GitHub — and keeps a watch plan of health and change signals. It reads them every few minutes without any AI, judges each against its own history, and sends a read-only investigation round only when something stands out, changed, or every morning. You are alerted only when a round is confident; your answers teach it what matters.",
+    "cost": "The watching itself costs nothing. Rounds at the default cadence: about 3 a day (the morning round plus changes and outliers) and a survey a week, roughly 2 million input and 20 thousand output tokens a day in all. On claude-haiku-5-5 (the default fast model, $0.10/$0.50 per million tokens) that is about $0.21 a day; on claude-sonnet-5-5 ($2/$10) about $4.20 a day at list price, usually $1 or less with prompt caching. The daily budget (default $2) caps it either way.",
+    "steps": [
+      "Connect what should be watched: MCP servers in your Claude setup (user scope, e.g. `claude mcp add --scope user …`) and/or Kepler plugins such as GitHub.",
+      "List the MCP tools that only **read** under Settings › Agents & Sessions › Runs › Reading tools (patterns, `*` matches anything, e.g. `mcp__github__list_*`). The watchdog and its rounds call nothing else.",
+      "Tell it in plain words what to watch (the setting *What should I watch?*), e.g. \"our production API and the nightly build jobs; staging is noise\".",
+      "Within a few minutes a survey round proposes a watch plan. The Watchdog station shows the plan, every reading and every round; take a signal out there or ask for a new survey.",
+      "Alerts reach you as a card and a notification. Answer *Real problem*, *OK*, *False alarm* or *Ignore* — on the card or in the chat — and it learns what is worth your attention."
+    ]
+  }
+}

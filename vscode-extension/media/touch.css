@@ -1,0 +1,403 @@
+/* media/touch.css — the touch views (the phone and the tablet get screens of their own; design canvas
+   "Kepler Touch"). Loaded only in the app's page (assistant/orbitPages.js, the phone transport); every rule keys off
+   html[data-device] (media/host-client.js: "phone" or "tablet"), so the PC's views never see it. The app's bar or rail
+   leads (media/orbit.js keplerTouch); a detail (a chat, a Teams chat, on-call, a story, a sheet) is html.t-detail, and
+   on the phone it takes the whole screen. Nothing moves at rest (host-client.js): states show in colour and words. */
+
+/* ── both ── */
+html[data-device] { -webkit-tap-highlight-color: transparent; }
+html[data-device] body { overscroll-behavior: none; background: #05070D; }
+html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
+html[data-device] :is(.o-keys, #oTidy, #oReload, .o-stations, .o-sat, .o-bust, .o-horizon, .o-comets, .o-undock, .o-brand) { display: none !important; }
+html[data-device] .o-ghead { margin-top: 10px; padding: 0 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+
+/* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
+html[data-device] .t-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+/* session.html's .t-head (a tool's head in the chat) has a ▸ after it: not this one's (the dot beside the gear) */
+html[data-device] .obar .t-head::after { content: none; }
+html[data-device] .t-title { margin: 0; flex: 1; min-width: 0; font: 600 24px var(--display); letter-spacing: -.01em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .t-inst { display: flex; flex: none; padding: 3px; border-radius: 99px; border: 1px solid var(--edge); background: rgba(13,18,32,.85); }
+html[data-device] .t-inst button { height: 36px; padding: 0 14px; border: 0; border-radius: 99px; background: none; color: var(--soft); font: 500 13.5px var(--sans); display: flex; align-items: center; gap: 6px; }
+html[data-device] .t-inst button[aria-pressed="true"] { background: var(--ice-soft); color: var(--ink); }
+html[data-device] .t-n { min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--amber); color: var(--on-amber); font: 700 11px/18px var(--mono); text-align: center; }
+html[data-device] .t-ic { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--soft); display: grid; place-items: center; }
+/* the list as this device kept it, Kepler's on its way (orbit.js drawStale): beside the title, not in the bar */
+html[data-device] .t-upd { margin-left: 10px; font: 500 12px var(--mono); letter-spacing: .04em; color: var(--mute); vertical-align: middle; }
+html[data-device] #oUpd { display: none !important; }
+
+/* Back: a chevron, the first thing in a detail's bar */
+html[data-device] .t-back { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--said); display: grid; place-items: center; }
+html[data-device] .t-back::before { content: ""; width: 11px; height: 11px; margin-left: 5px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: 45deg; }
+
+/* ── the list (the phone, the tablet upright) ── */
+html[data-device] .o-orbit.list { padding: 6px 14px 170px; gap: 8px; } /* the last card clear of New session and Kepler's bar */
+html[data-device] .t-top { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
+/* you: the sun small, what waits, the quotas */
+html[data-device] .stage.list .t-top .o-core { position: static; translate: none; width: auto; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto;
+  grid-template-areas: "sun b cost" "sun wait cost" "sun use use"; justify-items: start; align-items: center; column-gap: 14px; row-gap: 1px; padding: 12px 16px 12px 12px;
+  border-radius: 18px; border: 1px solid var(--edge); background: linear-gradient(180deg, rgba(15,21,38,.92), rgba(13,18,32,.92)); text-align: left; filter: none; scale: none; }
+html[data-device] .t-top .o-core { --core: 60px; }
+html[data-device] .t-top .o-earth { grid-area: sun; }
+html[data-device] .t-top .o-gauges .track { stroke-width: 4.5; }
+html[data-device] .t-top .o-gauges .fill { stroke-width: 5; }
+html[data-device] .t-top .o-gauges .glow { display: none; }
+html[data-device] .t-top .o-core b { grid-area: b; margin: 0; font: 600 17px var(--display); text-shadow: none; }
+html[data-device] .t-top #oWait { grid-area: wait; font: 500 12.5px var(--mono); text-shadow: none; }
+html[data-device] .t-top .o-use { grid-area: use; justify-content: flex-start; margin: 3px 0 0; font: 500 11.5px var(--mono); text-shadow: none; }
+/* Kepler's chips: red pipelines, what he asks, the knowledge questions */
+html[data-device] .t-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+html[data-device] .t-chips::-webkit-scrollbar { display: none; }
+html[data-device] .t-chip { flex: none; height: 40px; padding: 0 14px 0 12px; border-radius: 99px; border: 1px solid var(--edge); background: rgba(10,14,24,.8); color: var(--soft);
+  font: 500 12.5px var(--sans); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+html[data-device] .t-chip i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+html[data-device] .t-chip.amber { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
+html[data-device] .t-chip.red { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); }
+html[data-device] .t-chip.ice { color: var(--ice-hi); border-color: var(--ice-edge); background: rgba(124,200,255,.08); }
+
+/* the cards: what needs him and what works in full, big enough for a thumb */
+html[data-device] .o-orbit.list .ocard { padding: 13px 14px 12px; border-radius: 16px; gap: 8px; scale: none; transition: none; }
+html[data-device] .ocard :is(.o-key, .o-scan) { display: none; }
+html[data-device] .ocard .o-top { font-size: 12px; }
+html[data-device] .ocard .o-flag { font-size: 10px; padding: 1px 5px; }
+html[data-device] .ocard .o-x { opacity: 1; width: 34px; height: 34px; margin-left: auto; border-radius: 10px; font-size: 18px; }
+html[data-device] .ocard .o-title { font: 600 17px/1.3 var(--display); }
+html[data-device] .ocard .o-el { font-size: 12px; }
+html[data-device] .ocard .pill { font-size: 10.5px; }
+html[data-device] .ocard .o-tail { font-size: 13px; }
+html[data-device] .ocard .o-tail.live { font-size: 12.5px; padding: 8px 10px; border-radius: 10px; }
+html[data-device] .ocard .o-q { font-size: 14.5px; }
+html[data-device] .ocard .o-opts { gap: 8px; }
+html[data-device] .ocard .o-opts button { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
+html[data-device] .ocard .o-foot { font-size: 11.5px; color: var(--mute); }
+/* the idle and the asleep: one row each, a group's rows one block */
+html[data-device] .o-orbit.list .o-slot:has(> .ocard:is(.idle, .ended, .dormant)):not(.first) { margin-top: -8px; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "dot title el" "dot repo el";
+  align-items: center; column-gap: 12px; row-gap: 1px; min-height: 60px; padding: 8px 16px; border-radius: 0; border: 1px solid var(--line); border-top-width: 0;
+  background: rgba(13,18,32,.9); box-shadow: none; filter: none; }
+html[data-device] .o-orbit.list .first > .ocard:is(.idle, .ended, .dormant) { border-top-width: 1px; border-radius: 16px 16px 0 0; }
+html[data-device] .o-orbit.list .last > .ocard:is(.idle, .ended, .dormant) { border-radius: 0 0 16px 16px; }
+html[data-device] .o-orbit.list .first.last > .ocard:is(.idle, .ended, .dormant) { border-radius: 16px; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) :is(.o-top, .o-state) { display: contents; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) :is(.o-flag, .o-x, .pill, .o-agents, .o-foot, .o-tail, .o-q, .o-opts, .o-lean) { display: none; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-dot { grid-area: dot; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-title { grid-area: title; font: 500 15.5px/1.3 var(--display); -webkit-line-clamp: 1; }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-repo { grid-area: repo; font: 400 12px var(--mono); color: var(--mute); }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-el { grid-area: el; margin: 0; font: 400 12px var(--mono); color: var(--mute); }
+html[data-device] .o-orbit.list .ocard.dormant { min-height: 52px; background: rgba(11,15,26,.88); }
+html[data-device] .o-orbit.list .ocard.dormant .o-dot { opacity: .55; }
+html[data-device] .o-orbit.list .ocard.dormant .o-title { font-size: 14.5px; color: var(--said); }
+
+/* New session floats over the list, above Kepler's bar */
+html[data-device] .t-fab { position: absolute; right: 16px; bottom: 80px; z-index: 4; height: 54px; padding: 0 20px 0 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px;
+  font: 600 15px var(--sans); box-shadow: 0 12px 28px rgba(0,0,0,.55), 0 0 0 1px rgba(159,214,255,.4); }
+html[data-device] .stage.zoomed .t-fab { display: none; }
+/* Kepler's bar (orbit.js): along the list's bottom, his thread over the list when it opens; a detail (a chat,
+   Teams, a sheet) has a composer of its own, so the bar goes */
+html[data-device] .o-ask { left: 12px; right: 12px; bottom: 12px; translate: none; width: auto; }
+html[data-device].t-detail .o-ask { display: none; }
+html[data-device] .o-ask textarea#oAkMsg { min-height: 40px; padding: 9px 0; font-size: 15px; line-height: 22px; }
+html[data-device] .ak-row .icon { width: 40px; height: 40px; border-radius: 12px; }
+html[data-device] .ak-row .icon svg { width: 18px; height: 18px; }
+html[data-device] .ak-row .mic.recording, html.t-dictating[data-device] .ak-mic { background: var(--red); color: #0A0E18; }
+html[data-device] .ak-panel { max-height: 64vh; }
+html[data-device] .o-ask.open ~ .t-fab { display: none; } /* his thread open: New session waits under it */
+html[data-device] .ak-x { width: 40px; height: 40px; font-size: 20px; }
+
+/* a sheet (the panel's session, Kepler's questions): from below, full width */
+html[data-device=phone] .o-sheet { left: 0; right: 0; top: auto; bottom: 0; translate: none; width: auto; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0;
+  border-style: solid; padding: 20px 16px 24px; }
+html[data-device] .o-sheet .o-acts button { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
+
+/* ── the phone ── */
+/* the bar: the header alone (the offline line under it); a detail has a bar of its own */
+html[data-device=phone] .obar { height: 60px; flex-wrap: nowrap; padding: 0 6px 0 20px; border-bottom: 0; }
+html[data-device=phone] .obar > :not(.t-head, #oOff) { display: none !important; }
+html[data-device=phone].t-detail .obar { display: none; }
+html[data-device] .stage { grid-row: 2; } /* its row whether the bar shows or not (.app: auto, 1fr) */
+/* a detail: the whole screen, nothing of the orbit through it */
+html[data-device=phone] .stage.list .o-focus { inset: 0; display: flex; flex-direction: column; background: #05070D; }
+html[data-device=phone] .o-focus > :is(.o-rail, .o-aside) { display: none !important; }
+html[data-device=phone] .o-focus .chat,
+html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-oncall) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+html[data-device=phone] .o-oncall { padding: 4px 14px 24px; }
+/* the On-call tab's open cards (orbit.js ocAsk): over its station, answered there */
+html[data-device] .o-focus .t-ocask { display: none; }
+html[data-device] .o-focus.oncall .t-ocask:not(:empty) { display: grid; gap: 10px; flex: none; padding: 12px 14px 4px; }
+
+/* the session's chat */
+html[data-device] .chat > header { flex-wrap: nowrap; gap: 4px; min-height: 60px; padding: 0 8px 0 4px; background: rgba(7,10,18,.9); }
+html[data-device] .chat .h-main { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; gap: 1px; }
+html[data-device] .chat h1 { font: 600 17px/1.3 var(--display); }
+html[data-device] .chat .where { font: 500 11.5px var(--mono); color: var(--soft); }
+html[data-device] .chat .h-side { flex: none; gap: 6px; }
+html[data-device] .chat .h-side .cost { display: none !important; }
+html[data-device] .chat .h-side .pill { font-size: 10.5px; }
+html[data-device] .chat .h-side [id^="end"] { height: 36px; padding: 0 12px; border-radius: 10px; }
+html[data-device] .c-log { padding: 14px 16px 16px; gap: 14px; }
+html[data-device] .c-log > .e { padding-left: 0; }
+html[data-device] .c-log .tl { display: none; }
+html[data-device] .e .md { font-size: 15px; line-height: 1.55; }
+html[data-device] .e.user { display: flex; flex-direction: column; align-items: flex-end; }
+html[data-device] .e.user .u-box { max-width: 84%; padding: 10px 14px; border-radius: 18px 18px 6px 18px; border-color: rgba(124,200,255,.22); background: rgba(124,200,255,.14);
+  font-size: 15px; line-height: 1.5; color: var(--ink); }
+/* a step: one line, a tap opens it */
+html[data-device] .e.tool .t-head { min-height: 40px; align-items: center; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,32,.9);
+  font: 500 12.5px var(--mono); }
+html[data-device] .e.tool.running .t-head { border-color: var(--ice-edge); }
+html[data-device] .e.tool.error .t-head { border-color: rgba(255,107,107,.45); }
+html[data-device] .e.tool .t-head b { font-weight: 600; }
+/* Its state stays in the card ("the states always stand out on the right", as the focus view's line
+   below): the padding inside the 100 %, the state and the chips ("background · running", Run in background) whole, the
+   command only in what is left — gone before the tool's name is cut. */
+html[data-device] .e.tool .t-head { box-sizing: border-box; overflow: hidden; }
+html[data-device] .e.tool .t-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-device] .e.tool .t-head .sum { flex: 1 1 0; }
+html[data-device] .e.tool .t-head :is(.st, .t-bg) { flex: none; white-space: nowrap; }
+html[data-device] .e.tool .t-body { margin-top: 8px; }
+html[data-device] .e:is(.thinking, .note, .result, .answered) { font-size: 12.5px; }
+/* what waits for him stays above the composer while he scrolls */
+html[data-device] .c-log > .e.ask { position: sticky; bottom: 0; z-index: 2; }
+html[data-device] .e > .ask { gap: 10px; padding: 14px; border-radius: 18px; border-color: rgba(255,184,107,.45);
+  background: linear-gradient(180deg, rgba(255,184,107,.10), rgba(255,184,107,.04)), #0D1220; box-shadow: 0 -12px 28px rgba(5,7,13,.85); }
+html[data-device] .ask-h { font-size: 16px; }
+html[data-device] .ask .opts button, html[data-device] .ask .q-opt { min-height: 48px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+html[data-device] .ask .reason { min-height: 44px; font-size: 15px; }
+/* the composer: the field, then attach and the chat's settings, the mic, stop and send */
+html[data-device] .chat footer { padding: 10px 12px 14px; background: rgba(7,10,18,.96); }
+html[data-device] .cbox { gap: 10px; padding: 0; border: 0; background: none; }
+html[data-device] .cbox textarea { min-height: 48px; max-height: 160px; padding: 12px 16px; border-radius: 24px; border: 1px solid var(--edge); background: #0A0E18; font: 15.5px/1.45 var(--sans); }
+html[data-device] .cbox textarea:focus { border-color: var(--ice-edge); }
+html[data-device] .crow { gap: 8px; }
+html[data-device] .crow .hint { display: none; }
+html[data-device] .crow [id^="attach"] { order: 1; }
+html[data-device] .crow .cfg { order: 2; height: 42px; min-width: 0; padding: 0 14px; border-radius: 21px; border: 0; background: rgba(200,215,255,.07); font-size: 13px; }
+html[data-device] .crow .mic { order: 3; margin-left: auto; }
+html[data-device] .crow .c-stop { order: 4; }
+html[data-device] .crow .c-send { order: 5; }
+
+/* Teams: the chats, a chat its own screen over them */
+html[data-device=phone] .o-teams { grid-template-columns: minmax(0, 1fr) !important; }
+html[data-device=phone] .o-teams .tl-chat { display: none; }
+html[data-device=phone] .o-teams.chat-open .tl-list { display: none; }
+html[data-device=phone] .o-teams.chat-open .tl-chat { display: grid; }
+html[data-device=phone] .tl-list { border-right: 0; padding: 4px 8px 24px; }
+html[data-device=phone] .tl-item { min-height: 66px; padding: 10px 12px; border-radius: 12px; font-size: 15px; }
+html[data-device=phone] .tl-item .s { font-size: 13.5px; }
+html[data-device=phone] :is(.tl-ren, .tl-del) { display: none; }
+html[data-device=phone] .tl-gh { min-height: 40px; font-size: 11px; }
+html[data-device=phone] .tl-head { min-height: 60px; padding: 0 8px 0 4px; gap: 6px; background: rgba(7,10,18,.9); }
+html[data-device=phone] .tl-head b { font-size: 16.5px; }
+html[data-device=phone] .tl-log { padding: 12px 14px; gap: 8px; }
+html[data-device=phone] .tm { max-width: 82%; }
+html[data-device=phone] .tm-b { padding: 9px 13px; border-radius: 18px 18px 18px 6px; font-size: 15px; }
+html[data-device=phone] .tm.mine .tm-b { border-radius: 18px 18px 6px 18px; background: rgba(154,166,255,.20); border-color: rgba(154,166,255,.30); color: var(--ink); }
+html[data-device=phone] .tm-react { display: none; }
+html[data-device=phone] .tl-comp { padding: 10px 12px 14px; gap: 8px; background: rgba(7,10,18,.96); }
+html[data-device=phone] .tl-comp textarea { min-height: 48px; padding: 12px 16px; border-radius: 24px; font-size: 15.5px; }
+html[data-device=phone] .tl-acts button { min-height: 44px; border-radius: 22px; padding: 0 14px; font-size: 14px; }
+
+/* the Backlog: its pane the whole screen */
+html[data-device=phone] .o-backlog .bl-main { padding: 4px 6px 24px; }
+html[data-device] .o-orbit:not(.list) > .t-top { display: none; }
+
+/* ── the tablet (landscape: the orbit's rings and master-detail; upright: the phone's list, wider) ── */
+html[data-device=tablet] .stage { --horizon: 0px; }
+/* the bar: the place's name, Kepler's chips … which Kepler, the gear, New session */
+html[data-device=tablet] .obar { height: 64px; flex-wrap: nowrap; gap: 10px; padding: 0 14px 0 24px; border-bottom: 0; }
+html[data-device=tablet] .obar .t-head { display: contents; }
+html[data-device=tablet] .obar .t-title { flex: none; margin-right: 6px; order: 0; }
+html[data-device=tablet] .obar .t-chips { order: 2; flex: 0 1 auto; min-width: 0; margin: 0; padding: 0; }
+html[data-device=tablet] .obar :is(.o-meet, .o-chip.mail, #oOff) { order: 3; }
+html[data-device=tablet] .obar .o-grow { order: 4; flex: 1; }
+html[data-device=tablet] .obar .t-inst { order: 5; }
+html[data-device=tablet] .obar .t-ic { order: 6; }
+html[data-device=tablet] .obar .o-new { order: 7; height: 44px; padding: 0 18px 0 14px; border-radius: 14px; display: flex; align-items: center; gap: 7px; font: 600 14.5px var(--sans); }
+html[data-device=tablet] .obar .o-sum { display: none; }
+/* the rings: the asleep as pills on the outer ring, a tap wakes one */
+html[data-device=tablet] .o-orbit:not(.list) .o-slot:has(> .ocard.dormant) { width: auto; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border-radius: 99px;
+  background: rgba(10,14,24,.85); box-shadow: none; filter: none; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant :is(.o-top, .o-state) { display: contents; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant :is(.o-repo, .o-flag, .o-key, .o-x, .pill, .o-agents, .o-foot, .o-tail, .o-q, .o-opts, .o-lean) { display: none; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-dot { opacity: .6; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-title { font: 500 13px var(--sans); color: var(--soft); white-space: nowrap; -webkit-line-clamp: 1; max-width: 230px; }
+html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-el { margin: 0; font: 500 11px var(--mono); color: var(--mute); }
+html[data-device=tablet] .o-orbit:not(.list) .ocard .o-title { font-size: 16px; }
+/* a session's chat: the sessions on the left, the chat beside them, no column */
+html[data-device=tablet] .o-focus { inset: 0; grid-template-columns: 320px minmax(0, 1fr); background: #05070D; }
+html[data-device=tablet] .o-focus > .o-aside, html[data-device=tablet] .o-jbtn { display: none !important; }
+html[data-device=tablet] .o-focus > .o-rail { width: auto; justify-self: stretch; align-items: stretch; gap: 2px; padding: 0 10px 16px; background: rgba(7,10,18,.9); border-right: 1px solid var(--line); }
+html[data-device=tablet] .o-focus .chat { grid-column: 2; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
+html[data-device=tablet] .chat .t-back { display: none; }
+html[data-device=tablet] .t-lhead { display: flex; align-items: center; gap: 6px; height: 64px; flex: none; }
+html[data-device=tablet] .t-orbit { position: relative; height: 40px; padding: 0 12px 0 26px; border-radius: 12px; font: 500 13px var(--sans); }
+html[data-device=tablet] .t-orbit::before { content: ""; position: absolute; left: 12px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: 45deg; }
+html[data-device=tablet] .t-lhead b { flex: 1; padding-left: 6px; font: 600 18px var(--display); color: var(--ink); }
+html[data-device=tablet] .t-add { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: var(--ice-soft); color: var(--ice-hi); font: 400 24px/1 var(--sans); }
+html[data-device=tablet] .t-lgh { padding: 12px 10px 6px; font: 600 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+html[data-device=tablet] .t-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 12px; border: 1px solid transparent; background: none; text-align: left; }
+html[data-device=tablet] .t-row > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+html[data-device=tablet] .t-row.dormant > i { opacity: .55; }
+html[data-device=tablet] .t-rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+html[data-device=tablet] .t-rt b { font: 500 14.5px var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device=tablet] .t-row.dormant .t-rt b { color: var(--soft); }
+html[data-device=tablet] .t-rt small { font: 400 11.5px var(--mono); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device=tablet] .t-ra { flex: none; font: 500 11.5px var(--mono); color: var(--mute); }
+html[data-device=tablet] .t-row.working .t-ra { color: var(--ice-hi); }
+html[data-device=tablet] .t-row.waiting { border-color: var(--amber-edge); }
+html[data-device=tablet] .t-row.waiting .t-ra { color: var(--amber); }
+html[data-device=tablet] .t-row.on { border-color: var(--ice-edge); background: var(--ice-soft); }
+/* a station: the whole width (Teams its chats beside the chat, the Backlog its lanes side by side, on-call two columns) */
+html[data-device=tablet] .o-focus:is(.teams, .backlog, .oncall) { grid-template-columns: minmax(0, 1fr); }
+html[data-device=tablet] .o-focus:is(.teams, .backlog, .oncall) > .o-rail { display: none; }
+html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog, .o-oncall) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
+html[data-device=tablet] .o-teams { grid-template-columns: 360px minmax(0, 1fr); }
+html[data-device=tablet] .tl-item { min-height: 62px; padding: 9px 12px; border-radius: 12px; font-size: 14.5px; }
+html[data-device=tablet] .o-focus.oncall { grid-template-rows: auto minmax(0, 1fr); }
+html[data-device=tablet] .o-focus.oncall .t-ocask:not(:empty) { grid-column: 1; padding: 16px 24px 0; }
+html[data-device=tablet] .o-oncall { grid-row: 2; padding: 8px 24px 24px; }
+html[data-device=tablet] .obar :is(.o-new, .t-chip) { white-space: nowrap; flex-shrink: 0; }
+html[data-device=tablet] .obar .t-chip { height: 38px; font-size: 12px; }
+
+/* ── the phone's Backlog: the search and + Story, the epics in a row to scroll, the horizons as tabs (a swipe goes to the
+   next), the stories big; a story's sheet the whole screen ── */
+html[data-device=phone] .bl .bl-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px 0; }
+html[data-device=phone] .bl .bl-bar select { display: none; }
+html[data-device=phone] .bl .search { height: 44px; border-radius: 12px; }
+html[data-device=phone] .bl .search input { height: 42px; font-size: 15px; }
+html[data-device=phone] .bl .bl-bar .btn.primary { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+html[data-device=phone] .bl .chips { flex-wrap: nowrap; overflow-x: auto; padding: 10px 8px 2px; gap: 8px; }
+html[data-device=phone] .bl .chip { flex: none; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 13px; }
+html[data-device=phone] .bl .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 10px 8px 0; border-bottom: 1px solid var(--line); }
+html[data-device=phone] .bl .lanes button { height: 46px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--soft); font: 500 14px var(--sans); }
+html[data-device=phone] .bl .lanes button[aria-selected="true"] { border-bottom-color: #6FD6D0; color: var(--ink); font-weight: 600; }
+html[data-device=phone] .bl .lanes .n { font: 500 12px var(--mono); color: var(--mute); }
+html[data-device=phone] .bl .lanes button[aria-selected="true"] .n { color: #6FD6D0; }
+html[data-device=phone] .bl .board.one { padding: 4px 8px 24px; }
+html[data-device=phone] .bl .board.one .colhead { display: none; }
+html[data-device=phone] .bl .board.one .col { padding-top: 10px; gap: 10px; }
+html[data-device=phone] .bl .story { padding: 13px 14px 12px; border-radius: 16px; gap: 8px; background: linear-gradient(180deg, #0F1526, #0D1220); }
+html[data-device=phone] .bl .story .id { font-size: 12px; font-weight: 600; color: #6FD6D0; }
+html[data-device=phone] .bl .story .ep { font-size: 12px; }
+html[data-device=phone] .bl .story .size { font-size: 11px; padding: 1px 7px; }
+html[data-device=phone] .bl .story .viz { display: none; }
+html[data-device=phone] .bl .story .st { font: 500 15.5px/1.4 var(--display); }
+html[data-device=phone] .bl .story .tg { font-size: 11.5px; padding: 2px 8px; }
+html[data-device=phone] .bl .who { font-size: 12.5px; }
+html[data-device=phone] .bl .col .emptydrop { height: 64px; border-radius: 14px; font-size: 13px; }
+html[data-device=phone] .bl .bl-sheet { width: 100%; padding: 4px 14px 16px; gap: 12px; border-left: 0; background: #05070D; }
+html[data-device=phone] .bl .bl-sheet .phead { min-height: 56px; }
+html[data-device=phone] .bl .bl-sheet :is(input, select, textarea) { min-height: 44px; font-size: 15px; border-radius: 12px; }
+html[data-device=phone] .bl .bl-sheet .hseg button { min-height: 42px; font-size: 14px; }
+html[data-device=phone] .bl .bl-sheet .pfoot { flex-wrap: wrap; gap: 8px; }
+html[data-device=phone] .bl .bl-sheet .pfoot :is(.btn, .ib) { min-height: 46px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+
+/* ── the composers' rows ("schief und krumm", then "kindisch"): one size, one quiet fill for all but
+   Send — no rims, no larger mic —, nothing over Send ── */
+html[data-device] :is(.crow :is([id^="attach"], .mic, .c-stop, .c-send), .tl-acts :is(.t-mic, .tl-emo)) {
+  flex: none; display: grid; place-items: center; width: 42px; min-width: 42px; height: 42px; min-height: 0; padding: 0; gap: 0;
+  border: 0; border-radius: 50%; background: rgba(200,215,255,.07); color: var(--said); }
+html[data-device] :is(.crow :is([id^="attach"], .mic), .tl-acts .t-mic) svg { width: 20px; height: 20px; }
+html[data-device] .crow .mic #micText:empty { display: none; }
+html[data-device] .crow .c-stop { background: rgba(255,107,107,.13); color: var(--red); }
+html[data-device] .crow .c-stop svg { width: 12px; height: 12px; }
+html[data-device] .crow .c-send { background: var(--ice); color: var(--on-ice); }
+html[data-device] .crow .c-send svg { width: 18px; height: 18px; }
+html[data-device] :is(.crow :is([id^="attach"], .mic, .c-stop), .tl-acts :is(.t-mic, .tl-emo)):active { background: rgba(200,215,255,.14); }
+html[data-device] .crow .mic.recording, html.t-dictating[data-device] .tl-acts .t-mic { background: var(--red); color: #0A0E18; }
+html[data-device] .crow .mic.busy { color: var(--ice); }
+/* the session's: attach, the settings (shrinking, cut short), the mic, stop, send — always within the width */
+html[data-device] .chat .crow { flex-wrap: nowrap; min-width: 0; }
+html[data-device] .crow .cfg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+html[data-device] .crow .cfg :is(.sep, .chev) { display: none; }
+html[data-device] .crow .cfg .c-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the steps folded (session.js fold): one line a tap opens */
+html[data-device] .c-log .e::before { display: none; }
+html[data-device] .e.tool.folded { display: none; }
+html[data-device] .e.steps { display: flex; align-items: center; gap: 9px; width: auto; max-width: 100%; min-height: 40px; margin-inline: 0 auto; padding: 0 14px 0 12px;
+  border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,32,.9); color: var(--soft); font: 500 12.5px var(--mono); text-align: left; }
+html[data-device] .c-log .e.steps::before { content: "✓"; display: inline; position: static; width: auto; background: none; color: var(--green); font: 600 13px var(--sans); }
+html[data-device] .e.steps b { font-weight: 600; color: var(--ink); }
+html[data-device] .e.steps span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .e.steps::after { content: "▸"; color: var(--mute); }
+html[data-device] .e.steps.open::after { content: "▾"; }
+/* The focus view's line ("the states always stand out on the right"): its state before the names,
+   so a narrow phone cuts the names, never "running" or "2 failed"; the mark says the state, not always ✓. */
+html[data-device] .e.steps { box-sizing: border-box; overflow: hidden; } /* its padding inside the 100 %, or it ran past */
+html[data-device] .e.steps b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-device] .e.steps .st { order: 1; flex: none; }
+html[data-device] .e.steps span { order: 2; flex: 1 1 0; } /* the names only fill what is left: the count shrinks only once they are gone */
+html[data-device] .e.steps::after { order: 3; }
+html[data-device] .c-log .e.steps.running::before { content: "●"; color: var(--ice); animation: blink 1s ease-in-out infinite; }
+html[data-device] .c-log .e.steps.failed::before { content: "!"; color: var(--red); }
+/* the phone's chat head: End is the card's × (the head would not hold it) */
+html[data-device=phone] .chat .h-side [id^="end"] { display: none; }
+/* Teams: a bubble as wide as its words; the composer's row — emoji, Kepler draft, … the mic, Send */
+html[data-device] .tm { justify-items: start; }
+html[data-device] .tm.mine { justify-items: end; }
+html[data-device] .tm-b { width: fit-content; max-width: 100%; }
+html[data-device] .tl-acts { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+html[data-device] .tl-acts .tl-emo { font-size: 19px; }
+html[data-device] .tl-acts [id="oTDraft"] { flex: none; height: 42px; min-height: 0; padding: 0 16px; border: 0; border-radius: 21px; color: #CBBBFF; background: rgba(180,156,255,.13); }
+html[data-device] .tl-acts .tl-note { flex: 1; min-width: 0; font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-device] .tl-acts .go { flex: none; height: 42px; min-height: 0; padding: 0 18px; border-radius: 21px; font: 600 14.5px var(--sans); }
+
+/* ── Until the first sessions' list (html.t-loading): rows that wait in the list, a line under the sun in the orbit.
+   The one thing that moves at rest — and only for the moment it waits (it goes with the list). ── */
+html[data-device] .t-skel { display: none; }
+html.t-loading[data-device] .t-skel { display: flex; flex-direction: column; gap: 8px; }
+html[data-device] .t-skel i { position: relative; overflow: hidden; height: 64px; flex: none; border-radius: 16px; border: 1px solid var(--edge); background: rgba(10,14,24,.72); }
+html[data-device] .t-skel i:nth-child(2) { opacity: .7; }
+html[data-device] .t-skel i:nth-child(3) { opacity: .4; }
+html[data-device] .t-skel i::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(100deg, transparent 25%, rgba(150,190,255,.09) 50%, transparent 75%);
+  animation: t-sweep 1.3s ease-in-out infinite; animation-iteration-count: infinite !important; }
+@keyframes t-sweep { to { translate: 100% 0; } }
+html[data-device] .t-skel span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html[data-device] .o-orbit:not(.list) > .t-skel { position: absolute; left: 50%; top: calc(50% + 128px); translate: -50% 0; }
+html[data-device] .o-orbit:not(.list) > .t-skel i { display: none; }
+html[data-device] .o-orbit:not(.list) > .t-skel span { position: static; width: auto; height: auto; clip-path: none; font: 500 12.5px var(--mono); color: var(--soft);
+  animation: t-pulse 1.6s ease-in-out infinite; animation-iteration-count: infinite !important; }
+@keyframes t-pulse { 50% { opacity: .35; } }
+
+/* ── beside you: what the relay's storage account costs (orbit.js drawCost) — today's with its dot, the month's below ── */
+html[data-device] .t-cost { display: grid; justify-items: end; align-self: start; gap: 1px; padding-top: 4px; font: 500 12px var(--mono); color: var(--soft); white-space: nowrap; }
+html[data-device] .t-cost[hidden] { display: none; }
+html[data-device] .t-cost span { display: inline-flex; align-items: center; gap: 6px; }
+html[data-device] .t-cost i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+html[data-device] .t-cost .warn { color: var(--amber); }
+html[data-device] .t-cost .warn i { background: var(--amber); }
+html[data-device] .t-cost .over { color: var(--red); }
+html[data-device] .t-cost .over i { background: var(--red); }
+html[data-device] .t-cost .stale { opacity: .6; }
+html[data-device] .t-cost small { font: 500 11px var(--mono); color: var(--mute); }
+html[data-device] .stage.list .t-cost { grid-area: cost; }
+html[data-device] .stage:not(.list) .t-cost { display: flex; gap: 8px; justify-content: center; align-items: baseline; margin-top: 4px; font-size: 11.5px; text-shadow: none; }
+
+/* ── Teams on touch: chips over the list (orbit.js drawTeamsList) — all, what waits, one of his groups ── */
+html[data-device] .t-tchips { position: sticky; top: 0; z-index: 2; display: flex; flex: none; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px 8px; padding: 6px 2px 10px;
+  background: linear-gradient(180deg, rgba(7,10,18,.98) 80%, rgba(7,10,18,0)); }
+html[data-device] .t-tchips::-webkit-scrollbar { display: none; }
+html[data-device] .t-tchips button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px; border-radius: 99px; border: 1px solid rgba(200,215,255,.16);
+  background: rgba(13,18,32,.85); color: var(--said); font: 500 13.5px var(--sans); }
+html[data-device] .t-tchips button[aria-selected="true"] { border-color: var(--ice-edge); background: var(--ice-soft); color: var(--ink); }
+html[data-device] .t-tchips button span { font: 600 12px var(--mono); color: var(--amber); }
+
+/* ── a row swiped left (orbit.js swipeRows): its actions behind it ── */
+html[data-device] :is(.o-orbit.list .ocard, .tl-item) { touch-action: pan-y; transition: translate .18s ease; }
+html[data-device] :is(.o-orbit.list .o-slot, .tl-sec, #oTList) { position: relative; }
+html[data-device] .o-orbit.list .ocard { position: relative; z-index: 1; }
+html[data-device] .tl-item { position: relative; z-index: 1; }
+html[data-device] .t-swipe { position: absolute; z-index: 0; display: flex; border-radius: 16px; overflow: hidden; }
+html[data-device] .t-swipe button { flex: 1; min-height: 0; padding: 0; border: 0; border-radius: 0; font: 600 13.5px var(--sans); }
+html[data-device] .t-swipe .red { background: #C9474A; color: #fff; }
+html[data-device] .t-swipe .dim { background: #3A4560; color: var(--ink); }
+html[data-device] .t-swipe .ice { background: var(--ice); color: var(--on-ice); }
+
+/* ── the tablet upright (narrower than the orbit's list breakpoint, orbit.js narrowQ): a chat as on the phone — the whole
+   width, its back in its head; no list beside it (320 px of it left the chat a strip) ── */
+@media (max-width: 760px) {
+  html[data-device=tablet] .o-focus { grid-template-columns: minmax(0, 1fr); }
+  html[data-device=tablet] .o-focus > .o-rail { display: none; }
+  html[data-device=tablet] .o-focus .chat { grid-column: 1; }
+  html[data-device=tablet] .chat .t-back { display: grid; }
+}

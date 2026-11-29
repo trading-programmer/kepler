@@ -1,0 +1,64 @@
+package dev.kepler.android
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/** The server answered, but not with 2xx. A network failure is an IOException instead. */
+class ServerHttpException(val code: Int, body: String) : Exception("HTTP $code${if (body.isBlank()) "" else ": ${body.take(160)}"}")
+
+/** No server set up yet (the setup screen shows). */
+class NoServerException : IllegalStateException("no server configured")
+
+/**
+ * HTTP to the user's Kepler server: every request carries `Authorization: Bearer <token>`. One connection pool for
+ * the whole app; the voice streams get long read timeouts, everything else a short call timeout.
+ */
+object Server {
+    private val base = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).build()
+    private val quick: OkHttpClient = base.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+    val streaming: OkHttpClient = base.newBuilder()
+        .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json".toMediaType()
+
+    /** The configured server; throws [NoServerException] when there is none. */
+    suspend fun config(ctx: Context): ServerConfig = Settings.server(ctx).first() ?: throw NoServerException()
+
+    fun url(cfg: ServerConfig, path: String, query: Map<String, String> = emptyMap()): HttpUrl =
+        "${cfg.url}$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+
+    fun request(cfg: ServerConfig, url: HttpUrl): Request.Builder =
+        Request.Builder().url(url).header("Authorization", "Bearer ${cfg.token}")
+
+    suspend fun get(cfg: ServerConfig, path: String, query: Map<String, String> = emptyMap()): String =
+        call(request(cfg, url(cfg, path, query)).get().build())
+
+    suspend fun post(cfg: ServerConfig, path: String, body: JsonObject): String =
+        call(request(cfg, url(cfg, path)).post(body.toString().toRequestBody(jsonType)).build())
+
+    /** "Test connection": the server's name and version, or the failure as an exception. */
+    suspend fun ping(cfg: ServerConfig): PingInfo {
+        val info = serverJson.decodeFromString(PingInfo.serializer(), get(cfg, "/api/ping"))
+        check(info.ok) { "the server answered without ok" }
+        return info
+    }
+
+    private suspend fun call(req: Request): String = withContext(Dispatchers.IO) {
+        quick.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw ServerHttpException(resp.code, text)
+            text
+        }
+    }
+}

@@ -1,0 +1,24 @@
+package dev.kepler.android
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.webkit.WebView
+
+class KeplerApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // A debug build's pages can be inspected from a computer (chrome://inspect, adb): the orbit runs in a WebView.
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
+        KeplerSession.init(this)
+        DeckStore.init(this)
+        // Small synchronous reads so tiles and the widget see the persisted state at once.
+        PhoneDnd.load(this)
+        StatusStore.load(this)
+        TrainingStore.load(this)
+        WakeModels.load(this)
+        Notifications.ensureChannels(this)
+        // Proactive messages and questions while the app is closed: a poll every 15 minutes.
+        BackgroundSync.schedule(this)
+        if (BuildConfig.DEBUG) DebugReceiver.register(this)
+    }
+}

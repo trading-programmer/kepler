@@ -1,0 +1,25 @@
+Kepler
+Copyright the Kepler contributors.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes or uses the following third-party material:
+
+- three.js (vscode-extension/media/vendor/three) — MIT License, Copyright © 2010-2026 three.js authors.
+  See vscode-extension/media/vendor/three/LICENSE.
+
+- IBM Plex Sans, JetBrains Mono, Space Grotesk, UnifrakturMaguntia (vscode-extension/media/fonts, mobile/android) —
+  SIL Open Font License 1.1. See the OFL-*.txt files next to the fonts.
+
+- "Earth at Night" (Black Marble 2016), assets/earth/black-marble-2016.jpg — NASA Earth Observatory, public domain.
+
+- Deep Star Maps 2020, re-projected into vscode-extension/media/sky/*.jpg — NASA/Goddard Space Flight Center
+  Scientific Visualization Studio, public domain. Credit: NASA/Goddard Space Flight Center Scientific Visualization
+  Studio.
+
+- Live satellite imagery (Live Earth plugin, downloaded at run time, not distributed): GOES-East/West (NOAA),
+  Himawari-9 (JMA), Meteosat (EUMETSAT) GeoColor imagery via CIRA/RAMMB SLIDER (Colorado State University).
+
+Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
+part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or
+endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.

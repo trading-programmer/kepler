@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Kepler</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 40%, #0c1222 0%, #070a12 58%, #04060c 100%); }
+  canvas { position: absolute; left: 0; top: 0; display: block;
+    transition: opacity .8s ease; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<!-- avatar.js is copied from vscode-extension/media of the repository at build time -->
+<script src="avatar.js"></script>
+<script>
+(function () {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+  const host = window.KeplerHost || null;   // @JavascriptInterface from AvatarView.kt
+  let W = 0, H = 0, dpr = 1, lastPoll = 0, failed = false;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    // Explicit px: inside the app's WebView a percentage height can resolve to 0.
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // No knowledge net on the phone: nothing to look at, nothing to mention.
+  const api = { nodeScreenPos: () => null, findMention: () => null, hubKeys: () => [] };
+
+  // Called by the app (evaluateJavascript) whenever mode / DND / dimming change.
+  window.hostState = function (s) {
+    if (window.KeplerAvatar) window.KeplerAvatar.setState({ mode: s.mode, text: s.text || "", dnd: !!s.dnd });
+    canvas.style.opacity = s.dim == null ? 1 : s.dim;
+  };
+
+  function loop(now) {
+    // Real audio level (playback or mic) at ~30 Hz; -1 = no live source, the
+    // avatar keeps its modelled envelope.
+    if (host && now - lastPoll > 32) {
+      lastPoll = now;
+      const lv = host.level();
+      if (lv >= 0 && window.KeplerAvatar) window.KeplerAvatar.setLevel(lv);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (window.KeplerAvatar && !failed) {
+      try {
+        window.KeplerAvatar.frame(ctx, W, H, now, api);
+      } catch (e) {
+        failed = true;   // an avatar bug must not spin the loop on exceptions
+        console.error("[avatar]", e);
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

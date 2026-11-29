@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; font-src {{cspSource}}; img-src {{cspSource}} data: https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com; media-src blob: data:; script-src 'nonce-{{nonce}}' {{cspSource}};">
+<title>Orbit</title>
+<link rel="icon" type="image/png" href="{{appIcon}}">
+<style>{{chatStyle}}</style>
+<link rel="stylesheet" href="{{kitCss}}">
+<link rel="stylesheet" href="{{backlogCss}}">
+<link rel="stylesheet" href="{{oncallCss}}">
+<link rel="stylesheet" href="{{knowledgeCss}}">
+<link rel="stylesheet" href="{{researchCss}}">
+<link rel="stylesheet" href="{{holodeckCss}}">
+<link rel="stylesheet" href="{{newsCss}}">
+<link rel="stylesheet" href="{{introCss}}">
+<link rel="stylesheet" href="{{settingsCss}}">
+<link rel="stylesheet" href="{{gitCss}}">
+<link rel="stylesheet" href="{{marketplaceCss}}">
+<link rel="stylesheet" href="{{mediaCss}}">
+<link rel="stylesheet" href="{{diffCss}}">
+{{pluginStyles}}
+<style>
+  /* The orbit (media/orbit.js): every session in rings by how much it needs the owner — waiting for him nearest the centre,
+     working around it, idle outside — and a click zooms into its chat (the chat's own style above, from session.html).
+     Its classes carry an o- so the chat's stay its own. */
+  body { overflow: hidden; }
+  .app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .obar { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  .o-brand { display: flex; align-items: center; gap: 9px; font: 600 16px var(--display); }
+  .o-orb { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--ice-hi), var(--ice) 45%, transparent 72%); box-shadow: 0 0 12px var(--ice); }
+  .o-sum { display: flex; gap: 6px; flex-wrap: wrap; }
+  .o-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card2); font: 500 11.5px var(--sans); color: var(--said); font-variant-numeric: tabular-nums; }
+  .o-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .o-chip.need { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: pointer; }
+  .o-chip.need.zero { color: var(--mute); border-color: var(--edge); background: var(--card2); cursor: default; }
+  .o-chip.work { color: var(--ice); }
+  .o-chip.vpn.up { color: var(--green); cursor: default; }
+  .o-chip.vpn.busy { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: default; }
+  .o-chip.vpn.off { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); cursor: pointer; }
+  .o-chip.idle { color: var(--mute); }
+  /* Claude in reserve (assistant/claudeReserve.js): the background on Claude waits */
+  .o-chip.reserve { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
+  .o-chip.hid { color: var(--dim); border-style: dashed; cursor: pointer; }
+  .o-chip.hid:hover { color: var(--soft); }
+  .o-grow { flex: 1; }
+  .o-keys { font: 500 10.5px var(--mono); color: var(--dim); }
+  .o-n { font: 500 10px var(--mono); color: var(--dim); }
+  .o-reload { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 9px; }
+  .o-new { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+  .o-new:hover { background: var(--ice-hi); color: var(--on-ice); }
+  .o-off { color: var(--red); font-size: 12px; }
+  /* What pops up at the stage's top, over a zoomed chat and the desk's windows (under a sheet): Kepler's greeting, the
+     Teams sign-in Microsoft waits for. */
+  .o-pops { position: absolute; top: 14px; left: 50%; translate: -50% 0; z-index: 30; width: max-content; max-width: min(640px, 90%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  .o-pops > * { pointer-events: auto; }
+  .stage:is(.cockpit, .desktop) .o-pops { z-index: 8000; }
+  /* Kepler's greeting when the screensaver ends (orbit.js orbit:greeting): what he said, a while at the stage's top */
+  .o-greet { padding: 10px 16px;
+    background: rgba(8,12,22,.9); border: 1px solid var(--ice-edge); border-radius: 10px; color: var(--ink); font: 13px/1.45 var(--sans);
+    box-shadow: 0 6px 30px rgba(0,0,0,.5); cursor: pointer; transition: opacity .6s; }
+  .o-greet::before { content: attr(data-who); display: block; margin-bottom: 2px; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ice); }
+  .o-greet.fading { opacity: 0; }
+  /* The Teams sign-in (orbit.js drawSignIn): Microsoft ended the session; the code stays up until he signed in */
+  .o-signin { display: grid; grid-template-columns: auto auto; align-items: center; gap: 6px 18px; padding: 12px 16px;
+    background: rgba(8,12,22,.94); border: 1px solid var(--amber-edge); border-radius: 10px; color: var(--said); font: 13px/1.45 var(--sans);
+    box-shadow: 0 6px 30px rgba(0,0,0,.5); }
+  .o-signin[hidden] { display: none; }
+  .o-signin .k { grid-column: 1 / -1; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+  .o-signin .t { grid-column: 1 / -1; }
+  .o-signin .code { font: 600 22px var(--mono); letter-spacing: .12em; color: var(--ink); user-select: all; }
+  .o-signin button { background: var(--amber); color: var(--on-amber); border-color: var(--amber); font-weight: 600; white-space: nowrap; }
+  .o-signin .until { grid-column: 1 / -1; font: 11px var(--mono); color: var(--mute); }
+  .o-upd { color: var(--mute); font: 500 11px var(--mono); letter-spacing: .04em; } /* the cache's list (orbit.js drawStale) */
+  /* The list catching up (orbit.js listSyncStart): the chat's bar (session.html .c-sync, its light and its
+     motion) along the stage's top, right under the bar; a chat or a station zoomed in covers it (.o-focus: z-index 5). */
+  .c-sync.o-sync { top: 0; bottom: auto; z-index: 4; }
+
+  /* the stage: space, the rings, the Earth, the cards. The sky is painted once (orbit.js paintSky); what moves are only
+     transforms and opacity — the GPU composites them, nothing is painted again —
+     and it all rests while a chat is open, the tab is hidden, or 15 s pass without the owner or a change (the owner: no fan for
+     a pretty background). */
+  .stage { position: relative; min-height: 0; overflow: hidden; isolation: isolate; background: #020309; }
+  .o-sky { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; transition: opacity .45s, filter .45s; }
+  .stage::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(ellipse 46% 52% at 50% 50%, rgba(110,170,255,.06), rgba(90,150,255,.02) 45%, transparent 70%); }
+  .o-rings { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; transition: opacity .45s, filter .45s, scale .55s; }
+  .o-rings ellipse { fill: none; stroke: var(--line); stroke-width: 1; }
+  .o-rings ellipse.r2 { stroke-dasharray: 2 6; }
+  /* dashed, not marching: a moving dash offset repainted the stage-wide svg every frame */
+  .o-rings .tether { stroke: var(--amber); stroke-opacity: .5; stroke-width: 1.2; stroke-dasharray: 3 6; fill: none; }
+  /* the Earth at the centre (the live Meteosat image for the sun, twice its size so continents and
+     clouds show): a box --core wide (orbit.js coreSize: as large as the inner ring leaves room for), the globe 76 % of it,
+     the gauges around it; until the first image a dark sphere. A thin blue limb glow for the sun's rays and corona;
+     "You" below */
+  .stage { --core: 268px; }
+  .o-core { position: absolute; left: 50%; top: calc(50% - var(--horizon) / 2); z-index: 3; width: max(240px, var(--core)); padding: 0; translate: -50% calc(var(--core) / -2); display: grid; justify-items: center; gap: 2px;
+    background: none; border: 0; border-radius: 0; text-align: center; transition: opacity .45s, filter .45s, scale .55s; }
+  .o-core:hover { background: none; }
+  .o-earth { position: relative; width: var(--core); height: var(--core); display: grid; place-items: center; }
+  .o-earth .globe { position: relative; z-index: 2; width: 76%; height: 76%; border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #1f3a63 0%, #0c1a35 40%, #050a17 72%, #02040a 100%);
+    box-shadow: 0 0 0 1px rgba(150,205,255,.3), 0 0 calc(var(--core) * .035) rgba(120,185,255,.55), 0 0 calc(var(--core) * .11) calc(var(--core) * .012) rgba(80,150,255,.2); }
+  .o-earth .globe img { display: block; width: 100%; height: 100%; border-radius: 50%; }
+  /* on the PC the turning globe drawn from the whole Earth's map (orbit.js drawGlobe), over the disk it replaces */
+  .o-earth .globe canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: 50%; }
+  .o-earth .globe [hidden] { display: none; }
+  /* the Sun where the satellite sees it (orbit.js drawGlobe: --ox/--oy, its place from the globe's centre; media/globe.js
+     sunScreen): under the globe and the gauges, so the Earth hides it when it passes behind; near the limb its glow
+     wider (.near) — the sunrise seen from space. Static: placed again with the globe every 30 s, no animation */
+  .o-earth .sun { position: absolute; z-index: 1; left: 50%; top: 50%; width: calc(var(--core) * .3); height: calc(var(--core) * .3); border-radius: 50%; pointer-events: none;
+    translate: calc(-50% + var(--ox, 0px)) calc(-50% + var(--oy, 0px));
+    background: radial-gradient(circle, #fffdf2 0 9%, rgba(255,240,190,.95) 13%, rgba(255,205,110,.5) 24%, rgba(255,160,60,.18) 44%, rgba(255,140,40,0) 70%); }
+  .o-earth .sun.near { width: calc(var(--core) * .55); height: calc(var(--core) * .55);
+    background: radial-gradient(circle, #fffdf2 0 5%, rgba(255,240,190,.9) 8%, rgba(255,205,110,.45) 18%, rgba(255,160,60,.16) 38%, rgba(255,140,40,0) 68%); }
+  .o-earth .sun[hidden] { display: none; }
+  /* waiting for the first picture (Live Earth on, none yet: orbit.js drawEarthWait): a light running round the limb and a
+     word — transform and opacity only. Still after 3 min ("No picture yet"), and on a phone or tablet (nothing moves
+     there at rest; the globe is small there, so no word either) */
+  .o-earth .globe .wait { position: absolute; inset: 0; z-index: 1; border-radius: 50%; display: grid; place-items: center; pointer-events: none; }
+  .o-earth .globe .wait::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(150,205,255,0) 0 55%, rgba(170,220,255,.95) 92%, rgba(150,205,255,0) 100%);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+    animation: o-earth-wait 1.8s linear infinite; }
+  .o-earth .globe .wait span { font: 500 11px var(--mono); letter-spacing: .08em; color: rgba(190,220,255,.75); animation: o-earth-breathe 2.4s ease-in-out infinite; }
+  .o-earth .globe .wait.stuck::before { display: none; }
+  .o-earth .globe .wait.stuck span { animation: none; opacity: .6; }
+  html[data-device] .o-earth .globe .wait::before { animation: none; }
+  html[data-device] .o-earth .globe .wait span { display: none; }
+  @keyframes o-earth-wait { to { transform: rotate(1turn); } }
+  @keyframes o-earth-breathe { 50% { opacity: .35; } }
+  /* the air at the limb, over the image's edge */
+  .o-earth .globe::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    box-shadow: inset 0 0 calc(var(--core) * .03) calc(var(--core) * .004) rgba(150,205,255,.45); }
+  .o-core b { position: relative; z-index: 3; margin-top: -14px; font: 600 14px var(--display); color: var(--ink); text-shadow: 0 1px 6px #000; }
+  /* what runs out, as gauges around the Earth: the Claude plan's 5-hour window, its week, the Copilot seat's month (no
+     pointer of their own: the Earth's title says whose image it is, the core's the quotas) */
+  .o-gauges { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .o-gauges .track { fill: none; stroke: rgba(230,235,242,.1); stroke-width: 2.2; stroke-linecap: round; }
+  .o-gauges .glow { fill: none; stroke-width: 6; stroke-linecap: round; opacity: .28; }
+  .o-gauges .fill { fill: none; stroke-width: 2.4; stroke-linecap: round; }
+  .o-gauges .track.unknown { stroke-dasharray: 2 5; stroke: rgba(230,235,242,.22); }
+  .o-use { position: relative; z-index: 3; display: flex; gap: 9px; justify-content: center; flex-wrap: wrap; margin-top: 3px; font: 500 10px var(--mono); color: var(--soft); text-shadow: 0 1px 6px #000; white-space: nowrap; }
+  .o-use i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
+  .o-use .warn { color: var(--amber); } .o-use .over { color: var(--red); }
+  .o-use .stale { opacity: .6; } .o-use .unknown { opacity: .5; } .o-use .unknown i { background: none !important; border: 1px dashed var(--soft); }
+  /* the 5-hour window nearly spent: the Earth's air glows hot */
+  .o-core.hot .globe { box-shadow: 0 0 0 1px rgba(255,180,150,.4), 0 0 calc(var(--core) * .045) rgba(255,130,90,.6), 0 0 calc(var(--core) * .14) calc(var(--core) * .02) rgba(255,80,50,.24); }
+  .o-core.hot .globe::after { box-shadow: inset 0 0 calc(var(--core) * .035) calc(var(--core) * .005) rgba(255,150,110,.5); }
+  #oWait { position: relative; z-index: 3; font: 500 10.5px var(--mono); color: var(--amber); text-shadow: 0 1px 6px #000; }
+  #oWait.none { color: var(--mute); }
+  /* resting: under a chat (the orbit is blurred: a moving layer under a blur is drawn again every frame), while the
+     tab is hidden (away), and still: 15 s without the owner's pointer or keys and without a change of state (orbit.js stir) */
+  .stage.zoomed :is(.o-orbit, .o-core, .o-rings) *, .stage.zoomed :is(.o-orbit, .o-core, .o-rings) *::after,
+  .stage:is(.away, .still) *, .stage:is(.away, .still) *::before, .stage:is(.away, .still) *::after { animation-play-state: paused; }
+  /* Reduced motion: nothing on the stage moves by itself (session.html's rule stops the elements, not their ::after) */
+  @media (prefers-reduced-motion: reduce) { .stage *, .stage *::before, .stage *::after { animation: none !important; } }
+  .o-scroller { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .o-orbit { position: absolute; inset: 0; transition: opacity .45s, filter .45s, scale .55s; }
+  .o-slot { position: absolute; left: 0; top: 0; pointer-events: auto; transition: left .95s cubic-bezier(.3,.7,.2,1), top .95s cubic-bezier(.3,.7,.2,1); }
+  .o-orbit.instant .o-slot { transition: none; }
+  .o-slot.ring0 { width: 272px; } .o-slot.ring1 { width: 238px; } .o-slot.ring2 { width: 208px; }
+  /* A card that needs him stays where it sits; grown by its question, it lies above its neighbours. */
+  .o-slot:has(> .ocard.waiting) { z-index: 2; }
+  /* Dragged: under the pointer at once, above everything, still. */
+  .o-slot.dragging { z-index: 6; transition: none; }
+  .o-slot.dragging .ocard { cursor: grabbing; scale: 1.03; box-shadow: 0 18px 44px rgba(0,0,0,.5); }
+  .o-orbit:not(.list) .ocard { user-select: none; touch-action: none; }
+  .o-ghead { display: none; }
+  /* Zoomed, the orbit stays in sight behind Kepler's column, still and dimmed. */
+  .stage.zoomed .o-orbit, .stage.zoomed .o-rings, .stage.zoomed .o-core { opacity: .55; filter: blur(1.5px); scale: .94; pointer-events: none; }
+  .stage.zoomed .o-sky { opacity: 1; }
+  /* the day as the horizon of a planet below (orbit.js drawHorizon): the hours along its rim, the meetings on it, "now"
+     a light on it; the mails waiting for the owner as comets in the sky, their tails away from the sun (drawComets) */
+  .stage { --horizon: 92px; }
+  .stage.list { --horizon: 0px; }
+  .o-horizon { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; z-index: 1; pointer-events: none; overflow: visible; transition: opacity .45s, filter .45s; }
+  .o-horizon .rim { fill: none; stroke: rgba(124,200,255,.55); stroke-width: 1.4; }
+  .o-horizon .haze { fill: none; stroke: rgba(124,200,255,.12); stroke-width: 10; }
+  .o-horizon .tick { stroke: rgba(200,215,255,.28); stroke-width: 1; }
+  .o-horizon .hour { fill: var(--dim); font: 500 9.5px var(--mono); }
+  .o-horizon .meet { fill: none; stroke-width: 5; stroke-linecap: round; pointer-events: stroke; }
+  .o-horizon .meet.past { stroke: rgba(140,152,179,.35); }
+  .o-horizon .meet.later { stroke: rgba(197,156,255,.9); }
+  .o-horizon .meet.soon { stroke: #FFB86B; }
+  .o-horizon .meet.now { stroke: #9FD6FF; }
+  .o-horizon .label { font: 500 10.5px var(--sans); fill: var(--said); paint-order: stroke; stroke: #020309; stroke-width: 3px; stroke-linejoin: round; }
+  .o-horizon .label.soon { fill: #FFB86B; }
+  .o-horizon .label.now { fill: #9FD6FF; }
+  .o-horizon .label.past { fill: var(--dim); }
+  .o-horizon .note { font: 500 10px var(--mono); fill: var(--mute); paint-order: stroke; stroke: #020309; stroke-width: 3px; }
+  .o-horizon .nowdot { fill: #fff; }
+  .o-horizon .nowglow { fill: rgba(159,214,255,.3); }
+  .o-horizon .nowline { stroke: rgba(159,214,255,.4); stroke-width: 1; }
+  .o-comets { position: absolute; left: 0; right: 0; top: 0; bottom: var(--horizon); z-index: 1; pointer-events: none; transition: opacity .45s, filter .45s; }
+  .o-comet { position: absolute; width: 24px; height: 24px; translate: -12px -12px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; cursor: pointer; }
+  .o-comet:hover { background: none; }
+  .o-comet .tail { position: absolute; left: 12px; top: 10.5px; height: 3px; transform-origin: 0 50%; border-radius: 2px; pointer-events: none;
+    background: linear-gradient(90deg, rgba(205,228,255,.7), rgba(205,228,255,.12) 55%, rgba(205,228,255,0)); }
+  .o-comet .head { position: absolute; left: 8px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 3px rgba(190,220,255,.6); transition: scale .2s; }
+  .o-comet.due .head { background: #FFE6C2; box-shadow: 0 0 10px 4px rgba(255,184,107,.65); }
+  .o-comet.due .tail { background: linear-gradient(90deg, rgba(255,200,140,.75), rgba(255,184,107,.14) 55%, rgba(255,184,107,0)); }
+  .o-comet.high .head { background: #FFD0D0; box-shadow: 0 0 10px 4px rgba(255,107,107,.65); }
+  .o-comet.high .tail { background: linear-gradient(90deg, rgba(255,150,150,.75), rgba(255,107,107,.14) 55%, rgba(255,107,107,0)); }
+  .o-comet:hover .head, .o-comet:focus-visible .head { scale: 1.5; }
+  .o-comet .tip { position: absolute; left: 22px; top: 18px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+    font: 500 11px var(--sans); color: var(--said); text-shadow: 0 1px 4px #000, 0 0 8px #000; opacity: 0; transition: opacity .2s; }
+  .o-comet:hover .tip, .o-comet:focus-visible .tip { opacity: 1; }
+  .stage.zoomed .o-comets { opacity: .3; filter: blur(1.5px); pointer-events: none; }
+  /* Zoomed, the day stays in full sight below the chat. */
+  .stage.list .o-horizon, .stage.list .o-comets { display: none; }
+  .o-meet { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px var(--sans); color: var(--said); white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
+  .o-meet::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: rgba(197,156,255,.9); flex: none; }
+  .o-meet.soon { color: var(--amber); } .o-meet.soon::before { background: var(--amber); }
+  .o-meet.now { color: var(--ice); } .o-meet.now::before { background: var(--ice); }
+  .o-chip.mail { cursor: pointer; }
+  .o-chip.mail.urgent { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
+  .o-mails { display: grid; gap: 10px; max-height: 58vh; overflow-y: auto; }
+  .o-mail { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--line); transition: opacity .3s; }
+  .o-mail.on { border-color: var(--ice-edge); }
+  .o-mail.done { opacity: .35; }
+  .o-mail .from { font: 500 10.5px var(--mono); color: var(--mute); }
+  .o-mail .subj { font: 600 13px/1.3 var(--display); color: var(--ink); }
+  .o-mail .sum { color: var(--said); font-size: 12px; }
+  .o-mail .act { color: var(--amber); font-size: 12px; }
+  .o-mail .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .o-empty { position: absolute; inset: auto 0 18%; z-index: 4; text-align: center; color: var(--mute); padding: 0 24px; }
+
+  .ocard { --c: var(--ice); position: relative; display: grid; gap: 7px; padding: 11px 13px 10px; border-radius: 14px; cursor: pointer;
+    background: linear-gradient(180deg, var(--card), var(--card2)); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    transition: border-color .2s, box-shadow .2s, scale .2s, opacity .3s; } /* no drift: 4 px over 9 s, barely seen, every card a layer per frame */
+  .ocard:hover { scale: 1.025; border-color: rgba(200,215,255,.3); }
+  /* Dimmed, not see-through: a ring's label behind a translucent card showed through it. */
+  .ocard.idle, .ocard.ended { filter: brightness(.8); }
+  .ocard.idle:hover, .ocard.ended:hover, .ocard:focus-visible { filter: none; }
+  .ocard.waiting { border-color: var(--amber-edge); box-shadow: 0 0 0 1px rgba(255,184,107,.12), 0 0 36px rgba(255,184,107,.13), 0 10px 30px rgba(0,0,0,.35); }
+  /* a working card's scan along its top edge: the light moves by transform inside a clipped track (a moving
+     background-position was painted again every frame) */
+  .o-scan { position: absolute; left: 16px; right: 16px; top: -1px; height: 2px; border-radius: 2px; overflow: hidden; pointer-events: none; }
+  .o-scan::after { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 100%;
+    background: linear-gradient(90deg, transparent, var(--ice), transparent); animation: scan 1.9s linear infinite; }
+  @keyframes scan { from { transform: translateX(-90%); } to { transform: translateX(240%); } }
+  .ocard.panel { border-style: dashed; }
+  /* what Kepler asks himself (a fact check, an offer, a report, an on-call alert): his cards are ice, an alert stays amber */
+  .ocard.asks { border-color: var(--ice-edge); box-shadow: 0 0 0 1px rgba(124,200,255,.1), 0 0 30px rgba(124,200,255,.1), 0 10px 30px rgba(0,0,0,.35); }
+  .ocard.asks .o-opts button { border-color: var(--ice-edge); color: var(--ice); background: var(--ice-soft); }
+  .ocard.asks .o-opts button:first-child { background: var(--ice-soft); color: var(--ice); border-color: var(--ice-edge); font-weight: 500; }
+  .ocard.asks .o-opts button.rec { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+  .pill.asks { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+  .o-lean { font: 500 10.5px var(--mono); color: var(--ice); }
+  .o-lean.not { color: var(--soft); }
+  .ocard.dormant { filter: brightness(.62) saturate(.5); }
+  .ocard.dormant:hover { filter: brightness(.9); }
+  .ocard.waking { pointer-events: none; opacity: .7; }
+  .ocard.leaving { pointer-events: none; opacity: .25; }
+  .o-x { flex: none; width: 17px; height: 17px; padding: 0; border-radius: 5px; border: 1px solid var(--edge); background: none; color: var(--mute);
+    font: 500 13px/1 var(--sans); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s, color .15s, border-color .15s; }
+  .ocard:hover .o-x, .ocard:focus-within .o-x, .ocard:focus .o-x { opacity: 1; }
+  .o-x:hover, .o-x:focus-visible { color: var(--red); border-color: rgba(255,107,107,.45); }
+  .o-top { display: flex; align-items: center; gap: 7px; min-width: 0; font: 500 10.5px var(--mono); color: var(--mute); }
+  .o-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .o-repo { color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; border-radius: 3px; }
+  .o-repo:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+  .o-flag { flex: none; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--ice); border: 1px solid var(--ice-edge); border-radius: 4px; padding: 0 4px; }
+  .o-key { margin-left: auto; flex: none; min-width: 17px; height: 17px; border-radius: 5px; border: 1px solid var(--edge); display: grid; place-items: center; font-size: 10px; color: var(--mute); }
+  .o-title { font: 500 13.5px/1.3 var(--display); color: var(--ink); text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .o-el { margin-left: auto; flex: none; font: 500 10.5px var(--mono); color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .waiting .o-el { color: var(--amber); }
+  /* its sub-agents at work (orbit.js agentsChip) */
+  .o-agents { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font: 600 9.5px var(--mono); color: var(--ice); border: 1px solid var(--ice-edge); background: var(--ice-soft); border-radius: 99px; padding: 1px 7px 1px 6px; white-space: nowrap; }
+  .o-agents i { width: 5px; height: 5px; border-radius: 50%; background: var(--ice); animation: blink 1.4s ease-in-out infinite; }
+  .o-tail { font: 400 11px/1.45 var(--sans); color: var(--soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-tail.live { font: 400 10.5px/1.4 var(--mono); color: var(--mute); background: var(--sunk); border-radius: 7px; padding: 5px 8px; border: 1px solid var(--line2);
+    display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .o-q { font-size: 12.5px; line-height: 1.4; color: var(--said); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .o-opts button { padding: 4px 9px; border-radius: 8px; border: 1px solid var(--amber-edge); color: var(--amber); background: var(--amber-soft); font-size: 12px; }
+  .o-opts button:first-child { background: var(--amber); color: var(--on-amber); border-color: var(--amber); font-weight: 600; }
+  .o-foot { font: 500 10px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* a session the Claude Code panel has open: a sheet, not a zoom (it is the panel's to drive) */
+  .o-sheet { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; width: min(460px, calc(100% - 32px)); display: grid; gap: 12px;
+    padding: 18px; border-radius: 16px; background: var(--card); border: 1px dashed var(--edge); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .o-sheet h2 { margin: 0; font: 600 16px/1.3 var(--display); }
+  .o-sheet p { margin: 0; color: var(--soft); }
+  .o-sheet .o-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .o-sheet .o-acts .go { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+
+  /* the zoom: a session's chat with the others in a rail */
+  /* The chat a pane in the middle, Kepler's column glass on the right, the orbit around and through them; it ends above
+     the horizon, so the day's meetings stay in sight (their labels reach some 110 px up). */
+  .o-focus { position: absolute; inset: 0 0 118px 0; z-index: 5; display: grid; grid-template-columns: 340px minmax(0, 1fr) 340px; transform-origin: 0 0; overflow: hidden; }
+  /* As wide on the left as the column on the right, so the chat stands over the sun; the rail takes the first 54 px of it. */
+  .o-focus > .o-rail { width: 54px; justify-self: start; grid-column: 1; grid-row: 1; }
+  .o-focus > .o-aside { grid-column: 3; grid-row: 1; }
+  .stage.list .o-focus { bottom: 0; }
+  /* overflow-x hidden: a working ring turning (and a waiting one's pulse) reaches past the rail's 54 px with its box —
+     not with what it paints — and gave the rail a horizontal scrollbar */
+  .o-rail { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border-right: 1px solid var(--line); overflow: hidden auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 88%, transparent); }
+  .o-home { width: 34px; height: 34px; padding: 0; border-radius: 11px; display: grid; place-items: center; }
+  .o-rb { --c: var(--ice); position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    font: 600 10px var(--mono); color: var(--sunk); background: var(--c); border: 0; opacity: .5; transition: opacity .2s; }
+  .o-rb:hover { opacity: .9; }
+  .o-rb.on { opacity: 1; box-shadow: 0 0 0 2px var(--vscode-editor-background, var(--sunk)), 0 0 0 4px var(--ice); }
+  .o-rb.waiting::after, .o-rb.working::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent; }
+  .o-rb.waiting::after { border-color: var(--amber); animation: pulse 1.6s ease-out infinite; }
+  .o-rb.working::after { border-top-color: var(--ice); animation: spin 1.1s linear infinite; }
+  @keyframes pulse { from { opacity: .95; transform: scale(.9); } to { opacity: 0; transform: scale(1.3); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* The chat a pane over the orbit: dark enough to read, the orbit faint through it (no backdrop blur: it would cost the GPU on every scroll). */
+  .o-focus .chat { min-width: 0; height: auto; min-height: 0; justify-self: center; width: min(980px, calc(100% - 24px)); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 82%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+
+  /* Kepler's column beside the chat (it needs only its reading width): on-call, what Kepler asks, who waits, what is next.
+     Narrower than 1200 px it lies over the chat, opened from the rail's J. */
+  .o-focus.bare .o-aside, .o-focus.bare .o-jbtn { display: none; }
+  .o-aside { min-width: 0; overflow-y: auto; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 14px; }
+  /* No backdrop blur (as the chat): the orbit under it is blurred already, and a blur here was drawn again with it. */
+  .o-focus .o-aside :is(.o-oc, .j-card) { background: rgba(12,17,27,.82); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+  .o-focus .o-aside .o-oc.alert { background: rgba(48,32,12,.82); }
+  .o-focus .o-aside :is(.o-as, .o-as > .dw-in) > .k { color: var(--soft); text-shadow: 0 1px 6px #000; }
+  .o-as { display: grid; gap: 8px; }
+  /* a widget's head (on the desk one level down, in its .dw-in) */
+  :is(.o-as, .o-as > .dw-in) > .k { display: flex; align-items: center; gap: 8px; font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  :is(.o-as, .o-as > .dw-in) > .k .n { color: var(--amber); letter-spacing: 0; }
+  :is(.o-as, .o-as > .dw-in) > .k .go { margin-left: auto; padding: 0; border: 0; background: none; font: 500 10.5px var(--mono); letter-spacing: 0; text-transform: none; color: var(--mute); }
+  :is(.o-as, .o-as > .dw-in) > .k .go:hover { color: var(--ice); }
+  /* System (orbit.js systemWidget): the PC's CPU and RAM, Kepler's part in ice, the rest grey; then whose load it is */
+  :is(.o-as, .o-as > .dw-in) > .k .sy-every { margin-left: auto; font: 500 9.5px var(--mono); letter-spacing: 0; text-transform: none; color: var(--mute); }
+  .sy-row { display: grid; grid-template-columns: 34px 64px 1fr; align-items: center; gap: 8px; }
+  .sy-l { font: 600 10px var(--mono); color: var(--mute); letter-spacing: .06em; }
+  .sy-v { font: 600 17px var(--display); color: var(--ink); white-space: nowrap; }
+  .sy-v small { margin-left: 3px; font: 500 9.5px var(--mono); color: var(--mute); }
+  .sy-spark { display: block; width: 100%; height: 30px; }
+  .sy-spark .all { fill: rgba(200,210,230,.18); stroke: rgba(200,210,230,.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .sy-spark .j { fill: rgba(130,200,255,.95); }
+  .sy-sub { margin: -4px 0 2px 42px; font: 500 10.5px var(--mono); color: var(--soft); }
+  .sy-sub b { color: var(--ice); font-weight: 600; }
+  .sy-bar { display: flex; height: 8px; border-radius: 4px; background: rgba(255,255,255,.06); overflow: hidden; }
+  .sy-bar i { display: block; height: 100%; }
+  .sy-bar .j { background: var(--ice); }
+  .sy-bar .o { background: rgba(200,210,230,.35); }
+  .sy-tree { border-top: 1px solid var(--line); padding-top: 6px; }
+  .sy-r { display: grid; grid-template-columns: 1fr 52px 64px; gap: 6px; padding: 2px 0; font: 500 11px var(--mono); color: var(--soft); }
+  .sy-r .c, .sy-r .m { text-align: right; }
+  .sy-r .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sy-r.top { color: var(--ink); font-weight: 600; }
+  .sy-r.top .n::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ice); }
+  .sy-r.in { padding-left: 13px; color: var(--mute); }
+  .sy-k2 { margin: 8px 0 2px; font: 600 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+  .o-oc { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card2); }
+  .o-oc .st { display: flex; align-items: center; gap: 8px; font: 600 13px var(--display); color: var(--ink); }
+  .o-oc .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+  .o-oc .sub { font-size: 11.5px; color: var(--soft); }
+  .o-oc.run .st i { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-soft); }
+  .o-oc.blind { border-style: dashed; } .o-oc.blind .st { color: var(--soft); } .o-oc.blind .st i { background: var(--dim); }
+  .o-oc.alert { border-color: var(--amber-edge); background: var(--amber-soft); } .o-oc.alert .st { color: var(--amber); } .o-oc.alert .st i { background: var(--amber); }
+  .o-tl { position: relative; height: 16px; margin-top: 2px; border-radius: 4px; background: var(--sunk); border: 1px solid var(--line); }
+  .o-tl .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(230,235,242,.08) 0 4px, transparent 4px 8px); }
+  .o-tl .ev { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(142,162,255,.55); }
+  .o-tl .dot { position: absolute; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--green); }
+  .o-tl .dot.alert { background: var(--amber); } .o-tl .dot.fail { background: var(--red); } .o-tl .dot.dim { background: var(--dim); } .o-tl .dot.run { background: var(--ice); }
+  .j-card { display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card2); }
+  .j-card.amber { border-color: var(--amber-edge); }
+  .j-card.ice { border-color: var(--ice-edge); }
+  .j-card.red { border-color: rgba(255,107,107,.45); } .j-card.red .lb { color: var(--red); }
+  /* a card that opens a station (the Knowledge widget's) */
+  button.j-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  button.j-card:hover { border-color: var(--ice); }
+  /* the Research widget's last questions */
+  .j-recent { display: block; width: 100%; padding: 3px 2px; border: 0; background: none; text-align: left; font: 400 12px var(--sans); color: var(--soft);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 0; }
+  .j-recent:hover { color: var(--ice); }
+  /* the News widget: the newest edition's front page and desks, a row each (the station opens on the one clicked) */
+  .j-ndate { margin-bottom: 4px; font: 500 10.5px var(--mono); color: var(--mute); }
+  .j-npend { margin-bottom: 6px; font: italic 12px var(--sans); color: var(--amber, #E8B04A); }
+  .j-nrow { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; padding: 3px 2px; border: 0;
+    background: none; text-align: left; font: 400 12px var(--sans); color: var(--soft); border-radius: 0; }
+  .j-nrow .k2 { font: 600 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .j-nrow .h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .j-nrow.lead .h { color: var(--said); font-weight: 500; }
+  .j-nrow:hover .h, .j-nrow:hover .k2 { color: var(--ice); }
+  /* the Music widget: Spotify's track, its controls, the device — compact since the Media station: the
+     genres, the search and the playlists are the station's */
+  :is(.o-as, .o-as > .dw-in) > .k .mu-find { display: inline-grid; place-items: center; }
+  :is(.o-as, .o-as > .dw-in) > .k .mu-find + .go { margin-left: 10px; }
+  /* a long title stays in the card: its rows may be narrower than the title's one line */
+  :is(.mu-now, .mu-prog, .mu-ctl, .mu-idle, .mu-rate) { min-width: 0; }
+  .mu-now { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 2px; }
+  .mu-cover { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--sunk); }
+  .mu-cover.none { display: grid; place-items: center; color: var(--dim); font-size: 18px; }
+  .mu-t { display: grid; min-width: 0; }
+  .mu-t b { font: 600 12.5px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mu-t span { font-size: 11.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mu-t .mu-jv { color: var(--ice); }
+  .mu-prog { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: center; gap: 6px; margin-top: 8px; font: 500 9.5px var(--mono); color: var(--dim); }
+  .mu-prog span:last-child { text-align: right; }
+  .mu-bar { height: 3px; border-radius: 2px; background: rgba(200,215,255,.10); overflow: hidden; }
+  .mu-bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ice); }
+  .mu-idle { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; font-size: 12px; color: var(--mute); }
+  .mu-idle span { flex: 1; }
+  .mu-ctl { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .mu-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--soft); }
+  .mu-btn:hover { color: var(--ink); background: rgba(200,215,255,.08); }
+  .mu-btn.on { color: var(--green); }
+  .mu-like.on { color: #FF6B9A; }
+  .mu-play { width: 32px; height: 32px; background: var(--ice-soft); color: var(--ice); }
+  .mu-vol { flex: 1; min-width: 36px; max-width: 110px; margin-left: 6px; accent-color: var(--ice); }
+  .mu-sp { flex: 1; }
+  /* the device: an icon, its list the native one over it (the tooltip names it) */
+  .mu-devw { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; color: var(--soft); }
+  .mu-devw:hover { color: var(--ink); background: rgba(200,215,255,.08); }
+  .mu-devw select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  :is(.mu-radio, .mu-conn) { flex: none; height: 24px; padding: 0 9px; font: 500 11px var(--sans); color: var(--ice); background: none; border: 1px solid var(--ice-edge); border-radius: 12px; }
+  :is(.mu-radio, .mu-conn):hover { background: var(--ice-soft); }
+  .mu-radio.on { color: var(--green); border-color: rgba(95,215,160,.45); }
+  .mu-radio.on::before { content: "●"; margin-right: 5px; font-size: 8px; vertical-align: 1px; }
+  .mu-rate { display: grid; grid-template-columns: auto repeat(10, 1fr); align-items: center; gap: 3px; margin-top: 6px; }
+  .mu-rate > span { margin-right: 4px; font: 500 10px var(--mono); color: var(--dim); }
+  .mu-r { height: 20px; padding: 0; font: 500 10px var(--mono); color: var(--dim); background: var(--sunk); border: 1px solid var(--edge); border-radius: 4px; }
+  .mu-r:hover { color: var(--ink); border-color: var(--ice-edge); }
+  .mu-r.lit { color: var(--ice); background: var(--ice-soft); }
+  .mu-r.on { color: var(--on-ice); background: var(--ice); border-color: var(--ice); font-weight: 600; }
+  .mu-free { margin: 2px 0 6px; }
+  /* new podcast episodes: one amber line, a click opens them in the Media station */
+  .mu-pod { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; margin-top: 8px; padding: 5px 9px; text-align: left;
+    font: 400 12px var(--sans); color: var(--said); background: var(--amber-soft); border: 1px solid var(--amber-edge); border-radius: 8px; cursor: pointer; }
+  .mu-pod svg { flex: none; color: var(--amber); }
+  .mu-pod > span:first-of-type { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mu-pod b { color: var(--amber); font-weight: 600; }
+  .mu-pod .go { flex: none; color: var(--amber); }
+  .mu-pod:hover { border-color: var(--amber); }
+  .mu-note { margin-top: 4px; font: 500 10.5px var(--mono); color: var(--green); }
+  .mu-note.bad { color: var(--amber); }
+  .j-card .lb { display: flex; align-items: center; gap: 6px; font: 500 10.5px var(--mono); color: var(--mute); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .j-card .lb i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .j-card .q { font: 500 13px/1.35 var(--display); color: var(--ink); }
+  .j-card .ctx { font-size: 11.5px; line-height: 1.45; color: var(--soft); white-space: pre-line; max-height: 9.5em; overflow-y: auto; }
+  .j-opts, .j-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .j-opts button { padding: 4px 10px; font-size: 12px; }
+  .j-opts button.rec { border-color: var(--ice); color: var(--ice); }
+  .j-opts button.quiet, .j-acts .quiet { background: none; color: var(--mute); }
+  .j-acts button { padding: 3px 9px; font-size: 11.5px; }
+  .j-free { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk); color: var(--ink); font: 400 12px var(--sans); }
+  .j-free:focus { outline: none; border-color: var(--ice-edge); }
+  .j-adv { display: grid; gap: 4px; padding: 7px 9px; border-radius: 8px; background: var(--ice-soft); font-size: 11.5px; color: var(--said); }
+  .j-adv b { color: var(--ice); font-weight: 600; }
+  .j-adv.lean { background: var(--sunk); } .j-adv.lean b { color: var(--soft); }
+  .j-adv.run { background: var(--sunk); color: var(--mute); } .j-adv.fail { background: var(--sunk); color: var(--red); }
+  .j-adv .src { font: 500 10.5px var(--mono); color: var(--mute); word-break: break-all; }
+  .j-adv .words { color: var(--ink); }
+  .o-jbtn { display: none; position: relative; flex: none; width: 32px; height: 32px; margin-top: auto; padding: 0; border-radius: 10px; place-items: center; font: 700 12px var(--display); color: var(--ice); }
+  .o-badge { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--amber); color: var(--on-amber); font: 700 9.5px/15px var(--mono); }
+  @media (max-width: 1199px) {
+    .o-focus { grid-template-columns: 54px minmax(0, 1fr); }
+    .o-focus .o-aside { position: absolute; top: 0; right: 0; bottom: 0; width: min(300px, 86%); z-index: 3; translate: 100% 0; transition: translate .25s ease-out;
+      background: rgba(8,11,18,.94); box-shadow: -24px 0 48px rgba(0,0,0,.5); }
+    .o-focus.aside-open .o-aside { translate: 0 0; }
+    .o-jbtn { display: grid; }
+  }
+  /* the same in a sheet over the orbit (the satellite, the moon) */
+  .o-sheet .o-aside { border: 0; padding: 0; overflow-y: auto; max-height: 62vh; }
+
+  /* on-call as a satellite in the sky's top right; a question of Kepler's as a moon by the sun */
+  .o-sat { position: absolute; z-index: 4; top: 16px; right: 22px; display: flex; align-items: center; gap: 8px; padding: 5px 11px 5px 6px; border-radius: 99px;
+    border: 1px solid var(--edge); background: rgba(10,14,22,.8); font: 500 11px var(--mono); color: var(--soft); }
+  .o-sat .dish { position: relative; width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(124,200,255,.45); overflow: hidden; }
+  .o-sat .dish i { position: absolute; inset: 0; background: conic-gradient(from 0deg, rgba(124,200,255,.55), transparent 28%); animation: spin 3.2s linear infinite; }
+  .o-sat.blind { border-style: dashed; color: var(--dim); } .o-sat.blind .dish { border-color: var(--dim); } .o-sat.blind .dish i { display: none; }
+  .o-sat.run .dish i { animation-duration: 1.1s; }
+  .o-sat.alert { border-color: var(--amber-edge); color: var(--amber); } .o-sat.alert .dish { border-color: var(--amber); }
+  .o-sat.alert .dish i { background: conic-gradient(from 0deg, rgba(255,184,107,.7), transparent 28%); }
+  .o-sat.alert::after { content: ""; position: absolute; inset: -4px; border-radius: 99px; border: 1px solid var(--amber); animation: pulse 1.6s ease-out infinite; }
+  .o-sat[hidden] { display: none; }
+  .stage.zoomed .o-sat { display: none; } /* on-call is the column's then */
+
+  /* The stations in the sky's top left — Teams, the Backlog; zoomed, each a pane like the chat's. Teams: the chats on its
+     left, the open one beside. */
+  .o-stations { position: absolute; z-index: 4; top: 16px; left: 22px; display: flex; gap: 8px; }
+  .o-station { position: relative; display: flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border-radius: 99px;
+    border: 1px solid var(--edge); background: rgba(10,14,22,.8); font: 500 11px var(--mono); color: var(--soft); }
+  .o-station svg { color: #9AA6FF; }
+  .o-station.bl svg { color: #6FD6D0; }
+  .o-station .o-n { color: var(--mute); } .o-station .o-n:empty { display: none; }
+  .o-station .o-badge { position: static; margin-left: 2px; }
+  .o-station.need { border-color: var(--amber-edge); color: var(--amber); }
+  .o-station.need::after { content: ""; position: absolute; inset: -4px; border-radius: 99px; border: 1px solid var(--amber); animation: pulse 1.6s ease-out infinite; }
+  .o-station[hidden] { display: none; }
+  .stage.zoomed .o-stations { display: none; }
+  .o-focus .o-teams { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px)); margin: 10px 0 12px;
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden; grid-template-columns: 250px minmax(0, 1fr);
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.teams .o-teams { display: grid; }
+  .o-focus:is(.teams, .backlog, .oncall, .knowledge, .research, .news, .settings, .holodeck, .git, .media, .marketplace, .pstation) .chat { display: none; }
+  /* A plugin's station (KeplerOrbit.registerStation): its pane, shown while it is the one open. */
+  .o-focus .o-pstation { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; overflow: auto; justify-self: center; width: min(1100px, calc(100% - 24px));
+    margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel, rgba(10, 14, 24, .92)); }
+  .o-focus.pstation .o-pstation.on { display: block; }
+  .stage:is(.cockpit, .desktop) .dw-win > .o-pstation { display: block; flex: 1; min-height: 0; width: auto; margin: 0; border: 0; border-radius: 0; background: none; }
+  /* The setup not finished: a card at the stage's top that leads to the wizard. */
+  .o-setup { display: flex; align-items: center; gap: 12px; }
+  /* A phone or tablet while the setup is not finished: the whole page waits (orbit.js drawSetup). */
+  .o-lock { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; padding: 24px 16px; background: #05070D; }
+  .o-lock[hidden] { display: none; }
+  .o-lock-card { max-width: 360px; text-align: center; display: grid; justify-items: center; gap: 12px; }
+  .o-lock-card h1 { margin: 0; font: 600 22px var(--display); color: var(--ink); }
+  .o-lock-card p { margin: 0; font: 15px/1.5 var(--sans); color: var(--soft); }
+  .o-lock-settings { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: var(--said); font: 500 14px var(--sans); }
+  .o-lock-dot { width: 56px; height: 56px; border-radius: 50%; margin-bottom: 8px;
+    background: radial-gradient(circle at 35% 30%, var(--ice-hi), #1C4F80 70%); box-shadow: 0 0 32px rgba(124, 200, 255, .35); }
+  /* The Backlog: the Kepler view's board (media/backlog.js, backlog.css) in a pane; its story sheet
+     and epic form lie over the board in it. */
+  .o-focus .o-backlog { grid-column: 2; grid-row: 1; display: none; position: relative; min-width: 0; min-height: 0; justify-self: center; width: min(1400px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.backlog .o-backlog { display: block; }
+  .o-backlog .bl-main { height: 100%; overflow-y: auto; padding-bottom: 18px; }
+  /* On-call (the Kepler view's tab, now the orbit's): what the module is at (media/oncall.js,
+     oncall.css) in a pane — its satellite, the column's "open" and the rail lead there. */
+  .o-focus .o-oncall { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.oncall .o-oncall { display: block; }
+  /* Knowledge: the net, the fact checks, the atlas (media/knowledge.js, knowledge.css) — from the
+     Knowledge widget, the rail. */
+  .o-focus .o-knowledge { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.knowledge .o-knowledge { display: block; }
+  /* Research: a question looked up in every source (media/research.js, research.css) — from the
+     Research widget, the rail. */
+  .o-focus .o-research { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1400px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.research .o-research { display: block; }
+  /* The Holodeck: a hologram streamed part by part (media/holodeck.js, holodeck.css) — from the
+     Holodeck widget, the rail, a voice or chat turn. Its 3D stage takes the pane's whole height. */
+  .o-focus .o-holodeck { grid-column: 2; grid-row: 1; display: none; position: relative; min-width: 0; min-height: 0; justify-self: center; width: min(1500px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.holodeck .o-holodeck { display: flex; }
+  /* News (plugin morning-edition): the morning edition, a page per area of work (media/news.js, news.css) — from the
+     News widget, the rail. Its masthead's blackletter: UnifrakturMaguntia (OFL, fonts/OFL-UnifrakturMaguntia.txt). */
+  @font-face { font-family: "Kepler Fraktur"; src: url("{{fontFraktur}}") format("truetype"); }
+  .o-focus .o-news { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1300px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.news .o-news { display: block; }
+  /* Settings: every setting Kepler reads, the service, the integrations, the background tasks,
+     Claude Code's parity (media/settings.js, settings.css) — from the gear in the bar. */
+  .o-focus .o-settings { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.settings .o-settings { display: block; }
+  /* Marketplace: the plugins on and to get, each one's page with its setup (media/marketplace.js, marketplace.css) — from the
+     bag in the bar and the rail. */
+  .o-focus .o-marketplace { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1320px, calc(100% - 24px));
+    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 88%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.marketplace .o-marketplace { display: block; }
+  /* Git: the repos, their branches and their sync (media/git.js, git.css) — from the branch in the bar. */
+  .o-focus .o-git { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1560px, calc(100% - 24px));
+    height: calc(100% - 22px); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 92%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.git .o-git { display: grid; }
+  /* Media: Spotify's music — Kepler Radio, playlists Kepler builds, every playlist, search — and the
+     player (media/media.js, media.css) — from the Music widget's open and the rail. */
+  .o-focus .o-media { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1560px, calc(100% - 24px));
+    height: calc(100% - 22px); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 92%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .o-focus.media .o-media { display: grid; }
+  .o-focus .chat { grid-column: 2; grid-row: 1; }
+  /* The round's diff docked beside the chat (media/diff.js): the chat takes its whole column, not its reading width. */
+  .o-focus .chat.dx-docked { width: calc(100% - 24px); }
+  /* A pane is its chat (session.js mounts one per pane); the second shows only docked beside the first. */
+  .o-pane { display: contents; }
+  .o-pane[data-pane="1"] > .chat { display: none; }
+  .o-undock { display: none; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 8px; font: 500 15px/1 var(--sans); color: var(--mute); }
+  .o-undock:hover { color: var(--ink); }
+  .tl-list { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .tl-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 9px; border-radius: 9px; border: 0; background: none; text-align: left; color: var(--said); }
+  .tl-item:hover { background: var(--card); }
+  .tl-item.on { background: var(--ice-soft); }
+  .tl-item b { font: 600 12.5px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+  .tl-item b i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; }
+  .tl-item .w { font: 500 10px var(--mono); color: var(--mute); }
+  .tl-item .s { grid-column: 1 / -1; font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-item .g { font: 600 8.5px var(--mono); letter-spacing: .1em; color: var(--dim); border: 1px solid var(--edge); border-radius: 4px; padding: 0 4px; }
+  .tl-item .g.mu { color: var(--amber); border-color: var(--amber-edge); }
+  .tl-chat { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  /* his groups of chats: a section each, dragged into; Chats holds the rest */
+  .tl-tools { display: flex; justify-content: flex-end; padding: 0 2px 4px; }
+  .tl-tools button { padding: 2px 9px; font-size: 11px; }
+  .tl-sec { display: flex; flex-direction: column; gap: 2px; border-radius: 10px; padding: 2px 0 4px; transition: background .15s; }
+  .tl-sec.drop { background: var(--ice-soft); outline: 1px dashed var(--ice-edge); }
+  .tl-gh { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; cursor: pointer; user-select: none; font: 600 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+  .tl-gh b { font: inherit; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-gh .car { width: 10px; color: var(--dim); }
+  .tl-gh .n { color: var(--dim); letter-spacing: 0; }
+  .tl-gh .wt { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+  .tl-del { margin-left: auto; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; line-height: 1; opacity: 0; }
+  .tl-gh:hover .tl-del { opacity: 1; } .tl-del:hover { color: var(--red); }
+  .tl-ren { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; line-height: 1; opacity: 0; }
+  .tl-gh:hover .tl-ren { opacity: 1; } .tl-ren:hover { color: var(--ice); }
+  .tl-sec.dragging { opacity: .45; }
+  /* where a dragged chat or group lands: a line before or after it */
+  .tl-sec.drop-before { box-shadow: 0 -2px 0 var(--ice); } .tl-sec.drop-after { box-shadow: 0 2px 0 var(--ice); }
+  .tl-item.drop-before { box-shadow: inset 0 2px 0 var(--ice); } .tl-item.drop-after { box-shadow: inset 0 -2px 0 var(--ice); }
+  .tl-hint { padding: 6px 10px; font-size: 11px; color: var(--dim); }
+  .tl-name { margin: 2px 4px 6px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--ice-edge); background: var(--sunk); color: var(--ink); font: 500 12px var(--sans); }
+  .tl-name:focus { outline: none; }
+  .tl-item.dragging { opacity: .4; }
+  .tl-item .nm { overflow: hidden; text-overflow: ellipsis; }
+  /* screenshots waiting to go with the message; emoji to pick */
+  .tl-tray { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tl-tray[hidden] { display: none; }
+  .tl-tray .tt { position: relative; }
+  .tl-tray img { height: 56px; max-width: 120px; object-fit: cover; border-radius: 7px; border: 1px solid var(--edge); cursor: zoom-in; }
+  .tl-tray button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
+  .tl-emo { width: 30px; padding: 4px 0; font-size: 15px; }
+  .tl-pick { position: absolute; z-index: 5; bottom: 92px; left: 14px; width: 292px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px;
+    border-radius: 12px; border: 1px solid var(--edge); background: var(--card); box-shadow: 0 14px 40px rgba(0,0,0,.5); }
+  .tl-pick[hidden] { display: none; }
+  .tl-pick button { padding: 4px 0; border: 0; background: none; font-size: 18px; border-radius: 7px; }
+  .tl-pick button:hover { background: var(--card2); }
+  /* a message's reactions: his own as chips under it; on hover a bar to react with */
+  .tm { position: relative; }
+  .tm-react { position: absolute; top: -10px; right: 6px; display: none; gap: 1px; padding: 2px 4px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card); box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 2; }
+  .tm.mine .tm-react { right: auto; left: 6px; }
+  .tm:hover .tm-react, .tm:focus-within .tm-react { display: flex; }
+  .tm-react button { padding: 1px 4px; border: 0; background: none; font-size: 15px; border-radius: 6px; }
+  .tm-react button:hover { background: var(--card2); }
+  .tm-rs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tm.mine .tm-rs { justify-content: flex-end; }
+  .tm-r { padding: 0 7px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card2); font-size: 13px; line-height: 20px; }
+  .tm-r.mine { border-color: var(--ice-edge); background: var(--ice-soft); }
+  .tm-r span { font: 500 10.5px var(--mono); color: var(--soft); }
+  .tl-head { padding: 12px 18px 10px; border-bottom: 1px solid var(--line); }
+  .tl-head b { font: 600 15px/1.3 var(--display); color: var(--ink); }
+  .tl-head span { display: block; font: 500 10.5px var(--mono); color: var(--mute); }
+  .tl-head { display: flex; align-items: center; gap: 12px; }
+  .tl-ht { flex: 1; min-width: 0; }
+  .tl-rm { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-rm:hover { color: var(--red); border-color: rgba(255,107,107,.45); }
+  .tl-mute { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-mute:hover, .tl-mute.on { color: var(--amber); border-color: var(--amber-edge); }
+  .tl-log { overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .tl-day { align-self: center; font: 500 10px var(--mono); color: var(--dim); letter-spacing: .08em; }
+  .tm { max-width: 78%; display: grid; gap: 3px; }
+  .tm.mine { align-self: flex-end; }
+  .tm-h { font: 500 10px var(--mono); color: var(--mute); }
+  .tm.mine .tm-h { text-align: right; }
+  .tm-b { padding: 8px 11px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); color: var(--said); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tm.mine .tm-b { background: var(--ice-soft); border-color: var(--ice-edge); }
+  .tm.pending .tm-b { opacity: .6; }
+  .tm-pics { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tm.mine .tm-pics { justify-content: flex-end; }
+  .tl-comp { border-top: 1px solid var(--line); padding: 10px 14px 12px; display: grid; gap: 7px; }
+  .tl-comp textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 44px; max-height: 180px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--edge);
+    background: var(--sunk); color: var(--ink); font: 400 13px/1.45 var(--sans); }
+  .tl-comp textarea:focus { outline: none; border-color: var(--ice-edge); }
+  .tl-acts { display: flex; align-items: center; gap: 8px; }
+  .tl-acts .tl-note { flex: 1; font: 500 10.5px var(--mono); color: var(--mute); }
+  .tl-acts .go { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+  .tl-empty { margin: auto; color: var(--mute); }
+  .o-tbtn { position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 10px; display: grid; place-items: center; color: #9AA6FF; }
+  .o-tbtn.on { box-shadow: 0 0 0 2px var(--ice); }
+  .o-tbtn.bl { color: #6FD6D0; } .o-tbtn.oc { color: var(--green); } .o-tbtn.kn { color: var(--ice); } .o-tbtn.rs { color: var(--ice); } .o-tbtn.nw { color: var(--ice); } .o-tbtn.mk-t { color: var(--ice); }
+  /* Kepler himself, rising over the planet's rim at the bottom right (the knowledge net's bust, without the net) */
+  .o-bust { position: absolute; right: 6px; bottom: 0; width: 220px; height: 240px; z-index: 6; }
+  .o-kepler { display: block; width: 100%; height: 100%; cursor: pointer; }
+  .o-kepler:focus-visible { outline: 1px solid var(--ice-edge); outline-offset: -4px; border-radius: 14px; }
+  /* At rest (idle, do not disturb, offline) he is one frame (orbit.js keplerFrame) that breathes in scale: the compositor's. */
+  .o-kepler.rest { transform-origin: 50% 40%; animation: jbreath 2.1s ease-in-out infinite alternate; }
+  @keyframes jbreath { from { scale: .99; } to { scale: 1.01; } }
+  .stage.list .o-bust { display: none; }
+  .stage.zoomed .o-aside { padding-bottom: 100px; } /* the column's last card scrolls clear of him */
+
+  /* Kepler himself, to talk to (orbit.js): a bar on the planet below the rim, between the day's hours and his
+     bust, over a zoomed chat's free strip too; his thread folds open above it. Glass as the column's cards; nothing moves
+     at rest (the mic's pulse runs only while it records). Over the stage's sheets, under its pops. */
+  .o-ask { position: absolute; z-index: 7; left: 50%; bottom: 12px; translate: -50% 0; width: min(640px, calc(100% - 480px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .o-ask > * { pointer-events: auto; }
+  .stage.list .o-ask { width: calc(100% - 32px); }
+  .stage.list .o-orbit.list { padding-bottom: 76px; } /* the last card scrolls clear of the bar */
+  .stage.list.zoomed .o-ask { display: none; } /* the chat takes the whole stage: its composer is the one */
+  .stage:is(.cockpit, .desktop) .o-ask { z-index: 7000; } /* over the desk's windows, under its pops and sheets */
+  .ak-bar { display: grid; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--edge); border-radius: 14px; background: rgba(10,14,24,.9);
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  .ak-bar:focus-within { border-color: var(--ice-edge); }
+  .ak-row { display: flex; align-items: flex-end; gap: 8px; }
+  .ak-orb { flex: none; align-self: center; width: 11px; height: 11px; opacity: .75; }
+  .o-ask.busy .ak-orb { opacity: 1; box-shadow: 0 0 14px var(--ice-hi); } /* he answers */
+  .o-ask textarea#oAkMsg { flex: 1; min-width: 0; min-height: 30px; max-height: 132px; padding: 5px 0; font: 13.5px/20px var(--sans); overflow-y: auto; }
+  .ak-tray { padding-top: 4px; }
+  .ak-new { align-self: center; flex: none; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ice-hi); font: 500 10.5px var(--mono); white-space: nowrap; }
+  .ak-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: min(560px, 62vh); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden;
+    background: rgba(8,12,22,.94); box-shadow: 0 18px 48px rgba(0,0,0,.55); backdrop-filter: blur(6px); }
+  .ak-head { display: flex; align-items: center; gap: 9px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); font: 600 13px var(--display); }
+  .ak-head .o-orb { width: 10px; height: 10px; }
+  .ak-sub { flex: 1; min-width: 0; font: 500 10.5px var(--mono); color: var(--dim); }
+  .ak-x { width: 26px; height: 26px; padding: 0; border: 0; background: none; color: var(--mute); font-size: 16px; line-height: 1; }
+  .ak-x:hover { color: var(--ink); }
+  .ak-log { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  .ak-empty { color: var(--mute); text-align: center; padding: 22px 0; font-size: 12.5px; }
+  .ak-e { min-width: 0; }
+  .ak-e.owner { align-self: flex-end; max-width: 82%; display: grid; justify-items: end; gap: 6px; }
+  .ak-b { padding: 7px 12px; border-radius: 12px 12px 4px 12px; background: var(--card); border: 1px solid var(--edge); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ak-pics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .ak-pics img { height: 64px; max-width: 140px; object-fit: cover; border-radius: 8px; border: 1px solid var(--edge); cursor: zoom-in; }
+  .ak-e.kepler, .ak-e.proactive { display: grid; gap: 6px; padding-left: 12px; border-left: 2px solid var(--ice-edge); }
+  .ak-e.proactive { border-left-color: var(--amber-edge); }
+  .ak-e.bad { border-left-color: rgba(255,107,107,.5); }
+  .ak-e .md { max-width: none; }
+  .ak-e a[data-file] { pointer-events: none; } /* a path: no file opens from here */
+  .ak-lb { font: 600 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--amber); }
+  .ak-tools { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ak-tool { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); font: 500 10.5px var(--mono); color: var(--dim); }
+  .ak-tool.on { color: var(--ice-hi); border-color: var(--ice-edge); background: var(--ice-soft); }
+  .ak-wait { color: var(--mute); font-size: 12.5px; font-style: italic; }
+  .ak-err { color: var(--red); font-size: 12.5px; }
+  .ak-foot { display: flex; align-items: center; gap: 8px; }
+  .ak-foot .say { margin-left: 0; }
+  .ak-deep { font: 600 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+
+  /* narrow: the orbit becomes a list, grouped the same way */
+  .stage.list .o-rings, .stage.list .o-core { display: none; }
+  .stage.list .o-scroller { pointer-events: auto; overflow-y: auto; }
+  .o-orbit.list { position: static; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  .o-orbit.list .o-slot { position: static; width: auto; transition: none; }
+  .o-orbit.list .o-ghead { display: block; margin-top: 6px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .stage.list .o-focus { grid-template-columns: minmax(0, 1fr); }
+  .stage.list .o-rail { display: none; }
+  /* the keys' hint: not on a narrow stage, not where there is no keyboard (the phone, the tablet) */
+  @media (max-width: 1100px), (hover: none) and (pointer: coarse) { .o-keys { display: none; } }
+
+  /* The cockpit (an ultrawide screen, "like a huge desktop" — no fixed columns): from 21:9 and 3000 px on every panel is
+     a window over the sky
+     (media/desk.js) — each chat, Teams, the Backlog, On-call, Kepler's widgets, the stations, his bust — and
+     the orbit a band of its own among them (--wl, --wr: the stage left and right of it; orbit.js sets them). */
+  .stage.cockpit { --wl: clamp(380px, 22%, 1150px); --wr: clamp(560px, 28%, 1450px); }
+  /* A desktop screen (orbit.js desktopQ: the PC from 1200 px, short of the cockpit): the rail on the left, the widgets'
+     column on the right, the orbit in the middle between them; chats and stations are windows over it (media/desk.js),
+     and so is a widget taken out of the column. A column with nothing in it takes no room. */
+  .stage.desktop { --wl: 54px; --wr: 340px; }
+  .stage.desktop:has(.o-focus.bare) { --wr: 0px; }
+  .stage:is(.cockpit, .desktop) .o-scroller { left: var(--wl); right: var(--wr); }
+  .stage:is(.cockpit, .desktop) .o-rings { left: var(--wl); width: calc(100% - var(--wl) - var(--wr)); }
+  .stage:is(.cockpit, .desktop) .o-core { left: calc(var(--wl) + (100% - var(--wl) - var(--wr)) / 2); }
+  .stage:is(.cockpit, .desktop)::after { left: var(--wl); right: var(--wr); }
+  .stage:is(.cockpit, .desktop) .o-sat { display: none; } /* on-call is a widget */
+  .ocard.docked { box-shadow: 0 0 0 2px var(--ice), 0 0 28px rgba(124,200,255,.25); }
+  /* One layer for every window: none of their parents a stacking context or a box of its own. */
+  .stage:is(.cockpit, .desktop) .o-focus, .stage:is(.cockpit, .desktop) .o-focus[hidden] { display: block !important; inset: 0; z-index: auto; overflow: visible; pointer-events: none; }
+  .stage.cockpit .o-focus > .o-rail { display: none; }
+  .stage.cockpit .o-focus > .o-aside { display: contents; }
+  .stage.desktop .o-focus > .o-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 54px; box-sizing: border-box; z-index: 6; pointer-events: auto; }
+  .stage.desktop .o-focus > .o-aside { position: absolute; right: 0; top: 0; bottom: 0; width: 340px; box-sizing: border-box; z-index: 6; pointer-events: auto;
+    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 62%, transparent); border-left: 1px solid var(--line); }
+  .stage.desktop :is(.o-home, .o-jbtn) { display: none; } /* the orbit is always there; the column too */
+  .stage.desktop .o-stations { left: calc(var(--wl) + 22px); }
+  .stage.desktop .o-bust { right: calc(var(--wr) + 6px); bottom: 30px; } /* clear of the horizon's rim */
+  /* Raised a little: room for the chat input under its rim (the planet's fill reaches 40 px below the svg). */
+  .stage.desktop .o-horizon { bottom: 14px; }
+  /* Centred on the stage (left: 50% as everywhere), under the horizon's apex, which spans the whole stage. */
+  .stage.desktop .o-ask { width: min(640px, calc(100% - var(--wl) - var(--wr) - 480px)); }
+  .o-float { display: contents; }
+  .stage.cockpit .dw, .stage.desktop .dw.dw-on { position: absolute; pointer-events: auto; }
+  .stage:is(.cockpit, .desktop) .o-sheet { z-index: 9000; }
+  /* Windows lie over each other here: each one opaque (through a pane of 82 % the one under it read along). */
+  .stage:is(.cockpit, .desktop) :is(.o-focus .chat, .dw-win) { background: var(--vscode-editor-background, #0b0f17); }
+  /* a chat: shown while docked */
+  .stage:is(.cockpit, .desktop) .o-focus .chat { display: none; margin: 0; }
+  .stage:is(.cockpit, .desktop) .o-focus .chat.dw-on { display: grid; }
+  .stage:is(.cockpit, .desktop) .o-focus .chat > header { cursor: grab; }
+  .stage:is(.cockpit, .desktop) .o-undock { display: inline-grid; }
+  /* a station: its bar (its name, maximize, ×) over it */
+  .dw-win { display: contents; }
+  .dw-bar { display: none; }
+  .stage:is(.cockpit, .desktop) .dw-win { display: none; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .stage:is(.cockpit, .desktop) .dw-win.dw-on { display: flex; }
+  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-teams, .o-backlog, .o-oncall, .o-knowledge, .o-research, .o-news, .o-settings, .o-holodeck, .o-git, .o-media, .o-marketplace) { flex: 1; min-height: 0; width: auto; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+  .stage:is(.cockpit, .desktop) .dw-win > .o-teams { display: grid; }
+  .stage:is(.cockpit, .desktop) .dw-win > .o-holodeck { display: flex; }
+  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-backlog, .o-oncall, .o-knowledge, .o-research, .o-news, .o-settings, .o-marketplace) { display: block; }
+  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-git, .o-media) { display: grid; height: auto; }
+  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-research, .o-news, .o-settings, .o-marketplace) { overflow-y: auto; }
+  .stage:is(.cockpit, .desktop) .dw-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); cursor: grab; user-select: none; }
+  .dw-bar b { font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+  .dw-x { margin-left: auto; width: 24px; height: 22px; padding: 0; border: 0; background: none; color: var(--mute); font: 500 15px/1 var(--sans); }
+  .dw-x:hover { color: var(--ink); }
+  /* maximize (orbit.js maxButton): the orbit's middle, or back; its icon says which */
+  .o-maxb { display: none; }
+  .stage:is(.cockpit, .desktop) .o-maxb { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; background: none; color: var(--mute); }
+  .o-maxb:hover { color: var(--ink); }
+  .dw-bar > .o-maxb { margin-left: auto; }
+  .dw-bar > .o-maxb + .dw-x { margin-left: 0; }
+  .o-maxb .i-back, .dw-max .o-maxb .i-max { display: none; }
+  .dw-max .o-maxb .i-back { display: inline; }
+  /* Kepler's widgets (on-call, the pipelines, the knowledge questions, what he asks, who waits): each a window on the
+     cockpit; on a desktop screen the ones taken out of the column */
+  .stage.cockpit .o-as.dw, .stage.desktop .o-as.dw.dw-on { display: block; padding: 10px 12px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(5,7,13,.92);
+    box-shadow: 0 10px 28px rgba(0,0,0,.35); overflow: hidden auto; }
+  .stage.cockpit .o-as.dw:not(.dw-on), .o-float > .o-as:not(.dw-on) { display: none; }
+  .o-as > .dw-in { display: grid; gap: 8px; }
+  .stage.cockpit .o-as.dw .k, .stage.desktop .o-as.dw-on .k { cursor: grab; }
+  /* the head's button that takes a widget out onto the orbit, or back into the column (a desktop screen's) */
+  .o-pop { display: none; }
+  .stage.desktop .o-pop { display: inline-grid; place-items: center; width: 20px; height: 18px; margin-left: auto; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--mute); }
+  .stage.desktop :is(.go, .sy-every) ~ .o-pop { margin-left: 4px; }
+  .stage.desktop .o-pop:hover { color: var(--ice); background: var(--ice-soft); }
+  .stage.cockpit .o-stations { cursor: grab; }
+  .stage.cockpit .o-bust { right: auto; bottom: auto; }
+  /* The orbit's band: its grip at the top, its edges to size it; the rest lets the orbit through. */
+  .dw-orbit { display: none; }
+  .stage.cockpit .dw-orbit { display: block; top: 0; bottom: 0; z-index: 3; pointer-events: none; border: 1px dashed transparent; border-width: 0 1px; }
+  .stage.cockpit .dw-orbit:is(.dw-moving, .dw-sizing) { border-color: var(--ice-edge); }
+  .dw-grip { position: absolute; top: 10px; left: 50%; translate: -50% 0; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); background: rgba(10,14,22,.7);
+    font: 600 9px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); cursor: grab; pointer-events: auto; opacity: .45; transition: opacity .2s; }
+  .dw-grip:hover, .dw-orbit.dw-moving .dw-grip { opacity: 1; color: var(--soft); }
+  /* the edges a window is sized at */
+  .dw-rs { display: none; }
+  .stage.cockpit .dw-rs, .stage.desktop .dw-on > .dw-rs { display: block; position: absolute; z-index: 20; pointer-events: auto; }
+  .dw-rs.dw-n { top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+  .dw-rs.dw-s { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+  .dw-rs.dw-e { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+  .dw-rs.dw-w { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+  .dw-rs:is(.dw-ne, .dw-nw, .dw-se, .dw-sw) { width: 12px; height: 12px; }
+  .dw-rs.dw-ne { top: 0; right: 0; cursor: nesw-resize; } .dw-rs.dw-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+  .dw-rs.dw-nw { top: 0; left: 0; cursor: nwse-resize; } .dw-rs.dw-se { bottom: 0; right: 0; cursor: nwse-resize; }
+  .dw-orbit > .dw-rs:is(.dw-e, .dw-w) { top: 0; bottom: 0; width: 8px; }
+  .dw-orbit > .dw-rs.dw-e { right: -4px; } .dw-orbit > .dw-rs.dw-w { left: -4px; }
+  .dw-orbit > .dw-rs:hover { background: var(--ice-soft); }
+  .dw-moving { opacity: .94; }
+  .dw-moving, .dw-moving * { cursor: grabbing !important; }
+  html.dw-busy, html.dw-busy * { user-select: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="obar">
+    <div class="o-brand"><span class="o-orb" aria-hidden="true"></span>Orbit</div>
+    <div class="o-sum" id="oSum"></div>
+    <span class="o-meet" id="oMeet" hidden></span>
+    <button type="button" class="o-chip mail" id="oMail" hidden></button>
+    <button type="button" class="o-chip vpn" id="oVpn" hidden></button>
+    <span class="o-off" id="oOff" hidden>The server is not reachable. Reconnecting…</span>
+    <span class="o-upd" id="oUpd" title="As this device kept it: the server's answer is on its way" hidden>updating…</span>
+    <span class="o-grow"></span>
+    <span class="o-keys" id="oKeys">Click a session · drag to arrange · 1–9 · Esc back</span>
+    <button type="button" class="o-reload" id="oDeskReset" title="Reset the desk: every window back to where it started" aria-label="Reset the desk's layout" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM2.5 6h11M6.5 6v6.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="o-reload" id="oGit" title="Git: the repos, their branches, their sync" aria-label="Git" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.6-3.5 2.3-6 4"/></svg>
+    </button>
+    <button type="button" class="o-reload" id="oMarket" title="Marketplace: the plugins on and to get" aria-label="Marketplace" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 5.5h11l-1 8h-9z"/><path d="M5.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5"/></svg>
+    </button>
+    <button type="button" class="o-reload" id="oSettings" title="Settings" aria-label="Settings" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="o-reload" id="oSaver" title="Screensaver: every screen black, the turning Earth on this one — a key or a click ends it" aria-label="Start the screensaver" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10.8 2.3a5.8 5.8 0 1 0 2.9 8.6A4.8 4.8 0 0 1 10.8 2.3z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="o-reload" id="oReload" title="Reload this view: the media files as they are now" aria-label="Reload this view">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="o-new" id="oNew">New session</button>
+  </div>
+  <div class="stage" id="stage">
+    <div class="c-sync o-sync" id="oSync" role="progressbar" aria-label="Catching up with the server" hidden></div>
+    <div class="o-pops">
+      <div class="o-signin" id="oSignIn" role="alert" hidden></div>
+      <div class="o-greet" id="oGreet" role="status" title="Click to close" hidden></div>
+    </div>
+    <canvas class="o-sky" id="oSky" aria-hidden="true" data-desk="{{skyDesk}}" data-wide="{{skyWide}}" data-phone="{{skyPhone}}"></canvas>
+    <svg class="o-rings" id="oRings" aria-hidden="true"></svg>
+    <svg class="o-horizon" id="oHorizon" aria-label="Today's meetings"></svg>
+    <div class="o-comets" id="oComets"></div>
+    <div class="o-bust" id="oBust"><canvas class="o-kepler" id="oKepler" role="button" tabindex="0" aria-label="The assistant: the watchdog and its questions" data-name-label="{name}: the watchdog and its questions"></canvas></div>
+    <div class="o-stations">
+      <button type="button" class="o-station" id="oStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Teams</span><span class="o-badge" hidden></span></button>
+      <button type="button" class="o-station bl" id="oBlStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 2.5h3v11h-3zM6.5 2.5h3v8h-3zM10.5 2.5h3v5h-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Backlog</span><span class="o-n"></span></button>
+    </div>
+    <button type="button" class="o-sat" id="oSat" hidden><span class="dish" aria-hidden="true"><i></i></span><span class="t"></span></button>
+    <button type="button" class="o-core" id="oCore" aria-label="The next session that needs you">
+      <span class="o-earth" aria-hidden="true"><i class="sun" id="oSun" hidden></i><i class="globe" id="oGlobe"><i class="wait" id="oEarthWait" hidden><span>Fetching the Earth…</span></i><img id="oEarth" alt="" hidden><canvas id="oEarthMap" hidden></canvas></i><svg class="o-gauges" id="oGauges" viewBox="-100 -100 200 200"></svg></span>
+      <b>You</b><span id="oWait"></span><span class="o-use" id="oUse"></span>
+    </button>
+    <div class="o-scroller"><div class="o-orbit instant" id="oOrbit"></div></div>
+    <div class="dw-orbit" id="oBand" aria-hidden="true"><span class="dw-grip" title="The orbit: drag to move it, its edges to size it">Orbit</span></div>
+    <div class="o-empty" id="oEmpty" hidden>No sessions yet. Start one with New session; sessions open in the Claude Code panel show up here too.</div>
+    <div class="o-sheet" id="oSheet" role="dialog" aria-label="A session in the Claude Code panel" hidden></div>
+    <section class="o-focus" id="oFocus" aria-label="Session" hidden>
+      <nav class="o-rail" id="oRail" aria-label="Sessions"></nav>
+      <!-- the chats (media/session.js mounts one per pane): the first everywhere, more beside it on the desk — the third on
+           from the template (orbit.js deskPane) -->
+      <div class="o-pane" data-pane="0">{{chatMarkup}}</div>
+      <div class="o-pane" data-pane="1">{{chatMarkup}}</div>
+      <template id="oPaneTpl">{{chatMarkup}}</template>
+      <div class="dw-win" data-dw="teams"><div class="dw-bar"><b>Teams</b><button type="button" class="dw-x" data-dw-close="teams" title="Close (Esc)" aria-label="Close Teams">×</button></div>
+      <section class="o-teams" id="oTeams" aria-label="Teams">
+        <nav class="tl-list" id="oTList" aria-label="Teams chats"></nav>
+        <div class="tl-chat">
+          <header class="tl-head" id="oTHead"></header>
+          <div class="tl-log" id="oTLog" aria-live="polite"></div>
+          <div class="tl-comp">
+            <div class="tl-tray" id="oTTray" hidden></div>
+            <textarea id="oTMsg" rows="2" placeholder="Message… (Enter sends, Shift+Enter new line, Ctrl+V pastes a screenshot)"></textarea>
+            <div class="tl-acts"><button type="button" class="tl-emo" id="oTEmoji" title="Emoji" aria-label="Emoji">☺</button><button type="button" id="oTDraft" title="A draft of a reply in your voice; you edit and send it">✦ Draft</button><span class="tl-note" id="oTNote"></span><button type="button" class="go" id="oTSend">Send</button></div>
+          </div>
+          <div class="tl-pick" id="oTPick" role="dialog" aria-label="Emoji" hidden></div>
+        </div>
+      </section></div>
+      <div class="dw-win" data-dw="oncall"><div class="dw-bar"><b>On-call</b><button type="button" class="dw-x" data-dw-close="oncall" title="Close (Esc)" aria-label="Close On-call">×</button></div>
+      <section class="o-oncall oc kit" id="oOncall" aria-label="On-call"></section></div>
+      <div class="dw-win" data-dw="knowledge"><div class="dw-bar"><b>Knowledge</b><button type="button" class="dw-x" data-dw-close="knowledge" title="Close (Esc)" aria-label="Close Knowledge">×</button></div>
+      <section class="o-knowledge kn kit" id="oKnowledge" aria-label="Knowledge"></section></div>
+      <div class="dw-win" data-dw="research"><div class="dw-bar"><b>Research</b><button type="button" class="dw-x" data-dw-close="research" title="Close (Esc)" aria-label="Close Research">×</button></div>
+      <section class="o-research rs kit" id="oResearch" aria-label="Research"></section></div>
+      <div class="dw-win" data-dw="holodeck"><div class="dw-bar"><b>Holodeck</b><button type="button" class="dw-x" data-dw-close="holodeck" title="Close (Esc)" aria-label="Close Holodeck">×</button></div>
+      <section class="o-holodeck hd" id="oHolodeck" aria-label="Holodeck"></section></div>
+      <div class="dw-win" data-dw="news"><div class="dw-bar"><b>News</b><button type="button" class="dw-x" data-dw-close="news" title="Close (Esc)" aria-label="Close News">×</button></div>
+      <section class="o-news nw" id="oNews" aria-label="News"></section></div>
+      <div class="dw-win" data-dw="marketplace"><div class="dw-bar"><b>Marketplace</b><button type="button" class="dw-x" data-dw-close="marketplace" title="Close (Esc)" aria-label="Close the Marketplace">×</button></div>
+      <section class="o-marketplace mk" id="oMarketStation" aria-label="Marketplace"></section></div>
+      <div class="dw-win" data-dw="settings"><div class="dw-bar"><b>Settings</b><button type="button" class="dw-x" data-dw-close="settings" title="Close (Esc)" aria-label="Close Settings">×</button></div>
+      <section class="o-settings st kit" id="oSettingsStation" aria-label="Settings"></section></div>
+      <div class="dw-win" data-dw="git"><div class="dw-bar"><b>Git</b><button type="button" class="dw-x" data-dw-close="git" title="Close (Esc)" aria-label="Close Git">×</button></div>
+      <section class="o-git gx" id="oGitStation" aria-label="Git"></section></div>
+      <div class="dw-win" data-dw="media"><div class="dw-bar"><b>Media</b><button type="button" class="dw-x" data-dw-close="media" title="Close (Esc)" aria-label="Close Media">×</button></div>
+      <section class="o-media ms" id="oMedia" aria-label="Media"></section></div>
+      <div class="dw-win" data-dw="backlog"><div class="dw-bar"><b>Backlog</b><button type="button" class="dw-x" data-dw-close="backlog" title="Close (Esc)" aria-label="Close Backlog">×</button></div>
+      <section class="o-backlog bl kit" id="oBacklog" aria-label="Backlog">
+        <div class="bl-main" id="oBlBoard"></div>
+        <aside class="bl-sheet" id="oBlSheet"></aside>
+        <div id="oBlEpic"></div>
+      </section></div>
+      <aside class="o-aside" id="oAside" aria-label="Kepler"></aside>
+      <!-- a desktop screen's widgets taken out of the column onto the orbit (orbit.js drawColumn) -->
+      <div class="o-float" id="oFloat"></div>
+    </section>
+    <!-- The assistant itself, to talk to (orbit.js): the bar, and its thread folding open above it -->
+    <section class="o-ask" id="oAsk" aria-label="Ask the assistant" data-name-label="Ask {name}">
+      <div class="ak-panel" id="oAkPanel" hidden>
+        <div class="ak-head"><span class="o-orb" aria-hidden="true"></span><b data-name-text="{name}">Assistant</b><span class="ak-sub">your thread</span>
+          <button type="button" class="ak-x" id="oAkClose" title="Fold away (Esc)" aria-label="Fold the conversation away">×</button></div>
+        <div class="ak-log" id="oAkLog" aria-live="polite"></div>
+      </div>
+      <div class="ak-bar" id="oAkBar">
+        <div class="tl-tray ak-tray" id="oAkTray" hidden></div>
+        <div class="ak-row">
+          <span class="o-orb ak-orb" aria-hidden="true"></span>
+          <textarea id="oAkMsg" rows="1" placeholder="Ask… (Ctrl+Space)" aria-label="Ask the assistant" data-name-placeholder="Ask {name}… (Ctrl+Space)" data-name-label="Ask {name}"></textarea>
+          <span class="ak-new" id="oAkNew" hidden></span>
+          <button type="button" id="oAkMic" class="icon mic ak-mic" title="Dictate: the words appear as you speak" aria-label="Dictate">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0V4A2.5 2.5 0 0 0 8 1.5Z" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>
+            <span id="oAkMicText"></span>
+          </button>
+          <button type="button" id="oAkSend" class="icon c-send" title="Send (Enter)" aria-label="Send">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<script nonce="{{nonce}}" src="{{avatarUri}}"></script>
+<script nonce="{{nonce}}" src="{{backlogUri}}"></script>
+<script nonce="{{nonce}}" src="{{oncallUri}}"></script>
+<script nonce="{{nonce}}" src="{{knowledgeUri}}"></script>
+<script nonce="{{nonce}}" src="{{researchUri}}"></script>
+<script nonce="{{nonce}}" src="{{holodeckUri}}"></script>
+<script nonce="{{nonce}}" src="{{newsUri}}"></script>
+<script nonce="{{nonce}}" src="{{figureUri}}"></script>
+<script nonce="{{nonce}}" src="{{introUri}}"></script>
+<script nonce="{{nonce}}" src="{{settingsUri}}"></script>
+<script nonce="{{nonce}}" src="{{gitUri}}"></script>
+<script nonce="{{nonce}}" src="{{marketplaceUri}}"></script>
+<script nonce="{{nonce}}" src="{{mediaUri}}"></script>
+<script nonce="{{nonce}}" src="{{deskUri}}"></script>
+<script nonce="{{nonce}}" src="{{globeUri}}"></script>
+<script nonce="{{nonce}}" src="{{orbitUri}}"></script>
+<script nonce="{{nonce}}" src="{{diffUri}}"></script>
+<script nonce="{{nonce}}" src="{{sessionUri}}"></script>
+{{pluginScripts}}
+</body>
+</html>

@@ -1,0 +1,129 @@
+// assistant/tools/index.js — the chat brain's tools: the registry (Kepler's own modules plus every active plugin's),
+// the SDK tools and MCP servers per channel (the owner's channels, everyone else's), and the call wrapper that logs,
+// records and collects every call of a turn.
+
+import { tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { insertToolCall } from "../../core/db.js";
+import { contributions } from "../../core/plugins.js";
+import knowledgeTools from "./knowledge.js";
+import assistantTools from "./assistant.js";
+import reposTools from "./repos.js";
+import backlogTools from "./backlog.js";
+import sessionsTools from "./sessions.js";
+
+// Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
+const BUILTIN_TOOLS = [
+  ...knowledgeTools,
+  ...assistantTools,
+  ...reposTools,
+  ...backlogTools,
+  ...sessionsTools,
+];
+
+// Tools that act outside the process: send, create, trigger, play, write the knowledge base. A read-only turn
+// (ctx.readOnly) gets a server without them: the SDK lists in-process tools even when disallowed, so they must not be
+// registered. A plugin marks its own with `outward: true`; they join this set when the registry is built.
+export const OUTWARD_TOOLS = new Set([
+  "sessionAssign", "sessionAnswer", "sessionStop", "respondToOffer", "recordInsight",
+  "addBacklogItem", "updateBacklogItem",
+]);
+
+// Built on first use: plugins are activated at start, before the first turn, and a module imported during their
+// activation must not freeze the list without them.
+let _registry = null;
+let _toolHandlers = null;
+export function toolRegistry() {
+  if (_registry) return _registry;
+  const fromPlugins = contributions("tools");
+  for (const t of fromPlugins) if (t.outward) OUTWARD_TOOLS.add(t.name);
+  const all = [...BUILTIN_TOOLS, ...fromPlugins];
+  const seen = new Set();
+  for (const t of all) {
+    if (seen.has(t.name)) throw new Error(`Two chat tools are named ${t.name}${t.plugin ? ` (plugin ${t.plugin})` : ""}`);
+    seen.add(t.name);
+  }
+  _registry = all;
+  _toolHandlers = new Map(all.map((t) => [t.name, t.handler]));
+  return _registry;
+}
+
+let _toolCallHook = null;
+export function setToolCallHook(fn) { _toolCallHook = fn; }
+
+let _toolDetails = [];
+export function resetToolDetails() { _toolDetails = []; }
+export function getToolDetails() { return _toolDetails; }
+
+// opts are channel options passed through to the handler ({ workReposOnly }).
+export async function executeAgentTool(call, opts) {
+  const { name, args } = call;
+  console.log(`[kepler] Agent tool call: ${name}`, args);
+  if (_toolCallHook) try { _toolCallHook(name, args); } catch {}
+  const t0 = Date.now();
+  try {
+    toolRegistry();
+    const handler = _toolHandlers.get(name);
+    if (!handler) return 'Tool not supported.';
+    const result = await handler(args, opts);
+    const durationMs = Date.now() - t0;
+    insertToolCall({ toolName: name, durationMs, success: true });
+    _toolDetails.push({ name, input: args, output: typeof result === 'string' ? result.slice(0, 300) : JSON.stringify(result).slice(0, 300), durationMs });
+    return result;
+  } catch (e) {
+    const durationMs = Date.now() - t0;
+    insertToolCall({ toolName: name, durationMs, success: false, error: e.message });
+    _toolDetails.push({ name, input: args, output: 'Error: ' + e.message, durationMs, error: true });
+    return 'Error: ' + e.message;
+  }
+}
+
+// The owner's channels (the orbit's chat, voice) get every tool; Kepler uses one only when it needs it. Everyone
+// else (a colleague in Teams) gets the core set: no ownerOnly tools and nothing outward, since a colleague could
+// otherwise act through the owner's tokens with only a confirmation word the model sets itself.
+export function channelTools({ isDashboard = false } = {}) {
+  return toolRegistry().filter(t =>
+    t.condition() &&
+    (!t.dashboardOnly || isDashboard) &&
+    (!t.ownerOnly || isDashboard) &&
+    (!OUTWARD_TOOLS.has(t.name) || isDashboard)
+  );
+}
+
+function buildSdkTools({ isDashboard = false } = {}) {
+  // The core set answers colleagues: repo tools stay on work repos.
+  const toolOpts = { workReposOnly: !isDashboard };
+  return channelTools({ isDashboard })
+    .map(t => tool(
+      t.name,
+      t.description,
+      t.schema,
+      // Via executeAgentTool so SDK calls are logged, recorded and returned as toolDetails.
+      async (args) => ({ content: [{ type: 'text', text: await executeAgentTool({ name: t.name, args }, toolOpts) }] })
+    ));
+}
+
+// The SDK tools and MCP servers per channel, built once on first use.
+let _sdk = null;
+function sdk() {
+  if (_sdk) return _sdk;
+  const core = buildSdkTools({ isDashboard: false });
+  const dash = buildSdkTools({ isDashboard: true });
+  _sdk = {
+    core,
+    dash,
+    coreServer: createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: core }),
+    dashServer: createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dash }),
+  };
+  console.log(`[kepler] ${core.length} core + ${dash.length} owner MCP tools registered`);
+  return _sdk;
+}
+export const coreTools = () => sdk().core;
+export const dashTools = () => sdk().dash;
+export const coreMcpServer = () => sdk().coreServer;
+export const dashMcpServer = () => sdk().dashServer;
+
+// Pooled subprocesses each need their own server instance (one transport each).
+export const MCP_FACTORIES = {
+  voice: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
+  dashboard: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
+};

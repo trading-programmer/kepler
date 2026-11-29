@@ -1,0 +1,177 @@
+# Writing a Kepler plugin
+
+Everything optional in Kepler is a plugin: Jira, Teams, Spotify, the watchdog, the morning edition, the Live Earth at
+the orbit's centre. A plugin can add background tasks, HTTP routes, chat tools, context for the assistant's turns,
+sources for research and the morning edition, and widgets or whole stations to the orbit.
+
+The smallest working plugin is in [`examples/plugins/hello-widget`](../examples/plugins/hello-widget). Copy it to
+`data/plugins/hello-widget`, switch it on in the Marketplace, restart Kepler, and it shows a widget in the orbit.
+
+## Layout
+
+```
+my-plugin/
+  plugin.json     the manifest (required)
+  server.js       export default async function activate(ctx) { … }   (optional)
+  ui.js, ui.css   loaded into the orbit page                           (optional)
+  icon.svg        its icon in the Marketplace (.svg or .png, ≤ 100 kB)   (optional)
+  README.md       its page in the Marketplace                          (optional)
+  package.json    the plugin's own npm dependencies                     (optional)
+```
+
+The folder is named after the plugin's id. Built-in plugins live in `plugins/`, installed ones in `data/plugins/`.
+Plugins of your own that should stay out of Kepler's repository live in a folder of your choosing: list it under
+Settings › System › Plugins (config `pluginDirs`), and every subfolder there with a `plugin.json` is a plugin, shown as
+*local*. A local plugin is trusted like a built-in one: it may mount routes at `/api/` (`apiRouter`).
+
+## plugin.json
+
+```json
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "version": "0.1.0",
+  "description": "One sentence: what it does for the owner.",
+  "author": "Your name",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/you/my-plugin",
+  "kepler": ">=0.1.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "screenshots": [{ "file": "screenshots/widget.png", "caption": "The widget in the orbit" }],
+  "platforms": ["win32", "darwin", "linux"],
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui.js"], "styles": ["ui.css"] },
+  "settings": [
+    { "key": "baseUrl", "label": "Server address", "help": "Where your instance runs.", "type": "text", "default": "" },
+    { "key": "intervalMinutes", "label": "Check every", "type": "number", "default": 15, "min": 5, "advanced": true }
+  ],
+  "secrets": [
+    { "env": "MY_PLUGIN_TOKEN", "label": "API token", "help": "Create one under Profile › Tokens.", "url": "https://example.com/tokens", "required": true }
+  ],
+  "setup": {
+    "summary": "Connects Kepler to Example so it can …",
+    "cost": "Free with an Example account",
+    "docsUrl": "https://example.com/docs/api-tokens",
+    "steps": ["Create an API token in Example.", "Paste it below and press **Test connection**."]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | lowercase letters, digits and dashes, 2–40 characters; the folder's name |
+| `kepler` | the Kepler versions it runs on: `">=0.1.0"`, optionally `"<0.3.0"` after it |
+| `category` | `work`, `code`, `communication`, `productivity`, `media`, `system` or `fun` |
+| `platforms` | leave out when it runs everywhere |
+| `icon`, `readme`, `screenshots` | its page in the Marketplace: an icon (.svg or .png), a README (markdown: headings, lists, code, bold, links; its first heading is dropped, the page shows the name), up to 8 screenshots (.png, .jpg, .webp, .svg) with a caption each. Files of the plugin's own; only these are served |
+| `settings[].type` | `bool`, `number`, `text`, `textarea`, `select` (with `options`), `list` (strings) or `model` |
+| `settings[].choices` | a `list` the owner picks from: `true` loads them on a click, `"auto"` as soon as the setting shows. `server.js` exports `choices(key)` → `[{ value, label?, group?, first? }]`, or `{ unavailable: "why", plugin: "<id>" }` when what they need is not there yet (another plugin not connected) |
+| `secrets[].env` | an environment variable name; stored in `data/secrets.env`, never shown again |
+| `setup` | what the setup wizard and Settings show: a summary, what it costs, a docs link, markdown steps; `{{origin}}` in them is this Kepler's own address (`http://127.0.0.1:<port>`), for a redirect URI |
+
+Settings are kept in `data/config.json` under `plugins.<id>`. Switching a plugin on or off, and installing one, takes
+effect at the next start (the Marketplace has a restart button).
+
+## server.js
+
+```js
+export default async function activate(ctx) {
+  ctx.task({
+    name: "sync",
+    every: () => ctx.settings().intervalMinutes * 60,   // seconds, or a function read at each restart of the task
+    delay: 60,                                          // first run after this many seconds
+    requiresWorkNetwork: false,                         // wait while the work network (VPN) is down
+    requiresClaude: false,                              // wait while the day's Claude budget is spent
+    run: async () => { /* … */ },
+  });
+
+  ctx.router((r) => r.get("/status", (req, res) => res.json({ ok: true })));  // GET /api/plugins/my-plugin/status
+
+  ctx.tool({
+    name: "lookUpThing",
+    description: "Looks up a thing in Example. Use it when the owner asks about …",
+    schema: { query: z.string() },     // a zod raw shape (import { z } from "zod")
+    handler: async ({ query }) => "…a short text answer…",
+    outward: false,                    // true for tools that act outside Kepler (send, create, trigger)
+    ownerOnly: false,                  // true for tools only the owner's own channels may use
+  });
+
+  ctx.chatContext(async ({ chatId, question }) => null);    // a few lines for the assistant's turn, or null
+  ctx.researchSource({ key: "example", label: "Example", search: async (query) => [{ title, text, url }] });
+  ctx.briefingSource({ key: "example", title: "Example", read: async ({ sinceIso }) => "what happened since" });
+  ctx.proactiveSignals(async () => [{ text: "The nightly import failed", severity: "med" }]);
+  ctx.testConnection(async () => ({ ok: true, detail: "signed in as …" }));
+  // An account the owner signs in to (OAuth): Settings shows whether they did and offers connectUrl. Cheap, no network.
+  ctx.account(() => ({ connected: false, detail: "account not connected", connectUrl: "/api/my-plugin/connect" }));
+
+  ctx.orbit.on("refresh", async (data) => ({ items: [] }));   // answers KeplerOrbit.send("my-plugin", "refresh", data)
+  // ctx.orbit.broadcast("changed", { … }) reaches every open orbit page
+
+  ctx.onStart(async () => { /* after the server listens */ });
+  ctx.onStop(() => { /* on shutdown */ });
+}
+```
+
+What a plugin can use:
+
+| | |
+|---|---|
+| `ctx.settings()` / `ctx.saveSettings(patch)` | its settings, defaults from the manifest |
+| `ctx.secret("MY_PLUGIN_TOKEN")` | a declared secret, or null |
+| `await ctx.db()` / `await ctx.migrate(1, "CREATE TABLE my_plugin_items (…)")` | the SQLite database; prefix your tables with your id |
+| `await ctx.llm({ prompt, systemInstruction, model })` | one Claude call on the owner's account, within their daily budget |
+| `await ctx.memory.add(text, { entities })` / `ctx.memory.search(query)` | the knowledge net |
+| `await ctx.notify({ text, severity })` | tell the owner (spoken at the PC, on the phone when away) |
+| `await ctx.import("work/jira.js")` | one of Kepler's own modules by its path in Kepler, wherever the plugin lives (a plugin outside `plugins/` cannot reach them by a relative path) |
+| `ctx.identity` | `ownerName()`, `assistantName()`, `languageName()`, `timezone()` … |
+| `ctx.log.info/warn/error` | prefixed with the plugin's id |
+
+Activation runs once at start, before the rest of Kepler is loaded: declare there, do the work in tasks, routes and
+handlers. Import Kepler's heavier modules lazily inside them. A plugin whose `activate` throws is marked as failed and
+the others go on.
+
+## ui.js
+
+The orbit page loads the plugin's scripts and styles inline. Register widgets (small sections in the orbit's column)
+and stations (a full pane with a button in the rail):
+
+```js
+KeplerOrbit.registerWidget({
+  plugin: "my-plugin",
+  id: "status",
+  title: "Example",
+  render: (state) => `<div class="k">Example</div><button type="button" data-act="refresh">Refresh</button>`,
+  events: { click: (target) => { if (target.dataset.act === "refresh") KeplerOrbit.send("my-plugin", "refresh", {}); } },
+});
+
+KeplerOrbit.registerStation({
+  plugin: "my-plugin",
+  id: "main",
+  title: "Example",
+  icon: '<svg viewBox="0 0 24 24">…</svg>',
+  mount: (root, api) => ({ render() { root.innerHTML = "…"; }, escape() { return false; } }),
+});
+
+KeplerOrbit.on("my-plugin", "changed", (data) => { /* a broadcast */ });
+```
+
+Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's.
+
+## Publishing to the marketplace
+
+The marketplace is a registry: `registry/index.json` in this repository (or the URL in config
+`plugins.registryUrl`). An entry pins your plugin to a commit:
+
+```json
+{ "id": "my-plugin", "name": "My plugin", "description": "…", "author": "You", "repo": "https://github.com/you/my-plugin",
+  "commit": "<40-character commit hash>", "path": null, "version": "0.1.0", "kepler": ">=0.1.0", "category": "productivity" }
+```
+
+Open a pull request that adds your entry. Reviewers read the code at that commit; a new version is a new commit hash.
+Kepler installs it with `git clone`, checks the manifest, and installs npm dependencies with `--ignore-scripts`.
+
+A plugin runs with Kepler's rights. Ask only for the secrets you need, send data only where the owner expects it, and
+say in your README what leaves the machine.

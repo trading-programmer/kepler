@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Nächster Termin, Mails, die dich brauchen, und ein Mikrofon, um mit Kepler zu sprechen.</string>
+
+    <!-- Common -->
+    <string name="settings">Einstellungen</string>
+    <string name="save">Speichern</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="send">Senden</string>
+    <string name="back">Zurück</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="stop">Stopp</string>
+    <string name="on">An</string>
+    <string name="off">Aus</string>
+    <string name="you">Du</string>
+    <string name="error_line">Fehler: %1$s</string>
+
+    <!-- Tabs -->
+    <string name="tab_sessions">Sessions</string>
+    <string name="tab_oncall">Bereitschaft</string>
+    <string name="tab_teams">Teams</string>
+    <string name="tab_backlog">Backlog</string>
+
+    <!-- Voice tab -->
+    <string name="talk_to_assistant">Mit Kepler sprechen</string>
+    <string name="stop_assistant">Kepler stoppen</string>
+    <string name="type_instead">Stattdessen tippen</string>
+    <string name="ask_placeholder">Frag Kepler…</string>
+    <string name="tap_to_talk">Tippen zum Sprechen</string>
+    <string name="tap_to_send">Tippen zum Senden</string>
+    <string name="tap_to_stop">Tippen zum Stoppen</string>
+    <string name="transcript_empty">Tipp aufs Mikrofon und sprich — was ihr beide sagt, bleibt hier zum Nachlesen.</string>
+    <string name="back_to_now">Zurück zum Jetzt</string>
+    <string name="state_listening">Hört zu</string>
+    <string name="state_thinking">Denkt nach</string>
+    <string name="state_speaking">Spricht</string>
+    <string name="state_offline">Offline</string>
+    <string name="state_wake_error">Aktivierungswort: %1$s</string>
+    <string name="state_wake_listening">Wartet auf das Aktivierungswort</string>
+    <string name="wake_start">Auf das Aktivierungswort hören</string>
+    <string name="wake_stop">Nicht mehr auf das Aktivierungswort hören</string>
+
+    <!-- Do not disturb -->
+    <string name="do_not_disturb">Nicht stören</string>
+    <string name="dnd_on">Nicht stören ist an</string>
+    <string name="dnd_server">Nicht stören · Server</string>
+    <string name="dnd_pill">Nicht stören · %1$s</string>
+    <string name="dnd_source_phone">HANDY</string>
+    <string name="dnd_source_server">SERVER</string>
+    <string name="dnd_source_both">HANDY + SERVER</string>
+    <string name="tap_to_exit">Tippen zum Beenden</string>
+
+    <!-- Meetings and status -->
+    <string name="meeting_no_subject">(kein Betreff)</string>
+    <string name="meeting_now">Jetzt · %1$s · bis %2$s</string>
+    <string name="meeting_today">%1$s %2$s</string>
+    <string name="meeting_tomorrow">Morgen %1$s %2$s</string>
+    <string name="meeting_weekday">%1$s %2$s %3$s</string>
+    <string name="meeting_in_min">in %1$d Min.</string>
+    <string name="meeting_in_h">in %1$d Std.</string>
+    <string name="meeting_in_h_min">in %1$d Std. %2$d Min.</string>
+    <plurals name="mails_need_you">
+        <item quantity="one">%1$d Mail braucht dich</item>
+        <item quantity="other">%1$d Mails brauchen dich</item>
+    </plurals>
+
+    <!-- Widget -->
+    <string name="widget_next">ALS NÄCHSTES</string>
+    <string name="widget_next_offline">ALS NÄCHSTES · SERVER OFFLINE</string>
+    <string name="widget_waiting">Warte auf den Server…</string>
+    <string name="widget_no_meetings">Keine Termine mehr</string>
+
+    <!-- Settings and setup -->
+    <string name="settings_server">Server</string>
+    <string name="setup_title">Mit deinem Kepler-Server verbinden</string>
+    <string name="setup_intro">Kepler läuft auf deinem eigenen Rechner. Scanne den Kopplungs-QR-Code aus dem Einrichtungsassistenten des Servers oder gib seine Adresse und sein Token ein.</string>
+    <string name="setup_from_link">Aus einem Kopplungslink übernommen — prüfe die Adresse, bevor du speicherst.</string>
+    <string name="setup_url">Serveradresse</string>
+    <string name="setup_url_hint">Die Adresse, unter der dieses Handy den Server erreicht: im eigenen Netz, über Tailscale oder hinter einem Reverse Proxy. Unverschlüsseltes http nur für private Adressen.</string>
+    <string name="setup_token">Token</string>
+    <string name="setup_scan">QR-Code scannen</string>
+    <string name="setup_test">Verbindung testen</string>
+    <string name="setup_testing">Teste…</string>
+    <string name="setup_test_ok">Verbunden: %1$s %2$s</string>
+    <string name="setup_test_failed">Keine Verbindung: %1$s</string>
+    <string name="setup_test_refused">der Server hat das Token abgelehnt</string>
+    <string name="setup_scan_not_pairing">Dieser QR-Code ist kein Kepler-Kopplungscode.</string>
+    <string name="setup_scan_failed">Kein Scan: %1$s</string>
+    <string name="setup_url_empty">Gib die Adresse des Servers ein.</string>
+    <string name="setup_url_scheme">Die Adresse muss mit http:// oder https:// beginnen.</string>
+    <string name="setup_url_host">Die Adresse enthält keinen gültigen Host.</string>
+    <string name="setup_url_cleartext">Unverschlüsseltes http ist nur für private Adressen erlaubt (LAN, Tailscale). Nutze https für diesen Host.</string>
+    <string name="setup_token_empty">Gib das Token ein.</string>
+    <string name="desk_display">Schreibtischanzeige</string>
+    <string name="clear_transcript">Verlauf löschen</string>
+    <string name="knowledge_training">Wissenstraining</string>
+
+    <!-- Wake word -->
+    <string name="wake_section">Aktivierungswort (optional)</string>
+    <string name="wake_section_hint">Importiere ein openWakeWord-kompatibles Aktivierungswort-Modell zusammen mit den beiden Merkmalsmodellen von openWakeWord. Das Aktivierungswort wird angeboten, sobald alle drei da sind.</string>
+    <string name="wake_model_wake">Aktivierungswort-Modell</string>
+    <string name="wake_model_mel">Melspektrogramm-Modell</string>
+    <string name="wake_model_embedding">Embedding-Modell</string>
+    <string name="wake_model_imported">Importiert</string>
+    <string name="wake_model_missing">Nicht importiert</string>
+    <string name="wake_import">Importieren</string>
+    <string name="wake_remove">Aktivierungswort-Modelle entfernen</string>
+    <string name="wake_import_failed">Nicht importiert: %1$s</string>
+    <string name="wake_notif_title">Kepler hört zu</string>
+    <string name="wake_notif_text">Sag das Aktivierungswort, um zu sprechen</string>
+    <string name="wake_no_server">kein Server eingerichtet</string>
+    <string name="wake_model_failed">Modelle konnten nicht geladen werden: %1$s</string>
+    <string name="channel_wake">Aktivierungswort</string>
+    <string name="channel_wake_desc">Hört im Hintergrund auf das Aktivierungswort.</string>
+
+    <!-- Notifications -->
+    <string name="channel_messages">Nachrichten</string>
+    <string name="channel_messages_desc">Was Kepler von sich aus anspricht, und Fragen aus deinen Sessions.</string>
+    <string name="channel_calls">Anrufe</string>
+    <string name="channel_calls_desc">Dringende Fragen einer Session klingeln wie ein Anruf.</string>
+    <string name="channel_call_ongoing">Laufender Anruf</string>
+    <string name="channel_call_ongoing_desc">Wird angezeigt, solange ein Anruf mit Kepler läuft.</string>
+    <string name="notif_title_important">Kepler · wichtig</string>
+    <string name="notif_title_from">Kepler — %1$s</string>
+    <string name="action_reply">Antworten</string>
+    <string name="answer_sending">Sende: %1$s…</string>
+    <string name="answer_done">Beantwortet: %1$s</string>
+    <string name="answer_failed">Nicht beantwortet (%1$s): %2$s</string>
+
+    <!-- Calls -->
+    <string name="call_incoming">Eingehender Anruf</string>
+    <string name="call_ended">Anruf beendet</string>
+    <string name="call_label">Anruf</string>
+    <string name="call_sending">Sende…</string>
+    <string name="call_answered">Beantwortet: %1$s</string>
+    <string name="call_not_answered">Nicht beantwortet: %1$s</string>
+    <string name="call_urgent">Dringende Frage · %1$s</string>
+    <string name="call_connecting">Verbinde…</string>
+    <string name="call_listening">Hört zu…</string>
+    <string name="call_speaking">Kepler spricht</string>
+    <string name="call_thinking">Kepler denkt nach…</string>
+    <string name="call_ended_short">Beendet</string>
+    <string name="call_decline">Ablehnen</string>
+    <string name="call_accept">Annehmen</string>
+    <string name="call_hang_up">Auflegen</string>
+    <string name="call_end_hung_up">Aufgelegt</string>
+    <string name="call_end_answered">Beantwortet</string>
+    <string name="call_end_silence">60 s lang nichts gesagt</string>
+    <string name="call_end_unreachable">Server nicht erreichbar: %1$s</string>
+    <string name="call_end_error">Server: %1$s</string>
+    <string name="call_end_failed">Anruf fehlgeschlagen: %1$s</string>
+
+    <!-- Orbit -->
+    <string name="orbit_loading">Verbinde mit dem Server…</string>
+    <string name="orbit_unreachable">Der Server ist nicht erreichbar: %1$s</string>
+    <string name="orbit_refused">Der Server hat das Token abgelehnt. Prüfe es in den Einstellungen.</string>
+    <string name="orbit_http">Der Server hat mit HTTP %1$d geantwortet.</string>
+
+    <!-- Dictation -->
+    <string name="dictation_unavailable">keine Spracherkennung auf diesem Gerät</string>
+    <string name="dictation_busy">die Spracherkennung ist beschäftigt</string>
+    <string name="dictation_no_mic">das Mikrofon ist nicht erlaubt</string>
+    <string name="dictation_failed">Spracherkennung fehlgeschlagen (%1$d)</string>
+
+    <!-- Training -->
+    <string name="training">Training</string>
+    <string name="training_caption">%1$d Fragen · %2$d belegt · %3$d Tendenz</string>
+    <string name="training_loading">Lade die Fragen…</string>
+    <string name="training_offline">Server offline · Antworten warten auf dem Handy</string>
+    <string name="training_offline_waiting">Server offline · %1$d Antworten warten auf dem Handy</string>
+    <string name="training_on_their_way">%1$d Antworten unterwegs</string>
+    <string name="training_refused">Nicht übernommen: %1$s</string>
+    <string name="training_sample">Stichprobe · prüft den Prüfer</string>
+    <string name="training_fact_check">Faktencheck</string>
+    <string name="training_left">noch %1$d</string>
+    <string name="training_stamp_true">WAHR</string>
+    <string name="training_stamp_false">FALSCH</string>
+    <string name="training_own_words">Eigene Worte</string>
+    <string name="training_recommends">Kepler empfiehlt</string>
+    <string name="training_leans">Kepler tendiert · nicht belegt</string>
+    <string name="training_use_words">Diese Worte übernehmen</string>
+    <string name="training_help_running">Hilf mir liest die Quellen…</string>
+    <string name="training_help_me">Hilf mir</string>
+    <string name="training_asking">Frage an…</string>
+    <string name="training_help_hint">ein Lauf liest die Quellen und empfiehlt</string>
+    <string name="training_help_none">Der Lauf hat keine Empfehlung gegeben.</string>
+    <string name="training_help_failed">Hilf mir: %1$s</string>
+    <string name="training_advice_true">Wahr</string>
+    <string name="training_advice_false">Falsch</string>
+    <string name="training_advice_backlog">Backlog</string>
+    <string name="training_advice_text">Mit anderen Worten</string>
+    <string name="training_answered">Beantwortet: %1$s</string>
+    <string name="training_undo">Rückgängig</string>
+    <string name="training_round_done">Runde geschafft</string>
+    <string name="training_none_open">Keine offenen Fragen</string>
+    <string name="training_round_summary">%1$d beantwortet · %2$d wie von Kepler empfohlen</string>
+    <string name="training_waiting_server">%1$d Antworten warten auf den Server</string>
+    <string name="training_words_label">Was stimmt</string>
+    <string name="training_words_hint">Der Fakt, wie er stimmt</string>
+</resources>

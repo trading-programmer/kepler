@@ -1,0 +1,586 @@
+import express from 'express';
+import multer from 'multer';
+import { askKepler } from '../assistant/chatAgent.js';
+import { appendChatMemory, getChatMemory, clearChatMemory, shownProactive, chatClearedKey, DASHBOARD_CHAT } from '../assistant/memory.js';
+import { distillMemories } from '../assistant/memoryStore.js';
+import { transcribe } from '../assistant/stt.js';
+import { synthesize } from '../assistant/tts.js';
+import { ownerFirstName } from '../core/identity.js';
+import { matchIntent } from '../assistant/intentMatcher.js';
+import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
+import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
+import { proactiveBus } from '../assistant/proactiveBus.js';
+import {
+  nextPendingVoiceMessage,
+  retireStaleVoiceMessages,
+  markProactiveDispatched,
+  setMeta,
+} from '../core/db.js';
+import fs from 'fs';
+
+const voiceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB (Whisper hard limit)
+});
+
+// Dashboard chat image upload — paste/drop/file picker in chat composer.
+// Images go straight to Claude as vision content blocks; no resize.
+const dashboardImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024, files: 6 },
+  fileFilter: (_req, file, cb) => cb(null, /^image\/(png|jpe?g|gif|webp)$/i.test(file.mimetype || '')),
+});
+
+// Tool calls with no memory value — skip chat distillation for these turns.
+const NO_DISTILL_TOOLS = new Set(['listAvailableRepos']);
+// The Agent SDK reports tools as mcp__<server>__<name>; the bare name is matched.
+const isNoDistillTool = (name) => NO_DISTILL_TOOLS.has(String(name).replace(/^mcp__.+?__/, ''));
+
+// The orbit's chat bar: its pasted screenshots come along in /ask-deep's JSON as the orbit's other composers send them — { type, data (base64), name? },
+// at most six, the formats Claude reads (as /ask's upload takes them).
+const ASK_IMAGES = 6;
+const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp)$/i;
+function askImages(images) {
+  if (images == null) return [];
+  if (!Array.isArray(images)) throw new Error("'images' must be a list of { type, data }");
+  if (images.length > ASK_IMAGES) throw new Error(`at most ${ASK_IMAGES} images a message, not ${images.length}`);
+  return images.map((img, i) => {
+    if (!IMAGE_TYPE.test(String(img?.type ?? ''))) throw new Error(`image ${i + 1}: not a picture Claude reads (${img?.type}) — PNG, JPEG, GIF or WebP`);
+    if (typeof img.data !== 'string' || !img.data) throw new Error(`image ${i + 1}: no base64 data`);
+    return { contentType: img.type, base64: img.data };
+  });
+}
+const withImages = (question, n) => question + (n ? ` [+${n} image${n > 1 ? 's' : ''}]` : '');
+
+// Read aloud in the orbit's chat bar: a reply's words without their markup — code blocks, table rules,
+// link targets, list and heading marks, emphasis — which the voice would stumble over (as the voice turns strip it).
+// Speech APIs take ~4096 characters; a longer reply is cut at the last sentence end before SPEAK_MAX.
+const SPEAK_MAX = 4000;
+export function speakable(text) {
+  const plain = String(text ?? '')
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/^[ \t]*\|?[ \t]*:?-{2,}[-|: \t]*$/gm, '')
+    .replace(/\|/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]*(#+|[-•+]|\*(?=[ \t])|>)[ \t]+/gm, '')
+    .replace(/[*`#~]/g, '') // underscores stay: identifiers (max_retry_count), not emphasis
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (plain.length <= SPEAK_MAX) return plain;
+  const cut = plain.slice(0, SPEAK_MAX);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf('\n'));
+  return (end > SPEAK_MAX / 2 ? cut.slice(0, end + 1) : cut).trim();
+}
+const speakWithConfig = (text) => synthesize({ text });
+
+// ask: askKepler; remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
+// test's turn must never reach data/memory.json, nor its speech OpenAI).
+export default function createChatRouter({ cfg, ask = askKepler, remember = appendChatMemory, speak = speakWithConfig }) {
+  const router = express.Router();
+
+  // ######################## MANUAL TEACHING ########################
+
+  router.post('/ask', dashboardImageUpload.array('images', 6), async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const sentence = body.sentence;
+      const chatId = body.chatId;
+      const senderName = body.senderName;
+      const persistMemory = body.persistMemory;
+      const fast = body.fast === true || body.fast === 'true';
+      const voice = body.voice === true || body.voice === 'true';
+      const uploaded = req.files ?? [];
+      const images = uploaded.map(f => ({
+        contentType: f.mimetype,
+        base64: f.buffer.toString('base64'),
+      }));
+
+      // Allow image-only ("look at this picture") with no text.
+      if ((!sentence || typeof sentence !== 'string') && images.length === 0) {
+        return res.status(400).json({ error: "The body needs a 'sentence' string." });
+      }
+
+      const effectiveSentence = sentence?.trim() || (images.length ? '(image to analyze)' : '');
+      const ctx = { chatId, senderName, fast: !!fast, voice: !!voice, images: images.length ? images : undefined };
+      const { text, toolsUsed, toolDetails } = await askKepler(effectiveSentence, ctx);
+      console.log(`Answer: ${text} [tools: ${toolsUsed.join(',')}]`);
+      const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
+      const shouldPersist = persistMemory !== false && chatId && text;
+      const persistedQuestion = effectiveSentence + (images.length ? ` [+${images.length} image${images.length > 1 ? 's' : ''}]` : '');
+      if (shouldPersist) {
+        appendChatMemory(chatId, { question: persistedQuestion, reply: text, sender: senderName, toolDetails });
+      }
+      if (text) {
+        if (!usedNoDistillTools) {
+          distillMemories(persistedQuestion, text, chatId || 'dashboard', { name: senderName || ownerFirstName() }).catch(e => console.warn('[memory] distill error:', e.message));
+        } else {
+          console.log('[memory] skipped distillation — mechanical tools used:', toolsUsed.filter(t => isNoDistillTool(t)).join(', '));
+        }
+      }
+      res.json({ answer: text, toolsUsed, toolDetails });
+    } catch (error) {
+      console.error('[ask] the answer failed:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Deep-work chat: same contract as /ask but streams progress as NDJSON —
+  // {type:'tool', name, detail} per native/MCP tool call, {type:'answer',
+  // answer, toolsUsed} at the end. Deep sessions run minutes; without the
+  // tool stream the dashboard would sit on a silent spinner. images (the orbit's chat bar): pasted
+  // screenshots as { type, data (base64), name? }, ≤ 6 — a message of pictures alone asks about them, as /ask does.
+  router.post('/ask-deep', async (req, res) => {
+    const { sentence, chatId, senderName } = req.body ?? {};
+    let images;
+    try { images = askImages(req.body?.images); } catch (e) { return res.status(400).json({ error: e.message }); }
+    if ((typeof sentence !== 'string' || !sentence.trim()) && !images.length) {
+      return res.status(400).json({ error: "The body needs a 'sentence' string." });
+    }
+    if (!chatId || !String(chatId).startsWith('dashboard:')) {
+      return res.status(403).json({ error: 'deep mode is dashboard-only' });
+    }
+    const question = (typeof sentence === 'string' && sentence.trim()) || '(Bild zur Analyse)';
+
+    res.writeHead(200, {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',
+    });
+    const emit = (obj) => { try { res.write(JSON.stringify(obj) + '\n'); } catch { /* client gone */ } };
+
+    try {
+      // deep is NOT forced here — askKepler resolves it (/deep, /quick,
+      // config.deep.mode auto/manual/always), so this route doubles as the
+      // generic streaming ask for all dashboard text messages.
+      const ctx = {
+        chatId, senderName,
+        onToolCall: (name, input) => {
+          let detail = '';
+          try {
+            const v = input?.command ?? input?.pattern ?? input?.file_path ?? input?.query ?? '';
+            detail = String(v).slice(0, 120);
+          } catch { /* display only */ }
+          emit({ type: 'tool', name, detail });
+        },
+        onTextDelta: (text) => emit({ type: 'delta', text }),
+        images: images.length ? images : undefined,
+      };
+      const { text, toolsUsed, toolDetails, deep } = await ask(question, ctx);
+      if (chatId && text) {
+        remember(chatId, { question: withImages(question, images.length), reply: text, sender: senderName, toolDetails });
+      }
+      emit({ type: 'answer', answer: text, toolsUsed, toolDetails, deep: !!deep });
+    } catch (error) {
+      console.error('[ask-deep] failed:', error);
+      emit({ type: 'error', message: error.message });
+    } finally {
+      res.end();
+    }
+  });
+
+  router.get('/chat/history', (req, res) => {
+    const chatId = req.query.chatId || 'dashboard:owner';
+    const history = getChatMemory(chatId);
+    // Merge proactive messages only into the dashboard chat — they're
+    // produced by the server, not tied to any other chat thread.
+    if (chatId === DASHBOARD_CHAT) {
+      const proactive = shownProactive()
+        .map(m => ({
+          ts: m.createdAt,
+          proactive: true,
+          message: m.message,
+          severity: m.severity,
+          route: m.route,
+          triggerSource: m.triggerSource,
+        }));
+      const merged = [...history, ...proactive].sort(
+        (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime()
+      );
+      return res.json(merged);
+    }
+    res.json(history);
+  });
+
+  router.delete('/chat/history', (req, res) => {
+    const chatId = req.query.chatId || 'dashboard:owner';
+    clearChatMemory(chatId);
+    setMeta(chatClearedKey(chatId), new Date().toISOString());
+    res.json({ status: 'cleared' });
+  });
+
+  // Lightweight delta endpoint for live-appending proactive messages to the
+  // dashboard chat without re-rendering the whole history.
+  router.get('/chat/proactive-since', (req, res) => {
+    const sinceIso = req.query.since;
+    const filtered = shownProactive().filter(m => !sinceIso || m.createdAt > sinceIso);
+    res.json(filtered.map(m => ({
+      ts: m.createdAt,
+      message: m.message,
+      severity: m.severity,
+      route: m.route,
+      triggerSource: m.triggerSource,
+    })));
+  });
+
+  // A reply read aloud (the orbit's chat bar): { text } → { audio } — base64 mp3 of its words in the assistant's voice
+  // (speakable), played where the owner clicked.
+  router.post('/speak', async (req, res) => {
+    const text = speakable(req.body?.text);
+    if (!text) return res.status(400).json({ error: "nothing to say: 'text' has no words" });
+    try {
+      res.json({ audio: (await speak(text)).toString('base64') });
+    } catch (e) {
+      console.warn('[speak] failed:', e.message);
+      res.status(502).json({ error: e.message });
+    }
+  });
+
+
+  // ######################## VOICE (MOBILE) ########################
+  // POST /api/voice/ask — multipart/form-data with field "audio" (m4a/wav/mp3/webm).
+  // Optional fields: chatId (default "mobile:owner"), speak (default true).
+  // Response: { transcript, reply, audioBase64, toolsUsed }
+  router.post('/voice/ask', voiceUpload.single('audio'), async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'audio file required (multipart field "audio")' });
+    const chatId = req.body?.chatId || 'mobile:owner';
+    const senderName = req.body?.senderName || ownerFirstName();
+    const speak = req.body?.speak !== 'false';
+    const filename = req.file.originalname || 'audio.m4a';
+    const contentType = req.file.mimetype || 'audio/mp4';
+
+    try {
+      const transcript = (await transcribe(req.file.buffer, { filename, contentType })).trim();
+      if (!transcript) return res.json({ transcript: '', reply: '', audioBase64: null, toolsUsed: [] });
+
+      // Fast-path: check local intent matcher before calling LLM
+      const intent = await matchIntent(transcript);
+      if (intent.matched) {
+        appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
+        let audioBase64 = null;
+        if (speak && intent.reply) {
+          const buf = await synthesize({
+            text: intent.reply,
+          });
+          audioBase64 = buf.toString('base64');
+        }
+        return res.json({ transcript, reply: intent.reply, audioBase64, toolsUsed: intent.toolsUsed, toolDetails: [] });
+      }
+
+      const { text, toolsUsed, toolDetails } = await askKepler(transcript, { chatId, senderName, voice: true });
+      appendChatMemory(chatId, { question: transcript, reply: text, sender: senderName, toolDetails });
+      if (text) {
+        const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
+        if (!usedNoDistillTools) {
+          distillMemories(transcript, text, chatId, { name: senderName }).catch(e => console.warn('[memory] distill error:', e.message));
+        }
+      }
+
+      let audioBase64 = null;
+      if (speak && text) {
+        const buf = await synthesize({
+          text: spokenText(text),
+        });
+        audioBase64 = buf.toString('base64');
+      }
+      res.json({ transcript, reply: text, audioBase64, toolsUsed, toolDetails });
+    } catch (e) {
+      console.error('[voice/ask] error:', e.message);
+      res.status(500).json({ error: e.response?.data?.error?.message || e.message });
+    }
+  });
+
+  // POST /api/voice/ask-stream — same input as /voice/ask, but streams the reply
+  // back as newline-delimited JSON. The phone can start playing audio while the
+  // LLM is still generating text.
+  //
+  // Events (one JSON per line, application/x-ndjson):
+  //   {type:"transcript", text:"..."}
+  //   {type:"audio", seq:N, base64:"..."}   // one per TTS'd sentence, MP3 bytes
+  //   {type:"reply_text", text:"..."}       // full final reply
+  //   {type:"done"}
+  //   {type:"error", message:"..."}
+  router.post('/voice/ask-stream', voiceUpload.single('audio'), async (req, res) => {
+    // Typed input (VS Code knowledge net) skips Whisper and runs the same
+    // spoken pipeline — the assistant answers aloud exactly as on F8.
+    const typed = !req.file && typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!req.file && !typed) return res.status(400).json({ error: 'audio file (multipart field "audio") or text required' });
+    const chatId = req.body?.chatId || 'mobile:owner';
+    const senderName = req.body?.senderName || ownerFirstName();
+    const filename = req.file?.originalname || 'audio.m4a';
+    const contentType = req.file?.mimetype || 'audio/mp4';
+
+    const t0 = Date.now();
+    const tlog = (label) => console.log(`[voice-stream] +${Date.now() - t0}ms  ${label}`);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (obj) => {
+      try {
+        res.write(JSON.stringify(obj) + '\n');
+        res.flush?.();
+      } catch (_) {}
+    };
+
+    try {
+      const transcript = typed || (await transcribe(req.file.buffer, { filename, contentType })).trim();
+      tlog(`${typed ? 'typed' : 'whisper done'}: "${transcript.slice(0, 60)}"`);
+      const callId = callCardId(chatId);
+      if (!(callId && transcript === CALL_START)) sendEvent({ type: 'transcript', text: transcript });
+      if (!transcript) {
+        sendEvent({ type: 'reply_text', text: '' });
+        sendEvent({ type: 'done' });
+        return res.end();
+      }
+
+      // A call about an urgent session question (assistant/callTurn.js): the opening
+      // and an answer naming an option skip the LLM; the rest reaches it with context.
+      let question = transcript;
+      if (callId) {
+        const turn = callTurn(callId, transcript);
+        if (turn.reply) {
+          appendChatMemory(chatId, { question: transcript, reply: turn.reply, sender: senderName });
+          const buf = await synthesize({
+            text: turn.reply,
+            markState: false,
+          });
+          tlog(`call fast path: "${turn.reply.slice(0, 40)}"`);
+          sendEvent({ type: 'audio', seq: 0, text: turn.reply, base64: buf.toString('base64') });
+          sendEvent({ type: 'reply_text', text: turn.reply });
+          sendEvent({ type: 'done' });
+          return res.end();
+        }
+        question = turn.agentPrompt;
+      }
+
+      // Fast-path: check local intent matcher before calling LLM
+      const intent = callId ? { matched: false } : await matchIntent(transcript);
+      if (intent.matched) {
+        appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
+        if (intent.reply) {
+          const buf = await synthesize({
+            text: intent.reply,
+            markState: false,
+          });
+          sendEvent({ type: 'audio', seq: 0, text: intent.reply, base64: buf.toString('base64') });
+        }
+        sendEvent({ type: 'reply_text', text: intent.reply });
+        sendEvent({ type: 'tools', toolsUsed: intent.toolsUsed });
+        sendEvent({ type: 'done' });
+        res.end();
+        return;
+      }
+
+      let textBuffer = '';
+      let seq = 0;
+      let firstDeltaLogged = false;
+      let ttsChain = Promise.resolve();
+
+      let llmAudioEmitted = false;
+
+      // Models sometimes answer in markdown despite the voice rules; the TTS
+      // stumbles over the markup. Speak the words only (underscores stay —
+      // they are identifiers like sf_fabric_setting, not emphasis).
+      const toSpeech = (s) => s
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/^\s*(#+|[-•]|\*(?=\s))\s+/gm, "")
+        .replace(/[*`#]/g, "");
+
+      const say = async (sentence) => {
+        const trimmed = sentence.trim();
+        if (!trimmed) return;
+        const spoken = toSpeech(trimmed).trim();
+        if (!spoken) return;
+        const ts = Date.now();
+        try {
+          const buf = await synthesize({ text: spoken, markState: false });
+          tlog(`tts chunk #${seq + 1} ready (${buf.length}B, ${Date.now() - ts}ms): "${trimmed.slice(0, 40)}"`);
+          sendEvent({ type: 'audio', seq: ++seq, text: trimmed, base64: buf.toString('base64') });
+          if (!llmAudioEmitted) tlog(`>>> first LLM audio sent`);
+          llmAudioEmitted = true;
+        } catch (e) {
+          console.warn('[voice-stream] tts error:', e.message);
+        }
+      };
+
+      // A list, steps or a heading stay on the screen (assistant/spokenPart.js): the
+      // voice stops at the first one, says where the rest is, and is quiet after.
+      let written = false;
+      const emitAudio = async (sentence) => {
+        if (written) return;
+        const cut = splitSpoken(sentence);
+        await say(cut.spoken);
+        if (cut.written) {
+          written = true;
+          await say(writtenHint());
+        }
+      };
+
+      // A dot right after a digit is an ordinal or date ("23. September",
+      // "1. October"), not a sentence end — splitting there made TTS pause
+      // mid-date. ! and ? always end a sentence.
+      const sentenceBoundary = /(?:[!?]+|(?<!\d)\.+)["'”)]?\s+/g;
+      const MIN_FIRST_LEN = 10;   // flush first LLM sentence early for low latency
+      const MIN_REST_LEN = 30;    // later sentences can be longer for smoother flow
+      const tryFlush = () => {
+        sentenceBoundary.lastIndex = 0;
+        let lastEnd = -1;
+        let m;
+        while ((m = sentenceBoundary.exec(textBuffer)) !== null) {
+          lastEnd = m.index + m[0].length;
+        }
+        const minLen = llmAudioEmitted ? MIN_REST_LEN : MIN_FIRST_LEN;
+        if (lastEnd >= minLen) {
+          const sentence = textBuffer.slice(0, lastEnd);
+          textBuffer = textBuffer.slice(lastEnd);
+          ttsChain = ttsChain.then(() => emitAudio(sentence));
+        }
+      };
+
+      const onTextDelta = (delta) => {
+        if (!firstDeltaLogged) { tlog(`first LLM delta`); firstDeltaLogged = true; }
+        textBuffer += delta;
+        tryFlush();
+      };
+
+      // A tool call ends a text block without trailing whitespace, so the
+      // boundary regex never fires — flush the "one moment, let me check"
+      // preamble now instead of after the tools return.
+      const onToolCall = () => {
+        if (!textBuffer.trim()) return;
+        const pending = textBuffer;
+        textBuffer = '';
+        ttsChain = ttsChain.then(() => emitAudio(pending));
+      };
+
+      // In a call the agent's 10-15 s must not be silence.
+      if (callId) {
+        ttsChain = ttsChain.then(async () => {
+          const filler = callFiller();
+          const buf = await synthesize({ text: filler, markState: false });
+          sendEvent({ type: 'audio', seq: ++seq, text: filler, base64: buf.toString('base64') });
+        });
+      }
+
+      const { text: finalText, toolsUsed, toolDetails } = await askKepler(question, {
+        chatId, senderName, voice: true, onTextDelta, onToolCall,
+      });
+      tlog(`askKepler done (${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools)`);
+
+      // Flush remaining buffered text as a final sentence
+      if (textBuffer.trim()) {
+        const rest = textBuffer;
+        textBuffer = '';
+        ttsChain = ttsChain.then(() => emitAudio(rest));
+      }
+      await ttsChain;
+
+      // Fallback: if no LLM-derived audio was streamed (e.g. reply built entirely
+      // via tool calls), synthesize the full final text in one shot.
+      if (!llmAudioEmitted && finalText) {
+        await emitAudio(finalText);
+      }
+
+      if (finalText) {
+        try { appendChatMemory(chatId, { question: transcript, reply: finalText, sender: senderName, toolDetails }); } catch (_) {}
+        const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
+        if (!usedNoDistillTools) {
+          distillMemories(transcript, finalText, chatId, { name: senderName }).catch(e => console.warn('[memory] distill error:', e.message));
+        }
+      }
+
+      sendEvent({ type: 'reply_text', text: finalText || '' });
+      sendEvent({ type: 'tools', toolsUsed: toolsUsed || [], toolDetails: toolDetails || [] });
+      sendEvent({ type: 'done' });
+      res.end();
+    } catch (e) {
+      console.error('[voice/ask-stream] error:', e.message);
+      sendEvent({ type: 'error', message: e.response?.data?.error?.message || e.message || 'unknown' });
+      try { res.end(); } catch (_) {}
+    }
+  });
+
+  // Long-poll endpoint for the local voiceCompanion process. Holds the
+  // request open up to 25s waiting for a proactive voice message to land —
+  // well inside the companion's 60 s timeout, so an event-loop hold of a few
+  // seconds never makes it time out.
+  // On hit: returns base64 audio + metadata, marks the row dispatched. On
+  // timeout: 204 No Content (companion will reconnect).
+  // The voice companion reports real playback: {text, ms} when a chunk starts,
+  // {done:true} when its queue drained — drives the HUD speaking state.
+  router.post('/voice/playing', async (req, res) => {
+    const { markPlayback, stopSpeaking } = await import('../core/keplerState.js');
+    if (req.body?.done) stopSpeaking();
+    else markPlayback(req.body?.text, Number(req.body?.ms) || 0);
+    res.status(204).end();
+  });
+
+  router.get('/voice/proactive/next', async (req, res) => {
+    const dropAudio = (audioPath) => fs.rm(audioPath, { force: true }, (e) => {
+      if (e) console.warn('[proactive] audio file cleanup failed:', e.message);
+    });
+    const claimAndSend = () => {
+      for (const stale of retireStaleVoiceMessages()) {
+        if (stale.audioPath) dropAudio(stale.audioPath);
+      }
+      const row = nextPendingVoiceMessage();
+      if (!row) return false;
+      let buf;
+      try {
+        buf = fs.readFileSync(row.audioPath);
+      } catch (e) {
+        console.warn('[proactive] audio file unreadable:', e.message);
+        // Mark dispatched so we don't retry the broken row forever.
+        markProactiveDispatched(row.id);
+        return false;
+      }
+      markProactiveDispatched(row.id);
+      res.json({
+        id: row.id,
+        message: row.message,
+        severity: row.severity,
+        triggerSource: row.triggerSource,
+        sources: row.sources,
+        audio: buf.toString('base64'),
+        createdAt: row.createdAt,
+      });
+      dropAudio(row.audioPath);
+      return true;
+    };
+
+    // Already pending? Return immediately.
+    if (claimAndSend()) return;
+
+    // Otherwise, wait for the dispatcher to emit voice-ready.
+    let settled = false;
+    const onReady = () => {
+      if (settled) return;
+      if (claimAndSend()) {
+        settled = true;
+        cleanup();
+      }
+      // If claim failed (race with another companion), keep waiting.
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      res.status(204).end();
+    }, 25_000);
+    const cleanup = () => {
+      clearTimeout(timer);
+      proactiveBus.off('voice-ready', onReady);
+    };
+    req.on('close', () => {
+      if (!settled) { settled = true; cleanup(); }
+    });
+    proactiveBus.on('voice-ready', onReady);
+  });
+
+  return router;
+}

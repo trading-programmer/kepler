@@ -1,0 +1,91 @@
+{
+  "id": "mail-calendar",
+  "name": "Mail & Calendar",
+  "version": "0.1.0",
+  "description": "Your calendar and mail (Google, or Microsoft via an ICS feed and a mail drop): meetings on the orbit's horizon, mail triaged, reminders.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    {
+      "key": "provider",
+      "path": "mailCalendar.provider",
+      "label": "Mail and calendar from",
+      "type": "select",
+      "default": "off",
+      "options": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "microsoft",
+          "label": "Microsoft (Outlook ICS link and mail drop)"
+        },
+        {
+          "value": "google",
+          "label": "Google (Gmail and Google Calendar)"
+        }
+      ],
+      "help": "Microsoft: your Outlook calendar through its published ICS link (below) and mail through a Power Automate drop folder. Google: Gmail and Google Calendar through your own Google OAuth client (below)."
+    },
+    {
+      "key": "whatNeedsYou",
+      "label": "What needs you",
+      "help": "In your own words, which mail needs you: who you answer to, which requests, incidents or deadlines matter (e.g. \"requests from my manager or a customer; outages of the billing service; invoices to approve\"). Each new mail is sorted into needs you, info or noise by it. Empty: anything someone expects you to act on soon.",
+      "type": "textarea",
+      "default": "",
+      "placeholder": "e.g. Mail from my manager or from customers that expects an answer from me. Outages and incidents of our production systems. Approvals and reviews I am asked for. Deadlines this week or next. Newsletters, tool notifications and mail I am only copied on are info or noise."
+    },
+    {
+      "key": "dropDirs",
+      "path": "mail.dropDirs",
+      "label": "Outlook drop folders",
+      "type": "list",
+      "advanced": true,
+      "help": "Microsoft only: the folders your Power Automate flow saves mail into (absolute paths). Empty: every OneDrive - <organization>/Kepler/mail folder found."
+    }
+  ],
+  "secrets": [
+    {
+      "env": "OUTLOOK_ICS_URL",
+      "label": "Outlook calendar (ICS link)",
+      "help": "Microsoft only: Outlook on the web › Settings › Calendar › Shared calendars › Publish a calendar: pick your calendar and \"Can view all details\", publish, and copy the ICS link. It works like a password: anyone with it can read your calendar.",
+      "url": "https://support.microsoft.com/office/share-your-calendar-in-outlook-on-the-web-7ecef8ae-139c-40d9-bae2-a23977ee58d5"
+    },
+    {
+      "env": "GOOGLE_CLIENT_ID",
+      "label": "Google OAuth client ID",
+      "help": "Only for the Google provider: the client ID of the OAuth client you create in your own Google Cloud project (see the setup steps).",
+      "url": "https://console.cloud.google.com/apis/credentials",
+      "required": false
+    },
+    {
+      "env": "GOOGLE_CLIENT_SECRET",
+      "label": "Google OAuth client secret",
+      "help": "Only for the Google provider: the client secret shown with the client ID.",
+      "url": "https://console.cloud.google.com/apis/credentials",
+      "required": false
+    }
+  ],
+  "setup": {
+    "summary": "Pick where your mail and calendar come from in Settings › Mail & Calendar: Google (Gmail and Google Calendar, read and — on your confirmed word — written), Microsoft (Outlook through a published calendar feed and a Power Automate mail drop, read only, no Graph permission needed) or off.",
+    "cost": "Free (Google: a free Google Cloud project; Microsoft: Power Automate's standard OneDrive connector)",
+    "docsUrl": "https://developers.google.com/workspace/guides/create-credentials#oauth-client-id",
+    "steps": [
+      "**Google — 1.** In the [Google Cloud console](https://console.cloud.google.com) create a project (or pick one) and enable the **Gmail API**, the **Google Calendar API** and the **Google Drive API** under *APIs & Services › Library*.",
+      "**Google — 2.** Under *APIs & Services › OAuth consent screen* choose **External**, fill in the app name and your e-mail, and add yourself as a test user. Then **publish** the app (*In production*): an app left in *Testing* expires its refresh token after 7 days. At sign-in Google warns that the app is unverified — expected for an app only you use; continue through *Advanced*.",
+      "**Google — 3.** Under *APIs & Services › Credentials › Create credentials › OAuth client ID* choose **Web application** and add the authorized redirect URI `{{origin}}/api/google/callback` exactly as written. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.",
+      "**Google — 4.** Restart Kepler, set the provider to **Google** in Settings › Mail & Calendar and click **Connect**. Kepler asks for Gmail (read, label, send — no permanent delete), Calendar events, the calendar list and read-only Drive. Pick which calendars to sync there.",
+      "**Microsoft — 1. Calendar:** in Outlook on the web open *Settings › Calendar › Shared calendars › Publish a calendar*, publish your calendar with **Can view all details**, and copy the **ICS** link into Settings › Mail & Calendar › ICS feed. Treat that link like a password: anyone with it can read your calendar. Kepler stores it in its config and never shows it again.",
+      "**Microsoft — 2. Mail:** in [Power Automate](https://make.powerautomate.com) create an automated cloud flow \"Kepler Mail Drop\": trigger *When a new email arrives (V3)* (Office 365 Outlook, folder Inbox), then a *Compose* with the JSON Settings › Mail & Calendar shows (id, from, to, subject, receivedAt, importance, hasAttachments, conversationId, preview, body, account), then *Create file* (OneDrive for Business) in the folder `/Kepler/mail` with the file name `@{triggerOutputs()?['body/id']}.json` and the Compose output as content.",
+      "**Microsoft — 3.** Let the OneDrive client sync that folder to this computer. Kepler finds `~/OneDrive - <your organization>/Kepler/mail` on its own; another location goes into Settings › Mail & Calendar › Drop folders. Each file is read once and deleted. Then set the provider to **Microsoft**.",
+      "Describe under **What needs you** (above) which mail matters to you; the assistant sorts every new mail by it and speaks up for time-sensitive ones."
+    ]
+  }
+}

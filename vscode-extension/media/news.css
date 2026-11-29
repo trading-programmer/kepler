@@ -1,0 +1,102 @@
+/* News (media/news.js): the orbit's News station as an old broadsheet — paper with its grain and age, black ink, a
+   blackletter masthead ("Kepler Fraktur": UnifrakturMaguntia, OFL, fonts/ — orbit.html's @font-face), Georgia for the text, the page in justified columns with rules and a drop
+   cap. All of it under .nw, its colours its own (--np-*); the station's width, not the window's, sets the columns. */
+.nw { container-type: inline-size; padding: 0;
+  --np-ink: #1d1912; --np-soft: #4d4434; --np-faded: #8a7d63; --np-rule: #2b251b;
+  --np-fraktur: "Kepler Fraktur", "UnifrakturMaguntia", "Old English Text MT", serif;
+  --np-serif: Georgia, "Times New Roman", "Noto Serif", serif; }
+.nw .nw-paper { box-sizing: border-box; min-height: 100%; padding: 16px 28px 26px; color: var(--np-ink); font-family: var(--np-serif);
+  background-color: #ebe0c2;
+  background-image:
+    radial-gradient(ellipse at 50% 35%, rgba(255, 251, 238, .6) 0%, rgba(255, 251, 238, 0) 62%),
+    radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 58%, rgba(112, 82, 36, .22) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .25 0 0 0 0 .14 0 0 0 .14 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-attachment: local; }
+.nw button { border: 0; background: none; padding: 2px 0; font: inherit; color: var(--np-ink); cursor: pointer; }
+.nw button:disabled { color: var(--np-faded); cursor: default; }
+
+/* the masthead: the ears (year and number, place and day, the weather), the title, the band with the days */
+.nw .nw-ears { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 14px; padding-bottom: 5px; border-bottom: 1px solid var(--np-rule);
+  font: italic 12px/1.3 var(--np-serif); color: var(--np-soft); }
+.nw .nw-ears span:nth-child(2) { text-align: center; font-style: normal; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: 10.5px; }
+.nw .nw-ears span:last-child { text-align: right; }
+@container (max-width: 699px) {
+  .nw .nw-ears { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .nw .nw-ears span, .nw .nw-ears span:last-child { text-align: center; }
+}
+.nw .nw-title { margin: 8px 0 6px; text-align: center; font: 400 clamp(40px, 8.5cqi, 84px)/1 var(--np-fraktur); color: var(--np-ink);
+  text-shadow: 0 0 1px rgba(29, 25, 18, .35); }
+.nw .nw-band { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 3px;
+  border-top: 3px double var(--np-rule); border-bottom: 1px solid var(--np-rule);
+  font: 700 10.5px var(--np-serif); letter-spacing: .16em; text-transform: uppercase; color: var(--np-soft); }
+.nw .nw-band span { text-align: center; }
+.nw .nw-band button { font: italic 12.5px var(--np-serif); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.nw .nw-band button:not(:disabled):hover { text-decoration: underline; }
+
+/* the contents beside the page; narrow, a line of the desks above it */
+.nw .nwgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px 26px; padding-top: 16px; }
+@container (min-width: 860px) {
+  .nw .nwgrid { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+  .nw .nw-toc { padding-right: 20px; border-right: 1px solid var(--np-rule); }
+}
+.nw.bare .nwgrid { grid-template-columns: minmax(0, 1fr); }
+.nw.bare .nw-toc { display: none; }
+.nw .nw-th5 { margin-bottom: 4px; padding-bottom: 2px; border-bottom: 2px solid var(--np-rule); font: 400 24px/1.1 var(--np-fraktur); }
+.nw .nw-tr { display: block; width: 100%; padding: 7px 4px 7px 0; border-bottom: 1px dotted rgba(43, 37, 27, .45); text-align: left; }
+.nw .nw-tr:hover { background: rgba(112, 82, 36, .07); }
+.nw .nw-tr.on { background: rgba(112, 82, 36, .13); }
+.nw .nw-tl { display: flex; align-items: baseline; gap: 5px; font: 700 13px var(--np-serif); }
+.nw .nw-tr.on .nw-tk { text-decoration: underline; text-underline-offset: 3px; }
+.nw .nw-dots { flex: 1; min-width: 10px; border-bottom: 1.5px dotted var(--np-soft); transform: translateY(-3px); }
+.nw .nw-th { display: block; margin-top: 2px; font: italic 12px/1.35 var(--np-serif); color: var(--np-soft); }
+.nw .nw-quiet { margin-top: 12px; font: italic 12px/1.4 var(--np-serif); color: var(--np-soft); }
+.nw .nw-quiet b { display: block; font: 700 10px var(--np-serif); font-style: normal; letter-spacing: .14em; text-transform: uppercase; color: var(--np-ink); }
+@container (max-width: 859px) {
+  .nw .nw-toc { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-bottom: 8px; border-bottom: 1px solid var(--np-rule); }
+  .nw .nw-th5, .nw .nw-th, .nw .nw-dots, .nw .nw-pg, .nw .nw-quiet { display: none; }
+  .nw .nw-tr { width: auto; padding: 3px 0; border: 0; }
+}
+
+/* the page: its desk, the headline, the stories in columns */
+.nw .nw-page { min-width: 0; touch-action: pan-y; }
+.nw .nw-kicker { padding-bottom: 4px; border-bottom: 1px solid var(--np-rule); font: 700 10.5px var(--np-serif); letter-spacing: .2em; text-transform: uppercase; color: var(--np-soft); }
+.nw .nw-kicker span { font-weight: 400; font-style: italic; letter-spacing: .02em; text-transform: none; }
+.nw .nw-head { margin: 10px 0 14px; font: 700 clamp(24px, 3.4cqi, 38px)/1.12 var(--np-serif); letter-spacing: -.01em; color: var(--np-ink); }
+.nw .nw-head.lead { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--np-rule); text-align: center; font-size: clamp(28px, 4.6cqi, 50px); }
+.nw .nw-cols { columns: 19em auto; column-gap: 28px; column-rule: 1px solid rgba(43, 37, 27, .5); text-align: justify; hyphens: auto;
+  font: 15px/1.5 var(--np-serif); color: var(--np-ink); }
+.nw .nw-cols p { margin: 0 0 .55em; text-indent: 1.1em; }
+.nw .nw-cols h4 + p, .nw .nw-cols > p:first-child, .nw .nw-cols ul + p { text-indent: 0; }
+/* the drop cap on a page that opens with its text (the front page): after a heading it fell into the next column */
+.nw .nw-cols > p:first-child { break-inside: avoid; }
+.nw .nw-cols > p:first-child::first-letter { float: left; margin: 2px 6px 0 0; font: 400 3.7em/.8 var(--np-fraktur); color: var(--np-ink); }
+.nw .nw-cols h4 { margin: .9em 0 .3em; padding-top: .55em; border-top: 1px solid var(--np-rule); break-after: avoid; text-align: left; hyphens: manual;
+  font: 700 17px/1.25 var(--np-serif); }
+.nw .nw-cols h4:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.nw .nw-cols ul { margin: 0 0 .6em; padding-left: 1.1em; text-align: left; }
+.nw .nw-cols li { margin: .15em 0; }
+.nw .nw-cols code { font: 12.5px var(--mono); background: rgba(112, 82, 36, .1); padding: 0 2px; }
+.nw .nw-cols a { color: var(--np-ink); text-decoration: underline; }
+.nw .nw-turn { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 6px; border-top: 3px double var(--np-rule);
+  font: italic 12.5px var(--np-serif); color: var(--np-soft); }
+.nw .nw-turn button { max-width: 40%; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+.nw .nw-turn button:not(:disabled):hover { text-decoration: underline; }
+.nw .nw-empty { padding: 48px 0; text-align: center; font: italic 16px var(--np-serif); color: var(--np-soft); }
+
+/* the language switch in the left ear: DE | EN, the one shown in small caps and underlined */
+.nw .nw-lang { display: inline-flex; gap: 0; font-style: normal; }
+.nw .nw-lang button { padding: 0 4px; border-radius: 0; font: 700 10.5px var(--np-serif); letter-spacing: .08em; color: var(--np-faded); }
+.nw .nw-lang button + button { border-left: 1px solid var(--np-faded); }
+.nw .nw-lang button.on { color: var(--np-ink); text-decoration: underline; text-underline-offset: 2px; }
+.nw .nw-lang button:not(.on):not(:disabled):hover { color: var(--np-ink); }
+.nw .nw-lang button:disabled { opacity: .45; }
+
+/* the contents' heading over the teams' pages (from their Jira stories) */
+.nw .nw-sub { margin: 14px 0 2px; padding-bottom: 2px; border-bottom: 1px solid var(--np-rule); font: 400 18px/1.1 var(--np-fraktur); }
+@container (max-width: 859px) { .nw .nw-sub { flex-basis: 100%; margin: 4px 0 0; border: 0; font-size: 15px; } }
+
+/* today's edition not out yet: the notice where the page stands, the last edition a click away */
+.nw .nw-pending { max-width: 640px; margin: 36px auto 24px; padding: 26px 18px; text-align: center; border-top: 3px double var(--np-rule); border-bottom: 3px double var(--np-rule); }
+.nw .nw-pend-h { font: 700 clamp(22px, 3.4cqi, 34px)/1.2 var(--np-serif); color: var(--np-ink); }
+.nw .nw-pending p { margin: 12px 0 18px; font: italic 15px/1.5 var(--np-serif); color: var(--np-soft); }
+.nw .nw-pending button { font: italic 14px var(--np-serif); text-decoration: underline; text-underline-offset: 3px; }
