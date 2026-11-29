@@ -897,7 +897,9 @@ test("a session tab's Run in background is the host's call; Claude Code's refusa
   await c.next((g) => g.type === "snapshot");
   await c.post({ type: "background", toolUseId: "t1" }, { type: "background" }, { type: "background", toolUseId: "t-gone" });
   assert.match((await c.next((g) => g.type === "error")).error, /does not run in the foreground/);
-  assert.deepEqual(bgMoves, [["k1", "t1"], ["k1", null], ["k1", "t-gone"]]); // Ctrl+B: no call, every foreground task
+  // Each a call of its own, fired as it comes: they may reach the server in any order.
+  const byTask = (xs) => [...xs].sort((x, y) => String(x[1]).localeCompare(String(y[1])));
+  assert.deepEqual(byTask(bgMoves), byTask([["k1", "t1"], ["k1", null], ["k1", "t-gone"]])); // Ctrl+B: no call, every foreground task
   await c.post({ type: "host:bye" });
   c.close();
 });
