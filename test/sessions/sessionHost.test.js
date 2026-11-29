@@ -9,6 +9,10 @@ import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { createSessionHost, countRepos, compactionIn, commandOutputsIn, sinceCompaction } from "../../assistant/sessionHost.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
+
+// Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
+const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
+
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 // ide: the VS Code windows (fakeIde); compactions: uuid → the numbers its transcript line holds (the host's compaction
@@ -907,7 +911,7 @@ test("a session picked up runs in its own folder with its Claude Code name and h
   assert.equal(watch(t, host, meta.key).meta().title, "billing main");
 });
 
-test("a session's repo is the one its transcript works in: edits count most, then reads and the paths its commands name; scratchpads and ~/.claude are no one's", () => {
+test("a session's repo is the one its transcript works in: edits count most, then reads and the paths its commands name; scratchpads and ~/.claude are no one's", windowsPaths, () => {
   const here = process.cwd(), repo = path.basename(here), line = (o) => `${JSON.stringify(o)}\n`;
   const use = (name, input) => line({ type: "assistant", message: { content: [{ type: "tool_use", id: "x", name, input }] } });
   const text = use("Edit", { file_path: path.join(here, "server.js"), old_string: "a", new_string: "b" })

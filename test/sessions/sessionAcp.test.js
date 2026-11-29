@@ -4,6 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSessionHost } from "../../assistant/sessionHost.js";
+
+// Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
+const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
+
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 const EFFORT = (levels, current = "medium") => ({ id: "reasoning_effort", type: "select", currentValue: current, options: levels.map((value) => ({ value })) });
@@ -213,7 +217,7 @@ test("a Copilot session Kepler ran is kept over a restart: dormant in the next h
   assert.deepEqual(second.host.dormant(), []);
 });
 
-test("Copilot's own sessions for Open Session…: its list less Kepler's runs and probes, newest first as it lists them, read once a minute", async () => {
+test("Copilot's own sessions for Open Session…: its list less Kepler's runs and probes, newest first as it lists them, read once a minute", windowsPaths, async () => {
   const runs = `${process.cwd()}/data/worktrees/6249d7a6`, probe = `${process.env.TEMP ?? "C:/Temp"}/scratchpad/probe-cwd`;
   const listed = [
     { sessionId: "c1", cwd: "c:\\Git\\Morgan\\Kepler", title: "Hi Copilot, das ist ein Test", updatedAt: "2026-10-30T18:57:09.669Z" },

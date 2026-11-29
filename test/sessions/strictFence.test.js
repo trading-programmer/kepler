@@ -3,6 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { strictAllows, runFence } from "../../assistant/runs.js";
+
+// Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
+const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
+
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 test("a strictly reading run may call Kepler's reading tools and the ones the instance lists, nothing else", () => {
@@ -16,7 +20,7 @@ test("a strictly reading run may call Kepler's reading tools and the ones the in
   assert.ok(!strictAllows("mcp__logs__query_errors", [])); // an instance that lists nothing: only Kepler's own
 });
 
-test("every run, reading or not: no MCP tool that writes, no file changed outside its own folder", () => {
+test("every run, reading or not: no MCP tool that writes, no file changed outside its own folder", windowsPaths, () => {
   const cwd = "C:/code/Kepler/data/worktrees/r-1";
   // 2026-10-25: jenkins_trigger, Jira and Confluence writes went through every worker and review.
   for (const t of ["mcp__work-jenkins__jenkins_trigger", "mcp__work-atlassian__jira_comment", "mcp__work-atlassian__confluence_update_page"]) assert.match(runFence(t, {}, cwd), /no writes through MCP/, t);

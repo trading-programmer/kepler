@@ -248,7 +248,7 @@ test("checks: a key the service accepts or refuses, never echoed", async () => {
   assert.equal((await call("POST", "/api/setup/validate/anthropic", {})).status, 400, "no key typed and none stored");
   assert.equal((await call("POST", "/api/setup/validate/anthropic", { key: "short" })).status, 400);
   assert.equal((await call("POST", "/api/setup/validate/github", { key: GOOD_KEY })).status, 400);
-  r = await call("POST", "/api/setup/validate/voyage", { key: "voyage-bad-key-0123456789" });
+  r = await call("POST", "/api/setup/validate/voyage", { key: "voyage-bad-key-0123456789" }); // gitleaks:allow (a made-up key the fake rejects)
   assert.equal(r.data.ok, false);
   r = await call("POST", "/api/setup/validate/openai", { key: "sk-openai-test-0123456789" });
   assert.equal(r.data.ok, false);

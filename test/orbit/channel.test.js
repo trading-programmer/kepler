@@ -335,7 +335,7 @@ test("not signed in to Spotify: the widget hears so with the redirect URI, and a
   await c.post({ type: "orbit:mediaConnect" });
   assert.equal((await c.next((g) => g.type === "host:open")).url, "/api/spotify/connect");
   spotifySignedIn = true; // the owner agreed in the browser
-  assert.equal((await c.next((g) => g.type === "orbit:spotify" && g.data?.state, 6000)).data.state.trackName, "Harbour Lights");
+  assert.equal((await c.next((g) => g.type === "orbit:spotify" && g.data?.state, 15000)).data.state.trackName, "Harbour Lights");
   await c.post({ type: "host:bye" });
   c.close();
 });

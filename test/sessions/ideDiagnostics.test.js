@@ -8,6 +8,10 @@ import path from "node:path";
 import { createChannels } from "../../assistant/orbitChannel.js";
 import { createIde, diagnosticsAnswer, targetOf, MAX_PROBLEMS, IDE_TOOLS } from "../../assistant/ide.js";
 import { createSessionHost } from "../../assistant/sessionHost.js";
+
+// Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
+const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
+
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 // Kepler's channels with only VS Code windows behind them; a window: its channel and what reached it.
@@ -72,7 +76,7 @@ test("no VS Code window connected: said plainly; a window whose stream dropped c
   assert.match(await diagnosticsAnswer(hub, undefined, "C:/"), /^No VS Code window/);
 });
 
-test("what uri names: every file, a VS Code URI, or a path — a relative one in the session's folder; a drive letter is no scheme", () => {
+test("what uri names: every file, a VS Code URI, or a path — a relative one in the session's folder; a drive letter is no scheme", windowsPaths, () => {
   assert.deepEqual(targetOf(undefined, "C:/Git/app"), {});
   assert.deepEqual(targetOf("file:///c%3A/Git/app/a.ts", "C:/Git/app"), { uri: "file:///c%3A/Git/app/a.ts" });
   assert.deepEqual(targetOf("C:\\Git\\app\\a.ts", "C:/elsewhere"), { path: path.resolve("C:\\Git\\app\\a.ts") });

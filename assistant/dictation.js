@@ -5,7 +5,7 @@
 // time; one left running stops recording after MAX_MS and holds the next start no longer.
 
 import { execFile } from "node:child_process";
-import recorder from "node-record-lpcm16";
+import { createRequire } from "node:module";
 import { vocabularyPrompt, openaiKey } from "./stt.js";
 import { language } from "../core/identity.js";
 
@@ -18,12 +18,18 @@ const MODEL = "gpt-live-transcribe";
 const RATE = 24000; // the only rate the realtime API takes
 const MAX_MS = 5 * 60_000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
+// The recorder is an optional dependency (the PC's microphone): read when a dictation starts, not on import, so the server
+// runs without it.
+function loadRecorder() {
+  try { return createRequire(import.meta.url)("node-record-lpcm16"); }
+  catch (e) { throw fail(503, `dictation needs node-record-lpcm16 (npm install node-record-lpcm16) and SoX: ${e.message}`); }
+}
 
 // The microphone as 16-bit mono PCM at RATE: { stream, stop() }. The recorder listens on SoX's stream but not on its
 // process, so a SoX that cannot start (spawn ENOENT) would throw past everything and end the server: it goes to the
 // stream, where start() reports it. On Windows the stop ends SoX's whole tree: Chocolatey's sox on PATH is a shim that
 // starts the real sox.exe, and the recorder's own stop ends the shim only — the real one would go on recording.
-export function soxRecord(lib = recorder, { platform = process.platform, killTree = taskkillTree } = {}) {
+export function soxRecord(lib = loadRecorder(), { platform = process.platform, killTree = taskkillTree } = {}) {
   const rec = lib.record({ sampleRate: RATE, channels: 1, audioType: "raw", silence: "60.0", threshold: 0, recorder: "sox" });
   const stream = rec.stream();
   rec.process.on("error", (e) => stream.emit("error", e));

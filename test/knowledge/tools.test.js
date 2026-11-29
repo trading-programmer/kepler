@@ -15,6 +15,9 @@ import { recordKnowledgeCall, knowledgeCallSummary } from "../../assistant/knowl
 import createKnowledgeRouter from "../../api/knowledge.js";
 import { worktreeRepoOf } from "../../git/repoRegistry.js";
 
+// Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
+const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
+
 const node = (key, repo, p, activation = 0) => ({ key, repo, kind: "unit", path: p, name: p, commits: 10, lastChangedAt: "2026-09-27", activation });
 await replaceAtlasGraph({
   files: {
@@ -51,7 +54,7 @@ test("a lookup names the files the query means, first", () => {
   assert.deepEqual(namedFiles(files.get("code:Harbor/api/Functions"), q, files, "Harbor"), ["api/Functions/KnowledgeApi.cs"]);
 });
 
-test("a worktree's paths are its repo's: relative to the worktree, with or without the repo, or absolute", () => {
+test("a worktree's paths are its repo's: relative to the worktree, with or without the repo, or absolute", windowsPaths, () => {
   const caller = { top: "C:/Git/Private/Harbor-worker", repo: "Harbor", near: ["harbor", "harbor-worker", "kepler"] };
   const at = (p) => unitOfPath(db, p, caller.top, caller);
   assert.equal(at("api/Functions/TwinApi.cs"), "code:Harbor/api/Functions");
@@ -105,7 +108,7 @@ test("the session's repo: a worktree is the repo it belongs to", () => {
   }
 });
 
-test("each call is counted: which tool, who asked, how often nothing came back", () => {
+test("each call is counted: which tool, who asked, how often nothing came back", windowsPaths, () => {
   recordKnowledgeCall({ tool: "atlas_lookup", cwd: "C:\\Work\\kc-bugs\\", input: { query: "anchor watch" }, chars: 1200, empty: false, ms: 40 });
   recordKnowledgeCall({ tool: "atlas_lookup", cwd: "C:/Git/Private/Kepler", input: { query: "x" }, chars: 60, empty: true, ms: 5 });
   recordKnowledgeCall({ tool: "knowledge_search", cwd: "C:/Git/Private/Harbor", input: { query: "QPAY timeout" }, chars: 0, empty: true, ms: 12, error: "Cannot read properties of null (reading 'includes')" });
@@ -242,7 +245,7 @@ test("a code unit's facts are the ones the atlas links to it, not an entity tag'
   assert.deepEqual(factsOfUnit(db, "code:Harbor/web/src/lib"), []);
 });
 
-test("a git worktree is its repo's, a submodule stays a repo of its own", () => {
+test("a git worktree is its repo's, a submodule stays a repo of its own", windowsPaths, () => {
   assert.equal(worktreeRepoOf("gitdir: C:/Git/Private/Harbor/.git/worktrees/Harbor-worker\n"), "Harbor");
   assert.equal(worktreeRepoOf(String.raw`gitdir: C:\Git\Work\billing-service\.git\worktrees\wt-1`), "billing-service");
   assert.equal(worktreeRepoOf("gitdir: ../.git/modules/vendor-lib"), null);
