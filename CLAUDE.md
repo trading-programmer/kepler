@@ -1,6 +1,6 @@
 # Kepler — notes for Claude Code
 
-Kepler is a Node.js (≥ 20, ES modules, no build step) personal assistant: `server.js` → `app.js`, SQLite in `data/`,
+Kepler is a Node.js (≥ 22, ES modules, no build step) personal assistant: `server.js` → `app.js`, SQLite in `data/`,
 the orbit UI in `vscode-extension/media/`, plugins in `plugins/`. Start with [docs/architecture.md](docs/architecture.md).
 
 ## Working here

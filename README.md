@@ -28,7 +28,7 @@ your phone.
 
 ## Quick start
 
-You need **Node.js 20+**, **git**, and Claude (an **[Anthropic API key](https://console.anthropic.com/)**, or a cloud
+You need **Node.js 22+**, **git**, and Claude (an **[Anthropic API key](https://console.anthropic.com/)**, or a cloud
 provider) or **GitHub Copilot** (its CLI, signed in) — or both.
 
 ```bash

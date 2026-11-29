@@ -32,7 +32,7 @@ npm test
 npm start          # then open http://localhost:8081/setup
 ```
 
-Requirements: Node.js 20 or newer, git. The voice features on the PC need SoX on your PATH; the Android app needs JDK 17
+Requirements: Node.js 22 or newer, git. The voice features on the PC need SoX on your PATH; the Android app needs JDK 17
 and the Android SDK (see [mobile/android/README.md](mobile/android/README.md)).
 
 Run a second, throwaway Kepler for development on another port: `PORT=8099 node server.js` (it uses `data/` in the
