@@ -70,7 +70,8 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     if (p.kind === "registry") t.push(["Marketplace", "ice"]); else if (p.local) t.push(["Local", "ice"]); else if (p.builtin) t.push(["Built in", ""]); else t.push(["Installed", ""]);
     if (p.platforms?.length === 1) t.push([{ win32: "Windows", darwin: "macOS", linux: "Linux" }[p.platforms[0]] ?? p.platforms[0], ""]);
     if (/premium/i.test(p.setup?.cost ?? "")) t.push(["Premium", ""]);
-    if (p.secrets?.length) t.push([p.secrets.some((s) => /client/i.test(s.label ?? s.env)) ? "Own app" : "API key", ""]);
+    // Only a plugin that needs a key says so: an optional one (the Swarm's team token) is no reason to.
+    if ((p.secrets ?? []).some((s) => s.required !== false)) t.push([p.secrets.some((s) => /client/i.test(s.label ?? s.env)) ? "Own app" : "API key", ""]);
     return t;
   }
 
