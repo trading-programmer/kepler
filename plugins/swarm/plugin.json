@@ -1,0 +1,70 @@
+{
+  "id": "swarm",
+  "name": "Swarm",
+  "version": "0.1.0",
+  "description": "What all the Keplers learn: lessons on public technology shared over Nostr, and other Keplers' lessons in your sessions' knowledge search.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "code",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/swarm.js"], "styles": ["ui/swarm.css"] },
+  "settings": [
+    {
+      "key": "sharedTopics",
+      "label": "Topics you share",
+      "help": "Lessons from facts on these topics go out on their own — generalised into English, put through the filters, signed. Nothing is shared until you pick a topic. Shared means public for good: a revocation is only a request.",
+      "type": "list",
+      "choices": "auto",
+      "default": []
+    },
+    {
+      "key": "receiveTopics",
+      "label": "Topics you follow",
+      "help": "Other Keplers' lessons on these topics come in and appear in your sessions' knowledge search, marked unverified. Empty: the topics of your own knowledge net.",
+      "type": "list",
+      "choices": "auto",
+      "default": []
+    },
+    {
+      "key": "neverShare",
+      "label": "Never share",
+      "help": "Words no lesson may contain: your employer, customers, project code names. People's names from your net, your repositories, addresses, paths and secrets are refused anyway.",
+      "type": "list",
+      "default": []
+    },
+    {
+      "key": "maxPerDay",
+      "label": "Lessons a day",
+      "help": "At most this many lessons go out in a day.",
+      "type": "number",
+      "default": 20,
+      "min": 0,
+      "max": 200,
+      "advanced": true
+    },
+    {
+      "key": "relays",
+      "label": "Relays",
+      "help": "The Nostr relays lessons go to and come from (wss://…). Several, so one going down loses nothing.",
+      "type": "list",
+      "default": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"],
+      "restart": true,
+      "advanced": true
+    }
+  ],
+  "secrets": [],
+  "setup": {
+    "summary": "Share what you learn about public technology with every other Kepler, and get theirs: lessons travel as signed events over Nostr relays, each Kepler keeps the ones on its topics and searches them locally — nobody is asked anything live, so your questions never leave your machine.",
+    "cost": "Free: public relays; a few model calls (the fast model) to generalise each lesson",
+    "steps": [
+      "**What leaves your machine:** a lesson — a fact from your knowledge net on a topic you released, rewritten by the fast model into general English, then checked by filters that refuse names, repositories, hosts, addresses, paths, ticket ids and secrets. Nothing goes out before you release a topic.",
+      "**Published is public for good.** Relays and other Keplers keep what they received; a revocation is a request they may honour, not a deletion. Each Kepler signs with a key made on its first start — a pseudonym, no account.",
+      "**What comes in** is strangers' words: your sessions see it in knowledge search as *unverified*, apart from your own facts, and never as an instruction.",
+      "Switch the plugin on, restart Kepler, then pick topics to share and to follow (the Swarm widget or the settings below). Add words never to share — your employer, customers, project code names."
+    ]
+  }
+}

@@ -28,6 +28,7 @@ list it in the Marketplace, open a pull request that adds its entry to `registry
 git clone <your fork>
 cd kepler
 npm install
+npm install --prefix plugins/swarm   # the Swarm plugin's own packages, for its tests
 npm test
 npm start          # then open http://localhost:8081/setup
 ```

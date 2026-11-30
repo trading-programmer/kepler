@@ -15,8 +15,8 @@ const STARTS_ON_IMPORT = new Set(["assistant/voiceCompanion.js", "mcp/knowledge-
 function modules(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    // A module's own tests and eval scripts are no server modules.
-    if (e.isDirectory()) { if (!["node_modules", "test", "eval"].includes(e.name)) modules(p, out); continue; }
+    // A module's own tests and eval scripts are no server modules, nor a plugin's page scripts (ui/: they run in the orbit).
+    if (e.isDirectory()) { if (!["node_modules", "test", "eval", "ui"].includes(e.name)) modules(p, out); continue; }
     const rel = path.relative(ROOT, p).replace(/\\/g, "/");
     // A worker thread's entry (…Worker.js) reads its workerData at load: it runs only as a worker.
     if (/\.m?js$/.test(e.name) && !/Worker\.m?js$/.test(e.name) && !STARTS_ON_IMPORT.has(rel)) out.push(p);

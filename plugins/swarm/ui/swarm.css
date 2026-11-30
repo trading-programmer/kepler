@@ -1,0 +1,19 @@
+/* The Swarm widget (ui/swarm.js): under .swm, the orbit's colours. */
+.swm { display: grid; gap: 6px; font-size: 12px; color: var(--said); }
+.swm-s { display: flex; align-items: center; gap: 6px; font: 500 11px var(--mono); color: var(--mute); }
+.swm-s i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.swm-s i.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.swm-s b { color: var(--ink); font-weight: 600; }
+.swm-k { margin-top: 4px; font: 600 9.5px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); }
+.swm-ts { display: flex; flex-wrap: wrap; gap: 5px; }
+.swm .swm-t { height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: none; color: var(--soft); font: 11px var(--sans); cursor: pointer; }
+.swm .swm-t.on { border-color: var(--amber-edge); background: var(--amber-soft); color: var(--amber); }
+.swm .swm-t:disabled { opacity: .5; cursor: default; }
+.swm-r { display: flex; align-items: center; gap: 8px; }
+.swm-r span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swm-r.gone span { text-decoration: line-through; color: var(--dim); }
+.swm-r i { font: 10.5px var(--mono); color: var(--dim); font-style: normal; }
+.swm .swm-x { flex: none; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--mute); font: 10.5px var(--sans); cursor: pointer; }
+.swm .swm-x:hover:not(:disabled) { border-color: rgba(255,107,107,.5); color: var(--red); }
+.swm-e { color: var(--dim); }
+.swm-n { margin-top: 2px; font-size: 11px; color: var(--mute); }

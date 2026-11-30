@@ -1,0 +1,11 @@
+{
+  "name": "kepler-plugin-swarm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The swarm plugin's own dependency: nostr-tools, for signed Nostr events.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "nostr-tools": "^2.26.1"
+  }
+}
