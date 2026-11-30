@@ -31,6 +31,9 @@ useConfigInMemory({
 // No relay or bridge is reached from a test. Empty, not deleted — dotenv does not fill a variable that is there.
 process.env.KEPLER_BRIDGE_URL = "";
 process.env.KEPLER_BRIDGE_SECRET = "";
+// Nor does the machine's own setup reach one: its port (the tests expect the default), its calendar feed.
+process.env.PORT = "8081";
+process.env.OUTLOOK_ICS_URL = "";
 
 // Claude Code's config is not the owner's: what reads ~/.claude.json (the user's MCP servers for ACP agents) reads an
 // empty folder's instead.
