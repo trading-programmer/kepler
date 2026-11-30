@@ -1,7 +1,8 @@
 // The swarm's tables: what this instance shared (and revoked) per circle, the facts it looked at and left out, the
-// lessons other instances shared (public, or the team's), their reactions, and the model's verdicts on which topics are
-// public technology. The lessons are kept apart from the owner's knowledge net: they are others' words, found by
-// knowledge_search in sections of their own (mcp/knowledgeTools.mjs swarmSection).
+// lessons other instances shared (public, or the team's), their reactions, the model's verdicts on which topics are
+// public technology (and their category), what the relays carry (the catalog), and the owner's own hand in it: votes,
+// authors muted, lessons taken into the net. The lessons are kept apart from the owner's knowledge net: they are
+// others' words, found by knowledge_search in sections of their own (mcp/knowledgeTools.mjs swarmSection).
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS swarm_shared (
   memory_id INTEGER NOT NULL, circle TEXT NOT NULL, event_id TEXT NOT NULL, d TEXT NOT NULL, lesson TEXT NOT NULL,
@@ -28,8 +29,23 @@ export const RESHAPE_V2 = `
 DROP TABLE IF EXISTS swarm_shared; DROP TABLE IF EXISTS swarm_skipped; DROP TABLE IF EXISTS swarm_lessons;
 DROP TABLE IF EXISTS swarm_reactions; DROP TABLE IF EXISTS swarm_topics;
 ${SCHEMA}`;
+// Version 3: the station — a topic's category, the topics a fact was left out on, the catalog, votes, muted authors,
+// lessons taken into the net.
+export const STATION_V3 = `
+ALTER TABLE swarm_topics ADD COLUMN category TEXT;
+ALTER TABLE swarm_skipped ADD COLUMN topics TEXT;
+CREATE TABLE IF NOT EXISTS swarm_catalog (
+  circle TEXT NOT NULL, tag TEXT NOT NULL, lessons INTEGER NOT NULL, authors INTEGER NOT NULL, last_at INTEGER NOT NULL,
+  sample TEXT, seen_at TEXT NOT NULL, PRIMARY KEY (circle, tag)
+);
+CREATE TABLE IF NOT EXISTS swarm_votes (event_id TEXT PRIMARY KEY, value INTEGER NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS swarm_muted (pubkey TEXT PRIMARY KEY, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS swarm_taken (event_id TEXT PRIMARY KEY, memory_id INTEGER, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS swarm_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`;
 
 const MAX_LESSONS = 20_000;
+const json = (s, fallback) => { try { return JSON.parse(s ?? "null") ?? fallback; } catch { return fallback; } };
 
 export function createStore(db) {
   const iso = () => new Date().toISOString();
@@ -43,16 +59,40 @@ export function createStore(db) {
     recordShared: ({ memoryId, circle, event, lesson, topics, relays }) => db.prepare(`INSERT OR REPLACE INTO swarm_shared
       (memory_id, circle, event_id, d, lesson, topics, shared_at, relays) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(memoryId, circle, event.id, event.tags.find((t) => t[0] === "d")[1], lesson, JSON.stringify(topics), iso(), relays),
-    recordSkipped: (memoryId, circle, reason) => db.prepare("INSERT OR REPLACE INTO swarm_skipped (memory_id, circle, reason, at) VALUES (?, ?, ?, ?)")
-      .run(memoryId, circle, String(reason).slice(0, 300), iso()),
+    recordSkipped: (memoryId, circle, reason, topics = []) => db.prepare("INSERT OR REPLACE INTO swarm_skipped (memory_id, circle, reason, at, topics) VALUES (?, ?, ?, ?, ?)")
+      .run(memoryId, circle, String(reason).slice(0, 300), iso(), JSON.stringify(topics)),
     sharedSince: (sinceIso, circle) => db.prepare("SELECT COUNT(*) n FROM swarm_shared WHERE shared_at >= ? AND circle = ?").get(sinceIso, circle).n,
-    shared: (limit = 20) => db.prepare("SELECT * FROM swarm_shared ORDER BY shared_at DESC LIMIT ?").all(limit),
+    shared: (limit = 20, offset = 0) => db.prepare("SELECT * FROM swarm_shared ORDER BY shared_at DESC LIMIT ? OFFSET ?").all(limit, offset),
     sharedOne: (memoryId, circle) => db.prepare("SELECT * FROM swarm_shared WHERE memory_id = ? AND circle = ?").get(memoryId, circle),
     markRevoked: (memoryId, circle) => db.prepare("UPDATE swarm_shared SET revoked_at = ? WHERE memory_id = ? AND circle = ?").run(iso(), memoryId, circle),
+    // What was left out since then, with the fact it was (its first words) — the station's "left out, and why".
+    skippedSince: (sinceIso) => db.prepare(`SELECT s.memory_id, s.circle, s.reason, s.at, s.topics, m.content FROM swarm_skipped s
+      LEFT JOIN memories m ON m.id = s.memory_id WHERE s.at >= ? ORDER BY s.at DESC`).all(sinceIso),
+    // Per topic: lessons shared (not revoked) and facts left out, by circle.
+    topicCounts() {
+      const out = new Map(), bump = (tag, key) => { const c = out.get(tag) ?? { shared: 0, left: 0 }; c[key]++; out.set(tag, c); };
+      for (const r of db.prepare("SELECT topics FROM swarm_shared WHERE revoked_at IS NULL").all()) for (const t of json(r.topics, [])) bump(t, "shared");
+      for (const r of db.prepare("SELECT topics FROM swarm_skipped").all()) for (const t of json(r.topics, [])) bump(t, "left");
+      return out;
+    },
 
-    // ── which topics are public technology (the model's verdict, once per topic) ──
+    // ── which topics are public technology, and their category (the model's verdict, once per topic) ──
     verdict: (tag) => { const r = db.prepare("SELECT public FROM swarm_topics WHERE tag = ?").get(tag); return r ? r.public === 1 : null; },
-    setVerdict: (tag, pub) => db.prepare("INSERT OR REPLACE INTO swarm_topics (tag, public, judged_at) VALUES (?, ?, ?)").run(tag, pub ? 1 : 0, iso()),
+    judged: (tag) => !!db.prepare("SELECT 1 FROM swarm_topics WHERE tag = ? AND category IS NOT NULL").get(tag),
+    categoryOf: (tag) => db.prepare("SELECT category FROM swarm_topics WHERE tag = ?").get(tag)?.category ?? null,
+    setVerdict: (tag, pub, category = null) => db.prepare("INSERT OR REPLACE INTO swarm_topics (tag, public, judged_at, category) VALUES (?, ?, ?, ?)")
+      .run(tag, pub ? 1 : 0, iso(), category),
+
+    // ── what the relays carry (the catalog), replaced each round per circle ──
+    replaceCatalog(circle, rows) {
+      db.transaction(() => {
+        db.prepare("DELETE FROM swarm_catalog WHERE circle = ?").run(circle);
+        const put = db.prepare(`INSERT INTO swarm_catalog (circle, tag, lessons, authors, last_at, sample, seen_at)
+          VALUES (@circle, @tag, @lessons, @authors, @lastAt, @sample, @at)`);
+        for (const r of rows) put.run({ ...r, circle, at: iso() });
+      })();
+    },
+    catalog: () => db.prepare("SELECT * FROM swarm_catalog").all(),
 
     // ── what other instances share ──
     // A lesson in (a newer version of the same `d` replaces the older; an older one is ignored), its reactions counted.
@@ -87,7 +127,28 @@ export function createStore(db) {
     setEmbedding: (id, vector) => db.prepare("UPDATE swarm_lessons SET embedding = ? WHERE event_id = ?").run(Buffer.from(new Float32Array(vector).buffer), id),
     // The oldest beyond the cap go: the swarm's newest lessons are kept.
     prune: () => db.prepare(`DELETE FROM swarm_lessons WHERE event_id IN (SELECT event_id FROM swarm_lessons ORDER BY created_at DESC LIMIT -1 OFFSET ?)`).run(MAX_LESSONS).changes,
-    lessons: (limit = 10) => db.prepare("SELECT event_id, circle, content, topics, up, down, created_at FROM swarm_lessons ORDER BY received_at DESC LIMIT ?").all(limit),
+    lessonOne: (eventId) => db.prepare("SELECT * FROM swarm_lessons WHERE event_id = ?").get(eventId),
+    // The inbox: the lessons that came in, with how many their author sent, the owner's vote, whether it was taken into
+    // the net and whether its author is muted. circle null: both; order "newest" | "confirmed".
+    inbox: ({ circle = null, order = "newest", limit = 100 } = {}) => db.prepare(`SELECT l.event_id, l.circle, l.pubkey, l.content, l.topics, l.version,
+        l.created_at, l.up, l.down, (SELECT COUNT(*) FROM swarm_lessons x WHERE x.pubkey = l.pubkey) AS by_author,
+        v.value AS my_vote, t.memory_id AS taken_as, (m.pubkey IS NOT NULL) AS muted
+      FROM swarm_lessons l LEFT JOIN swarm_votes v ON v.event_id = l.event_id LEFT JOIN swarm_taken t ON t.event_id = l.event_id
+        LEFT JOIN swarm_muted m ON m.pubkey = l.pubkey
+      WHERE (@circle IS NULL OR l.circle = @circle)
+      ORDER BY ${order === "confirmed" ? "(l.up - l.down) DESC, l.created_at DESC" : "l.created_at DESC"} LIMIT @limit`).all({ circle, limit }),
+
+    // ── the owner's hand in it ──
+    vote: (eventId) => db.prepare("SELECT value FROM swarm_votes WHERE event_id = ?").get(eventId)?.value ?? 0,
+    setVote: (eventId, value) => db.prepare("INSERT OR REPLACE INTO swarm_votes (event_id, value, at) VALUES (?, ?, ?)").run(eventId, value, iso()),
+    isMuted: (pubkey) => !!db.prepare("SELECT 1 FROM swarm_muted WHERE pubkey = ?").get(pubkey),
+    mute: (pubkey, on) => (on ? db.prepare("INSERT OR IGNORE INTO swarm_muted (pubkey, at) VALUES (?, ?)").run(pubkey, iso())
+      : db.prepare("DELETE FROM swarm_muted WHERE pubkey = ?").run(pubkey)),
+    muted: () => db.prepare("SELECT pubkey, at FROM swarm_muted ORDER BY at DESC").all(),
+    take: (eventId, memoryId) => db.prepare("INSERT OR REPLACE INTO swarm_taken (event_id, memory_id, at) VALUES (?, ?, ?)").run(eventId, memoryId, iso()),
+    meta: (key) => db.prepare("SELECT value FROM swarm_meta WHERE key = ?").get(key)?.value ?? null,
+    setMeta: (key, value) => db.prepare("INSERT OR REPLACE INTO swarm_meta (key, value) VALUES (?, ?)").run(key, String(value)),
+
     counts: () => ({
       shared: db.prepare("SELECT COUNT(*) n FROM swarm_shared WHERE revoked_at IS NULL").get().n,
       received: db.prepare("SELECT COUNT(*) n FROM swarm_lessons").get().n,

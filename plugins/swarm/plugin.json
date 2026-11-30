@@ -11,7 +11,7 @@
   "readme": "README.md",
   "defaultEnabled": false,
   "server": "server.js",
-  "ui": { "scripts": ["ui/swarm.js"], "styles": ["ui/swarm.css"] },
+  "ui": { "scripts": ["ui/station.js", "ui/swarm.js"], "styles": ["ui/swarm.css", "ui/station.css"] },
   "settings": [
     {
       "key": "sharedTopics",
@@ -47,10 +47,25 @@
     {
       "key": "receiveTopics",
       "label": "Topics you follow",
-      "help": "Lessons on these topics come in — other Keplers' publicly, your colleagues' from the team relay — and appear in your sessions' knowledge search, marked unverified. Empty: the topics of your own knowledge net.",
+      "help": "Lessons on these topics come in — other Keplers' publicly, your colleagues' from the team relay — and appear in your sessions' knowledge search, marked unverified. At first the topics of your own knowledge net; the Swarm station's catalog shows what the swarm carries.",
       "type": "list",
       "choices": "auto",
       "default": []
+    },
+    {
+      "key": "onlyChecked",
+      "label": "Only checked facts",
+      "help": "Share only your notes and the facts a fact check or you confirmed. Session facts are often wrong until checked.",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "sources",
+      "label": "Sources",
+      "help": "Where lessons may come from. Mail, Teams, Jira and on-call never.",
+      "type": "list",
+      "choices": "auto",
+      "default": ["claude-code", "session", "chat", "insight"]
     },
     {
       "key": "neverShare",

@@ -33,10 +33,12 @@
         <div class="swm-s">${relaysLine("public", data.relays.public)}${relaysLine(team ?? "team", data.relays.team)}<span><b>${data.shared}</b> shared · <b>${data.received}</b> in${data.receivedToday ? ` (+${data.receivedToday} today)` : ""}</span></div>
         <div class="swm-k">Share lessons on <small>click: off → ${team ? `${esc(team)} → ` : ""}public</small></div><div class="swm-ts">${topics || '<span class="swm-e">No topics in your net yet.</span>'}</div>
         ${recent ? `<div class="swm-k">Shared last</div>${recent}` : ""}
-        <div class="swm-n">${esc(note || "Public is public for good — a revocation is only a request.")}</div></div>`;
+        <div class="swm-n">${esc(note || "Public is public for good — a revocation is only a request.")}</div>
+        <button type="button" class="swm-open" data-swm-open>Catalog, rules and inbox in the station →</button></div>`;
     },
     events: {
       click(target) {
+        if (target.closest?.("[data-swm-open]")) { window.KeplerSwarm?.open(); return; }
         const t = target.closest?.("[data-swm-topic]"), x = target.closest?.("[data-swm-revoke]");
         if (t) act("set", { tag: t.dataset.swmTopic, to: t.dataset.swmTo });
         else if (x) {

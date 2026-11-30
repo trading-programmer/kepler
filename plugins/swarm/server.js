@@ -1,19 +1,26 @@
 // The swarm: what all the Keplers learn, shared as lessons over Nostr — publicly, and with the owner's team over the
 // team's own relay. This instance shares lessons on the topics the owner picked per circle (generalised, filtered,
-// signed — lib/share.js), follows lessons on its topics from each circle's relays (lib/receive.js), and knowledge_search
-// finds them in sections of their own, as others' words (mcp/knowledgeTools.mjs swarmSection). Nobody is asked anything
-// live: each instance keeps what it follows and searches it locally.
-import { SCHEMA, RESHAPE_V2, createStore } from "./lib/store.js";
-import { createPool, newSecretKey, publicKeyOf, LABEL, TEAM_LABEL } from "./lib/nostr.js";
+// signed — lib/share.js), follows lessons on its topics from each circle's relays (lib/receive.js), keeps a catalog of
+// what the relays carry (lib/catalog.js), and knowledge_search finds the lessons in sections of their own, as others'
+// words (mcp/knowledgeTools.mjs swarmSection). Nobody is asked anything live: each instance keeps what it follows and
+// searches it locally. The widget (ui/swarm.js) shows the state; the station (ui/station.js) is where the owner browses,
+// picks and judges.
+import { SCHEMA, RESHAPE_V2, STATION_V3, createStore } from "./lib/store.js";
+import { createPool, newSecretKey, publicKeyOf, reactionEvent, LABEL, TEAM_LABEL } from "./lib/nostr.js";
 import { ingest, subscriptionFilters } from "./lib/receive.js";
-import { shareRound, revoke, topicSuggestions, judgeTopics, publicTopic, GENERALISE, GENERALISE_TEAM, JUDGE } from "./lib/share.js";
+import { catalogFilters, tally } from "./lib/catalog.js";
+import {
+  shareRound, previewRound, revoke, topicSuggestions, judgeTopics, publicTopic,
+  GENERALISE, GENERALISE_TEAM, JUDGE, SOURCES, SOURCE_NAMES, CATEGORIES,
+} from "./lib/share.js";
 
 const SINCE_DAYS = 30;
 const STATES = ["off", "team", "public"];
+const NET_TOPICS = 80; // the net's topics the catalog and the share table list (the most facts first)
 
-// The topics to offer in the settings (shared publicly, with the team, followed): the owner's net's technology topics,
-// the most facts first.
+// The choices the settings offer: the owner's net's technology topics (the most facts first), the sources.
 export async function choices(key) {
+  if (key === "sources") return SOURCES.map((s) => ({ value: s, label: SOURCE_NAMES[s] }));
   if (!["sharedTopics", "teamTopics", "receiveTopics"].includes(key)) return [];
   const { default: db } = await import("../../core/db.js");
   return topicSuggestions(db).map((t) => ({ value: t.tag, label: `${t.name} · ${t.facts} fact${t.facts === 1 ? "" : "s"}` }));
@@ -28,6 +35,7 @@ export default async function activate(ctx) {
   const { listRepos } = await ctx.import("git/repoRegistry.js");
   await ctx.migrate(1, SCHEMA);
   await ctx.migrate(2, RESHAPE_V2);
+  await ctx.migrate(3, STATION_V3);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
@@ -47,55 +55,94 @@ export default async function activate(ctx) {
   const active = () => Object.entries(circles).filter(([, c]) => c.relays.length);
   for (const [, c] of active()) { c.secretKey = keyOf(c.env); c.publicKey = publicKeyOf(c.secretKey); }
   const own = new Set(Object.values(circles).map((c) => c.publicKey).filter(Boolean));
-  const teamName = () => String(settings().teamName ?? "").trim() || "Team";
+  const teamInfo = () => (circles.team.relays.length ? { name: String(settings().teamName ?? "").trim() || "Team" } : null);
 
   // What the hard filters look for comes from the owner's world — the roster's names (and the owner's own), the
-  // repositories, the owner's words never to share.
+  // repositories, the owner's words never to share. pick: where lessons may come from.
   const filters = () => ({ people: [ctx.identity.ownerName()], peopleIn: peopleInText, repos: listRepos().map((x) => x.name), never: settings().neverShare ?? [] });
-  const offered = () => {
-    const list = topicSuggestions(db, 14);
-    for (const tag of [...(settings().sharedTopics ?? []), ...(settings().teamTopics ?? [])]) if (!list.some((t) => t.tag === tag)) list.push({ tag, name: tag, facts: null });
-    return list;
-  };
+  const pick = () => ({ sources: settings().sources ?? SOURCES, onlyChecked: settings().onlyChecked ?? true });
+  const netTopics = (limit = NET_TOPICS) => topicSuggestions(db, limit);
   // A tag's name as the net spells it (the model judges names, not tags): one read for all the tags asked.
-  const namesOf = (tags) => { const m = new Map(topicSuggestions(db, 500).map((t) => [t.tag, t.name])); return tags.map((tag) => m.get(tag) ?? tag); };
+  const namesOf = (tags) => { const m = new Map(netTopics(500).map((t) => [t.tag, t.name])); return tags.map((tag) => m.get(tag) ?? tag); };
   // The topics shared in a circle: the team's as picked; the public ones only while they may go out publicly.
   const topicsOf = (circle) => {
     if (circle === "team") return settings().teamTopics ?? [];
     const tags = settings().sharedTopics ?? [], names = namesOf(tags), f = filters();
     return tags.filter((tag, i) => publicTopic(names[i], { store, filters: f }).ok);
   };
-  // What it follows: the owner's pick, else the topics of the owner's own net — in both circles.
-  const followed = () => new Set(settings().receiveTopics?.length ? settings().receiveTopics : topicSuggestions(db, 30).map((t) => t.tag));
+  const stateOf = (tag) => (settings().sharedTopics ?? []).includes(tag) ? "public" : (settings().teamTopics ?? []).includes(tag) ? "team" : "off";
+
+  // What it follows, in both circles: the owner's list — at the first start with topics in the net, the net's own.
+  const followed = () => new Set(settings().receiveTopics ?? []);
+  const seedFollowed = () => {
+    if (store.meta("followSeeded")) return;
+    const net = netTopics(30).map((t) => t.tag);
+    if (!net.length) return;
+    if (!(settings().receiveTopics ?? []).length) ctx.saveSettings({ receiveTopics: net });
+    store.setMeta("followSeeded", new Date().toISOString());
+  };
+  seedFollowed();
 
   const pools = {};
   const publish = (circle) => (event) => (pools[circle] ? pools[circle].publish(event) : Promise.resolve({ ok: [], failed: [`the ${circle} relays are not connected`] }));
+  // Each circle's subscription: its followed topics' lessons from the last month, its reactions and revocations — sent
+  // again when the owner follows or leaves a topic, and when topics were judged. A subscription names its topics to the
+  // relay: the public relays hear only topics that may go public (an internal name in a filter is one told), the team's
+  // relay all.
+  const subscribe = () => {
+    const since = Math.floor(Date.now() / 1000) - SINCE_DAYS * 86_400, all = [...followed()], f = filters(), names = namesOf(all);
+    const topics = { team: new Set(all), public: new Set(all.filter((tag, i) => publicTopic(names[i], { store, filters: f }).ok)) };
+    for (const [name, c] of active()) pools[name]?.subscribe(`kepler-swarm-${name}`, subscriptionFilters({ label: c.label, topics: topics[name], since }));
+  };
   ctx.onStart(() => {
     for (const [name, c] of active()) {
       pools[name] = createPool({
         urls: c.relays, headers: c.headers(), log: ctx.log,
         onEvent: (raw) => { try { ingest(raw, { store, own, topics: followed(), circle: name, label: c.label }); } catch (e) { ctx.log.warn(`${name} event not kept: ${e.message}`); } },
       });
-      pools[name].subscribe(`kepler-swarm-${name}`, subscriptionFilters({ label: c.label, topics: followed(), since: Math.floor(Date.now() / 1000) - SINCE_DAYS * 86_400 }));
     }
+    subscribe();
   });
   ctx.onStop(() => { for (const p of Object.values(pools)) p.close(); });
 
-  const llm = (systemInstruction) => async (question) => (await ctx.llm({
-    caller: "plugin:swarm", question, systemInstruction,
+  // interactive: the owner's click (a preview) — never held for the background's budget.
+  const llm = (systemInstruction, interactive = false) => async (question) => (await ctx.llm({
+    caller: "plugin:swarm", question, systemInstruction, ...(interactive && { interactive: true }),
     claudeContext: { model: fastModel(getConfig()), maxTurns: 1, bare: true, disableThinking: true },
   }))?.text ?? "";
+  const generaliseWith = (circle, interactive = false) => {
+    const ask = llm(circles[circle].prompt, interactive);
+    return (note, tags) => ask(`Topics: ${tags.join(", ")}\n\n<note>\n${note}\n</note>`);
+  };
 
-  // Which topics are public technology: judged once each, the offered ones and those picked, before they may go out.
+  // Which topics are public technology, and their category: judged once each — the net's, the catalog's, the picked.
   ctx.task({
     name: "judge",
     every: 600,
     delay: 20,
     requiresClaude: true,
     run: async () => {
-      if (!circles.public.relays.length) return;
-      const n = await judgeTopics({ store, names: [...offered().map((t) => t.name), ...namesOf(settings().sharedTopics ?? [])], ask: llm(JUDGE) });
-      if (n) ctx.log.info(`judged ${n} topic(s): public technology or internal`);
+      seedFollowed();
+      const s = settings();
+      const names = [...netTopics().map((t) => t.name), ...store.catalog().map((r) => r.tag),
+        ...namesOf([...(s.sharedTopics ?? []), ...(s.teamTopics ?? []), ...(s.receiveTopics ?? [])])];
+      const n = await judgeTopics({ store, names, ask: llm(JUDGE) });
+      if (n) { ctx.log.info(`judged ${n} topic(s): public or internal, and their category`); subscribe(); }
+    },
+  });
+
+  // The catalog: what each circle's relays carry, by topic — asked hourly, kept until the next ask that reached a relay.
+  ctx.task({
+    name: "catalog",
+    every: 3600,
+    delay: 45,
+    run: async () => {
+      for (const [name, c] of active()) {
+        const pool = pools[name];
+        if (!pool?.status().some((r) => r.up)) continue;
+        const rows = tally(await pool.query(catalogFilters({ label: c.label }), { wait: 10_000 }), { label: c.label });
+        store.replaceCatalog(name, rows);
+      }
     },
   });
 
@@ -109,10 +156,9 @@ export default async function activate(ctx) {
       for (const [name, c] of active()) {
         const topics = topicsOf(name);
         if (!topics.length) continue;
-        const ask = llm(c.prompt);
         const r = await shareRound({
           db, store, circle: name, topics, maxPerDay: Number(settings().maxPerDay ?? 20), publish: publish(name), secretKey: c.secretKey, label: c.label,
-          generalise: (note, tags) => ask(`Topics: ${tags.join(", ")}\n\n<note>\n${note}\n</note>`), filters: filters(), tries, log: ctx.log,
+          generalise: generaliseWith(name), filters: filters(), pick: pick(), tries, log: ctx.log,
         });
         if (r.shared || r.failed) ctx.log.info(`${name}: shared ${r.shared}, left out ${r.skipped}, not published ${r.failed}`);
       }
@@ -132,15 +178,17 @@ export default async function activate(ctx) {
     },
   });
 
-  // The widget (ui/swarm.js): the relays per circle, what was shared and came in, the topics with their circle (a click
-  // moves one on: off → team → public), a revocation.
-  const stateOf = (tag) => (settings().sharedTopics ?? []).includes(tag) ? "public" : (settings().teamTopics ?? []).includes(tag) ? "team" : "off";
+  // ── the widget (ui/swarm.js): the relays per circle, what was shared and came in, the topics with their circle ──
+  const offered = () => {
+    const list = netTopics(14);
+    for (const tag of [...(settings().sharedTopics ?? []), ...(settings().teamTopics ?? [])]) if (!list.some((t) => t.tag === tag)) list.push({ tag, name: tag, facts: null });
+    return list;
+  };
+  const relays = () => ({ public: pools.public?.status() ?? [], team: pools.team?.status() ?? [] });
   const summary = () => {
-    const team = circles.team.relays.length > 0, f = filters();
+    const f = filters();
     return {
-      team: team ? { name: teamName() } : null,
-      relays: { public: pools.public?.status() ?? [], team: pools.team?.status() ?? [] },
-      ...store.counts(),
+      team: teamInfo(), relays: relays(), ...store.counts(), following: followed().size,
       topics: offered().map((t) => {
         const pub = publicTopic(t.name, { store, filters: f });
         return { tag: t.tag, name: t.name, facts: t.facts, state: stateOf(t.tag), publicOk: pub.ok, publicWhy: pub.why };
@@ -149,6 +197,77 @@ export default async function activate(ctx) {
     };
   };
   ctx.orbit.on("summary", summary);
+
+  // ── the station (ui/station.js) ──
+  // A topic as the catalog and the share table show it: its name and category, the facts in the net, what each
+  // circle's relays carry on it, whether it is followed and shared, whether it may go public (and why not).
+  const topicRows = (tags, net, f) => {
+    const swarm = new Map();
+    for (const r of store.catalog()) {
+      const e = swarm.get(r.tag) ?? {};
+      e[r.circle] = { lessons: r.lessons, authors: r.authors, lastAt: r.last_at, sample: r.sample };
+      swarm.set(r.tag, e);
+    }
+    const fol = followed(), counts = store.topicCounts();
+    return tags.map((tag) => {
+      const name = net.get(tag)?.name ?? tag, pub = publicTopic(name, { store, filters: f });
+      return {
+        tag, name, category: store.categoryOf(tag), facts: net.get(tag)?.facts ?? 0, swarm: swarm.get(tag) ?? {}, following: fol.has(tag),
+        state: stateOf(tag), publicOk: pub.ok, publicWhy: pub.why, teamOnly: !pub.ok && pub.why !== "not checked yet",
+        shared: counts.get(tag)?.shared ?? 0, left: counts.get(tag)?.left ?? 0,
+      };
+    });
+  };
+  const header = () => ({ team: teamInfo(), relays: relays(), ...store.counts(), following: followed().size });
+  const catalogView = () => {
+    const net = new Map(netTopics().map((t) => [t.tag, t])), s = settings();
+    const tags = new Set([...net.keys(), ...store.catalog().map((r) => r.tag), ...(s.receiveTopics ?? []), ...(s.sharedTopics ?? []), ...(s.teamTopics ?? [])]);
+    return { ...header(), categories: CATEGORIES, topics: topicRows([...tags], new Map(netTopics(500).map((t) => [t.tag, t])), filters()) };
+  };
+  // What was left out in the last 30 days, by reason: each filter's reason on its own, the model's by its words, with
+  // the newest fact it was.
+  const leftOut = () => {
+    const groups = new Map();
+    for (const r of store.skippedSince(new Date(Date.now() - 30 * 86_400_000).toISOString())) {
+      const reasons = r.reason.startsWith("filter: ") ? r.reason.slice(8).split("; ").map((x) => `Filter: ${x}`)
+        : r.reason.startsWith("model: ") ? [`Model: ${r.reason.slice(7)}`] : [r.reason.startsWith("no relay") ? "No relay accepted it" : r.reason];
+      for (const reason of reasons) {
+        const g = groups.get(reason) ?? { reason, count: 0, example: null };
+        g.count++;
+        g.example ??= { fact: String(r.content ?? "").slice(0, 160), circle: r.circle, at: r.at };
+        groups.set(reason, g);
+      }
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+  };
+  const shareView = () => {
+    const s = settings(), net = new Map(netTopics(500).map((t) => [t.tag, t]));
+    const tags = new Set([...netTopics(40).map((t) => t.tag), ...(s.sharedTopics ?? []), ...(s.teamTopics ?? [])]);
+    const day = new Date(Date.now() - 86_400_000).toISOString();
+    return {
+      ...header(),
+      rules: { ...pick(), neverShare: s.neverShare ?? [], maxPerDay: Number(s.maxPerDay ?? 20), today: { public: store.sharedSince(day, "public"), team: store.sharedSince(day, "team") } },
+      sourceNames: SOURCE_NAMES,
+      topics: topicRows([...tags], net, filters()),
+      leftOut: leftOut(),
+      sharedLessons: store.shared(50).map((r) => ({ memoryId: r.memory_id, circle: r.circle, lesson: r.lesson, topics: JSON.parse(r.topics), at: r.shared_at, revoked: !!r.revoked_at })),
+    };
+  };
+  const short = (pubkey) => `${pubkey.slice(0, 4)}…${pubkey.slice(-4)}`;
+  const inboxView = ({ circle = null, order = "newest" } = {}) => ({
+    ...header(),
+    lessons: store.inbox({ circle: ["public", "team"].includes(circle) ? circle : null, order }).map((l) => ({
+      eventId: l.event_id, circle: l.circle, pubkey: l.pubkey, author: short(l.pubkey), byAuthor: l.by_author, content: l.content,
+      topics: JSON.parse(l.topics), version: l.version, createdAt: l.created_at, up: l.up, down: l.down, myVote: l.my_vote ?? 0,
+      taken: l.taken_as !== null, muted: !!l.muted,
+    })),
+    muted: store.muted().map((m) => ({ pubkey: m.pubkey, author: short(m.pubkey), at: m.at })),
+  });
+  ctx.orbit.on("catalog", catalogView);
+  ctx.orbit.on("share", shareView);
+  ctx.orbit.on("inbox", (d) => inboxView(d ?? {}));
+
+  // A topic moved to a circle: off, the team, public.
   ctx.orbit.on("set", (d) => {
     const tag = String(d?.tag ?? ""), to = String(d?.to ?? "");
     if (!tag || !STATES.includes(to)) throw new Error("set: a topic and off, team or public");
@@ -164,10 +283,76 @@ export default async function activate(ctx) {
     });
     return summary();
   });
+  // A topic followed or left: the subscriptions are sent again at once.
+  ctx.orbit.on("follow", (d) => {
+    const tag = String(d?.tag ?? "");
+    if (!tag) throw new Error("follow: a topic");
+    const list = (settings().receiveTopics ?? []).filter((t) => t !== tag);
+    ctx.saveSettings({ receiveTopics: d?.on ? [...list, tag] : list });
+    subscribe();
+    return { following: followed().size };
+  });
+  // The rules: sources, only checked facts, words never to share, lessons a day.
+  ctx.orbit.on("rules", (d) => {
+    const patch = {};
+    if (d?.sources !== undefined) {
+      if (!Array.isArray(d.sources) || d.sources.some((x) => !SOURCES.includes(x))) throw new Error(`rules: sources are some of ${SOURCES.join(", ")}`);
+      patch.sources = SOURCES.filter((x) => d.sources.includes(x));
+    }
+    if (d?.onlyChecked !== undefined) patch.onlyChecked = d.onlyChecked === true;
+    if (d?.neverShare !== undefined) {
+      if (!Array.isArray(d.neverShare)) throw new Error("rules: neverShare is a list of words");
+      patch.neverShare = [...new Set(d.neverShare.map((w) => String(w).trim()).filter(Boolean))];
+    }
+    if (d?.maxPerDay !== undefined) {
+      const n = Number(d.maxPerDay);
+      if (!Number.isInteger(n) || n < 0 || n > 200) throw new Error("rules: lessons a day are a whole number from 0 to 200");
+      patch.maxPerDay = n;
+    }
+    ctx.saveSettings(patch);
+    return shareView();
+  });
+  // The next lessons a topic would give, as they would go out — nothing sent or kept.
+  ctx.orbit.on("preview", async (d) => {
+    const tag = String(d?.tag ?? ""), circle = d?.circle === "team" ? "team" : "public";
+    if (!tag) throw new Error("preview: a topic");
+    if (circle === "team" && !circles.team.relays.length) throw new Error("No team relay connected.");
+    const items = await previewRound({ db, store, circle, topic: tag, generalise: generaliseWith(circle, true), filters: filters(), pick: pick() });
+    return { tag, circle, items: items.map((i) => ({ ...i, source: SOURCE_NAMES[i.source] ?? i.source })) };
+  });
   ctx.orbit.on("revoke", async (d) => {
     const circle = d?.circle === "team" ? "team" : "public", c = circles[circle];
     if (!c.secretKey) throw new Error(`the ${circle} circle has no relay`);
     await revoke({ store, memoryId: Number(d?.memoryId), circle, secretKey: c.secretKey, publicKey: c.publicKey, label: c.label, publish: publish(circle) });
     return summary();
+  });
+  // A vote on a lesson that came in: a reaction to every relay of its circle (it ranks the lesson for everyone).
+  ctx.orbit.on("vote", async (d) => {
+    const l = store.lessonOne(String(d?.eventId ?? ""));
+    if (!l) throw new Error("vote: no such lesson");
+    const c = circles[l.circle], value = d?.up ? 1 : -1;
+    if (!c?.secretKey) throw new Error(`the ${l.circle} circle has no relay`);
+    const sent = await publish(l.circle)(reactionEvent({ id: l.event_id, pubkey: l.pubkey }, value === 1, c.secretKey, Date.now(), c.label));
+    if (!sent.ok.length) throw new Error(`No relay took the vote: ${sent.failed.join("; ")}`);
+    store.setVote(l.event_id, value);
+    return { eventId: l.event_id, myVote: value };
+  });
+  // An author muted (their lessons hidden here and left out of knowledge search, new ones not kept) or heard again.
+  ctx.orbit.on("mute", (d) => {
+    const pubkey = String(d?.pubkey ?? "");
+    if (!/^[0-9a-f]{64}$/.test(pubkey)) throw new Error("mute: an author's key");
+    store.mute(pubkey, d?.on !== false);
+    return { muted: store.muted().length };
+  });
+  // A lesson taken into the owner's net: a fact of its own (source "swarm", never shared again), out of the swarm's section.
+  ctx.orbit.on("take", async (d) => {
+    const l = store.lessonOne(String(d?.eventId ?? ""));
+    if (!l) throw new Error("take: no such lesson");
+    const { addMemory } = await ctx.import("assistant/memoryStore.js");
+    const topics = JSON.parse(l.topics), names = namesOf(topics);
+    const result = await addMemory(l.content, `From the Kepler swarm (${l.circle}, author ${short(l.pubkey)}, confirmed by ${l.up}${l.down ? `, called wrong by ${l.down}` : ""})`,
+      undefined, { source: "swarm", entities: names.map((n) => `topic:${n}`) });
+    store.take(l.event_id, result ? Number(result.lastInsertRowid) : null);
+    return { eventId: l.event_id, taken: true, already: !result };
   });
 }

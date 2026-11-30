@@ -67,13 +67,15 @@ export const deletionOf = (ev) => ({ pubkey: ev.pubkey, ids: tagsOf(ev, "e"), ad
 
 // The relays: one connection each, opened again after a drop (5 s, doubling to 5 min), the subscriptions sent again on
 // each open. onEvent(raw, url) gets an EVENT's payload as it came; publish(ev) sends to every open relay and answers how
-// many accepted it (their OK within 8 s). headers go with each connection's upgrade (a team relay's token behind its
-// proxy; Node's WebSocket takes them, a browser's would not).
+// many accepted it (their OK within 8 s); query(filters) asks once — what the relays have, until each says it sent all
+// (EOSE) or the wait is over — and closes the ask again. headers go with each connection's upgrade (a team relay's token
+// behind its proxy; Node's WebSocket takes them, a browser's would not).
 export function createPool({ urls, onEvent, headers = null, log = console, WebSocketImpl = globalThis.WebSocket }) {
   const relays = new Map();
   const subs = new Map(); // id → filters
   const waiting = new Map(); // event id → { resolve, ok, failed, left }
-  let closed = false;
+  const queries = new Map(); // ask id → { events, left, resolve, timer }
+  let closed = false, asks = 0;
 
   function open(url) {
     const r = relays.get(url) ?? { url, ws: null, up: false, delay: 5000, timer: null };
@@ -90,7 +92,11 @@ export function createPool({ urls, onEvent, headers = null, log = console, WebSo
       let msg;
       try { msg = JSON.parse(String(m.data)); } catch { return; }
       if (!Array.isArray(msg)) return;
-      if (msg[0] === "EVENT" && msg[2]) onEvent(msg[2], url);
+      if (msg[0] === "EVENT" && msg[2]) { const q = queries.get(msg[1]); if (q) q.events.push(msg[2]); else onEvent(msg[2], url); }
+      else if (msg[0] === "EOSE" && queries.has(msg[1])) {
+        try { ws.send(JSON.stringify(["CLOSE", msg[1]])); } catch { /* gone */ }
+        if (--queries.get(msg[1]).left <= 0) finish(msg[1]);
+      }
       else if (msg[0] === "OK") settle(msg[1], url, msg[2] === true, msg[3]);
       else if (msg[0] === "NOTICE" || msg[0] === "CLOSED") log.warn(`[swarm] ${url}: ${msg.slice(1).join(" ")}`);
     };
@@ -103,6 +109,14 @@ export function createPool({ urls, onEvent, headers = null, log = console, WebSo
     r.timer = setTimeout(() => { r.timer = null; if (!closed) open(r.url); }, r.delay);
     r.timer.unref?.();
     r.delay = Math.min(r.delay * 2, 5 * 60_000);
+  }
+  function finish(id) {
+    const q = queries.get(id);
+    if (!q) return;
+    queries.delete(id);
+    clearTimeout(q.timer);
+    for (const r of relays.values()) if (r.up) { try { r.ws.send(JSON.stringify(["CLOSE", id])); } catch { /* gone */ } }
+    q.resolve(q.events);
   }
   function settle(id, url, ok, why) {
     const w = waiting.get(id);
@@ -129,6 +143,18 @@ export function createPool({ urls, onEvent, headers = null, log = console, WebSo
           waiting.delete(ev.id);
           resolve({ ok: w.ok, failed: [...w.failed, ...(w.left ? [`${w.left} relay(s) did not answer`] : [])] });
         }, 8000).unref?.();
+      });
+    },
+    // What the open relays have for the filters, once: the raw events (unchecked — the caller checks each).
+    query(filters, { wait = 8000 } = {}) {
+      const up = [...relays.values()].filter((r) => r.up);
+      if (!up.length) return Promise.resolve([]);
+      const id = `ask-${++asks}`;
+      return new Promise((resolve) => {
+        const q = { events: [], left: up.length, resolve, timer: setTimeout(() => finish(id), wait) };
+        q.timer.unref?.();
+        queries.set(id, q);
+        for (const r of up) r.ws.send(JSON.stringify(["REQ", id, ...filters]));
       });
     },
     status: () => [...relays.values()].map((r) => ({ url: r.url, up: r.up })),

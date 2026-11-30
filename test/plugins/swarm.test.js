@@ -6,16 +6,18 @@ import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { checkLesson, publicTopicRule, topicTag } from "../../plugins/swarm/lib/sanitize.js";
 import { newSecretKey, publicKeyOf, lessonEvent, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
-import { SCHEMA, createStore } from "../../plugins/swarm/lib/store.js";
+import { SCHEMA, STATION_V3, createStore } from "../../plugins/swarm/lib/store.js";
+import { tally, catalogFilters } from "../../plugins/swarm/lib/catalog.js";
 import { ingest, subscriptionFilters } from "../../plugins/swarm/lib/receive.js";
-import { candidates, shareRound, revoke, parseAnswer, topicSuggestions, parseVerdicts, judgeTopics, publicTopic } from "../../plugins/swarm/lib/share.js";
+import { candidates, shareRound, previewRound, revoke, parseAnswer, topicSuggestions, parseVerdicts, judgeTopics, publicTopic } from "../../plugins/swarm/lib/share.js";
 import { swarmSection } from "../../mcp/knowledgeTools.mjs";
 
 function dbWith() {
   const db = new Database(":memory:");
   db.exec(SCHEMA);
+  db.exec(STATION_V3);
   db.exec(`CREATE TABLE memories (id INTEGER PRIMARY KEY, content TEXT, entities TEXT, source TEXT, archived_at TEXT, valid_until TEXT,
-    evaluation_status TEXT, created_at TEXT)`);
+    evaluation_status TEXT, created_at TEXT, confirmed_at TEXT)`);
   return db;
 }
 const fact = (db, id, content, entities, source = "session") => db.prepare("INSERT INTO memories (id, content, entities, source, created_at) VALUES (?, ?, ?, ?, ?)")
@@ -264,13 +266,14 @@ async function activated(settings) {
   fact(db, 1, "Terraform note", ["topic:Terraform"]);
   fact(db, 2, "Billing note", ["service:Billing"]);
   fact(db, 3, "Kafka note", ["tool:Kafka"]);
-  const tasks = {}, on = {}, saved = [], stubs = {
+  const tasks = {}, on = {}, saved = [], added = [], stubs = {
     "core/config.js": { getConfig: () => ({}) },
     "core/secrets.js": { setSecret: () => { throw new Error("a test must not write a secret"); } },
     "core/embeddings.js": { embed: async (t) => t.map(() => [1, 0, 0]), isLocalVector: () => false },
     "core/llm.js": { fastModel: () => "fast" },
     "assistant/people.js": { peopleInText: () => [] },
     "git/repoRegistry.js": { listRepos: () => [{ name: "billing-api" }, { name: "billing-web" }] },
+    "assistant/memoryStore.js": { addMemory: async (text, context, _, opts) => { added.push({ text, context, ...opts }); return { lastInsertRowid: 99 }; } },
   };
   const ctx = {
     import: async (rel) => stubs[rel] ?? assert.fail(`unexpected import ${rel}`),
@@ -278,12 +281,13 @@ async function activated(settings) {
     settings: () => settings, saveSettings: (patch) => { saved.push(patch); Object.assign(settings, patch); },
     task: (t) => { tasks[t.name] = t; }, onStart() {}, onStop() {},
     orbit: { on: (type, fn) => { on[type] = fn; } },
-    llm: async ({ systemInstruction }) => ({ text: /sort topic names/.test(systemInstruction) ? '{"public": ["Terraform", "Billing"]}' : '{"skip": "test"}' }),
+    llm: async ({ systemInstruction, question }) => ({ text: /sort topic names/.test(systemInstruction) ? '{"public": ["Terraform", "Billing"], "categories": {"Terraform": "DevOps & CI", "Kafka": "Data"}}'
+      : /Kafka note/.test(question) ? '{"lesson": "Kafka consumers rebalance on every join.", "version": null}' : '{"skip": "test"}' }),
     identity: { ownerName: () => "Pat Owner" }, log: { info() {}, warn() {} },
   };
   const { default: activate } = await import("../../plugins/swarm/server.js");
   await activate(ctx);
-  return { db, tasks, on, saved, settings };
+  return { db, tasks, on, saved, added, settings };
 }
 
 test("the plugin: topics offered with their circle, judged before they may go public, a team only with its relay", async (t) => {
@@ -314,4 +318,158 @@ test("the plugin: topics offered with their circle, judged before they may go pu
   assert.deepEqual(q.saved.at(-1), { sharedTopics: [], teamTopics: ["billing", "terraform"] }, "a topic is in one circle at a time");
   q.on.set({ tag: "billing", to: "off" });
   assert.deepEqual(q.saved.at(-1), { sharedTopics: [], teamTopics: ["terraform"] });
+});
+
+test("a pool's one-off ask: the relays' events until each says it sent all, the ask closed again; nothing without a relay", async () => {
+  const sockets = [];
+  class FakeSocket {
+    constructor(url) { this.url = url; this.sent = []; sockets.push(this); setTimeout(() => this.onopen?.(), 0); }
+    send(m) {
+      const msg = JSON.parse(m);
+      this.sent.push(msg);
+      if (msg[0] === "REQ" && msg[1].startsWith("ask-")) setTimeout(() => {
+        this.onmessage?.({ data: JSON.stringify(["EVENT", msg[1], { from: this.url }]) });
+        this.onmessage?.({ data: JSON.stringify(["EOSE", msg[1]]) });
+      }, 0);
+    }
+    close() {}
+  }
+  const pool = createPool({ urls: ["ws://a", "ws://b"], onEvent: () => assert.fail("an ask's events are the ask's"), WebSocketImpl: FakeSocket });
+  await new Promise((r) => setTimeout(r, 5));
+  const events = await pool.query([{ kinds: [30078] }], { wait: 1000 });
+  assert.deepEqual(events.map((e) => e.from).sort(), ["ws://a", "ws://b"]);
+  for (const s of sockets) assert.ok(s.sent.some((m) => m[0] === "CLOSE"), `${s.url} closed the ask`);
+  pool.close();
+  assert.deepEqual(await createPool({ urls: [], onEvent() {}, WebSocketImpl: FakeSocket }).query([{}]), []);
+});
+
+test("the catalog: per topic the lessons (one per author and text, the newest version), the authors, the newest and its sample", () => {
+  const a = newSecretKey(), b = newSecretKey(), now = Date.now();
+  const events = [
+    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 86_400_000),
+    lessonEvent({ text: "Terraform moved blocks keep state.", topics: ["terraform"] }, b, now - 3_600_000),
+    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 60_000),
+    lessonEvent({ text: "A team lesson", topics: ["terraform"] }, b, now, TEAM_LABEL),
+    { kind: 30078, tags: [], content: "garbage" },
+  ].map(wire);
+  const rows = tally(events, { label: LABEL, now });
+  assert.deepEqual(rows.map(({ tag, lessons, authors }) => ({ tag, lessons, authors })), [{ tag: "terraform", lessons: 2, authors: 2 }, { tag: "azure", lessons: 1, authors: 1 }]);
+  assert.equal(rows[0].sample, "Old words", "the newest lesson on it");
+  assert.equal(catalogFilters({ label: LABEL, now })[0].limit, 500);
+  assert.equal(tally(events, { label: TEAM_LABEL, now })[0].sample, "A team lesson", "each circle its own label");
+});
+
+test("what may go out: the sources picked, and only checked facts — the owner's notes and confirmed facts", () => {
+  const db = dbWith(), store = createStore(db);
+  fact(db, 1, "From a session", ["topic:Terraform"], "session");
+  fact(db, 2, "From a note", ["topic:Terraform"], "claude-code");
+  fact(db, 3, "A confirmed chat fact", ["topic:Terraform"], "chat");
+  fact(db, 4, "Taken from the swarm", ["topic:Terraform"], "swarm");
+  db.prepare("UPDATE memories SET confirmed_at = ? WHERE id = 3").run(new Date().toISOString());
+  const ids = (pick) => candidates(db, store, ["terraform"], Date.now(), "public", pick).map((c) => c.id);
+  assert.deepEqual(ids(), [3, 2, 1], "never a lesson taken in from the swarm");
+  assert.deepEqual(ids({ onlyChecked: true }), [3, 2]);
+  assert.deepEqual(ids({ sources: ["session"] }), [1]);
+  assert.deepEqual(ids({ sources: ["session"], onlyChecked: true }), []);
+  assert.deepEqual(ids({ sources: ["swarm", "mail"] }), [], "only the sources there are");
+});
+
+test("a preview writes the next lessons as they would go out and keeps nothing", async () => {
+  const db = dbWith(), store = createStore(db);
+  fact(db, 1, "Good note", ["topic:Terraform"]);
+  fact(db, 2, "Leaky note", ["topic:Terraform"]);
+  fact(db, 3, "Skip note", ["topic:Terraform"]);
+  const answers = { "Good note": '{"lesson": "Plan before apply.", "version": "1.9"}', "Leaky note": '{"lesson": "Ask ops@example.com", "version": null}', "Skip note": '{"skip": "about a team"}' };
+  const items = await previewRound({ db, store, topic: "terraform", generalise: async (n) => answers[n], filters: {} });
+  assert.deepEqual(items.map(({ memoryId, go, lesson, reason }) => ({ memoryId, go, lesson, reason })), [
+    { memoryId: 3, go: false, lesson: null, reason: "model: about a team" },
+    { memoryId: 2, go: false, lesson: "Ask ops@example.com", reason: "filter: an e-mail address; a host name" },
+    { memoryId: 1, go: true, lesson: "Plan before apply.", reason: null },
+  ]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM swarm_skipped").get().n + db.prepare("SELECT COUNT(*) n FROM swarm_shared").get().n, 0);
+});
+
+test("the topic check files each topic in a category; one it does not know is Other", async () => {
+  const db = dbWith(), store = createStore(db);
+  const ask = async () => '{"public": ["Terraform"], "categories": {"Terraform": "DevOps & CI", "Kafka": "Pipelines", "TSRX": "Other"}}';
+  await judgeTopics({ store, names: ["Terraform", "Kafka", "TSRX", "Grafana"], ask });
+  assert.deepEqual(["terraform", "kafka", "tsrx", "grafana"].map((t) => [store.verdict(t), store.categoryOf(t)]),
+    [[true, "DevOps & CI"], [false, "Other"], [false, "Other"], [false, "Other"]]);
+  store.setVerdict("legacy", true);
+  assert.equal(store.judged("legacy"), false, "a verdict from before the categories is judged again");
+});
+
+test("muted authors and lessons taken into the net: kept out of what comes in and out of knowledge search", () => {
+  const db = dbWith(), store = createStore(db), them = newSecretKey(), other = newSecretKey();
+  const opts = { store, own: new Set(), topics: new Set(["node"]) };
+  const a = lessonEvent({ text: "A muted author's lesson", topics: ["node"] }, them, Date.now() - 1000), b = lessonEvent({ text: "A lesson taken in", topics: ["node"] }, other);
+  ingest(wire(a), opts);
+  ingest(wire(b), opts);
+  for (const ev of [a, b]) store.setEmbedding(ev.id, [1, 0, 0]);
+  store.mute(publicKeyOf(them), true);
+  store.take(b.id, 5);
+  assert.equal(swarmSection(db, [1, 0, 0]), null);
+  assert.equal(ingest(wire(lessonEvent({ text: "More from them", topics: ["node"] }, them)), opts), null, "their new lessons are not kept");
+  assert.deepEqual(store.inbox().map((l) => [l.content, l.muted, l.taken_as]), [["A lesson taken in", 0, 5], ["A muted author's lesson", 1, null]]);
+  store.mute(publicKeyOf(them), false);
+  assert.match(swarmSection(db, [1, 0, 0]), /A muted author's lesson/, "heard again");
+  assert.deepEqual(subscriptionFilters({ label: LABEL, topics: new Set(), since: 1 }).map((f) => f.kinds), [[7, 5]], "no topic, no lesson filter");
+});
+
+test("the station: the catalog by category, follows saved and seeded once, the rules checked, a preview, what was left out", async (t) => {
+  const keys = { SWARM_NOSTR_SECRET: newSecretKey() };
+  Object.assign(process.env, keys);
+  t.after(() => { for (const k of Object.keys(keys)) delete process.env[k]; });
+  const p = await activated({ relays: ["ws://public"], sharedTopics: [], teamTopics: [], receiveTopics: [] });
+  assert.deepEqual(p.saved[0], { receiveTopics: ["billing", "kafka", "terraform"] }, "the net's topics followed at the first start");
+  await p.tasks.judge.run();
+  createStore(p.db).replaceCatalog("public", [{ tag: "kafka", lessons: 3, authors: 2, lastAt: 1, sample: "Rebalance." }, { tag: "grpc", lessons: 1, authors: 1, lastAt: 2, sample: "Deadlines." }]);
+  const cat = Object.fromEntries(p.on.catalog().topics.map((x) => [x.tag, [x.category, x.following, x.teamOnly, x.swarm.public?.lessons ?? 0, x.facts]]));
+  assert.deepEqual(cat, {
+    terraform: ["DevOps & CI", true, false, 0, 1], billing: ["Other", true, true, 0, 1], kafka: ["Data", true, true, 3, 1], grpc: [null, false, false, 1, 0],
+  });
+
+  p.on.follow({ tag: "kafka", on: false });
+  p.on.follow({ tag: "grpc", on: true });
+  assert.deepEqual(p.settings.receiveTopics, ["billing", "terraform", "grpc"]);
+
+  assert.throws(() => p.on.rules({ sources: ["mail"] }), /sources are some of/);
+  assert.throws(() => p.on.rules({ maxPerDay: 500 }), /0 to 200/);
+  const view = p.on.rules({ sources: ["chat", "claude-code"], onlyChecked: false, neverShare: [" Acme ", "Acme", ""], maxPerDay: 5 });
+  assert.deepEqual(view.rules.sources, ["claude-code", "chat"]);
+  assert.deepEqual([view.rules.onlyChecked, view.rules.neverShare, view.rules.maxPerDay], [false, ["Acme"], 5]);
+
+  p.on.rules({ sources: ["session"] });
+  const pv = await p.on.preview({ tag: "kafka" });
+  assert.deepEqual(pv.items.map(({ go, lesson, source }) => ({ go, lesson, source })), [{ go: true, lesson: "Kafka consumers rebalance on every join.", source: "Sessions" }]);
+
+  const store = createStore(p.db);
+  store.recordSkipped(1, "public", "filter: a URL; a host name", ["terraform"]);
+  store.recordSkipped(2, "public", "model: about an internal system", ["billing"]);
+  store.recordSkipped(3, "public", "filter: a URL", ["kafka"]);
+  const share = p.on.share();
+  assert.deepEqual(share.leftOut.map((g) => [g.reason, g.count]), [["Filter: a URL", 2], ["Filter: a host name", 1], ["Model: about an internal system", 1]]);
+  assert.ok(["Terraform note", "Kafka note"].includes(share.leftOut[0].example.fact), "a fact it was");
+  assert.equal(share.topics.find((x) => x.tag === "terraform").left, 1);
+});
+
+test("the inbox: a vote needs a relay, an author muted and heard again, a lesson taken into the net once", async (t) => {
+  const keys = { SWARM_NOSTR_SECRET: newSecretKey() };
+  Object.assign(process.env, keys);
+  t.after(() => { for (const k of Object.keys(keys)) delete process.env[k]; });
+  const p = await activated({ relays: ["ws://public"], receiveTopics: ["kafka"] });
+  const them = newSecretKey(), store = createStore(p.db), ev = lessonEvent({ text: "Kafka consumers rebalance on every join.", topics: ["kafka"] }, them);
+  ingest(wire(ev), { store, own: new Set(), topics: new Set(["kafka"]) });
+  const lesson = p.on.inbox({}).lessons[0];
+  assert.deepEqual([lesson.author, lesson.byAuthor, lesson.myVote, lesson.taken, lesson.muted], [`${publicKeyOf(them).slice(0, 4)}…${publicKeyOf(them).slice(-4)}`, 1, 0, false, false]);
+  await assert.rejects(p.on.vote({ eventId: ev.id, up: true }), /No relay took the vote: the public relays are not connected/);
+  assert.throws(() => p.on.mute({ pubkey: "nope" }), /an author's key/);
+  p.on.mute({ pubkey: publicKeyOf(them) });
+  assert.equal(p.on.inbox({}).lessons[0].muted, true);
+  assert.deepEqual(p.on.inbox({}).muted.map((m) => m.pubkey), [publicKeyOf(them)]);
+  p.on.mute({ pubkey: publicKeyOf(them), on: false });
+  assert.deepEqual(await p.on.take({ eventId: ev.id }), { eventId: ev.id, taken: true, already: false });
+  assert.deepEqual(p.added, [{ text: "Kafka consumers rebalance on every join.", context: `From the Kepler swarm (public, author ${lesson.author}, confirmed by 0)`, source: "swarm", entities: ["topic:Kafka"] }]);
+  assert.equal(p.on.inbox({}).lessons[0].taken, true);
+  assert.deepEqual(p.on.inbox({ circle: "team" }).lessons, []);
 });

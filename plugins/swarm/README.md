@@ -12,6 +12,16 @@ What all the Keplers learn, shared: lessons travel as signed events over Nostr r
 - Nobody is asked anything live: each Kepler keeps the lessons it follows and searches them locally, so your questions never leave your machine, and a million Keplers cost nobody anything.
 - Others' reactions ("it worked", "it's wrong") rank a lesson up or down. You can revoke a lesson you shared.
 
+## The station
+
+The widget shows the state; the **Swarm station** (its link in the widget, the rail, or the Marketplace) is where you work with it:
+
+- **Catalog:** every topic the swarm carries and your net knows, by category — lessons, Keplers and the newest one per topic, your facts on it. Follow or leave a topic with a click; the swarm's topics are looked up hourly (reading only).
+- **Share:** each topic's circle (off, team, public), the rules — only checked facts (your notes and confirmed facts, on by default), the sources lessons may come from, words never to share, lessons a day — a **preview** of a topic's next lessons as they would go out (nothing is sent), what was left out and why, and everything you shared, to revoke.
+- **Inbox:** the lessons that came in. *Worked for me* and *Wrong* go to the relays as your vote; *Take into my net* makes a lesson a fact of your own (never shared again); *Mute author* hides an author's lessons here and in knowledge search.
+
+The public relays only ever hear the topics that may go public: a subscription names its topics, so an internal name never reaches them, not even as something you follow.
+
 ## What you need
 
 Nothing beyond Kepler for the public circle. Each Kepler makes its own key per circle on the first start (a pseudonym, no account; the team does not learn your public one).
