@@ -1,9 +1,13 @@
 # Kepler
 
+[![CI](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml/badge.svg)](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933)
+
 **A personal engineering aide that runs on your own machine.** Your Claude sessions orbit the Earth on one screen, a
-knowledge net remembers what you and your code know, and plugins connect the tools you work with: Jira, GitHub,
-Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS Code, in a browser, by voice, or from
-your phone.
+knowledge net remembers what you and your code know, Keplers share what they learn in a swarm, and plugins connect the
+tools you work with: Jira, GitHub, Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS
+Code, in a browser, by voice, or from your phone.
 
 > Status: **0.1 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
@@ -18,6 +22,11 @@ your phone.
 - **A knowledge net.** Facts from your conversations, your Claude sessions and your notes, with embeddings and entities.
   It deduplicates, merges rephrasings, retires what a newer fact supersedes and checks doubtful facts against their
   sources. Claude sessions query it through an MCP server (`kepler-knowledge`).
+- **The swarm.** Keplers share what they learn. A fact from your net on a topic you release becomes a general lesson —
+  rewritten by the model, filtered for names, hosts and secrets, signed — and travels over Nostr relays; other
+  Keplers' lessons on the topics you follow come into your sessions' knowledge search, marked unverified. Nobody is
+  asked anything live, and a team can keep a circle of its own on its own relay. A station to browse topics, set what
+  goes out and judge what comes in.
 - **The atlas.** A map of your code learned from git history and build files: units, what changes together, who changes
   what, which facts are about which code.
 - **Research.** Ask a question; Kepler searches the knowledge net, the atlas, your repositories and your plugins'
@@ -41,7 +50,7 @@ You need **Node.js 22+**, **git**, and Claude (an **[Anthropic API key](https://
 provider) or **GitHub Copilot** (its CLI, signed in) — or both.
 
 ```bash
-git clone <this repository> kepler
+git clone https://github.com/trading-programmer/kepler
 cd kepler
 npm install
 npm start
@@ -84,6 +93,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Spotify | music and podcasts, the assistant's radio | a Spotify developer app; Premium for playback |
 | Morning edition | a newspaper about your work every morning | — |
 | Watchdog | learns what to watch from your tools, alerts when something is off | the tools you connect |
+| Swarm | Keplers share what they learn over Nostr; a team circle on its own relay | — (a relay of your own: [setup](plugins/swarm/relay/README.md)) |
 | Holodeck | 3D holograms of systems and things | — |
 | Live Earth | the Earth as weather satellites see it right now | — |
 | FortiClient VPN | logs the free FortiClient back in after its timeout | Windows |
@@ -93,7 +103,8 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 
 Kepler listens on your machine only; other devices need a token you create. Secrets stay in `data/` and are never
 returned by the API. Actions that reach outside Kepler are only available on your own channels. Text goes only to the
-providers you configure. Details: [SECURITY.md](SECURITY.md).
+providers you configure. The Swarm plugin is off until you switch it on, and then publishes only lessons on topics you
+release, after its filters. Details: [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
