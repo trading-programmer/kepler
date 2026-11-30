@@ -1,0 +1,2 @@
+# The relay setup runs on Linux: a CRLF after the policy's shebang would keep it from starting.
+plugins/swarm/relay/** text eol=lf

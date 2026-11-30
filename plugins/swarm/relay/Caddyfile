@@ -1,0 +1,5 @@
+# A public Kepler relay: wss://RELAY_DOMAIN, the certificate from Let's Encrypt (the domain must point at this server,
+# ports 80 and 443 open).
+{$RELAY_DOMAIN} {
+	reverse_proxy strfry:7777
+}

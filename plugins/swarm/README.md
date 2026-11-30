@@ -24,7 +24,7 @@ The public relays only ever hear the topics that may go public: a subscription n
 
 ## What you need
 
-Nothing beyond Kepler for the public circle. Each Kepler makes its own key per circle on the first start (a pseudonym, no account; the team does not learn your public one).
+Nothing beyond Kepler for the public circle. A relay of your own — public, or your team's — is set up in minutes: [relay/README.md](relay/README.md). Each Kepler makes its own key per circle on the first start (a pseudonym, no account; the team does not learn your public one).
 
 For the team circle: a Nostr relay inside your network — for example [strfry](https://github.com/hoytech/strfry) behind a reverse proxy that checks a token. Enter its address under *Team relay* and the token under *Team relay token*; Kepler sends it as `Authorization: Bearer <token>` with each connection. Only those with the token and access to your network read the team's lessons, so whoever can reach the relay is the team.
 

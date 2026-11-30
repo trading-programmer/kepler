@@ -1,0 +1,9 @@
+# A team's Kepler relay: only a connection with the team's token gets through (Kepler sends it as a bearer token,
+# the Swarm plugin's "Team relay token"); every other one is refused before strfry sees it.
+# Inside a company network without a public domain, add "tls internal" (Caddy's own certificate authority, which the
+# team's machines must trust) or "tls /certs/relay.crt /certs/relay.key" with the company's certificate.
+{$RELAY_DOMAIN} {
+	@stranger not header Authorization "Bearer {$RELAY_TOKEN}"
+	respond @stranger 401
+	reverse_proxy strfry:7777
+}

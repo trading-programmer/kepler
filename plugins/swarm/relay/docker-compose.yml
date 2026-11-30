@@ -1,0 +1,30 @@
+# A Kepler relay: strfry with Kepler's write policy, behind Caddy (TLS, and for a team relay its token).
+# Settings in .env next to this file (relay.env.example shows them). See README.md.
+services:
+  strfry:
+    image: dockurr/strfry:1.1.3
+    restart: unless-stopped
+    environment:
+      KEPLER_RELAY_LABELS: ${KEPLER_RELAY_LABELS:-kepler.swarm}
+    volumes:
+      - ./strfry.conf:/etc/strfry.conf:ro
+      - ./kepler-policy.py:/app/kepler-policy.py:ro
+      - strfry-db:/app/strfry-db
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on: [strfry]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN in .env}
+      RELAY_TOKEN: ${RELAY_TOKEN:-}
+    volumes:
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  strfry-db:
+  caddy-data:
