@@ -3,6 +3,7 @@
 [![CI](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml/badge.svg)](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 ![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933)
+[![kepler-knowledge MCP server](https://glama.ai/mcp/servers/trading-programmer/kepler/badges/score.svg)](https://glama.ai/mcp/servers/trading-programmer/kepler)
 
 **A personal engineering aide that runs on your own machine.** Your Claude sessions orbit the Earth on one screen, a
 knowledge net remembers what you and your code know, Keplers share what they learn in a swarm, and plugins connect the
