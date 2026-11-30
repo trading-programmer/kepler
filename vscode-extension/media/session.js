@@ -1156,6 +1156,7 @@ function mountChat(root, pane) {
       // A refusal of the host's (a move to the background among them): what was on its way is drawn as it was.
       case "error":
         showError(m.error);
+        if (chromeWant !== null) { chromeWant = null; if (!pop.hidden) drawPop(); }
         for (const id of moving) { moving.delete(id); if (items.get(id)) place(items.get(id)); }
         break;
       case "image":
@@ -1399,7 +1400,7 @@ function mountChat(root, pane) {
     // Chrome: the owner's own Chrome as the session's browser (the Claude extension) — a start option, so a switch starts
     // the session again on its history; only between turns.
     if (own === "claude") {
-      const on = !!meta?.chrome, switching = chromeWant !== null && chromeWant !== on, busy = meta?.status === "working" || meta?.status === "waiting";
+      const on = !!meta?.chrome, switching = chromeWant !== null && chromeWant !== on, busy = meta?.status !== "idle";
       $("chromeSeg").innerHTML = [["off", "Off"], ["on", "On"]].map(([v, label]) => `<button type="button" role="radio" aria-checked="${(v === "on") === on}" data-chrome="${v}"${switching || busy ? " disabled" : ""}>${label}</button>`).join("");
       $("chromeNote").textContent = switching ? `Starting the session again ${chromeWant ? "with" : "without"} Chrome…`
         : busy ? "Between turns: switching starts the session again."
@@ -1739,6 +1740,7 @@ function mountChat(root, pane) {
   // screenshots and files waiting to go, a dictation, the open panel.
   function switchedTo() {
     if (!box.hidden) closePic();
+    chromeWant = null;
     closeAgent();
     following = true;
     rev = 0;

@@ -38,6 +38,18 @@ test("start answers once the microphone is live; the audio streams as it comes t
   d.cancel();
 });
 
+test("a recorder that cannot start holds no next start: the socket is closed and the same reason comes again", async () => {
+  const sockets = [];
+  const d = createDictation({
+    record: () => { throw Object.assign(new Error("dictation needs node-record-lpcm16"), { status: 503 }); },
+    connect: async () => { const ws = { readyState: 1, send() {}, close() { ws.readyState = 3; ws.onclose?.(); } }; sockets.push(ws); return ws; },
+  });
+  await assert.rejects(d.start(), { status: 503 });
+  await assert.rejects(d.start(), { status: 503 }, "not 409: nothing is recording");
+  assert.deepEqual(sockets.map((ws) => ws.readyState), [3, 3]);
+  assert.equal(d.recording(), false);
+});
+
 test("the pieces reach the tab as they come; the stop commits and returns the settled transcript", async () => {
   const { mic, ws, d } = fakes();
   const events = tab(d);

@@ -28,6 +28,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
   const busy = new Map();           // id → the action on its way (patch, test, install, uninstall); null id: restart
   const notes = new Map();          // id → { ok, text }: a test's outcome, a refusal
   const enabling = new Map();       // id → the switch as sent, until the list says so
+  const changed = new Map();        // id → "installed" | "uninstalled" here since the server started (the list: after a restart)
   const armed = new Set();          // a two-step button pressed once (install, uninstall, restart): its key
   const keyOpen = new Set();        // "<id>:<ENV>": a set key the owner is replacing
   const drafts = new Map();         // "<id>:<ENV>" → a key typed, not saved yet (put back after a redraw, never into the HTML)
@@ -37,11 +38,18 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
   const runs = (p) => p.state === "active";
   const switchedOn = (p) => (enabling.has(p.id) ? enabling.get(p.id) : !!p.enabled);
   const missingKeys = (p) => (p.secrets ?? []).filter((s) => s.required !== false && !s.set);
+  // Installed or uninstalled and not applied yet: what this page did, or what the registry says against the running list
+  // (an installed plugin's folder is there before the server lists it, and gone before it lets it go).
+  const installedNow = (p) => p.kind === "registry" && (changed.get(p.id) === "installed" || p.installed === true);
+  const uninstalledNow = (p) => p.kind === "mine" && (changed.get(p.id) === "uninstalled"
+    || (!p.builtin && !p.local && reg?.plugins?.some((e) => e.id === p.id && e.installed === false)));
   function status(p) {
+    if (installedNow(p)) return { cls: "amb", text: "Starts after a restart", rank: 0, restart: true };
+    if (uninstalledNow(p)) return { cls: "amb", text: "Gone after a restart", rank: 0, restart: true };
     if (p.kind === "registry") return p.compatible ? { cls: "", text: "Get", rank: 3 } : { cls: "", text: "Not for this system", rank: 5 };
     if (p.state === "unsupported") return { cls: "", text: "Not for this system", rank: 5 };
-    // What needs the owner first, then what runs, then what is off.
-    if (p.state === "error") return { cls: "bad", text: "Error", rank: 0 };
+    // What needs the owner first, then what runs, then what is off; one whose start failed and that is switched off is off.
+    if (p.state === "error" && switchedOn(p)) return { cls: "bad", text: "Error", rank: 0 };
     const on = switchedOn(p);
     if (on !== runs(p)) return { cls: "amb", text: on ? "On after a restart" : "Off after a restart", rank: 0, restart: true };
     if (!on) return { cls: "", text: "Off", rank: 4 };
@@ -49,12 +57,12 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     if (p.account && !p.account.connected) return { cls: "amb", text: "Connect account", rank: 0 };
     return { cls: "ok", text: "Active", rank: 1 };
   }
-  const needsYou = (p) => p.kind === "mine" && ["amb", "bad"].includes(status(p).cls);
-  const mine = (p) => p.kind === "mine" && switchedOn(p);
+  const needsYou = (p) => ["amb", "bad"].includes(status(p).cls) && (p.kind === "mine" || status(p).restart);
+  const mine = (p) => (p.kind === "mine" && switchedOn(p)) || installedNow(p);
   function entries() {
     const own = (plugs ?? []).map((p) => ({ ...p, kind: "mine" }));
     const ids = new Set(own.map((p) => p.id));
-    const more = (reg?.plugins ?? []).filter((e) => !ids.has(e.id)).map((e) => ({ ...e, kind: "registry", secrets: [], settings: [], icon: null }));
+    const more = (reg?.plugins ?? []).filter((e) => !ids.has(e.id)).map((e) => ({ ...e, name: e.name ?? e.id, kind: "registry", secrets: [], settings: [], icon: null }));
     return [...own, ...more];
   }
   function tags(p) {
@@ -109,7 +117,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
   // ── the front ──
   function needsStrip(all) {
     const items = [];
-    const due = all.filter((p) => p.kind === "mine" && status(p).restart);
+    const due = all.filter((p) => status(p).restart);
     const failed = notes.get("restart")?.text;
     if (due.length || restarting) items.push({ key: "restart", icon: due[0] ?? null, name: restarting ? "Restarting…" : `${due.length} plugin${due.length === 1 ? "" : "s"} changed`,
       what: restarting ? "The page reloads once Kepler is back" : failed ? `The restart failed: ${failed}` : `${due.map((p) => p.name).join(", ")} — a restart applies it`, act: "restart",
@@ -129,7 +137,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
   }
   // Featured: one the owner does not have yet — the registry's first that runs here, else a built-in one switched off.
   function hero(all) {
-    const p = all.find((x) => x.kind === "registry" && x.compatible) ?? all.find((x) => x.kind === "mine" && !switchedOn(x) && x.state !== "unsupported");
+    const p = all.find((x) => x.kind === "registry" && x.compatible && !installedNow(x)) ?? all.find((x) => x.kind === "mine" && !switchedOn(x) && x.state !== "unsupported");
     if (!p) return "";
     const btn = p.kind === "registry" ? "Get it" : "Turn on";
     return `<section class="mk-hero"><div><div class="kick">✦ Featured</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>
@@ -137,7 +145,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
       <span class="mk-ic hero">${ICON(p)}</span></section>`;
   }
   const card = (p) => {
-    const s = status(p), get = p.kind === "registry" ? (p.compatible ? "Get" : "") : !switchedOn(p) && p.state !== "unsupported" ? "Turn on" : "";
+    const s = status(p), get = p.kind === "registry" ? (p.compatible && !installedNow(p) ? "Get" : "") : !switchedOn(p) && p.state !== "unsupported" ? "Turn on" : "";
     return `<button type="button" class="mk-card${p.state === "unsupported" || (p.kind === "registry" && !p.compatible) ? " dim" : ""}" data-act="page" data-id="${esc(p.id)}">
       <span class="mk-ic">${ICON(p)}</span>
       <span class="nmw"><span class="cat">${catName(p.category)}</span><span class="nm">${esc(p.name)}</span></span>
@@ -187,13 +195,13 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
   const list = (s) => (s?.bullets.length ? `<ul>${s.bullets.map((b) => `<li>${md(b)}</li>`).join("")}</ul>` : "") + (s?.text ? `<p>${md(s.text)}</p>` : "");
   function primary(p, s) {
     const b = busy.get(p.id);
+    if (s.restart) return `<button type="button" class="mk-btn amb lg" data-act="restart"${restarting ? " disabled" : ""}>${restarting ? "Restarting…" : armed.has("restart") ? "Click again to restart" : "Restart Kepler"}</button>`;
     if (p.kind === "registry") {
       if (!p.compatible) return "";
       return `<button type="button" class="mk-btn pri lg" data-act="install" data-id="${esc(p.id)}"${b ? " disabled" : ""}>${b === "install" ? "Installing…" : armed.has(`in:${p.id}`) ? "I trust its author: install" : "Install"}</button>`;
     }
     if (p.state === "unsupported" || p.state === "error") return "";
     if (!switchedOn(p)) return `<button type="button" class="mk-btn pri lg" data-act="enable" data-id="${esc(p.id)}"${b ? " disabled" : ""}>Turn on</button>`;
-    if (s.restart) return `<button type="button" class="mk-btn amb lg" data-act="restart"${restarting ? " disabled" : ""}>${restarting ? "Restarting…" : armed.has("restart") ? "Click again to restart" : "Restart Kepler"}</button>`;
     if (missingKeys(p).length) return `<button type="button" class="mk-btn amb lg" data-act="keys" data-id="${esc(p.id)}">Finish setup</button>`;
     if (p.account && !p.account.connected) return `<button type="button" class="mk-btn amb lg" data-act="connect" data-id="${esc(p.id)}">Connect</button>`;
     const st = station(p.id);
@@ -234,7 +242,8 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
       <div class="mk-dhead"><span class="mk-ic xl">${ICON(p)}</span>
         <div><div class="mk-kick">${esc(catName(p.category))} · ${where}${p.version ? ` · v${esc(p.version)}` : ""}${p.author ? ` · ${esc(p.author)}` : ""}</div>
           <h2>${esc(p.name)}</h2><p>${esc(r?.lead || p.description)}</p>
-          <div class="mk-acts">${primary(p, s)}${sw}${p.kind === "mine" ? `<span class="mk-st ${s.cls}">${esc(s.text)}</span>` : ""}</div></div></div>
+          <div class="mk-acts">${primary(p, s)}${sw}${p.kind === "mine" || s.restart ? `<span class="mk-st ${s.cls}">${esc(s.text)}</span>` : ""}</div>
+          ${p.kind === "registry" && notes.get(p.id) ? `<div class="mk-note ${notes.get(p.id).ok ? "ok" : "err"}" role="status">${esc(notes.get(p.id).text)}</div>` : ""}</div></div>
       ${p.reason ? `<div class="mk-warn${p.state === "error" ? " bad" : ""}">${esc(p.reason)}</div>` : ""}
       ${p.kind === "registry" ? `<div class="mk-warn"><b>A plugin runs with ${esc(who())}'s rights.</b> Installed from the marketplace, it runs inside the server like ${esc(who())}'s own code: it can read and change your files, reach the network and use every key you stored. Install only plugins whose authors you trust.</div>` : ""}
       <div class="mk-dgrid"><div>
@@ -249,12 +258,12 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
       </div>
       <aside class="mk-side">
         ${p.kind === "mine" && p.state !== "unsupported" ? setupBox(p) : ""}
-        ${p.kind === "mine" && settingsN ? `<div class="mk-box"><h3>Settings <span class="p dim">${settingsN}</span></h3>
+        ${p.kind === "mine" && settingsN && switchedOn(p) ? `<div class="mk-box"><h3>Settings <span class="p dim">${settingsN}</span></h3>
           <ul class="mk-setl">${p.settings.slice(0, 5).map((x) => `<li>${esc(x.label ?? x.key)}</li>`).join("")}${settingsN > 5 ? `<li class="more">+ ${settingsN - 5} more</li>` : ""}</ul>
           <button type="button" class="mk-btn wide" data-act="settings" data-id="${esc(p.id)}">Open in Settings</button></div>` : ""}
         <div class="mk-box"><h3>About</h3><dl class="mk-facts">${p.version ? `<dt>Version</dt><dd>${esc(p.version)}</dd>` : ""}${p.author ? `<dt>By</dt><dd>${esc(p.author)}</dd>` : ""}
           <dt>Category</dt><dd>${esc(catName(p.category))}</dd>${runsOn ? `<dt>Runs on</dt><dd>${esc(runsOn)}</dd>` : ""}${isUrl(p.homepage) ? `<dt>Web</dt><dd><a href="#" data-open="${esc(p.homepage)}">Homepage</a></dd>` : ""}</dl></div>
-        ${p.kind === "mine" && !p.builtin && !p.local ? `<div class="mk-danger"><button type="button" data-act="uninstall" data-id="${esc(p.id)}"${b ? " disabled" : ""}>${b === "uninstall" ? "Uninstalling…" : armed.has(`un:${p.id}`) ? "Click again to uninstall" : "Uninstall"}</button></div>` : ""}
+        ${p.kind === "mine" && !p.builtin && !p.local && !uninstalledNow(p) ? `<div class="mk-danger"><button type="button" data-act="uninstall" data-id="${esc(p.id)}"${b ? " disabled" : ""}>${b === "uninstall" ? "Uninstalling…" : armed.has(`un:${p.id}`) ? "Click again to uninstall" : "Uninstall"}</button></div>` : ""}
       </aside></div>`;
   }
 
@@ -329,8 +338,8 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
       busy.delete(m.id);
       if (m.action === "test") notes.set(m.id, { ok: m.ok, text: m.ok ? m.detail || "It answers." : m.error || m.detail || "It does not answer." });
       else if (!m.ok) { enabling.delete(m.id); notes.set(m.id, { ok: false, text: m.error || m.detail || "Refused." }); }
-      else if (m.action === "install") { notes.set(m.id, { ok: true, text: "Installed — a restart starts it." }); post({ type: "orbit:pluginsRegistry" }); }
-      else if (m.action === "uninstall") { post({ type: "orbit:pluginsRegistry" }); show("home"); return; }
+      else if (m.action === "install") { changed.set(m.id, "installed"); notes.set(m.id, { ok: true, text: "Installed — a restart starts it." }); post({ type: "orbit:pluginsRegistry" }); }
+      else if (m.action === "uninstall") { changed.set(m.id, "uninstalled"); notes.set(m.id, { ok: true, text: "Uninstalled — gone after a restart." }); post({ type: "orbit:pluginsRegistry" }); }
       draw();
     },
     readme(m) { readmes.set(m.id, m.error ? { error: m.error } : { markdown: m.markdown ?? "" }); if (view === m.id) draw(); },

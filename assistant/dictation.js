@@ -95,7 +95,16 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
         turn_detection: null, // the model streams as audio comes; the stop commits it
       } } },
     }));
-    c.rec = record();
+    // No recorder (the optional package missing, SoX's spawn refused): nothing is recording, so nothing may hold the next
+    // start — the socket closed quietly, the dictation let go, the reason passed on.
+    try {
+      c.rec = record();
+    } catch (e) {
+      c.stopped = true;
+      current = null;
+      c.ws.close();
+      throw e;
+    }
     let live;
     const first = new Promise((r) => { live = r; });
     c.rec.stream.on("data", (d) => {
