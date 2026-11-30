@@ -15,8 +15,7 @@
   };
   const dateOf = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
 
-  const station = K.registerStation({ plugin: PLUGIN, id: "swarm", title: "Swarm", icon: ICON, mount });
-  window.KeplerSwarm = { open: () => station.open() };
+  K.registerStation({ plugin: PLUGIN, id: "swarm", title: "Swarm", icon: ICON, mount });
 
   function mount(root, api) {
     const st = {
@@ -31,7 +30,7 @@
 
     async function load(tab = st.tab) {
       try {
-        st.data[tab] = await api.send(tab, tab === "inbox" ? { circle: st.incircle, order: st.inorder } : null);
+        st.data[tab] = await api.send(tab, tab === "inbox" ? { circle: st.incircle, order: st.inorder, topic: st.inTopic } : null);
         st.data.header = st.data[tab];
       } catch (e) { st.note = e.message; }
       if (tab === st.tab) draw();
@@ -47,7 +46,7 @@
       const h = st.data.header;
       const relays = (list, label, cls) => (list?.length ? `<span class="sws-circ ${cls}"><i class="${list.some((r) => r.up) ? "up" : ""}"></i>${esc(label)} · <b>${list.filter((r) => r.up).length}/${list.length}</b> relays</span>` : "");
       const team = h?.team ? relays(h.relays.team, h.team.name, "team") : '<span class="sws-circ off"><i></i>Team · no relay</span>';
-      const inbox = st.data.inbox?.lessons?.filter((l) => !l.muted && (Date.now() / 1000 - l.createdAt) < 86_400).length;
+      const inbox = st.data.inbox?.lessons?.filter((l) => (Date.now() / 1000 - l.createdAt) < 86_400).length;
       return `<div class="sws-head">
         <h1>${ICON}Swarm</h1>
         <div class="sws-circles">${h ? relays(h.relays.public, "Public", "pub") : ""}${h ? team : ""}</div>
@@ -82,7 +81,7 @@
         ${t.teamOnly && !team ? `<p class="sws-sample none">Team only: ${esc(t.publicWhy)}. Its lessons come from your team's relay once one is set up.</p>`
           : sample ? `<p class="sws-sample"><span>${esc(sample)}</span></p>` : '<p class="sws-sample none">Nobody has shared a lesson on it yet.</p>'}
         <div class="a"><button type="button" class="sws-btn sm ${t.following ? "on" : "pri"}" data-follow="${esc(t.tag)}" data-on="${!t.following}"${st.busy || !followable ? " disabled" : ""}>${t.following ? "Following ✓" : "Follow"}</button>
-          ${t.following && (p?.lessons || tm?.lessons) ? `<button type="button" class="sws-btn sm ghost" data-read="${esc(t.tag)}">Read in the inbox</button>` : ""}</div>
+          ${t.following && (p?.lessons || tm?.lessons) ? `<button type="button" class="sws-btn sm sws-ghost" data-read="${esc(t.tag)}">Read in the inbox</button>` : ""}</div>
       </article>`;
     }
     function catalogCards() {
@@ -118,7 +117,7 @@
         : p.error ? `<p class="sws-err">${esc(p.error)}</p>`
         : !p.items.length ? '<p class="sws-quiet">No fact on this topic waits to be shared (with the sources and rules you set).</p>'
         : p.items.map((i) => `<div class="sws-pvi"><span class="v ${i.go ? "go" : "no"}">${i.go ? "Would go out" : "Left out"}</span><div>${i.lesson ? (i.go ? esc(i.lesson) : `<s>${esc(i.lesson)}</s>`) : ""}${i.reason ? `<span class="why">${esc(i.reason)}</span>` : ""}<span class="src">from ${esc(i.source)}${i.createdAt ? `, ${esc(dateOf(i.createdAt))}` : ""}</span></div></div>`).join("");
-      return `<tr class="sws-preview"><td colspan="6"><div class="sws-pv"><div class="hd"><span>The next lessons ${p.circle === "team" ? "for the team" : "in public"}, as they would go out — nothing is sent</span><button type="button" class="sws-btn sm ghost" data-pvclose>Close</button></div>${body}</div></td></tr>`;
+      return `<tr class="sws-preview"><td colspan="6"><div class="sws-pv"><div class="sws-pvh"><span>The next lessons ${p.circle === "team" ? "for the team" : "in public"}, as they would go out — nothing is sent</span><button type="button" class="sws-btn sm sws-ghost" data-pvclose>Close</button></div>${body}</div></td></tr>`;
     }
     function share() {
       const d = st.data.share;
@@ -132,14 +131,14 @@
         const pvCircle = t.state === "team" || (!t.publicOk && team) ? "team" : t.publicOk ? "public" : null;
         return `<tr><td><span class="nm">${esc(t.name)}</span>${t.publicOk ? "" : `<span class="why">${t.teamOnly ? "team only" : "public after the check"} · ${esc(t.publicWhy)}</span>`}</td>
           <td class="n">${t.facts}</td><td>${seg}</td><td class="n">${t.shared}</td><td class="n">${t.left}</td>
-          <td class="r">${pvCircle ? `<button type="button" class="sws-btn sm ${st.preview?.tag === t.tag ? "on" : "ghost"}" data-pv="${esc(t.tag)}" data-circle="${pvCircle}"${st.preview?.loading ? " disabled" : ""}>Preview</button>` : ""}</td></tr>${preview(t)}`;
+          <td class="r">${pvCircle ? `<button type="button" class="sws-btn sm ${st.preview?.tag === t.tag ? "on" : "sws-ghost"}" data-pv="${esc(t.tag)}" data-circle="${pvCircle}"${st.preview?.loading ? " disabled" : ""}>Preview</button>` : ""}</td></tr>${preview(t)}`;
       }).join("");
       const sources = Object.entries(d.sourceNames).map(([k, n]) => `<button type="button" class="sws-chip src" aria-pressed="${r.sources.includes(k)}" data-src="${k}"${st.busy ? " disabled" : ""}>${esc(n)}</button>`).join("");
       const never = r.neverShare.map((w) => `<span class="sws-chip">${esc(w)}<button type="button" class="rm" data-unnever="${esc(w)}" aria-label="Remove ${esc(w)}"${st.busy ? " disabled" : ""}>×</button></span>`).join("");
       const left = d.leftOut.map((g) => `<div class="sws-lrow"><div><b>${esc(g.reason.split(": ")[0])}:</b> ${esc(g.reason.split(": ").slice(1).join(": "))}${g.example?.fact ? `<span class="f">“${esc(g.example.fact)}”</span>` : ""}</div><div class="c">${g.count}</div></div>`).join("")
         || '<p class="sws-quiet">Nothing was left out in the last 30 days.</p>';
       const shared = d.sharedLessons.map((s) => `<div class="sws-shr${s.revoked ? " gone" : ""}"><span class="sws-pill ${s.circle === "team" ? "team" : "pub"}">${s.circle === "team" ? esc(team?.name ?? "team") : "public"}</span><span class="tx" title="${esc(s.lesson)}">${esc(s.lesson)}</span><time>${esc(dateOf(s.at))}</time>
-        ${s.revoked ? '<span class="sws-quiet">revoked</span>' : `<button type="button" class="sws-btn sm ghost" data-revoke="${s.memoryId}" data-circle="${s.circle}"${st.busy ? " disabled" : ""}>${st.armed === `${s.circle}:${s.memoryId}` ? "Click again" : "Revoke"}</button>`}</div>`).join("")
+        ${s.revoked ? '<span class="sws-quiet">revoked</span>' : `<button type="button" class="sws-btn sm sws-ghost" data-revoke="${s.memoryId}" data-circle="${s.circle}"${st.busy ? " disabled" : ""}>${st.armed === `${s.circle}:${s.memoryId}` ? "Click again" : "Revoke"}</button>`}</div>`).join("")
         || '<p class="sws-quiet">Nothing shared yet.</p>';
       return `<div class="sws-share">
         <div class="sws-stack">
@@ -172,8 +171,8 @@
       const d = st.data.inbox;
       if (!d) return '<p class="sws-quiet">Loading…</p>';
       const team = d.team;
-      const shown = d.lessons.filter((l) => !l.muted && (!st.inTopic || l.topics.includes(st.inTopic)));
-      const hidden = d.lessons.filter((l) => l.muted).length;
+      // The server leaves out muted authors and other topics before its limit.
+      const shown = d.lessons, hidden = d.hidden;
       const seg = (key, opts) => `<div class="sws-seg" role="group">${opts.map(([v, n, dis]) => `<button type="button" aria-pressed="${st[key] === v}" data-${key}="${v ?? ""}"${dis ? " disabled" : ""}>${n}</button>`).join("")}</div>`;
       const cards = shown.map((l) => `<article class="sws-les${l.circle === "team" ? " team" : ""}${l.taken ? " taken" : ""}">
           <div class="m"><span class="sws-pill ${l.circle === "team" ? "team" : "pub"}">${l.circle === "team" ? esc(team?.name ?? "team") : "public"}</span><span>${esc(l.topics.join(", "))}${l.version ? ` · v${esc(l.version)}` : ""}</span><span>·</span><span class="who" title="${esc(l.pubkey)}">${esc(l.author)}</span><span>(${l.byAuthor} lesson${l.byAuthor === 1 ? "" : "s"} from them)</span><span>·</span><span>${ago(l.createdAt)}</span></div>
@@ -184,7 +183,7 @@
             <span class="rank">${l.up || l.down ? `confirmed by <b>${l.up}</b>${l.down ? ` · <span class="bad">called wrong by ${l.down}</span>` : ""}` : "nobody has judged it yet"}</span>
             <span class="sp"></span>
             ${l.taken ? '<span class="sws-pill ok">in your net</span>' : `<button type="button" class="sws-btn sm" data-take="${esc(l.eventId)}"${st.busy ? " disabled" : ""}>Take into my net</button>`}
-            <button type="button" class="sws-btn sm ghost" data-mute="${esc(l.pubkey)}"${st.busy ? " disabled" : ""}>Mute author</button>
+            <button type="button" class="sws-btn sm sws-ghost" data-mute="${esc(l.pubkey)}"${st.busy ? " disabled" : ""}>Mute author</button>
           </div></article>`).join("");
       const muted = st.mutedOpen ? `<div class="sws-panel sws-muted"><h2>Muted authors</h2>${d.muted.map((m) => `<div class="sws-row"><span class="who" title="${esc(m.pubkey)}">${esc(m.author)}</span><span class="sws-quiet">since ${esc(dateOf(m.at))}</span><button type="button" class="sws-btn sm" data-unmute="${esc(m.pubkey)}">Hear again</button></div>`).join("") || '<p>Nobody is muted.</p>'}</div>` : "";
       return `<div class="sws-top">
@@ -238,12 +237,12 @@
       // inbox
       if (ds.incircle !== undefined) { st.incircle = ds.incircle || null; draw(); load("inbox"); return; }
       if (ds.inorder) { st.inorder = ds.inorder; draw(); load("inbox"); return; }
-      if (ds.intopic !== undefined) { st.inTopic = null; draw(); return; }
+      if (ds.intopic !== undefined) { st.inTopic = null; draw(); load("inbox"); return; }
       if (ds.mutedopen !== undefined) { st.mutedOpen = !st.mutedOpen; draw(); return; }
       if (ds.vote) { await act("vote", { eventId: ds.vote, up: ds.up === "1" }, { reload: "inbox", done: ds.up === "1" ? "Thanks — your vote went to the relays." : "Marked wrong — your vote went to the relays." }); return; }
       if (ds.take) {
         const r = await act("take", { eventId: ds.take }, { reload: "inbox" });
-        if (r) { st.note = r.already ? "A fact saying the same was already in your net." : "Taken into your net as a fact of your own."; draw(); }
+        if (r) { st.note = "Taken into your net as a fact of your own."; draw(); }
         return;
       }
       if (ds.mute) { await act("mute", { pubkey: ds.mute, on: true }, { reload: "inbox", done: "Muted: their lessons are hidden here and left out of your knowledge search." }); return; }
@@ -263,7 +262,8 @@
       if (e.target.id === "swsPerDay") e.target.blur();
     });
     el.addEventListener("change", (e) => {
-      if (e.target.id === "swsPerDay") act("rules", { maxPerDay: Number(e.target.value) }, { reload: "share" });
+      // An emptied field is no limit of 0: it is left as it was.
+      if (e.target.id === "swsPerDay") { if (e.target.value.trim() === "") draw(); else act("rules", { maxPerDay: Number(e.target.value) }, { reload: "share" }); }
     });
 
     // Read again every minute while it shows — not while the owner types in it.

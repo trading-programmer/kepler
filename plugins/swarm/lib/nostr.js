@@ -59,8 +59,12 @@ export function eventFromWire(raw, now = Date.now(), label = LABEL) {
   return verifyEvent(ev) ? ev : null;
 }
 
-// What an event says, read off its tags.
-export const lessonOf = (ev) => ({ id: ev.id, pubkey: ev.pubkey, d: tagOf(ev, "d"), content: ev.content, topics: tagsOf(ev, "t").slice(0, 8),
+// What an event says, read off its tags. A topic is kept only in the form Kepler writes one (lib/sanitize.js topicTag:
+// lower case, digits, dashes, at most 40): a stranger's tag is shown, followed and put to the model, so it carries no
+// sentence.
+const TOPIC_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const lessonOf = (ev) => ({ id: ev.id, pubkey: ev.pubkey, d: tagOf(ev, "d"), content: ev.content,
+  topics: tagsOf(ev, "t").filter((t) => t.length <= 40 && TOPIC_TAG.test(t)).slice(0, 8),
   version: tagOf(ev, "v"), createdAt: ev.created_at });
 export const reactionOf = (ev) => ({ target: tagOf(ev, "e"), pubkey: ev.pubkey, value: ev.content === "-" ? -1 : 1, createdAt: ev.created_at });
 export const deletionOf = (ev) => ({ pubkey: ev.pubkey, ids: tagsOf(ev, "e"), addresses: tagsOf(ev, "a") });
@@ -92,7 +96,8 @@ export function createPool({ urls, onEvent, headers = null, log = console, WebSo
       let msg;
       try { msg = JSON.parse(String(m.data)); } catch { return; }
       if (!Array.isArray(msg)) return;
-      if (msg[0] === "EVENT" && msg[2]) { const q = queries.get(msg[1]); if (q) q.events.push(msg[2]); else onEvent(msg[2], url); }
+      // An ask's events are the ask's — also those a relay still sends after it ended: never taken in as a subscription's.
+      if (msg[0] === "EVENT" && msg[2]) { if (String(msg[1]).startsWith("ask-")) queries.get(msg[1])?.events.push(msg[2]); else onEvent(msg[2], url); }
       else if (msg[0] === "EOSE" && queries.has(msg[1])) {
         try { ws.send(JSON.stringify(["CLOSE", msg[1]])); } catch { /* gone */ }
         if (--queries.get(msg[1]).left <= 0) finish(msg[1]);
@@ -154,7 +159,9 @@ export function createPool({ urls, onEvent, headers = null, log = console, WebSo
         const q = { events: [], left: up.length, resolve, timer: setTimeout(() => finish(id), wait) };
         q.timer.unref?.();
         queries.set(id, q);
-        for (const r of up) r.ws.send(JSON.stringify(["REQ", id, ...filters]));
+        // A relay that closes under the send counts as one that answered nothing.
+        for (const r of up) { try { r.ws.send(JSON.stringify(["REQ", id, ...filters])); } catch { q.left--; } }
+        if (q.left <= 0) finish(id);
       });
     },
     status: () => [...relays.values()].map((r) => ({ url: r.url, up: r.up })),

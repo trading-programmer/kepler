@@ -1486,11 +1486,14 @@
         && (s.ask || s.card || (s.kind === "teams" && !(stationOpen("teams") && s.chatId === teamsSel))));
       if (waiting.length) parts.push(["waiting", `<div class="k">Waiting for you<span class="n">${waiting.length}</span></div>${waiting.map(waitCard).join("")}`]);
     }
-    // The plugins' widgets (KeplerOrbit.registerWidget): each its own HTML, shown while it has some.
+    // The plugins' widgets (KeplerOrbit.registerWidget): each its own HTML, shown while it has some; a plugin with a
+    // station has its "open" in the head, as the built-in widgets do.
     if (!overOrbit) for (const [k, w] of pluginWidgets) {
       let html = "";
       try { html = String(w.render(w.state) ?? ""); } catch (e) { console.error(`[plugin:${w.plugin}] widget ${w.id}: ${e.message}`); html = `<div class="j-hint">This widget failed: ${esc(e.message)}</div>`; }
-      if (html) parts.push([k, `<div class="k">${esc(w.title)}</div><div class="o-pw" data-pw="${esc(k)}">${html}</div>`]);
+      const st = [...pluginStations].find(([, s]) => s.plugin === w.plugin)?.[0];
+      const open = st ? `<button type="button" class="go" data-pstation-open="${esc(st)}">open</button>` : "";
+      if (html) parts.push([k, `<div class="k">${esc(w.title)}${open}</div><div class="o-pw" data-pw="${esc(k)}">${html}</div>`]);
     }
     return parts;
   }
@@ -1564,6 +1567,7 @@
     const off = () => b.closest(".j-card")?.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
     if (b.hasAttribute("data-oncall-open")) { closeSheet(); zoomOncall(); return true; }
     if (b.hasAttribute("data-knowledge-open")) { closeSheet(); zoomKnowledge(); return true; }
+    if (b.dataset.pstationOpen) { closeSheet(); zoomPluginStation(b.dataset.pstationOpen, b); return true; }
     if (b.hasAttribute("data-research-open")) { zoomResearch(); return true; }
     if (b.dataset.researchId) { zoomResearch(); vscode.postMessage({ type: "orbit:researchOpen", id: b.dataset.researchId }); return true; }
     if (b.hasAttribute("data-holo-open")) { zoomHolodeck(); return true; }

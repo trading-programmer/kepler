@@ -11,7 +11,11 @@ export const catalogFilters = ({ label, now = Date.now(), limit = 500 }) => [{ k
 // raw events → [{ tag, lessons, authors, lastAt, sample }], the busiest first.
 export function tally(events, { label, now = Date.now() }) {
   const newest = new Map(); // pubkey:d → lesson (a newer version replaces)
+  // The same event from several relays is checked once: a signature check costs about a millisecond on the loop.
+  const seen = new Set();
   for (const raw of events) {
+    if (!raw || typeof raw.id !== "string" || seen.has(raw.id)) continue;
+    seen.add(raw.id);
     const ev = eventFromWire(raw, now, label);
     if (!ev || ev.kind !== KIND_LESSON) continue;
     const l = lessonOf(ev);

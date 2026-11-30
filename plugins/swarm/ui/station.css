@@ -1,5 +1,5 @@
 /* The Swarm station (ui/station.js): everything under .sws, the orbit's colours — ice for the team and for actions,
-   amber for public. */
+   amber for public. Its own names for what the orbit already styles globally (.ghost is the chat's hint, .hd the Holodeck). */
 .sws { container-type: inline-size; color: var(--ink); font: 13.5px/1.5 var(--sans); }
 .sws button { font: inherit; color: inherit; cursor: pointer; }
 .sws button:disabled { cursor: default; }
@@ -36,7 +36,7 @@
 .sws .sws-btn:disabled { opacity: .5; }
 .sws .sws-btn.pri { background: var(--ice); border-color: var(--ice); color: var(--on-ice); font-weight: 600; }
 .sws .sws-btn.on { background: var(--ice-soft); border-color: var(--ice-edge); color: var(--ice); }
-.sws .sws-btn.ghost { background: none; }
+.sws .sws-btn.sws-ghost { background: none; }
 .sws .sws-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
 .sws-seg { display: inline-flex; padding: 2px; border-radius: 9px; border: 1px solid var(--line); background: var(--sunk); }
 .sws .sws-seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--mute); font-size: 12px; }
@@ -115,7 +115,7 @@
 .sws-tbl .why { display: block; font-size: 11.5px; color: var(--dim); }
 .sws-preview td { background: var(--sunk); padding: 0; }
 .sws-pv { display: grid; gap: 8px; padding: 12px 14px 14px; }
-.sws-pv .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 11.5px var(--mono); color: var(--mute); }
+.sws-pv .sws-pvh { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 11.5px var(--mono); color: var(--mute); }
 .sws-pvi { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; }
 .sws-pvi .v { font: 600 10.5px var(--mono); letter-spacing: .4px; text-transform: uppercase; }
 .sws-pvi .v.go { color: var(--green); }

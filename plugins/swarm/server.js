@@ -5,10 +5,11 @@
 // words (mcp/knowledgeTools.mjs swarmSection). Nobody is asked anything live: each instance keeps what it follows and
 // searches it locally. The widget (ui/swarm.js) shows the state; the station (ui/station.js) is where the owner browses,
 // picks and judges.
-import { SCHEMA, RESHAPE_V2, STATION_V3, createStore } from "./lib/store.js";
+import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, createStore } from "./lib/store.js";
 import { createPool, newSecretKey, publicKeyOf, reactionEvent, LABEL, TEAM_LABEL } from "./lib/nostr.js";
 import { ingest, subscriptionFilters } from "./lib/receive.js";
 import { catalogFilters, tally } from "./lib/catalog.js";
+import { topicTag } from "./lib/sanitize.js";
 import {
   shareRound, previewRound, revoke, topicSuggestions, judgeTopics, publicTopic,
   GENERALISE, GENERALISE_TEAM, JUDGE, SOURCES, SOURCE_NAMES, CATEGORIES,
@@ -36,6 +37,7 @@ export default async function activate(ctx) {
   await ctx.migrate(1, SCHEMA);
   await ctx.migrate(2, RESHAPE_V2);
   await ctx.migrate(3, STATION_V3);
+  await ctx.migrate(4, AUTHOR_INDEX_V4);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
@@ -115,7 +117,9 @@ export default async function activate(ctx) {
     return (note, tags) => ask(`Topics: ${tags.join(", ")}\n\n<note>\n${note}\n</note>`);
   };
 
-  // Which topics are public technology, and their category: judged once each — the net's, the catalog's, the picked.
+  // Which topics are public technology, and their category: judged once each — the owner's (the net's, the picked)
+  // and, in a call of their own, the catalog's from strangers: a stranger's tag shares no prompt with the owner's names,
+  // so it cannot talk the model into calling them public.
   ctx.task({
     name: "judge",
     every: 600,
@@ -124,9 +128,10 @@ export default async function activate(ctx) {
     run: async () => {
       seedFollowed();
       const s = settings();
-      const names = [...netTopics().map((t) => t.name), ...store.catalog().map((r) => r.tag),
-        ...namesOf([...(s.sharedTopics ?? []), ...(s.teamTopics ?? []), ...(s.receiveTopics ?? [])])];
-      const n = await judgeTopics({ store, names, ask: llm(JUDGE) });
+      const own = [...netTopics().map((t) => t.name), ...namesOf([...(s.sharedTopics ?? []), ...(s.teamTopics ?? []), ...(s.receiveTopics ?? [])])];
+      const ownTags = new Set(own.map(topicTag));
+      const strangers = store.catalog().map((r) => r.tag).filter((tag) => !ownTags.has(tag));
+      const n = await judgeTopics({ store, names: own, ask: llm(JUDGE) }) + await judgeTopics({ store, names: strangers, ask: llm(JUDGE) });
       if (n) { ctx.log.info(`judged ${n} topic(s): public or internal, and their category`); subscribe(); }
     },
   });
@@ -254,13 +259,13 @@ export default async function activate(ctx) {
     };
   };
   const short = (pubkey) => `${pubkey.slice(0, 4)}…${pubkey.slice(-4)}`;
-  const inboxView = ({ circle = null, order = "newest" } = {}) => ({
+  const inboxView = ({ circle = null, order = "newest", topic = null } = {}) => ({
     ...header(),
-    lessons: store.inbox({ circle: ["public", "team"].includes(circle) ? circle : null, order }).map((l) => ({
+    lessons: store.inbox({ circle: ["public", "team"].includes(circle) ? circle : null, order, topic: topic ? String(topic) : null }).map((l) => ({
       eventId: l.event_id, circle: l.circle, pubkey: l.pubkey, author: short(l.pubkey), byAuthor: l.by_author, content: l.content,
-      topics: JSON.parse(l.topics), version: l.version, createdAt: l.created_at, up: l.up, down: l.down, myVote: l.my_vote ?? 0,
-      taken: l.taken_as !== null, muted: !!l.muted,
+      topics: JSON.parse(l.topics), version: l.version, createdAt: l.created_at, up: l.up, down: l.down, myVote: l.my_vote ?? 0, taken: !!l.taken,
     })),
+    hidden: store.hiddenCount(),
     muted: store.muted().map((m) => ({ pubkey: m.pubkey, author: short(m.pubkey), at: m.at })),
   });
   ctx.orbit.on("catalog", catalogView);
@@ -305,7 +310,7 @@ export default async function activate(ctx) {
       patch.neverShare = [...new Set(d.neverShare.map((w) => String(w).trim()).filter(Boolean))];
     }
     if (d?.maxPerDay !== undefined) {
-      const n = Number(d.maxPerDay);
+      const n = d.maxPerDay === null || String(d.maxPerDay).trim() === "" ? NaN : Number(d.maxPerDay);
       if (!Number.isInteger(n) || n < 0 || n > 200) throw new Error("rules: lessons a day are a whole number from 0 to 200");
       patch.maxPerDay = n;
     }
@@ -352,7 +357,9 @@ export default async function activate(ctx) {
     const topics = JSON.parse(l.topics), names = namesOf(topics);
     const result = await addMemory(l.content, `From the Kepler swarm (${l.circle}, author ${short(l.pubkey)}, confirmed by ${l.up}${l.down ? `, called wrong by ${l.down}` : ""})`,
       undefined, { source: "swarm", entities: names.map((n) => `topic:${n}`) });
-    store.take(l.event_id, result ? Number(result.lastInsertRowid) : null);
-    return { eventId: l.event_id, taken: true, already: !result };
+    // No fact stored: one saying the same is there already, or the embedding failed (addMemory said which in the log).
+    if (!result) throw new Error("Not taken: Kepler stored no fact. A fact saying the same may already be in your net, or the embedding service failed — the log says which.");
+    store.take(l.event_id, Number(result.lastInsertRowid));
+    return { eventId: l.event_id, taken: true };
   });
 }

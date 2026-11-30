@@ -43,9 +43,12 @@ CREATE TABLE IF NOT EXISTS swarm_muted (pubkey TEXT PRIMARY KEY, at TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS swarm_taken (event_id TEXT PRIMARY KEY, memory_id INTEGER, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS swarm_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
+// Version 4: the inbox counts each author's lessons — by their key, not a scan per row.
+export const AUTHOR_INDEX_V4 = `CREATE INDEX IF NOT EXISTS idx_swarm_lessons_pubkey ON swarm_lessons(pubkey);`;
 
 const MAX_LESSONS = 20_000;
-const json = (s, fallback) => { try { return JSON.parse(s ?? "null") ?? fallback; } catch { return fallback; } };
+// A JSON column; a row from before the column was written (NULL) is the empty value. A broken one throws.
+const json = (s, empty) => (s == null ? empty : JSON.parse(s));
 
 export function createStore(db) {
   const iso = () => new Date().toISOString();
@@ -96,14 +99,21 @@ export function createStore(db) {
 
     // ── what other instances share ──
     // A lesson in (a newer version of the same `d` replaces the older; an older one is ignored), its reactions counted.
+    // The owner's hand on the older version — taken into the net, a vote — goes with the lesson to its newer version.
     putLesson(l, circle) {
-      db.prepare(`INSERT INTO swarm_lessons (event_id, circle, pubkey, d, content, topics, version, created_at, received_at)
-        VALUES (@id, @circle, @pubkey, @d, @content, @topics, @version, @createdAt, @at)
-        ON CONFLICT (circle, pubkey, d) DO UPDATE SET event_id = excluded.event_id, content = excluded.content, topics = excluded.topics,
-          version = excluded.version, created_at = excluded.created_at, received_at = excluded.received_at, embedding = NULL
-        WHERE excluded.created_at > swarm_lessons.created_at`)
-        .run({ ...l, circle, topics: JSON.stringify(l.topics), version: l.version ?? null, at: iso() });
-      recount.run({ id: l.id });
+      db.transaction(() => {
+        const before = db.prepare("SELECT event_id FROM swarm_lessons WHERE circle = ? AND pubkey = ? AND d = ?").get(circle, l.pubkey, l.d)?.event_id;
+        const changed = db.prepare(`INSERT INTO swarm_lessons (event_id, circle, pubkey, d, content, topics, version, created_at, received_at)
+          VALUES (@id, @circle, @pubkey, @d, @content, @topics, @version, @createdAt, @at)
+          ON CONFLICT (circle, pubkey, d) DO UPDATE SET event_id = excluded.event_id, content = excluded.content, topics = excluded.topics,
+            version = excluded.version, created_at = excluded.created_at, received_at = excluded.received_at, embedding = NULL
+          WHERE excluded.created_at > swarm_lessons.created_at`)
+          .run({ ...l, circle, topics: JSON.stringify(l.topics), version: l.version ?? null, at: iso() }).changes;
+        if (before && changed && before !== l.id) {
+          for (const t of ["swarm_taken", "swarm_votes"]) db.prepare(`UPDATE OR REPLACE ${t} SET event_id = ? WHERE event_id = ?`).run(l.id, before);
+        }
+        recount.run({ id: l.id });
+      })();
     },
     // A reaction: one per instance and lesson, the newer counts.
     putReaction(r) {
@@ -128,15 +138,18 @@ export function createStore(db) {
     // The oldest beyond the cap go: the swarm's newest lessons are kept.
     prune: () => db.prepare(`DELETE FROM swarm_lessons WHERE event_id IN (SELECT event_id FROM swarm_lessons ORDER BY created_at DESC LIMIT -1 OFFSET ?)`).run(MAX_LESSONS).changes,
     lessonOne: (eventId) => db.prepare("SELECT * FROM swarm_lessons WHERE event_id = ?").get(eventId),
-    // The inbox: the lessons that came in, with how many their author sent, the owner's vote, whether it was taken into
-    // the net and whether its author is muted. circle null: both; order "newest" | "confirmed".
-    inbox: ({ circle = null, order = "newest", limit = 100 } = {}) => db.prepare(`SELECT l.event_id, l.circle, l.pubkey, l.content, l.topics, l.version,
+    // The inbox: the lessons that came in, with how many their author sent, the owner's vote and whether it was taken
+    // into the net — a muted author's left out before the limit. circle null: both; topic: lessons tagged with it;
+    // order "newest" | "confirmed".
+    inbox: ({ circle = null, topic = null, order = "newest", limit = 100 } = {}) => db.prepare(`SELECT l.event_id, l.circle, l.pubkey, l.content, l.topics, l.version,
         l.created_at, l.up, l.down, (SELECT COUNT(*) FROM swarm_lessons x WHERE x.pubkey = l.pubkey) AS by_author,
-        v.value AS my_vote, t.memory_id AS taken_as, (m.pubkey IS NOT NULL) AS muted
+        v.value AS my_vote, t.memory_id AS taken_as, t.event_id IS NOT NULL AS taken
       FROM swarm_lessons l LEFT JOIN swarm_votes v ON v.event_id = l.event_id LEFT JOIN swarm_taken t ON t.event_id = l.event_id
-        LEFT JOIN swarm_muted m ON m.pubkey = l.pubkey
-      WHERE (@circle IS NULL OR l.circle = @circle)
-      ORDER BY ${order === "confirmed" ? "(l.up - l.down) DESC, l.created_at DESC" : "l.created_at DESC"} LIMIT @limit`).all({ circle, limit }),
+      WHERE (@circle IS NULL OR l.circle = @circle) AND l.pubkey NOT IN (SELECT pubkey FROM swarm_muted)
+        AND (@topic IS NULL OR EXISTS (SELECT 1 FROM json_each(l.topics) WHERE value = @topic))
+      ORDER BY ${order === "confirmed" ? "(l.up - l.down) DESC, l.created_at DESC" : "l.created_at DESC"} LIMIT @limit`).all({ circle, topic, limit }),
+    // How many lessons of muted authors are kept (hidden from the inbox and from knowledge search).
+    hiddenCount: () => db.prepare("SELECT COUNT(*) n FROM swarm_lessons WHERE pubkey IN (SELECT pubkey FROM swarm_muted)").get().n,
 
     // ── the owner's hand in it ──
     vote: (eventId) => db.prepare("SELECT value FROM swarm_votes WHERE event_id = ?").get(eventId)?.value ?? 0,

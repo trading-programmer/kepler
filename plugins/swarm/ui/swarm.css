@@ -25,5 +25,3 @@
 .swm .swm-x:hover:not(:disabled) { border-color: rgba(255,107,107,.5); color: var(--red); }
 .swm-e { color: var(--dim); }
 .swm-n { margin-top: 2px; font-size: 11px; color: var(--mute); }
-.swm .swm-open { justify-self: start; padding: 0; border: 0; background: none; color: var(--ice); font: 500 11.5px var(--sans); cursor: pointer; }
-.swm .swm-open:hover { text-decoration: underline; }

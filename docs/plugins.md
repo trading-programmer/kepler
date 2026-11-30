@@ -158,7 +158,10 @@ KeplerOrbit.registerStation({
 KeplerOrbit.on("my-plugin", "changed", (data) => { /* a broadcast */ });
 ```
 
-Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's.
+Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's, and give your elements class
+names of your own too (`my-plugin-…`): the orbit styles some short names on the whole page (`.ghost`, `.hd`), and
+those rules reach a plugin's elements as well. A widget whose plugin registers a station gets the station's `open` in
+its head, as the built-in widgets have.
 
 ## Publishing to the marketplace
 
