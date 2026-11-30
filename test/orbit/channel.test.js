@@ -331,7 +331,7 @@ test("not signed in to Spotify: the widget hears so with the redirect URI, and a
   spotifySignedIn = false;
   const c = await client("orbit");
   await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" }, { type: "orbit:spotifyRead" });
-  assert.deepEqual((await c.next((g) => g.type === "orbit:spotify")).data, { connected: false, redirectUri: "http://127.0.0.1:8081/api/spotify/callback" });
+  assert.deepEqual((await c.next((g) => g.type === "orbit:spotify")).data, { connected: false, redirectUri: "http://127.0.0.1:8081/api/spotify/callback", keys: true });
   await c.post({ type: "orbit:mediaConnect" });
   assert.equal((await c.next((g) => g.type === "host:open")).url, "/api/spotify/connect");
   spotifySignedIn = true; // the owner agreed in the browser
@@ -682,20 +682,6 @@ test("a new session's folder picker offers the folders of Claude Code's recent s
   assert.deepEqual(ask.folders, ["C:/Git/billing-service"]);
   assert.deepEqual(recentAsks, [{ providers: "claude" }]); // Copilot's look spawns its process and takes seconds
   await c.post({ type: "host:reply", rid: ask.rid, value: null }, { type: "host:bye" });
-  c.close();
-});
-
-test("a new session with Chrome starts on Claude with the flag, in the folder picked, and the orbit focuses it", async () => {
-  const c = await client("orbit");
-  await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" });
-  await c.next((g) => g.type === "orbit:sessions");
-  await c.post({ type: "orbit:new", chrome: true });
-  const ask = await c.next((g) => g.type === "host:pickFolder");
-  await c.post({ type: "host:reply", rid: ask.rid, value: "C:/Git/billing-service" });
-  const focus = await c.next((g) => g.type === "orbit:focus");
-  assert.equal(focus.meta.key, "k-new");
-  assert.deepEqual([starts.at(-1).cwd, starts.at(-1).provider, starts.at(-1).chrome], ["C:/Git/billing-service", "claude", true]);
-  await c.post({ type: "host:bye" });
   c.close();
 });
 

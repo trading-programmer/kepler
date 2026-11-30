@@ -1573,6 +1573,7 @@
     if (b.hasAttribute("data-mu-find")) { musicFind = !musicFind; drawAside(); if (musicFind) document.querySelector("[data-draft=music]")?.focus(); return true; }
     if (b.hasAttribute("data-media-open")) { zoomMedia(); return true; }
     if (b.hasAttribute("data-mu-connect")) { vscode.postMessage({ type: "orbit:mediaConnect" }); return true; }
+    if (b.hasAttribute("data-mu-setup")) { zoomMarket(); marketStation.show("spotify"); return true; }
     if (b.hasAttribute("data-media-pods")) { zoomMedia(); mediaStation.open("pnew"); return true; }
     if (b.dataset.muSeek) { vscode.postMessage({ type: "orbit:spotifyCtl", action: "seek", deltaMs: Number(b.dataset.muSeek) }); return true; }
     if (b.hasAttribute("data-news-open")) { zoomNews(); return true; }
@@ -1696,7 +1697,10 @@
   MU_ICON.back = '<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 8.2a5 5 0 1 0 1.6-3.7"/><path d="M2.6 2.4v2.8h2.8"/><text x="8.2" y="10.4" font-size="5.2" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">15</text></svg>';
   MU_ICON.fwd = '<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13 8.2a5 5 0 1 1-1.6-3.7"/><path d="M13.4 2.4v2.8h-2.8"/><text x="7.8" y="10.4" font-size="5.2" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">30</text></svg>';
   function musicWidget(pre) {
-    // Not signed in to Spotify yet: the way there (the browser's consent on the PC), nothing else.
+    // Not signed in to Spotify yet: the way there (the browser's consent on the PC), nothing else — without the app's keys
+    // first those, on the plugin's page in the Marketplace.
+    if (music.connected === false && music.keys === false) return `<div class="k">Music</div>
+      <div class="mu-idle"><span>${device ? "Spotify needs its app's keys — set them up on the PC" : "Spotify needs its app's keys first"}</span>${device ? "" : '<button type="button" class="mu-conn" data-mu-setup title="The Spotify plugin\'s page in the Marketplace">Set up</button>'}</div>`;
     if (music.connected === false) return `<div class="k">Music${device ? "" : '<button type="button" class="go" data-media-open>open</button>'}</div>
       <div class="mu-idle"><span>${device ? "Spotify is not connected — connect it on the PC" : "Spotify is not connected yet"}</span>${device ? "" : '<button type="button" class="mu-conn" data-mu-connect title="Sign in to Spotify in your browser">Connect</button>'}</div>`;
     const st = music.state, devices = music.devices ?? [];
@@ -1890,7 +1894,7 @@
   // and the rail, where Spotify is connected; the PC's for now, as the widget was. ──
   const MS_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6 12.2V3.6l7-1.6v8.6"/><circle cx="4.4" cy="12.2" r="1.8"/><circle cx="11.4" cy="10.6" r="1.8"/></svg>';
   const mediaOn = () => !device && !!music;
-  const mediaStation = mountMedia({ root: $("oMedia"), post: (m) => vscode.postMessage(m), active: () => stationOpen("media") });
+  const mediaStation = mountMedia({ root: $("oMedia"), post: (m) => vscode.postMessage(m), active: () => stationOpen("media"), setUp: () => { zoomMarket(); marketStation.show("spotify"); } });
   function zoomMedia(from) {
     zoomIn({ key: "media", station: "media" }, from);
     mediaStation.player(music);
@@ -3124,7 +3128,7 @@
       if (k === "teams" && window.keplerChat?.pictureOpen?.()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if ((k === "backlog" && backlog.escape()) || (k === "holodeck" && holoStation.escape()) || (k === "media" && mediaStation.escape()) || pluginStations.get(k)?.inst?.escape?.()) return;
+      if ((k === "backlog" && backlog.escape()) || (k === "holodeck" && holoStation.escape()) || (k === "media" && mediaStation.escape()) || (k === "marketplace" && marketStation.escape()) || (k === "git" && gitStation.escape()) || pluginStations.get(k)?.inst?.escape?.()) return;
       deskStationClose(k);
       return;
     }

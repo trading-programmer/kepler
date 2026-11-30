@@ -69,6 +69,7 @@ export default function createSpotifyRouter({ cfg }) {
         ...status,
         me,
         redirectUri: redirectUri(), // what the owner's Spotify app must list before Connect works
+        keys: !!(process.env.SPOTIFY_CLIENT_ID?.trim() && process.env.SPOTIFY_CLIENT_SECRET?.trim()), // the app's, without which Connect fails
       });
     } catch (e) {
       res.status(500).json({ error: e.message });

@@ -123,7 +123,7 @@
     "completedAt": null
   },
   "plugins": {
-    "_comment": "Each plugin's switch and settings, as plugins.<id> — set them in Settings › Plugins.",
+    "_comment": "Each plugin's switch and settings, as plugins.<id> — switch them in the Marketplace, set them in Settings › Plugins.",
     "teams": {
       "enabled": false
     },

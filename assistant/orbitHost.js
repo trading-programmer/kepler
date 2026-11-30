@@ -218,13 +218,13 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
   }
   // A new session in a folder the owner picks (the client's folders, else those recent Claude sessions ran in — not
   // Copilot's: its look starts a process and takes seconds), on the provider and settings last picked; null when none
-  // is picked. chrome: a Claude session with the owner's Chrome as its browser (assistant/sessionHost.js CHROME_TOOL).
-  async function startNewSession(ui, { chrome = false } = {}) {
+  // is picked. Chrome is the session's own switch since (its settings panel, sessionHost setChrome).
+  async function startNewSession(ui) {
     const recent = await api("/api/sessions/recent?providers=claude", { timeout: 20000 }).then((r) => r.sessions).catch(() => []);
     const folders = [...new Set(recent.map((r) => r.cwd).filter(Boolean))].slice(0, 20);
     const cwd = await ui.ask("pickFolder", { placeholder: "Where should the session work?", folders });
     if (!cwd) return null;
-    const body = chrome ? Object.assign(startSettings("claude"), { cwd, chrome: true }) : Object.assign(startSettings(), { cwd });
+    const body = Object.assign(startSettings(), { cwd });
     try { return await api("/api/sessions", { method: "POST", body, timeout: 60000 }); }
     catch (e) { ui.tell("notify", { level: "error", text: `${who()}: ${e.message}` }); return null; }
   }
@@ -415,7 +415,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         case "chrome": {
           const old = current.key;
           api("/api/sessions/" + key() + "/chrome", { method: "POST", body: { on: msg.on === true }, timeout: 60000 })
-            .then((m) => { bind(m); on.key?.(old, m.key); })
+            .then((m) => { if (current?.key === old) bind(m); on.key?.(old, m.key); }) // the pane may show another session by now
             .catch((e) => post({ type: "error", error: e.message }));
           break;
         }
@@ -784,7 +784,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         if (!spotifyOn) {
           const s = await api("/api/spotify/status", { timeout: 10000 });
           spotifyOn = !!s.connected;
-          if (!spotifyOn) { postPolled({ type: "orbit:spotify", data: { connected: false, redirectUri: s.redirectUri ?? null } }, true); return; }
+          if (spotifyOn) postPolled({ type: "orbit:plugins", plugins: plugins() }, true); // just signed in: its account is no longer missing
+          if (!spotifyOn) { postPolled({ type: "orbit:spotify", data: { connected: false, redirectUri: s.redirectUri ?? null, keys: s.keys !== false } }, true); return; }
         }
         const p = await api("/api/spotify/playback", { timeout: 10000 });
         const uri = p.state?.trackUri ?? null;
@@ -869,8 +870,10 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       if (settingsTicks % 3 === 0) { bgHealthRead(true); settingsConnections(true); }
       if (reembedding || settingsTicks % 3 === 0) embeddingsRead(true);
     }, 5000);
-    let marketOpen = false; // the Marketplace shows (orbit:marketOpen): the plugin list read again every 10 s, sent when it changed
-    const marketTimer = every(() => { if (shown && marketOpen) postPolled({ type: "orbit:plugins", plugins: plugins() }, true); }, 10_000);
+    // The plugin list read again — every 10 s while the Marketplace shows (orbit:marketOpen), else every minute while the
+    // orbit does (a sign-in or a key saved elsewhere changes what needs the owner: the rail's badge) — and sent when it changed.
+    let marketOpen = false, marketTick = 0;
+    const marketTimer = every(() => { if (shown && (marketOpen || ++marketTick % 6 === 0)) postPolled({ type: "orbit:plugins", plugins: plugins() }, true); }, 10_000);
     // The Marketplace and Settings › Plugins: a plugin switched, its settings or secrets saved, its connection tested, one installed or
     // uninstalled from the marketplace — each answered with what came of it (orbit:pluginResult) and the list again.
     async function pluginAction(action, msg, call) {
@@ -1500,7 +1503,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "orbit:error", error: e.message }));
           break;
         case "orbit:new": {
-          const m = await startNewSession(ui, { chrome: msg.chrome === true });
+          const m = await startNewSession(ui);
           if (m) post({ type: "orbit:focus", meta: m });
           break;
         }

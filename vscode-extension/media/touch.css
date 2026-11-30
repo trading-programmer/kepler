@@ -8,7 +8,7 @@
 html[data-device] { -webkit-tap-highlight-color: transparent; }
 html[data-device] body { overscroll-behavior: none; background: #05070D; }
 html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
-html[data-device] :is(.o-keys, #oTidy, #oReload, .o-stations, .o-sat, .o-bust, .o-horizon, .o-comets, .o-undock, .o-brand) { display: none !important; }
+html[data-device] :is(.o-keys, #oReload, .o-stations, .o-sat, .o-bust, .o-horizon, .o-comets, .o-undock, .o-brand) { display: none !important; }
 html[data-device] .o-ghead { margin-top: 10px; padding: 0 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */

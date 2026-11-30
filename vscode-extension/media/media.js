@@ -7,7 +7,7 @@
 //
 // mountMedia({ root, post, active }): root the station's element (a .ms); post(message) to the host; active() whether it
 // shows. It returns { render, receive(reply), player(music), note(text, bad), escape() }.
-function mountMedia({ root, post, active }) {
+function mountMedia({ root, post, active, setUp }) {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const svg = (inner, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   const P = {
@@ -106,13 +106,15 @@ function mountMedia({ root, post, active }) {
     root.innerHTML = `<div class="ms-signin">
         <div class="ms-name">${ic("media")}Media</div>
         <h2>Connect your Spotify account</h2>
-        <p>The Spotify plugin has its app's keys; your account is not signed in yet.</p>
+        ${music.keys === false ? `<p>The Spotify plugin needs its app's keys first: the client ID and secret of an app you create in Spotify's
+          developer dashboard. Its page in the Marketplace walks you through it.</p>
+        <button type="button" class="ms-recon" data-act="setup">Set up in the Marketplace</button>` : `<p>The Spotify plugin has its app's keys; your account is not signed in yet.</p>
         <ol>
           <li>In your app in Spotify's developer dashboard (developer.spotify.com/dashboard), the redirect URIs must include
             <code>${esc(music.redirectUri ?? "")}</code>.</li>
           <li>Connect: Spotify asks for your consent in the browser, and the station opens here once you agreed.</li>
         </ol>
-        <button type="button" class="ms-recon" data-act="connect"${connecting ? " disabled" : ""}>${connecting ? "Waiting for Spotify…" : "Connect Spotify"}</button>
+        <button type="button" class="ms-recon" data-act="connect"${connecting ? " disabled" : ""}>${connecting ? "Waiting for Spotify…" : "Connect Spotify"}</button>`}
       </div>`;
   }
   function shape() {
@@ -896,6 +898,7 @@ function mountMedia({ root, post, active }) {
     const act = b.dataset.act, v = b.dataset.v, row = b.closest("[data-uri]"), uri = row?.dataset.uri;
     if (pop && !b.closest(".ms-pop") && act !== "add" && act !== "addNow") { pop = null; drawLayer(); }
     switch (act) {
+      case "setup": setUp?.(); break;
       case "connect": connecting = true; post({ type: "orbit:mediaConnect" }); drawSignIn(); setTimeout(() => { connecting = false; if (signedOut() && active()) drawSignIn(); }, 180_000); break;
       case "view": go(v); break;
       case "pl": go("playlist", v); break;

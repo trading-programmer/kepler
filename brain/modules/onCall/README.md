@@ -9,7 +9,7 @@ a worker, and **what counts** is decided by the owner's answers.
 
 ## Plug in, plug out
 
-- **In:** enable the **Watchdog** plugin (`plugins/watchdog`, Settings › Plugins; takes a restart). The plugin's task
+- **In:** enable the **Watchdog** plugin (`plugins/watchdog`, in the Marketplace; takes a restart). The plugin's task
   drives this module (`brain/scheduler.js` `runPluginModule`: the module exports `plugin = "watchdog"`, so the brain
   cycle leaves it out and it runs only while the plugin is active), on the plugin's settings (`plugins.watchdog.*`).
   The orbit's Watchdog station shows it (`index.js` `overview`, asked through `api/brain.js`).
