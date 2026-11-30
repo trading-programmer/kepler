@@ -9,8 +9,10 @@ knowledge net remembers what you and your code know, Keplers share what they lea
 tools you work with: Jira, GitHub, Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS
 Code, in a browser, by voice, or from your phone.
 
-> Status: **0.1 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
+> Status: **0.2 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
+
+https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
 
 ![The orbit: your Claude sessions around the live Earth; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
 
