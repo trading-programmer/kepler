@@ -296,6 +296,9 @@ test("the plugin: topics offered with their circle, judged before they may go pu
   assert.deepEqual(states(), { Billing: ["off", false, "a project's name (its repositories' prefix)"], Kafka: ["off", false, "not checked yet"], Terraform: ["off", false, "not checked yet"] });
   await assert.rejects(async () => p.on.set({ tag: "terraform", to: "public" }), /Not public: not checked yet/);
   await assert.rejects(async () => p.on.set({ tag: "kafka", to: "team" }), /No team relay/);
+  p.settings.teamRelays = ["ws://team"];
+  assert.equal(p.on.summary().team, null, "a relay set up meanwhile counts from the next start, when it is connected");
+  await assert.rejects(async () => p.on.set({ tag: "kafka", to: "team" }), /restart Kepler/);
 
   await p.tasks.judge.run();
   assert.deepEqual(states().Terraform, ["off", true, null]);

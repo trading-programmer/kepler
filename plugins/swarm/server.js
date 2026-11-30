@@ -34,16 +34,17 @@ export default async function activate(ctx) {
 
   // A circle: its label, its key (made once — its public half is this instance's pseudonym there; one key per circle,
   // so the public pseudonym is not the one the team knows), its relays, the topics shared in it, its prompt. The team
-  // circle exists only with a team relay; its token goes with each connection.
+  // circle exists only with a team relay; its token goes with each connection. The relays are read once, at the start
+  // (a restart setting): a circle set up meanwhile is offered from the next start, when its connection exists.
   const keyOf = (env) => { if (!process.env[env]) setSecret(env, newSecretKey()); return process.env[env]; };
   const circles = {
-    public: { label: LABEL, env: "SWARM_NOSTR_SECRET", relays: () => settings().relays ?? [], prompt: GENERALISE, headers: () => null },
+    public: { label: LABEL, env: "SWARM_NOSTR_SECRET", relays: settings().relays ?? [], prompt: GENERALISE, headers: () => null },
     team: {
-      label: TEAM_LABEL, env: "SWARM_TEAM_SECRET", relays: () => settings().teamRelays ?? [], prompt: GENERALISE_TEAM,
+      label: TEAM_LABEL, env: "SWARM_TEAM_SECRET", relays: settings().teamRelays ?? [], prompt: GENERALISE_TEAM,
       headers: () => (process.env.SWARM_TEAM_TOKEN ? { Authorization: `Bearer ${process.env.SWARM_TEAM_TOKEN}` } : null),
     },
   };
-  const active = () => Object.entries(circles).filter(([, c]) => c.relays().length);
+  const active = () => Object.entries(circles).filter(([, c]) => c.relays.length);
   for (const [, c] of active()) { c.secretKey = keyOf(c.env); c.publicKey = publicKeyOf(c.secretKey); }
   const own = new Set(Object.values(circles).map((c) => c.publicKey).filter(Boolean));
   const teamName = () => String(settings().teamName ?? "").trim() || "Team";
@@ -72,7 +73,7 @@ export default async function activate(ctx) {
   ctx.onStart(() => {
     for (const [name, c] of active()) {
       pools[name] = createPool({
-        urls: c.relays(), headers: c.headers(), log: ctx.log,
+        urls: c.relays, headers: c.headers(), log: ctx.log,
         onEvent: (raw) => { try { ingest(raw, { store, own, topics: followed(), circle: name, label: c.label }); } catch (e) { ctx.log.warn(`${name} event not kept: ${e.message}`); } },
       });
       pools[name].subscribe(`kepler-swarm-${name}`, subscriptionFilters({ label: c.label, topics: followed(), since: Math.floor(Date.now() / 1000) - SINCE_DAYS * 86_400 }));
@@ -92,7 +93,7 @@ export default async function activate(ctx) {
     delay: 20,
     requiresClaude: true,
     run: async () => {
-      if (!circles.public.relays().length) return;
+      if (!circles.public.relays.length) return;
       const n = await judgeTopics({ store, names: [...offered().map((t) => t.name), ...namesOf(settings().sharedTopics ?? [])], ask: llm(JUDGE) });
       if (n) ctx.log.info(`judged ${n} topic(s): public technology or internal`);
     },
@@ -135,7 +136,7 @@ export default async function activate(ctx) {
   // moves one on: off → team → public), a revocation.
   const stateOf = (tag) => (settings().sharedTopics ?? []).includes(tag) ? "public" : (settings().teamTopics ?? []).includes(tag) ? "team" : "off";
   const summary = () => {
-    const team = circles.team.relays().length > 0, f = filters();
+    const team = circles.team.relays.length > 0, f = filters();
     return {
       team: team ? { name: teamName() } : null,
       relays: { public: pools.public?.status() ?? [], team: pools.team?.status() ?? [] },
@@ -151,7 +152,7 @@ export default async function activate(ctx) {
   ctx.orbit.on("set", (d) => {
     const tag = String(d?.tag ?? ""), to = String(d?.to ?? "");
     if (!tag || !STATES.includes(to)) throw new Error("set: a topic and off, team or public");
-    if (to === "team" && !circles.team.relays().length) throw new Error("No team relay is set up (Settings › Plugins › Swarm).");
+    if (to === "team" && !circles.team.relays.length) throw new Error("No team relay connected: set one up in Settings › Plugins › Swarm, then restart Kepler.");
     if (to === "public") {
       const pub = publicTopic(namesOf([tag])[0], { store, filters: filters() });
       if (!pub.ok) throw new Error(`Not public: ${pub.why}.`);
