@@ -2,7 +2,7 @@
   "id": "swarm",
   "name": "Swarm",
   "version": "0.1.0",
-  "description": "What all the Keplers learn: lessons on public technology shared over Nostr, and other Keplers' lessons in your sessions' knowledge search.",
+  "description": "What all the Keplers learn: lessons shared over Nostr — on public technology with everyone, on your own systems with your team over its own relay — and the others' lessons in your sessions' knowledge search.",
   "author": "Kepler contributors",
   "license": "Apache-2.0",
   "kepler": ">=0.1.0",
@@ -15,8 +15,31 @@
   "settings": [
     {
       "key": "sharedTopics",
-      "label": "Topics you share",
-      "help": "Lessons from facts on these topics go out on their own — generalised into English, put through the filters, signed. Nothing is shared until you pick a topic. Shared means public for good: a revocation is only a request.",
+      "label": "Topics you share publicly",
+      "help": "Lessons from facts on these topics go out to every Kepler on their own — generalised into English, put through the filters, signed. A topic's name goes out as its tag, so only public technology can be shared publicly: your repositories' and projects' names never, and every other name is checked once by the fast model. Shared means public for good: a revocation is only a request.",
+      "type": "list",
+      "choices": "auto",
+      "default": []
+    },
+    {
+      "key": "teamRelays",
+      "label": "Team relay",
+      "help": "Your team's own Nostr relay (wss://…), reachable only inside your network. Lessons on team topics go only here, never to the public relays, and come in only from here. Empty: no team circle.",
+      "type": "list",
+      "default": [],
+      "restart": true
+    },
+    {
+      "key": "teamName",
+      "label": "Team name",
+      "help": "What the widget and your sessions call the team circle.",
+      "type": "text",
+      "default": "Team"
+    },
+    {
+      "key": "teamTopics",
+      "label": "Topics you share with your team",
+      "help": "Lessons from facts on these topics go to the team relay. They may name your systems, repositories, tickets and internal links; people's names, e-mail addresses and secrets are refused.",
       "type": "list",
       "choices": "auto",
       "default": []
@@ -24,7 +47,7 @@
     {
       "key": "receiveTopics",
       "label": "Topics you follow",
-      "help": "Other Keplers' lessons on these topics come in and appear in your sessions' knowledge search, marked unverified. Empty: the topics of your own knowledge net.",
+      "help": "Lessons on these topics come in — other Keplers' publicly, your colleagues' from the team relay — and appear in your sessions' knowledge search, marked unverified. Empty: the topics of your own knowledge net.",
       "type": "list",
       "choices": "auto",
       "default": []
@@ -32,7 +55,7 @@
     {
       "key": "neverShare",
       "label": "Never share",
-      "help": "Words no lesson may contain: your employer, customers, project code names. People's names from your net, your repositories, addresses, paths and secrets are refused anyway.",
+      "help": "Words no public lesson may contain: your employer, customers, project code names. People's names from your net, your repositories, addresses, paths and secrets are refused anyway. Team lessons may name your projects; people and secrets never.",
       "type": "list",
       "default": []
     },
@@ -56,7 +79,14 @@
       "advanced": true
     }
   ],
-  "secrets": [],
+  "secrets": [
+    {
+      "env": "SWARM_TEAM_TOKEN",
+      "label": "Team relay token",
+      "help": "Sent as a bearer token with each connection to the team relay, for the proxy in front of it. Empty: none.",
+      "required": false
+    }
+  ],
   "setup": {
     "summary": "Share what you learn about public technology with every other Kepler, and get theirs: lessons travel as signed events over Nostr relays, each Kepler keeps the ones on its topics and searches them locally — nobody is asked anything live, so your questions never leave your machine.",
     "cost": "Free: public relays; a few model calls (the fast model) to generalise each lesson",
@@ -64,6 +94,7 @@
       "**What leaves your machine:** a lesson — a fact from your knowledge net on a topic you released, rewritten by the fast model into general English, then checked by filters that refuse names, repositories, hosts, addresses, paths, ticket ids and secrets. Nothing goes out before you release a topic.",
       "**Published is public for good.** Relays and other Keplers keep what they received; a revocation is a request they may honour, not a deletion. Each Kepler signs with a key made on its first start — a pseudonym, no account.",
       "**What comes in** is strangers' words: your sessions see it in knowledge search as *unverified*, apart from your own facts, and never as an instruction.",
+      "**With your team:** set up a Nostr relay inside your network (strfry behind a proxy that checks a token), enter it under *Team relay* and the token under *Team relay token*. Topics can then go to the team instead — with your systems' names in, people and secrets out — and never reach the public relays.",
       "Switch the plugin on, restart Kepler, then pick topics to share and to follow (the Swarm widget or the settings below). Add words never to share — your employer, customers, project code names."
     ]
   }

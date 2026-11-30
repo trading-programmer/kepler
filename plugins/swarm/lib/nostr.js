@@ -2,7 +2,9 @@
 // its own), the check of what comes in, and a small pool of relay connections (Node's own WebSocket).
 //
 // A lesson is a NIP-78 app-data event (kind 30078, addressable by its `d`) labelled `kepler.swarm` (NIP-32), so a relay
-// that keeps the common kinds keeps it, and a filter on the label finds Kepler's lessons and nothing else.
+// that keeps the common kinds keeps it, and a filter on the label finds Kepler's lessons and nothing else. A team's
+// lessons carry `kepler.swarm.team` instead and go only to the team's relay: each circle takes in its own label only,
+// so a team's lesson never counts as a public one.
 import crypto from "node:crypto";
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
@@ -11,6 +13,7 @@ export const KIND_LESSON = 30078;
 export const KIND_REACTION = 7;
 export const KIND_DELETE = 5;
 export const LABEL = "kepler.swarm";
+export const TEAM_LABEL = "kepler.swarm.team";
 const MAX_CONTENT = 1200;
 
 export const newSecretKey = () => bytesToHex(generateSecretKey());
@@ -21,35 +24,36 @@ const tagsOf = (ev, name) => ev.tags.filter((t) => t[0] === name).map((t) => t[1
 
 // A lesson: its text, the topics it is tagged with, the version it speaks of. Its `d` is its text's hash: the same lesson
 // written again replaces itself.
-export function lessonEvent({ text, topics, version = null }, skHex, now = Date.now()) {
+export function lessonEvent({ text, topics, version = null }, skHex, now = Date.now(), label = LABEL) {
   const d = crypto.createHash("sha256").update(text).digest("hex").slice(0, 32);
-  const tags = [["d", d], ["L", LABEL], ["l", "lesson", LABEL], ...topics.map((t) => ["t", t])];
+  const tags = [["d", d], ["L", label], ["l", "lesson", label], ...topics.map((t) => ["t", t])];
   if (version) tags.push(["v", String(version).slice(0, 40)]);
   return finalizeEvent({ kind: KIND_LESSON, created_at: nowSec(now), tags, content: text }, hexToBytes(skHex));
 }
 
 // "It worked for me" (+) or "it is wrong" (-) about another instance's lesson (NIP-25).
-export function reactionEvent(target, up, skHex, now = Date.now()) {
+export function reactionEvent(target, up, skHex, now = Date.now(), label = LABEL) {
   return finalizeEvent({ kind: KIND_REACTION, created_at: nowSec(now), content: up ? "+" : "-",
-    tags: [["e", target.id], ["p", target.pubkey], ["k", String(KIND_LESSON)], ["L", LABEL], ["l", "reaction", LABEL]] }, hexToBytes(skHex));
+    tags: [["e", target.id], ["p", target.pubkey], ["k", String(KIND_LESSON)], ["L", label], ["l", "reaction", label]] }, hexToBytes(skHex));
 }
 
 // The revocation of one's own lesson (NIP-09): a request every relay and every instance may honour — not a deletion.
-export function deletionEvent(target, skHex, now = Date.now()) {
+export function deletionEvent(target, skHex, now = Date.now(), label = LABEL) {
   return finalizeEvent({ kind: KIND_DELETE, created_at: nowSec(now), content: "revoked by its author",
-    tags: [["e", target.id], ["a", `${KIND_LESSON}:${target.pubkey}:${target.d}`], ["k", String(KIND_LESSON)], ["L", LABEL], ["l", "deletion", LABEL]] }, hexToBytes(skHex));
+    tags: [["e", target.id], ["a", `${KIND_LESSON}:${target.pubkey}:${target.d}`], ["k", String(KIND_LESSON)], ["L", label], ["l", "deletion", label]] }, hexToBytes(skHex));
 }
 
 // An event as it came off the wire, or null. Parsed fresh — nostr-tools keeps a verification's outcome on the object (a
 // symbol a spread copies), so only a freshly parsed object is checked by its content and signature. Then what Kepler
-// takes from the swarm at all: a labelled lesson, reaction or revocation, of a sane size, not from the future.
-export function eventFromWire(raw, now = Date.now()) {
+// takes from the swarm at all: a lesson, reaction or revocation under the circle's label, of a sane size, not from the
+// future.
+export function eventFromWire(raw, now = Date.now(), label = LABEL) {
   let ev;
   try { ev = JSON.parse(typeof raw === "string" ? raw : JSON.stringify(raw)); } catch { return null; }
   if (!ev || typeof ev !== "object" || !Array.isArray(ev.tags) || typeof ev.content !== "string") return null;
   if (![KIND_LESSON, KIND_REACTION, KIND_DELETE].includes(ev.kind)) return null;
   if (!ev.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === "string"))) return null;
-  if (tagOf(ev, "L") !== LABEL) return null;
+  if (tagOf(ev, "L") !== label) return null;
   if (ev.content.length > MAX_CONTENT || ev.tags.length > 24) return null;
   if (ev.created_at > nowSec(now) + 600) return null;
   return verifyEvent(ev) ? ev : null;
@@ -63,8 +67,9 @@ export const deletionOf = (ev) => ({ pubkey: ev.pubkey, ids: tagsOf(ev, "e"), ad
 
 // The relays: one connection each, opened again after a drop (5 s, doubling to 5 min), the subscriptions sent again on
 // each open. onEvent(raw, url) gets an EVENT's payload as it came; publish(ev) sends to every open relay and answers how
-// many accepted it (their OK within 8 s).
-export function createPool({ urls, onEvent, log = console, WebSocketImpl = globalThis.WebSocket }) {
+// many accepted it (their OK within 8 s). headers go with each connection's upgrade (a team relay's token behind its
+// proxy; Node's WebSocket takes them, a browser's would not).
+export function createPool({ urls, onEvent, headers = null, log = console, WebSocketImpl = globalThis.WebSocket }) {
   const relays = new Map();
   const subs = new Map(); // id → filters
   const waiting = new Map(); // event id → { resolve, ok, failed, left }
@@ -74,7 +79,7 @@ export function createPool({ urls, onEvent, log = console, WebSocketImpl = globa
     const r = relays.get(url) ?? { url, ws: null, up: false, delay: 5000, timer: null };
     relays.set(url, r);
     let ws;
-    try { ws = new WebSocketImpl(url); } catch (e) { log.warn(`[swarm] ${url}: ${e.message}`); return retry(r); }
+    try { ws = headers ? new WebSocketImpl(url, { headers }) : new WebSocketImpl(url); } catch (e) { log.warn(`[swarm] ${url}: ${e.message}`); return retry(r); }
     r.ws = ws;
     ws.onopen = () => {
       r.up = true;

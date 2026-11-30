@@ -1,15 +1,21 @@
-/* The Swarm widget (ui/swarm.js): under .swm, the orbit's colours. */
+/* The Swarm widget (ui/swarm.js): under .swm, the orbit's colours — the team ice, public amber. */
 .swm { display: grid; gap: 6px; font-size: 12px; color: var(--said); }
-.swm-s { display: flex; align-items: center; gap: 6px; font: 500 11px var(--mono); color: var(--mute); }
+.swm-s { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: 500 11px var(--mono); color: var(--mute); }
+.swm-s span { display: inline-flex; align-items: center; gap: 6px; }
 .swm-s i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .swm-s i.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
 .swm-s b { color: var(--ink); font-weight: 600; }
 .swm-k { margin-top: 4px; font: 600 9.5px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); }
+.swm-k small { margin-left: 6px; font-weight: 500; letter-spacing: .4px; text-transform: none; color: var(--dim); opacity: .8; }
 .swm-ts { display: flex; flex-wrap: wrap; gap: 5px; }
-.swm .swm-t { height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: none; color: var(--soft); font: 11px var(--sans); cursor: pointer; }
-.swm .swm-t.on { border-color: var(--amber-edge); background: var(--amber-soft); color: var(--amber); }
-.swm .swm-t:disabled { opacity: .5; cursor: default; }
+.swm .swm-t { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: none; color: var(--soft); font: 11px var(--sans); cursor: pointer; }
+.swm .swm-t em { font: 600 9px var(--mono); font-style: normal; letter-spacing: .4px; text-transform: uppercase; opacity: .85; }
+.swm .swm-t.team { border-color: var(--ice-edge); background: var(--ice-soft); color: var(--ice); }
+.swm .swm-t.public { border-color: var(--amber-edge); background: var(--amber-soft); color: var(--amber); }
+.swm .swm-t:disabled { opacity: .45; cursor: default; }
 .swm-r { display: flex; align-items: center; gap: 8px; }
+.swm-r b { flex: none; font: 600 9px var(--mono); letter-spacing: .4px; text-transform: uppercase; color: var(--amber); }
+.swm-r b.team { color: var(--ice); }
 .swm-r span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .swm-r.gone span { text-decoration: line-through; color: var(--dim); }
 .swm-r i { font: 10.5px var(--mono); color: var(--dim); font-style: normal; }
