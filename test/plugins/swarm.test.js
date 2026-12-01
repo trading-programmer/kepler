@@ -267,8 +267,11 @@ async function activated(settings) {
   fact(db, 1, "Terraform note", ["topic:Terraform"]);
   fact(db, 2, "Billing note", ["service:Billing"]);
   fact(db, 3, "Kafka note", ["tool:Kafka"]);
+  // The net's version: a new one on every ask unless a test holds it (rows.fixed), so a test's later facts are counted.
+  const rows = { fixed: null, n: 0 };
   const tasks = {}, on = {}, saved = [], added = [], stored = { none: false }, asked = [], stubs = {
     "core/config.js": { getConfig: () => ({}) },
+    "core/db/knowledge.js": { memoryRowsVersion: () => rows.fixed ?? ++rows.n },
     "core/secrets.js": { setSecret: () => { throw new Error("a test must not write a secret"); } },
     "core/embeddings.js": { embed: async (t) => t.map(() => [1, 0, 0]), isLocalVector: () => false },
     "core/llm.js": { fastModel: () => "fast" },
@@ -288,7 +291,7 @@ async function activated(settings) {
   };
   const { default: activate } = await import("../../plugins/swarm/server.js");
   await activate(ctx);
-  return { db, tasks, on, saved, added, stored, asked, settings };
+  return { db, tasks, on, saved, added, stored, asked, settings, rows };
 }
 
 test("the plugin: topics offered with their circle, judged before they may go public, a team only with its relay", async (t) => {
@@ -606,4 +609,19 @@ test("the plugin reads the facts' technologies in a task of its own, offering on
   const q = p.asked.find((a) => /public technologies each one is about/.test(a.systemInstruction));
   assert.match(q.question, /^Known names: Terraform\n/, "not Billing (a project's name) nor Kafka (judged internal)");
   assert.equal(p.db.prepare("SELECT COUNT(*) n FROM swarm_fact_topics").get().n, 3);
+});
+
+test("the net's topics are counted once per change of the facts or of the topics read from them, not per ask", async (t) => {
+  process.env.SWARM_NOSTR_SECRET = newSecretKey();
+  t.after(() => { delete process.env.SWARM_NOSTR_SECRET; });
+  const p = await activated({ relays: ["ws://public"], onlyChecked: false });
+  p.rows.fixed = 7;
+  const names = () => p.on.summary().topics.map((x) => x.name).sort();
+  assert.deepEqual(names(), ["Billing", "Kafka", "Terraform"]);
+  fact(p.db, 4, "Redis note", ["tool:Redis"]);
+  assert.deepEqual(names(), ["Billing", "Kafka", "Terraform"], "the net did not say it changed: the list is kept");
+  p.rows.fixed = 8;
+  assert.deepEqual(names(), ["Billing", "Kafka", "Redis", "Terraform"], "a new version: counted again");
+  await p.tasks.topics.run();
+  assert.ok(p.on.summary().topics.length >= 4, "the topics read from the words move the list too");
 });

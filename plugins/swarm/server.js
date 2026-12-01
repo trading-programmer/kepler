@@ -34,6 +34,7 @@ export default async function activate(ctx) {
   const { fastModel } = await ctx.import("core/llm.js");
   const { peopleInText } = await ctx.import("assistant/people.js");
   const { listRepos } = await ctx.import("git/repoRegistry.js");
+  const { memoryRowsVersion } = await ctx.import("core/db/knowledge.js");
   await ctx.migrate(1, SCHEMA);
   await ctx.migrate(2, RESHAPE_V2);
   await ctx.migrate(3, STATION_V3);
@@ -64,7 +65,15 @@ export default async function activate(ctx) {
   // repositories, the owner's words never to share. pick: where lessons may come from.
   const filters = () => ({ people: [ctx.identity.ownerName()], peopleIn: peopleInText, repos: listRepos().map((x) => x.name), never: settings().neverShare ?? [] });
   const pick = () => ({ sources: settings().sources ?? SOURCES, onlyChecked: settings().onlyChecked ?? true });
-  const netTopics = (limit = NET_TOPICS) => topicSuggestions(db, limit);
+  // The net's topics, counted again only when the facts or the topics read from them changed: counting reads every live
+  // fact's entities, a scan of memories — 15 ms warm, up to 30.5 s while the PC paged (2026-12-01: the day's longest
+  // event-loop hold, 31.2 s), and the widget's summary asked for it every minute for each orbit page.
+  let topicsKept = null;
+  const netTopics = (limit = NET_TOPICS) => {
+    const at = `${memoryRowsVersion()}:${store.textTopicsVersion()}`;
+    if (topicsKept?.at !== at) topicsKept = { at, list: topicSuggestions(db, Infinity) };
+    return topicsKept.list.slice(0, limit);
+  };
   // A tag's name as the net spells it (the model judges names, not tags): one read for all the tags asked.
   const namesOf = (tags) => { const m = new Map(netTopics(500).map((t) => [t.tag, t.name])); return tags.map((tag) => m.get(tag) ?? tag); };
   // The topics shared in a circle: the team's as picked; the public ones only while they may go out publicly.

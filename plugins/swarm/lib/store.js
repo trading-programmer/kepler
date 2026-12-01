@@ -55,6 +55,7 @@ const json = (s, empty) => (s == null ? empty : JSON.parse(s));
 
 export function createStore(db) {
   const iso = () => new Date().toISOString();
+  let textVersion = 0;
   const recount = db.prepare(`UPDATE swarm_lessons SET
     up = (SELECT COUNT(*) FROM swarm_reactions WHERE target_id = @id AND value = 1),
     down = (SELECT COUNT(*) FROM swarm_reactions WHERE target_id = @id AND value = -1) WHERE event_id = @id`);
@@ -85,8 +86,12 @@ export function createStore(db) {
     // ── the technologies a fact is about, read from its words (names as the model gave them) ──
     textTopics: () => new Map(db.prepare("SELECT memory_id, topics FROM swarm_fact_topics").all().map((r) => [r.memory_id, json(r.topics, [])])),
     classified: (memoryId) => !!db.prepare("SELECT 1 FROM swarm_fact_topics WHERE memory_id = ?").get(memoryId),
-    setTextTopics: (memoryId, names) => db.prepare("INSERT OR REPLACE INTO swarm_fact_topics (memory_id, topics, at) VALUES (?, ?, ?)")
-      .run(memoryId, JSON.stringify(names), iso()),
+    setTextTopics: (memoryId, names) => {
+      textVersion++;
+      return db.prepare("INSERT OR REPLACE INTO swarm_fact_topics (memory_id, topics, at) VALUES (?, ?, ?)").run(memoryId, JSON.stringify(names), iso());
+    },
+    // Moves with every write above (only this store writes the table): what the topic list is counted against.
+    textTopicsVersion: () => textVersion,
 
     // ── which topics are public technology, and their category (the model's verdict, once per topic) ──
     verdict: (tag) => { const r = db.prepare("SELECT public FROM swarm_topics WHERE tag = ?").get(tag); return r ? r.public === 1 : null; },
