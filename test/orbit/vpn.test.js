@@ -21,18 +21,20 @@ test("the session: its start is the file's time, its end that plus the auth-time
   assert.deepEqual(readSession({ xmlFile: path.join(dir, "none.txt") }), { connected: false, since: null, endsAt: null });
 });
 
-// A VPN on fakes: sessions the test sets, logins that answer from a list, pushes kept.
-function fake({ answers = [], auto = true } = {}) {
+// A VPN on fakes: sessions the test sets, logins that answer from a list, pushes kept, the grace's seconds counted.
+function fake({ answers = [], auto = true, waited = () => {} } = {}) {
   const t0 = Date.parse("2026-11-19T08:00:00Z");
-  const w = { now: t0, session: { connected: true, since: t0, endsAt: t0 + 56_000_000 }, logins: [], pushes: [] };
+  const w = { now: t0, session: { connected: true, since: t0, endsAt: t0 + 56_000_000 }, logins: [], pushes: [], waits: 0 };
   w.vpn = createVpn({
     session: () => w.session,
     login: async (onStep) => { onStep({ step: "clicked" }); const r = answers.shift() ?? { done: "up", detail: "signed in" }; w.logins.push(r.done); if (r.done === "up") w.session = { connected: true, since: w.now, endsAt: w.now + 56_000_000 }; return r; },
     push: async (m) => { w.pushes.push(m); },
+    wait: async () => { w.waits++; waited(w); },
     autoReconnect: () => auto, available: () => true, now: () => w.now, log: { log() {}, warn() {} },
   });
   return w;
 }
+const settleAll = async () => { for (let i = 0; i < 40; i++) await settle(); };
 const settle = () => new Promise((r) => setImmediate(r));
 
 test("the gateway's timeout: logged in again; a push not confirmed is tried once more, then one push and no more", async () => {
@@ -96,6 +98,37 @@ test("by hand: one login, no push, and a second meanwhile is refused", async () 
   await assert.rejects(w.vpn.connect(), { status: 409 });
   const s = await running;
   assert.deepEqual([w.logins, w.pushes, s.busy, s.lastError.detail], [["timeout"], [], null, "no tunnel within 300 s"]);
+});
+
+// 2026-12-01: "closed" at 07:02:41, the tunnel up at 07:02:42.3 — a second SAML login and "VPN off" on the phone.
+test("the login window closed and the tunnel up a moment later: up, no second login, no push", async () => {
+  const w = fake({ answers: [{ done: "closed", detail: "the login window closed without a tunnel" }], waited: (f) => { if (f.waits === 2) f.session = { connected: true, since: f.now, endsAt: f.now + 56_000_000 }; } });
+  w.vpn.tick();
+  w.now = w.session.endsAt;
+  w.session = { ...w.session, connected: false };
+  w.vpn.tick();
+  await settleAll();
+  assert.deepEqual([w.logins, w.waits, w.pushes, w.vpn.state().lastError], [["closed"], 2, [], null]);
+});
+
+test("the login window closed and no tunnel within ten seconds: closed stands", async () => {
+  const w = fake({ answers: [{ done: "closed", detail: "x" }, { done: "closed", detail: "x" }] });
+  w.vpn.tick();
+  w.now = w.session.endsAt;
+  w.session = { ...w.session, connected: false };
+  w.vpn.tick();
+  await settleAll();
+  assert.deepEqual([w.logins, w.waits, w.pushes.length], [["closed", "closed"], 20, 1]);
+  assert.match(w.pushes[0], /the login window closed/);
+  assert.equal(w.vpn.state().lastError.done, "closed");
+});
+
+test("a login's failure is history once the tunnel is up", async () => {
+  const w = fake({ answers: [{ done: "timeout", detail: "no tunnel within 300 s" }] });
+  w.session = { connected: false, since: w.now - 60_000_000, endsAt: w.now - 4_000_000 };
+  assert.equal((await w.vpn.connect()).lastError.done, "timeout");
+  w.session = { connected: true, since: w.now, endsAt: w.now + 56_000_000 };
+  assert.equal(w.vpn.state().lastError, null);
 });
 
 test("the phone's message names why, in the owner's language", () => {

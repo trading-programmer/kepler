@@ -21,6 +21,11 @@ const LOGIN_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "vp
 const AUTO_TRIES = 2;
 // A drop this close to the session's end is the gateway's timeout; one earlier is the owner's Disconnect or the network.
 const END_SLACK_MS = 5 * 60_000;
+// The login window gone is no failure yet: FortiClient brings the tunnel up a moment after it (2026-12-01: "closed" at
+// 07:02:41, the tunnel up at 07:02:42.3 — and the automatic login started a second SAML login and told the phone
+// "VPN off"). Looked at each second for this long before "closed" stands.
+const CLOSED_GRACE_MS = 10_000;
+const GRACE_STEP_MS = 1000;
 
 // The message to the phone when the automatic login did not connect, and why (by the login script's result).
 const PHRASES = {
@@ -84,20 +89,32 @@ export function downMessage(r, credential = settings().credentialName) {
 // session(): readSession; login(onStep): one run's { done, detail }; push(message): a word to the phone; autoReconnect():
 // the setting; available(): FortiClient is installed (no button, no watch without it).
 export function createVpn({ session = readSession, login = (onStep) => runLoginScript({ onStep }), push = async () => {}, autoReconnect = () => true,
-  available = () => fs.existsSync(settings().forticlientPath), message = downMessage, now = Date.now, everyMs = 30_000, log = console } = {}) {
+  available = () => fs.existsSync(settings().forticlientPath), message = downMessage, now = Date.now, everyMs = 30_000, log = console,
+  graceMs = CLOSED_GRACE_MS, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let last = null;        // the session as the last tick saw it
   let run = null;         // { auto, attempt, step, startedAt } while a login runs
   let lastError = null;   // { at, done, detail } of the last login that did not connect
   let handled = null;     // the start of the session whose end was taken care of (one reconnect per end)
 
-  const state = () => {
+  // The session now; up, the last login's failure is history (the tunnel came up after it, or by the owner's hand).
+  const read = () => {
     const s = session();
+    if (s.connected) lastError = null;
+    return s;
+  };
+
+  const state = () => {
+    const s = read();
     return { available: available(), ...s, endsAt: s.connected ? s.endsAt : null, busy: run && { ...run }, lastError };
   };
 
   async function attempt(auto, n) {
     run = { auto, attempt: n, tries: auto ? AUTO_TRIES : 1, step: "starting", startedAt: new Date(now()).toISOString() };
-    const r = await login((m) => { if (run) run.step = m.step; if (m.step === "page") log.log(`[vpn] login page: ${m.page.join(" · ")}`); });
+    let r = await login((m) => { if (run) run.step = m.step; if (m.step === "page") log.log(`[vpn] login page: ${m.page.join(" · ")}`); });
+    for (let waited = 0; r.done === "closed" && waited < graceMs; waited += GRACE_STEP_MS) {
+      await wait(GRACE_STEP_MS);
+      if (session().connected) r = { done: "up", detail: "signed in: the tunnel came up after the login window closed" };
+    }
     log.log(`[vpn] login ${n}${auto ? " (auto)" : ""}: ${r.done} — ${r.detail}`);
     return r;
   }
@@ -122,7 +139,7 @@ export function createVpn({ session = readSession, login = (onStep) => runLoginS
   // Every everyMs: a session that just ended at its end time is logged in again (once), unless the setting is off.
   function tick() {
     if (!available()) return;
-    const s = session();
+    const s = read();
     const was = last;
     last = s;
     if (!was?.connected || s.connected || run || !autoReconnect()) return;
