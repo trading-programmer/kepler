@@ -27,7 +27,7 @@ import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
-import { markHostedSession } from "../core/db.js";
+import { markHostedSession, insertAtlasHint } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { primeSession, recordPrimer } from "./sessionPrimer.js";
 import { createRounds, NO_ROUNDS, EDITS as ROUND_EDITS, COMMANDS as ROUND_COMMANDS, IN_SHELL, commandPaths } from "./sessionRounds.js";
@@ -94,6 +94,13 @@ async function atlasHints(files) {
     const dir = roots.get(h.repo) ?? h.dir;
     return dir ? { ...h, file: path.join(dir, h.path) } : null;
   }).filter(Boolean);
+}
+// The hints a round's map showed, kept as the chat's are (atlas_hints, context "round"): the atlas's run scores them
+// against the commits that followed. `round`: "<session id>:<n>" — one per round, over restarts too (its taskId).
+export async function recordRoundHint({ round, files, predicted }) {
+  const atlas = await import("./atlas/index.js");
+  const query = [...new Set(files.map((f) => atlas.unitOf(f.path, f.repo)).filter(Boolean))];
+  if (query.length && predicted.length) insertAtlasHint({ context: "round", query, predicted, taskId: `round:${round}` });
 }
 // The file a call reads or changes, absolute: a Read's or an edit's, a search's path (a folder, or one file).
 function callFile(cwd, name, i = {}) {
@@ -232,11 +239,14 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // primer: Kepler's notes on a new session's first task and their record (assistant/sessionPrimer.js); rounds: what each
 // round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot of this
 // repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
-// under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
+// under node --test); recordHint({ round, files, predicted }): the hints an ended round's map showed, kept for the atlas's
+// scoring (recordRoundHint — none under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
 export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
-  hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints,
+  hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints, recordHint = process.env.NODE_TEST_CONTEXT ? async () => {} : recordRoundHint,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000 } = {}) {
   const sessions = new Map(); // key → session
+  // The rounds whose map's hints were recorded ("<session id>:<n>"): the viewer reads a round's map again and again.
+  const hinted = new Set();
   // The models each provider offers, as the last session on it listed them (the picker of a session on the other one).
   const modelCache = new Map();
   // sessionId → what it ran on, kept with every change of its meta; End forgets it.
@@ -1308,9 +1318,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       try { usually = await hints(inRepos.map((f) => ({ repo: f.repo, path: f.path, file: f.file, root: f.root }))); }
       catch (e) { console.warn(`[rounds] what usually changes along was not read: ${e.message}`); }
     }
-    const hintsOut = usually.filter((h) => !status.has(same(h.file)) && !read.has(same(h.file))).map((h) => ({
+    const shown = usually.filter((h) => !status.has(same(h.file)) && !read.has(same(h.file)));
+    const hintsOut = shown.map((h) => ({
       file: h.file, path: h.path, repo: h.repo, kind: h.kind, name: h.name, share: Math.round(Math.min(1, h.share) * 100) / 100, support: h.support, with: h.of?.path ?? null,
     }));
+    // An ended round's hints, once: what it showed is the hint, the commits after it say whether it was right. A range
+    // of rounds is no round of its own; a running one may still change what it shows.
+    const round = `${s.sessionId ?? s.key}:${to}`;
+    if (from === to && !live && shown.length && !hinted.has(round)) {
+      hinted.add(round);
+      Promise.resolve(recordHint({ round, files: inRepos.map((f) => ({ repo: f.repo, path: f.path })), predicted: shown.map((h) => h.key).filter(Boolean) }))
+        .catch((e) => console.warn(`[rounds] the round's hints were not kept for the atlas: ${e.message}`));
+    }
     return { lanes, reads, hints: hintsOut };
   }
   // One of them whole: both sides and its steps with their new texts.

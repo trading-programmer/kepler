@@ -4,17 +4,32 @@
 // its knowledge_search returned (POST /api/knowledge/recalled): they count as recalled.
 
 import path from "node:path";
-import { insertKnowledgeCall, readKnowledgeCallsSince, bumpMemoryRecalls } from "../core/db.js";
+import { createHash } from "node:crypto";
+import { insertKnowledgeCall, readKnowledgeCallsSince, bumpMemoryRecalls, insertAtlasHint } from "../core/db.js";
 
 export const KNOWLEDGE_TOOLS = ["knowledge_search", "knowledge_entity", "atlas_lookup", "atlas_changes_with"];
 
 const fail = (message) => Object.assign(new Error(message), { status: 400 });
 
+const unitKeys = (xs) => Array.isArray(xs) && xs.every((k) => typeof k === "string" && k.trim() !== "");
+
 export function recordKnowledgeCall(b) {
   if (!KNOWLEDGE_TOOLS.includes(b?.tool)) throw fail(`tool: one of ${KNOWLEDGE_TOOLS.join(", ")}`);
   if (!Number.isInteger(b.chars) || b.chars < 0 || !Number.isInteger(b.ms) || b.ms < 0) throw fail("chars and ms: whole numbers");
   if (b.error != null && typeof b.error !== "string") throw fail("error: the failure's message");
+  if (b.hint != null && (b.tool !== "atlas_changes_with" || !unitKeys(b.hint.query) || !b.hint.query.length || !unitKeys(b.hint.predicted))) {
+    throw fail("hint: atlas_changes_with's { query, predicted }, lists of unit keys");
+  }
   insertKnowledgeCall({ tool: b.tool, cwd: b.cwd ?? null, input: JSON.stringify(b.input ?? {}), chars: b.chars, empty: b.empty === true, ms: b.ms, error: b.error ?? null });
+  if (b.hint) recordHint(b.cwd ?? "", b.hint);
+}
+
+// atlas_changes_with's answer is a hint as the chat's is (atlas_hints, context "mcp"): the atlas's run scores it against
+// the commits that followed. The same folder asking for the same units again the same day got the same answer: one hint
+// (its taskId names the day and a hash of folder and units).
+function recordHint(cwd, { query, predicted }) {
+  const id = createHash("sha1").update(`${cwd}\0${[...query].sort().join("\0")}`).digest("hex").slice(0, 16);
+  insertAtlasHint({ context: "mcp", query, predicted, taskId: `mcp:${new Date().toISOString().slice(0, 10)}:${id}` });
 }
 
 // The facts a session's knowledge_search returned are recalled like chat's own search hits (searchMemories): the

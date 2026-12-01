@@ -46,7 +46,7 @@ function fleet() {
 
 // The SDK's stream as a fake: what a test emits is what the session says. Each say() is taken in before the next comes,
 // a few ms later, so each item has a time of its own (the lanes put the steps of all hands in the order they began).
-async function session(t, hints, made = repo()) {
+async function session(t, hints, made = repo(), recordHint = async () => {}) {
   const { createSessionHost } = await import("../../assistant/sessionHost.js");
   const { root, rounds } = made;
   let q = null;
@@ -60,7 +60,7 @@ async function session(t, hints, made = repo()) {
     (async () => { for await (const m of prompt) void m; })();
     return q;
   };
-  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds, hints });
+  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds, hints, recordHint });
   const meta = await host.start({ cwd: root });
   const seen = [];
   t.after(host.attach(meta.key, { write: (c) => { const m = /^event: item\ndata: (.*)\n\n$/s.exec(c); if (m) seen.push(JSON.parse(m[1])); }, end() {} }));
@@ -213,4 +213,35 @@ test("a session in a folder of repos: a command's repo is measured, a file it re
   assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status, f.by]), [["alpha", "notes.txt", "A", "other"]]);
   assert.deepEqual(c.reads.map((r) => [r.repo, r.path, r.lanes]), [["beta", "README.md", ["main"]]]);
   assert.deepEqual(c.lanes[0].steps.map((s) => [s.id, s.kind]), [["p1", "bash"]]);
+});
+
+// What the map showed is a hint the atlas scores later (atlas_hints, assistant/atlas/index.js scoreHints): kept once per
+// round when it ended — the viewer reads a round's map again and again, a running round may still change what it shows,
+// and a range of rounds is no round of its own.
+test("an ended round's hints are kept for the atlas once; a running round's and a range's are not", async (t) => {
+  const kept = [];
+  const { host, key, root, q, say } = await session(t, async (files) => [
+    { key: "code:shop/src/cart/price.js", file: path.join(root, "src/cart/price.js"), path: "src/cart/price.js", repo: "shop", kind: "file", name: "price.js", share: 0.6, support: 14, of: files[0] },
+  ], repo(), async (h) => { kept.push(h); });
+  host.send(key, "Sum the cart");
+  const hook = q().options.hooks.PreToolUse[0].hooks[0];
+  const total = path.join(root, "src/cart/total.js");
+  await say({ type: "system", subtype: "init", session_id: "s-keep", model: "m", permissionMode: "default", mcp_servers: [] });
+  await hook({ tool_name: "Edit", tool_input: { file_path: total }, cwd: root });
+  fs.writeFileSync(total, "export const total = (xs) => xs.reduce((a, x) => a + x, 0);\n");
+  await say(use("e1", "Edit", { file_path: total, old_string: "xs.length", new_string: "xs.reduce((a, x) => a + x, 0)" }), done("e1"));
+  assert.equal((await host.roundFiles(key, 1)).hints.length, 1);
+  assert.deepEqual(kept, [], "running: not yet");
+
+  await say({ type: "result", uuid: "res1", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  await until(() => host.roundList(key).rounds[0]?.stats);
+  await host.roundFiles(key, 1);
+  await host.roundFiles(key, 1);
+  assert.deepEqual(kept, [{ round: "s-keep:1", files: [{ repo: "shop", path: "src/cart/total.js" }], predicted: ["code:shop/src/cart/price.js"] }]);
+
+  host.send(key, "Anything else?");
+  await say({ type: "result", uuid: "res2", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  await until(() => host.roundList(key).rounds[1]?.stats);
+  assert.equal((await host.roundFiles(key, 1, 2)).hints.length, 1);
+  assert.equal(kept.length, 1, "a range is no round of its own");
 });

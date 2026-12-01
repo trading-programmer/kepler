@@ -90,8 +90,9 @@ async function answered(tool, input, work) {
     report({ chars: 0, empty: true, error: e.message });
     throw e;
   }
-  const { text, empty = false } = result;
-  report({ chars: text.length, empty });
+  // hint: what atlas_changes_with said changes along — Kepler keeps it for the atlas's scoring (this database is read-only).
+  const { text, empty = false, hint } = result;
+  report({ chars: text.length, empty, ...(hint && { hint }) });
   return { content: [{ type: "text", text }] };
 }
 
@@ -170,8 +171,12 @@ server.registerTool("atlas_changes_with", {
     const keys = [...new Set(paths.map(p => unitOfPath(db, p, process.cwd(), CALLER)).filter(Boolean))];
     if (!keys.length) return { text: "None of these paths is in the atlas.", empty: true };
     const name = (k) => units.get(k)?.name ?? k.slice(5);
-    const along = changesWith(db, keys, 10, live).map(x => `- ${name(x.key)} [${x.key.slice(5)}] — changed together ${x.together}×`);
-    return { text: `Touched: ${keys.map(k => k.slice(5)).join(", ")}\nUsually changes too, strongest first:\n${along.join("\n") || "- nothing the history ties to it"}` };
+    const predicted = changesWith(db, keys, 10, live);
+    const along = predicted.map(x => `- ${name(x.key)} [${x.key.slice(5)}] — changed together ${x.together}×`);
+    return {
+      text: `Touched: ${keys.map(k => k.slice(5)).join(", ")}\nUsually changes too, strongest first:\n${along.join("\n") || "- nothing the history ties to it"}`,
+      hint: { query: keys, predicted: predicted.map(x => x.key) },
+    };
   } finally {
     db.close();
   }
