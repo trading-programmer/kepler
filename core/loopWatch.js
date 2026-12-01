@@ -48,10 +48,15 @@ export function watchLoopHolds({ holdMs = HOLD_MS, beatMs = BEAT_MS, report = lo
   timer.unref();
   // execArgv []: the server's own flags (a test's --import of its setup) are nothing the watch needs.
   const worker = new Worker(new URL("./loopWatchWorker.js", import.meta.url), { workerData: { beat: beat.buffer, holdMs, beatMs, sleptMs: SLEPT_MS, root: ROOT }, execArgv: [] });
-  worker.unref();
   let started;
   const ready = new Promise((resolve) => { started = resolve; });
-  worker.on("message", (m) => (m.kind === "ready" ? started() : report(m)));
+  // Unref'd once ready (until then `ready` keeps the process up) and after the listeners: a "message" listener refs the
+  // worker again — a watch never stopped held its process open.
+  worker.on("message", (m) => {
+    if (m.kind !== "ready") return report(m);
+    worker.unref();
+    started();
+  });
   worker.on("error", (e) => console.warn(`[loop] the hold watch stopped: ${e.message}`));
   return { ready, stop: () => { clearInterval(timer); return worker.terminate(); } };
 }

@@ -19,13 +19,16 @@ function holdTheLoop(ms) {
 test("a held loop is reported with the main thread's stack where it was held; a loop that runs reports nothing", async () => {
   const reports = [];
   const watch = watchLoopHolds({ holdMs: 300, beatMs: 50, report: (m) => reports.push(m) });
-  await watch.ready;
-  await wait(500);
-  assert.deepEqual(reports, []);
+  // Stopped however the test ends: a watch left running paused the main thread beside the next test's (two inspector
+  // sessions, "Can only perform operation while paused").
+  try {
+    await watch.ready;
+    await wait(500);
+    assert.deepEqual(reports, []);
 
-  holdTheLoop(1500);
-  await until(() => reports.length, 5000);
-  watch.stop();
+    holdTheLoop(1500);
+    await until(() => reports.length, 5000);
+  } finally { await watch.stop(); }
 
   const [held] = reports;
   assert.equal(held.kind, "held");
@@ -39,14 +42,20 @@ test("a held loop is reported with the main thread's stack where it was held; a 
 test("a loop held in a native call (a sync child process) is said as one: the pause lands only after it", async () => {
   const reports = [];
   const watch = watchLoopHolds({ holdMs: 300, beatMs: 50, report: (m) => reports.push(m) });
-  await watch.ready;
-  execFileSync(process.execPath, ["-e", "setTimeout(() => {}, 1500)"]);
-  await until(() => reports.length, 5000);
-  watch.stop();
+  try {
+    await watch.ready;
+    execFileSync(process.execPath, ["-e", "setTimeout(() => {}, 1500)"]);
+    await until(() => reports.length, 5000);
+  } finally { await watch.stop(); }
   const [held] = reports;
   assert.equal(held.kind, "held");
   assert.equal(held.native, true);
   assert.ok(held.landedMs >= 500, `the pause landed after ${held.landedMs} ms`);
+});
+
+test("a watch never stopped holds no process open: one did, and a test file that failed before its stop ran for days", () => {
+  const url = new URL("../../core/loopWatch.js", import.meta.url).href;
+  execFileSync(process.execPath, ["--input-type=module", "-e", `const { watchLoopHolds } = await import(${JSON.stringify(url)}); await watchLoopHolds({ report() {} }).ready;`], { timeout: 15_000 });
 });
 
 test("the log line says a native hold as one and keeps the app's frames past Node's own", () => {

@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "kepler": "node runner.js",
-    "test": "node --import ./test/setup.mjs --test \"test/**/*.test.js\" \"brain/modules/**/test/*.test.js\"",
+    "test": "node --import ./test/setup.mjs --test --test-timeout=300000 \"test/**/*.test.js\" \"brain/modules/**/test/*.test.js\"",
     "voice": "node assistant/voiceCompanion.js",
     "supervise": "node scripts/supervise.js",
     "stop": "node scripts/stop.js",
