@@ -155,9 +155,13 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     const r = s.round;
     if (!r || r.endedAt) return;
     if (COMMANDS.has(tool)) {
-      if (await r.ready) return;
+      // A session in a repo of its own takes the other repos its commands name too: one working in another repo by
+      // its commands (cd …/other && …) changed it unseen (2026-12-01: a session in one repo edited, tested and committed
+      // another all day, its rounds "changed no file"). Naming none, a command in a folder of repos works in the repo
+      // the session works in most; in a repo of its own, in that one.
+      const own = await r.ready;
       let roots = commandRepos(input?.command, cwd || s.cwd, cwd ? [cwd] : []);
-      if (!roots.length) { const f = fallback(s); if (f) roots = [f]; }
+      if (!roots.length && !own) { const f = fallback(s); if (f) roots = [f]; }
       const met = new Set(r.repos.map((x) => samePath(x.root)));
       const fresh = roots.filter((x) => !met.has(samePath(x))).slice(0, Math.max(0, COMMAND_REPOS - (r.byCommand ?? 0)));
       r.byCommand = (r.byCommand ?? 0) + fresh.length;

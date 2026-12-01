@@ -235,3 +235,21 @@ test("a command's paths: whole ones, the folders it goes into, relative ones wit
   const got = commandPaths(`cd alpha && git -C ../other status; Set-Location -Path "gamma"; cat ${whole} alpha/src/x.js https://example.com/a/b; cd -; cd ~`, cwd);
   assert.deepEqual(got.sort(), [whole, path.join(cwd, "alpha"), path.join(os.tmpdir(), "other"), path.join(cwd, "gamma"), path.join(cwd, "alpha", "src", "x.js")].sort());
 });
+
+test("a session in a repo of its own: another repo its commands name is kept before they change it, its commit shown", async () => {
+  const { folder, snap } = fleet(["home", "other"]);
+  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} }, fallback: () => assert.fail("a session with a repo of its own needs no fallback") });
+  const home = path.join(folder, "home"), other = path.join(folder, "other");
+  const s = { key: "k", sessionId: "sid", cwd: home, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "fix the other repo" });
+  assert.ok(await r.ready, "the session's own repo");
+  await rounds.before(s, "Bash", { command: "npm test" }, home); // names nothing: its own repo only
+  await rounds.before(s, "Bash", { command: `cd ${other} && node fix.mjs && git commit -qam fix` }, home);
+  fs.writeFileSync(path.join(other, "README.md"), "# other\nfixed\n");
+  git(other, "commit", "-qam", "fix");
+  rounds.end(s);
+  await r.closing;
+  const c = await rounds.changes(s, 1, 1);
+  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]), [["other", "README.md", "M"]]);
+  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["home", "other"]);
+});
