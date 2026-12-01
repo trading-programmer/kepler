@@ -1850,6 +1850,7 @@
     mutedChats: () => teamsChats.filter((c) => c.muted).map((c) => ({ id: c.chatId, name: chatName(c) })),
     unmute: (id) => teamsMute(chatOf(id)),
     openMarket: (id) => { zoomMarket(); if (id) marketStation.show(id); },
+    themes: () => themeChoice(),
   });
   function zoomSettings(from) {
     zoomIn({ key: "settings", station: "settings" }, from);
@@ -3384,19 +3385,19 @@
   }
 
   // ── themes: what the orbit shows at its centre and behind it — the built-in Earth or a plugin's (its manifest's themes,
-  // its look by KeplerOrbit.registerTheme). One for every client, kept by the host (orbit:theme); the button beside the
-  // screensaver's goes on to the next. A theme this page cannot show (its plugin off, or switched on after the page
-  // loaded its scripts) leaves the Earth. Under a theme the globe is not drawn (drawGlobe). ──
+  // its look by KeplerOrbit.registerTheme). One for every client, kept by the host (orbit:theme); picked in Settings ›
+  // General (media/settings.js themeSection). A theme this page cannot show (its plugin off, or switched on after the
+  // page loaded its scripts) leaves the Earth. Under a theme the globe is not drawn (drawGlobe). ──
   const themeLooks = new Map(); // "<plugin>/<theme>" → apply({ stage, globe }) → undo()
   let themesDeclared = [], themeKept = "earth", themeShown = { key: "earth", undo: null };
-  const themesOffered = () => [{ key: "earth", title: "Earth" }, ...themesDeclared.filter((t) => themeLooks.has(t.key))];
+  // What Settings lists: the Earth and every running plugin's themes, ready once this page has their look.
+  const themeChoice = () => ({
+    shown: themeShown.key,
+    list: [{ key: "earth", title: "Earth", ready: true }, ...themesDeclared.map((t) => ({ ...t, ready: themeLooks.has(t.key) }))],
+  });
   function drawTheme() {
-    const offered = themesOffered(), want = offered.some((t) => t.key === themeKept) ? themeKept : "earth";
-    const at = offered.findIndex((t) => t.key === want), next = offered[(at + 1) % offered.length], btn = $("oTheme");
-    btn.hidden = offered.length < 2;
-    btn.title = `Theme: ${offered[at].title} — a click shows ${next.title}`;
-    btn.dataset.next = next.key;
-    if (want === themeShown.key) return;
+    const want = themeKept === "earth" || themeLooks.has(themeKept) && themesDeclared.some((t) => t.key === themeKept) ? themeKept : "earth";
+    if (want === themeShown.key) { settingsStation.render(); return; }
     try { themeShown.undo?.(); } catch (e) { console.error(`[theme ${themeShown.key}] taking it off: ${e.stack ?? e.message}`); }
     themeShown = { key: "earth", undo: null };
     delete stage.dataset.theme;
@@ -3412,8 +3413,8 @@
       }
     }
     if (!stage.dataset.theme) drawGlobe(); // the Earth back: not drawn while the theme stood
+    settingsStation.render();
   }
-  $("oTheme").addEventListener("click", (e) => vscode.postMessage({ type: "orbit:themeSet", theme: e.currentTarget.dataset.next }));
 
   // ── KeplerOrbit: the plugins' UI in the orbit (a plugin's ui.scripts, inlined after this script). A widget is a section
   // of the column (on the desk a window of its own); a station a pane with a rail button (on the desk a window). The

@@ -189,8 +189,8 @@ KeplerOrbit.registerTheme({
 ```
 
 While a theme stands, the stage carries `data-theme="<plugin>/<id>"` (scope the styles to it), the Earth's pictures
-and its Sun are hidden and the globe is not drawn. With two or more themes the orbit shows a button beside the
-screensaver's that goes on to the next. The pick is one for every client — the PC, the phone, the tablet — and kept
+and its Sun are hidden and the globe is not drawn. Settings › General › Look lists the Earth and every
+running plugin's themes to pick from. The pick is one for every client — the PC, the phone, the tablet — and kept
 while the plugin is off (the Earth shows then). `screensaver` is a script the screensaver loads instead of drawing the
 Earth: it has the black page to itself (put what it draws before `#warm`, the night filter), `KeplerOrbit` is not there.
 

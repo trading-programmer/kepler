@@ -11,10 +11,11 @@
 // mountSettings({ root, post, state, keep, active, inVsCode, mutedChats, unmute }): root the station's element (an
 // .st); post(m) to the host; state, keep(patch) what it keeps over reloads (the group picked, "Show advanced", the
 // plugins tab and the plugins unfolded); active() whether it shows; inVsCode whether the extension is there to run the
-// service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again. It returns { render,
+// service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; themes() the orbit's themes
+// as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), bgHealth(map), service(m),
 // plugins(list), pluginResult(m), showPlugin(id), pair(m), identity(m) }.
-function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, intro, openMarket }) {
+function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const when = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -151,6 +152,16 @@ function serviceSection() {
 function setupSection() {
   return sec("Setup", `<div class="st-pad"><p class="st-help">The setup wizard again: every step shows what is set and can change it, and a step you skipped (the voice, the phone) can be done now.</p>
     <div class="st-acts"><button type="button" class="btn sm" data-setup-open>Open the setup</button></div></div>`);
+}
+// ── General: the orbit's theme — the Earth and what the running plugins bring (their manifest's themes); one for every
+// screen, the phone's and the screensaver's too. A plugin switched on since the page loaded needs it loaded again ──
+function themeSection() {
+  if (!themes) return "";
+  const { shown, list } = themes();
+  const opts = list.map((t) => `<option value="${esc(t.key)}"${t.key === shown ? " selected" : ""}${t.ready ? "" : " disabled"}>${esc(t.title)}${t.ready ? "" : " (reload the orbit)"}</option>`).join("");
+  return sec("Look", `<div class="st-row t-select"><div class="st-l"><div class="st-lt"><span>Theme</span></div>
+    <div class="st-help">What the orbit shows at its centre and behind it, on every screen and the screensaver. Themes come with plugins: <button type="button" class="st-link" data-market>find more in the Marketplace</button>.</div></div>
+    <div class="st-c"><select data-orbit-theme aria-label="Theme">${opts}</select></div></div>`);
 }
 // ── General: getting to know each other (media/intro.js) — the conversation that writes the owner's profile, which
 // chat, voice, Teams drafts, the sessions and the morning edition follow; done again, or the profile read and changed ──
@@ -314,7 +325,7 @@ function groupView(g) {
   if (g.id === "plugins") return head + pluginsView();
   const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), rows]
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [rows, pairSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -466,6 +477,7 @@ root.addEventListener("click", (ev) => {
 });
 root.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.tagName === "SELECT" && el.hasAttribute("data-orbit-theme")) { post({ type: "orbit:themeSet", theme: el.value }); return; }
   if (el.tagName !== "SELECT" || !el.dataset.path) return;
   const e = entry(el.dataset.path);
   const o = choices(e).find((x) => String(x.value) === el.value);
