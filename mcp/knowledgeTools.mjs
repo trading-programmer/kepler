@@ -167,6 +167,9 @@ const COMMON_IN_FILES = 25;
 // The query's words that name files: in at least one file name, and in few — of `repo` when the
 // asker names one (another repo's many knowledge*.js must not make "knowledge" common for this one).
 function fileNaming(q, files, repo) {
+  // A repo the atlas has no file of narrows nothing: a session opened on a folder of repositories names that folder
+  // (2026-12-01: a class name found nothing from such a session, its file named in the atlas all along).
+  if (repo && ![...files.values()].some((fs) => fs.some((f) => f.repo === repo))) repo = null;
   const count = new Map([...new Set(q)].map((w) => [w, 0]));
   for (const fs of files.values()) for (const f of fs) if (!repo || f.repo === repo) for (const w of count.keys()) if (inName(f.words, w)) count.set(w, count.get(w) + 1);
   return new Set([...count].filter(([, n]) => n > 0 && n <= COMMON_IN_FILES).map(([w]) => w));

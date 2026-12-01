@@ -49,6 +49,10 @@ fact checks research doubtful facts against their sources.
 packages, modules), which units change together, who changes what, and which facts are about which code. Claude
 sessions reach it through the knowledge MCP server (`atlas_lookup`, `atlas_changes_with`).
 
+Whether both answer your questions: write your own questions to `data/eval/knowledge-questions.json` (the shape:
+`examples/eval/knowledge-questions.example.json`) and run `node scripts/eval-knowledge.mjs` — the database read-only,
+no LLM, a score per question.
+
 **Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a card in the
 orbit, a chat with tool calls, permissions, sub-agents, the round's diff, bookmarks, fork and resume. A session can run
 on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fork, primer, IDE context and background

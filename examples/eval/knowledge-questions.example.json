@@ -1,0 +1,10 @@
+{
+  "caller": "C:/Git/Work",
+  "questions": [
+    { "tool": "atlas", "question": "invoice export", "expect": "InvoiceExport" },
+    { "tool": "atlas", "question": "where is the login retry handled", "expect": ["auth/", "LoginRetry"] },
+    { "tool": "search", "question": "who owns the billing service", "expect": "Sam Rivera" },
+    { "tool": "search", "question": "why did the nightly import fail on 2026-03-14", "expect": "quota|timeout", "flags": "i" },
+    { "tool": "search", "question": "PROJ-123", "expect": "rate limit", "flags": "i" }
+  ]
+}

@@ -47,6 +47,8 @@ test("a lookup names the files the query means, first", () => {
   // Whole words: "watch" names AnchorWatchApi.cs and anchorWatch.ts, never a word fragment.
   assert.deepEqual(namedFiles(files.get("code:Harbor/web/src/lib"), "anchor watch", files, "Harbor"), ["web/src/lib/anchorWatch.ts"]);
   assert.deepEqual(namedFiles(files.get("code:Harbor/web/src/lib"), "atch", files, "Harbor"), []);
+  // A session on a folder of repositories names the folder, which the atlas has no file of: it narrows nothing.
+  assert.deepEqual(namedFiles(files.get("code:Harbor/web/src/lib"), "anchor watch", files, "Workspace"), ["web/src/lib/anchorWatch.ts"]);
   // Kepler's thirty knowledge*.js do not make "knowledge" common for Harbor, and a word asked twice counts once.
   const q = "knowledge tab knowledge";
   assert.equal(searchAtlas(units, q, "Harbor", 4, files)[0].key, "code:Harbor/web/src/pages/app/tabs");
