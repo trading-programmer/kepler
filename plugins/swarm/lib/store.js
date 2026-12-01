@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS swarm_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL
 `;
 // Version 4: the inbox counts each author's lessons — by their key, not a scan per row.
 export const AUTHOR_INDEX_V4 = `CREATE INDEX IF NOT EXISTS idx_swarm_lessons_pubkey ON swarm_lessons(pubkey);`;
+// Version 5: the public technologies a fact is about, read from its words (lib/share.js classifyFacts) — kept per fact,
+// an empty list for one about none, so each fact is read once.
+export const TEXT_TOPICS_V5 = `CREATE TABLE IF NOT EXISTS swarm_fact_topics (memory_id INTEGER PRIMARY KEY, topics TEXT NOT NULL, at TEXT NOT NULL);`;
 
 const MAX_LESSONS = 20_000;
 // A JSON column; a row from before the column was written (NULL) is the empty value. A broken one throws.
@@ -78,6 +81,12 @@ export function createStore(db) {
       for (const r of db.prepare("SELECT topics FROM swarm_skipped").all()) for (const t of json(r.topics, [])) bump(t, "left");
       return out;
     },
+
+    // ── the technologies a fact is about, read from its words (names as the model gave them) ──
+    textTopics: () => new Map(db.prepare("SELECT memory_id, topics FROM swarm_fact_topics").all().map((r) => [r.memory_id, json(r.topics, [])])),
+    classified: (memoryId) => !!db.prepare("SELECT 1 FROM swarm_fact_topics WHERE memory_id = ?").get(memoryId),
+    setTextTopics: (memoryId, names) => db.prepare("INSERT OR REPLACE INTO swarm_fact_topics (memory_id, topics, at) VALUES (?, ?, ?)")
+      .run(memoryId, JSON.stringify(names), iso()),
 
     // ── which topics are public technology, and their category (the model's verdict, once per topic) ──
     verdict: (tag) => { const r = db.prepare("SELECT public FROM swarm_topics WHERE tag = ?").get(tag); return r ? r.public === 1 : null; },

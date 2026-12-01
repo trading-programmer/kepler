@@ -6,16 +6,17 @@ import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { checkLesson, publicTopicRule, topicTag } from "../../plugins/swarm/lib/sanitize.js";
 import { newSecretKey, publicKeyOf, lessonEvent, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
-import { SCHEMA, STATION_V3, createStore } from "../../plugins/swarm/lib/store.js";
+import { SCHEMA, STATION_V3, TEXT_TOPICS_V5, createStore } from "../../plugins/swarm/lib/store.js";
 import { tally, catalogFilters } from "../../plugins/swarm/lib/catalog.js";
 import { ingest, subscriptionFilters } from "../../plugins/swarm/lib/receive.js";
-import { candidates, shareRound, previewRound, revoke, parseAnswer, topicSuggestions, parseVerdicts, judgeTopics, publicTopic } from "../../plugins/swarm/lib/share.js";
+import { candidates, shareRound, previewRound, revoke, parseAnswer, topicSuggestions, parseVerdicts, judgeTopics, publicTopic, classifyFacts, parseTextTopics } from "../../plugins/swarm/lib/share.js";
 import { swarmSection } from "../../mcp/knowledgeTools.mjs";
 
 function dbWith() {
   const db = new Database(":memory:");
   db.exec(SCHEMA);
   db.exec(STATION_V3);
+  db.exec(TEXT_TOPICS_V5);
   db.exec(`CREATE TABLE memories (id INTEGER PRIMARY KEY, content TEXT, entities TEXT, source TEXT, archived_at TEXT, valid_until TEXT,
     evaluation_status TEXT, created_at TEXT, confirmed_at TEXT)`);
   return db;
@@ -558,4 +559,51 @@ test("the inbox filters by topic before its limit", () => {
   ingest(wire(lessonEvent({ text: "Terraform one", topics: ["terraform"] }, them, Date.now() - 10_000)), opts);
   assert.deepEqual(store.inbox({ topic: "terraform", limit: 2 }).map((l) => l.content), ["Terraform one"]);
   assert.equal(store.inbox({ limit: 2 }).length, 2);
+});
+
+test("topics read from a fact's words: only facts that may go out, ten to a call, each once; matched and offered like tagged ones", async () => {
+  const db = dbWith(), store = createStore(db);
+  for (let i = 1; i <= 12; i++) fact(db, i, `Note ${i}: the container app needs its identity on the registry`, []);
+  fact(db, 13, "Sam's gateway", ["person:Sam Rivera"]);
+  fact(db, 14, "billing-service retries", ["repo:billing-service"]);
+  fact(db, 15, "From a mail", [], "mail");
+  fact(db, 16, "Terraform state lock", ["topic:Terraform"]);
+  const asks = [];
+  const ask = async (q) => {
+    asks.push(q);
+    const ids = [...q.matchAll(/<note id="(\d+)">/g)].map((m) => m[1]);
+    return JSON.stringify(Object.fromEntries(ids.map((id) => [id, id === "16" ? ["Terraform"]
+      : ["Azure Container Apps", "Azure", "the way the team deploys its things on fridays"]])));
+  };
+  assert.equal(await classifyFacts({ db, store, ask, circles: ["public"], known: ["Azure"], calls: 1 }), 10, "one call of ten, the newest first");
+  assert.match(asks[0], /^Known names: Azure\n/);
+  assert.equal(await classifyFacts({ db, store, ask, circles: ["public"] }), 3, "the rest; a person, a repository and a mail never");
+  assert.equal(await classifyFacts({ db, store, ask, circles: ["public"] }), 0, "each fact once");
+  assert.equal(await classifyFacts({ db, store, ask, circles: ["public", "team"] }), 1, "the team may take the repository's fact");
+  assert.deepEqual(store.textTopics().get(1), ["Azure Container Apps", "Azure"], "a sentence is no technology");
+  assert.equal(candidates(db, store, ["azure"]).length, 12, "matched by the words alone; the repository's fact stays out of public");
+  assert.deepEqual(candidates(db, store, ["azure"], Date.now(), "team").map((c) => c.id).slice(0, 3), [14, 12, 11]);
+  assert.deepEqual(candidates(db, store, ["terraform"]).map((c) => c.id), [16]);
+  assert.deepEqual(topicSuggestions(db).map((t) => [t.tag, t.facts]), [["azure", 13], ["azure-container-apps", 13], ["terraform", 1]],
+    "a fact tagged and named with the same topic counts once");
+
+  assert.equal(parseTextTopics("no json", ["1"]), null);
+  assert.equal(parseTextTopics("[1, 2]", ["1"]), null);
+  assert.deepEqual(parseTextTopics('{"1": ["nginx", "NGINX", 5, "!!!"], "9": ["Kafka"]}', ["1", "2"]), new Map([["1", ["nginx"]], ["2", []]]),
+    "one spelling per tag, the first; an id not asked is ignored, one left out has none");
+  const other = dbWith();
+  fact(other, 1, "A note", []);
+  await assert.rejects(classifyFacts({ db: other, store: createStore(other), ask: async () => "sure", circles: ["public"] }), /no JSON object/);
+  assert.equal(createStore(other).classified(1), false, "a failed call reads nothing");
+});
+
+test("the plugin reads the facts' technologies in a task of its own, offering only public topic names to reuse", async (t) => {
+  process.env.SWARM_NOSTR_SECRET = newSecretKey();
+  t.after(() => { delete process.env.SWARM_NOSTR_SECRET; });
+  const p = await activated({ relays: ["ws://public"], onlyChecked: false });
+  await p.tasks.judge.run();
+  await p.tasks.topics.run();
+  const q = p.asked.find((a) => /public technologies each one is about/.test(a.systemInstruction));
+  assert.match(q.question, /^Known names: Terraform\n/, "not Billing (a project's name) nor Kafka (judged internal)");
+  assert.equal(p.db.prepare("SELECT COUNT(*) n FROM swarm_fact_topics").get().n, 3);
 });

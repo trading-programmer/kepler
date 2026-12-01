@@ -5,14 +5,14 @@
 // words (mcp/knowledgeTools.mjs swarmSection). Nobody is asked anything live: each instance keeps what it follows and
 // searches it locally. The widget (ui/swarm.js) shows the state; the station (ui/station.js) is where the owner browses,
 // picks and judges.
-import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, createStore } from "./lib/store.js";
+import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, TEXT_TOPICS_V5, createStore } from "./lib/store.js";
 import { createPool, newSecretKey, publicKeyOf, reactionEvent, LABEL, TEAM_LABEL } from "./lib/nostr.js";
 import { ingest, subscriptionFilters } from "./lib/receive.js";
 import { catalogFilters, tally } from "./lib/catalog.js";
 import { topicTag } from "./lib/sanitize.js";
 import {
-  shareRound, previewRound, revoke, topicSuggestions, judgeTopics, publicTopic,
-  GENERALISE, GENERALISE_TEAM, JUDGE, SOURCES, SOURCE_NAMES, CATEGORIES,
+  shareRound, previewRound, revoke, topicSuggestions, judgeTopics, publicTopic, classifyFacts,
+  GENERALISE, GENERALISE_TEAM, JUDGE, TOPICS_FROM_TEXT, SOURCES, SOURCE_NAMES, CATEGORIES,
 } from "./lib/share.js";
 
 const SINCE_DAYS = 30;
@@ -38,6 +38,7 @@ export default async function activate(ctx) {
   await ctx.migrate(2, RESHAPE_V2);
   await ctx.migrate(3, STATION_V3);
   await ctx.migrate(4, AUTHOR_INDEX_V4);
+  await ctx.migrate(5, TEXT_TOPICS_V5);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
@@ -133,6 +134,25 @@ export default async function activate(ctx) {
       const strangers = store.catalog().map((r) => r.tag).filter((tag) => !ownTags.has(tag));
       const n = await judgeTopics({ store, names: own, ask: llm(JUDGE) }) + await judgeTopics({ store, names: strangers, ask: llm(JUDGE) });
       if (n) { ctx.log.info(`judged ${n} topic(s): public or internal, and their category`); subscribe(); }
+    },
+  });
+
+  // The technologies each fact is about, read from its words (lib/share.js classifyFacts): thirty facts a round, the
+  // newest first, until every fact that could go out has been read — then only the new ones. What it names shows among
+  // the topics offered and is judged like them by the task above.
+  ctx.task({
+    name: "topics",
+    every: 600,
+    delay: 60,
+    requiresClaude: true,
+    run: async () => {
+      const circles = active().map(([name]) => name);
+      if (!circles.length) return;
+      // The known names the model may reuse: the owner's topics judged public technology — never an internal one.
+      const s = settings(), f = filters();
+      const known = [...new Set([...netTopics().map((t) => t.name), ...namesOf(s.sharedTopics ?? [])])].filter((n) => publicTopic(n, { store, filters: f }).ok);
+      const n = await classifyFacts({ db, store, ask: llm(TOPICS_FROM_TEXT), circles, pick: pick(), known });
+      if (n) ctx.log.info(`read the technologies of ${n} fact(s)`);
     },
   });
 

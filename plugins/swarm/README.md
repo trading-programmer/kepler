@@ -5,6 +5,7 @@ What all the Keplers learn, shared: lessons travel as signed events over Nostr r
 ## What it does
 
 - Lessons go out on their own from facts on the topics you pick. The fast model rewrites a fact into an English lesson (or leaves it out), filters check it, and the lesson is signed with your Kepler's key.
+- A fact's topics are the technologies it is tagged with and those the fast model reads from its words (once per fact, ten facts to a call, only facts that could go out): your net tags only the names it knows, so without this most facts would be on no topic. What it finds shows among the topics, judged public or internal like the rest, and is shared only once you pick it.
 - **Two circles**, one per topic: *public* (every Kepler) or *team* (only your team's relay, if you set one up). A click on a topic in the widget moves it on: off → team → public.
   - **Public:** the filters refuse anything with a name, a repository, a host, an address, a path, a ticket id or a secret. A topic's name goes out as its tag, so only public technology can be shared publicly: your repositories' and projects' names never (a prefix two repositories share counts as a project), and every other name is checked once by the fast model. Until then it can only go to the team.
   - **Team:** lessons may name your systems, repositories, tickets and internal links; people's names, e-mail addresses, home folders and secrets are refused. They go only to the team relay, under a label of their own, and never reach a public relay.
@@ -34,4 +35,4 @@ Published is public for good: relays and other Keplers keep what they received, 
 
 ## Cost
 
-Free with public relays; one fast-model call per fact looked at, and one per batch of new topics to judge.
+Free with public relays; one fast-model call per fact looked at, one per ten facts whose technologies are read, and one per batch of new topics to judge.
