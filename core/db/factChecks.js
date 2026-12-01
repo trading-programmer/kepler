@@ -35,13 +35,15 @@ export function releaseAnsweredNotes(since) {
 // nobody's. A note pending again whose check is done comes back (checkId: that row is reopened) once the owner's answer
 // on it has run out, or when they never answered it. A confirmed fact is settled (a fact check's correction is
 // confirmed as it is stored). Nor the owner's answers to watchdog alerts (source "oncall"): a record of their verdict, not a claim.
+// Nor a fact written from a Jira story (source "jira", assistant/jiraKnowledge.js): Jira is its source, so a check read
+// the story again to confirm it ($0.29 and $0.42 for two such checks, 2026-11-30); the story's next change writes it anew.
 // Recalled twice, not once: a single session's searches would queue a run for every fact they touched. Read through
 // idx_memories_checkable (core/db/schema.js), not from the table with its embeddings.
 export function factCheckCandidates({ limit = 50, now = Date.now() } = {}) {
   return db.prepare(`SELECT m.id, CASE WHEN m.source = 'chat' AND m.source_context LIKE '%"kind":"reflection"%' THEN 'reflection' ELSE m.source END AS source, m.review_state AS reviewState, f.id AS checkId FROM memories m LEFT JOIN fact_checks f ON f.fact = m.id
     WHERE (f.id IS NULL OR (m.review_state = 'pending' AND f.state = 'done' AND NOT ${ANSWER_HOLDS("f", "m.content_hash", "@since", "m.valid_until")}))
       AND m.archived_at IS NULL AND (m.valid_until IS NULL OR m.valid_until > @now OR m.source = 'claude-code') AND m.protected_flag = 0
-      AND (m.review_state = 'pending' OR (m.recall_count >= 2 AND m.source NOT IN ('claude-code', 'oncall', 'watchdog') AND m.confirmed_at IS NULL))
+      AND (m.review_state = 'pending' OR (m.recall_count >= 2 AND m.source NOT IN ('claude-code', 'oncall', 'watchdog', 'jira') AND m.confirmed_at IS NULL))
     ORDER BY (m.review_state = 'pending') DESC, m.recall_count DESC, m.id LIMIT @limit`)
     .all({ now: new Date(now).toISOString(), since: new Date(now - ANSWER_HOLDS_MS).toISOString(), limit });
 }

@@ -440,6 +440,10 @@ test("a confirmed fact is settled: no check of it again, however often it is rec
   const verdict = fact("Watchdog 2026-10-20 (EU): Disk full — Alex: a false alarm: maintenance.", { source: "oncall", recall_count: 4 });
   enqueue();
   assert.equal(rowOf(verdict), undefined);
+  // A fact written from a Jira story has Jira as its source: a check would only read the story again.
+  const story = fact("PROJ-120 (Team Blue, api): DONE — the export runs per tenant", { source: "jira", recall_count: 6 });
+  enqueue();
+  assert.equal(rowOf(story), undefined);
 });
 
 test("a reflection's fact is Kepler's reflection on the card and in the queue, not a chat with Alex", async () => {
