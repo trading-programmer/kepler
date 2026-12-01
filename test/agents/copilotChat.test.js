@@ -148,7 +148,8 @@ test("deep work on Copilot runs on its own process; a turn with tools needs its 
   const r = await inTurn("owner", ["listAvailableRepos"], () => dispatchChat({
     caller: "chat", interactive: true, toolScope: "owner", question: "TOOL", systemInstruction: "x", claudeContext: { mcpServer: {}, deepWork: true },
   }));
-  assert.equal(path.resolve(seen(r).cwd), path.resolve(cwd));
+  // Real paths: macOS's temp folder is /var, a link to /private/var, and the folder handed on is resolved.
+  assert.equal(fs.realpathSync(seen(r).cwd), fs.realpathSync(cwd));
   assert.equal(seen(r).tool, "y", "deep work allows Copilot's own tools");
   await assert.rejects(dispatchChat({ caller: "chat", question: "Hi", systemInstruction: "x", claudeContext: { mcpServer: {} } }), /needs its toolScope/);
 });

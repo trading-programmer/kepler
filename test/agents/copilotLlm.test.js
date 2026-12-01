@@ -51,8 +51,9 @@ test("a call: an isolated Copilot (own home, empty folder, no instructions, no t
   const r = await newLlm(home).ask({ systemInstruction: "Be brief.", question: "Hi", model: "cheap" });
   const s = seen(r);
   assert.deepEqual(s.args, ["--no-custom-instructions", "--disable-builtin-mcps", "--available-tools=none"]);
-  assert.equal(path.resolve(s.home), path.join(home, "home"));
-  assert.equal(path.resolve(s.cwd), path.join(home, "work"));
+  // Real paths: macOS's temp folder is /var, a link to /private/var, and the folders handed on are resolved.
+  assert.equal(fs.realpathSync(s.home), fs.realpathSync(path.join(home, "home")));
+  assert.equal(fs.realpathSync(s.cwd), fs.realpathSync(path.join(home, "work")));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "home", "config.json"), "utf8")).lastLoggedInUser, { host: "https://github.com", login: "alex" });
   assert.equal(s.prompt, "<instructions>\nBe brief.\n</instructions>\n\nHi");
   assert.equal(s.model, "cheap");
