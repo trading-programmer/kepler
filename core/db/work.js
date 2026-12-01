@@ -251,10 +251,21 @@ const upsertGithubRunStmt = db.prepare(`
     -- a rerun that turned red again must be able to notify again
     notified_at = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.notified_at END,
     failure_summary = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.failure_summary END
+  -- a run as it was is not written again: most of a sync's rows are finished runs read once more
+  WHERE github_runs.status IS NOT excluded.status OR github_runs.conclusion IS NOT excluded.conclusion
+    OR github_runs.attempt IS NOT excluded.attempt OR github_runs.relevant IS NOT excluded.relevant
+    OR github_runs.updated_at IS NOT excluded.updated_at
 `);
 export function upsertGithubRun(run) {
   return upsertGithubRunStmt.run({ ...run, relevant: run.relevant ? 1 : 0 });
 }
+// A repo's runs of one sync in one transaction (work/githubSync.js): ~800 rows every 5 min, a commit each, took
+// 1.2–1.7 s per row while the PC paged (2026-12-01). The rows it wrote.
+export const upsertGithubRuns = db.transaction((runs) => {
+  let written = 0;
+  for (const run of runs) written += upsertGithubRun(run).changes;
+  return written;
+});
 const selectUnnotifiedFailuresStmt = db.prepare(`
   SELECT * FROM github_runs WHERE conclusion = 'failure' AND relevant = 1 AND notified_at IS NULL
     -- still red = no LATER successful run of the same workflow on the same

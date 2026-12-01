@@ -2,7 +2,7 @@
 // concern the owner, reads their cause from the failed job's log, and wakes the proactive check, so the assistant can
 // mention it — and offer the re-run — like a colleague would.
 
-import { upsertGithubRun, readUnnotifiedGithubFailures, markGithubRunNotified } from "../core/db.js";
+import { upsertGithubRuns, readUnnotifiedGithubFailures, markGithubRunNotified } from "../core/db.js";
 import { listWorkflowRuns, getMyLogin, isRelevantRun, summarizeFailure, watchedRepos, isConfigured } from "./github.js";
 import { settings } from "../plugins/github/settings.js";
 
@@ -12,10 +12,9 @@ export async function runGithubSync() {
   let runs = 0;
   for (const repo of await watchedRepos()) {
     try {
-      for (const r of await listWorkflowRuns(repo, { perPage: 25 })) {
-        upsertGithubRun({ ...r, relevant: isRelevantRun(r, me) });
-        runs++;
-      }
+      const list = await listWorkflowRuns(repo, { perPage: 25 });
+      upsertGithubRuns(list.map((r) => ({ ...r, relevant: isRelevantRun(r, me) })));
+      runs += list.length;
     } catch (e) {
       console.warn(`[github] ${repo}: ${e.response?.status ?? ""} ${e.message}`);
     }
