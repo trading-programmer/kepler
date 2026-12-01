@@ -23,8 +23,10 @@ import {
   readKnownJiraProjects,
 } from '../core/db.js';
 import { getProfile, listProfiles, clearAutoReplyState } from '../assistant/profiles.js';
-import { readPrompt } from '../core/workspace.js';
-import { ownerFirstName } from '../core/identity.js';
+import { readPrompt, repoRoots } from '../core/workspace.js';
+import { ownerFirstName, timezone } from '../core/identity.js';
+import { listRepos } from '../git/repoRegistry.js';
+import { sessionRepos, sessionDraft, sessionBrief, pullRequestIn, pullRequestInText, TASK_MAX } from '../assistant/teamsSession.js';
 import { getConfig } from '../core/config.js';
 import { isPluginActive, pluginConfig } from '../core/plugins.js';
 import { getToken, pendingLogin, ownerUserId } from '../core/auth.js';
@@ -634,6 +636,64 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
       res.json(await refs.resolve({ keys, prs }));
     } catch (e) {
       res.status(502).json({ error: e.message });
+    }
+  });
+
+  // A Claude session started from a chat (assistant/teamsSession.js; the orbit's host starts it as New session does).
+  // A pull request named: its card's facts where the github plugin reads them, else its address alone.
+  async function pullRequestOf(url) {
+    const pr = pullRequestIn(url);
+    if (!pr) return null;
+    const brief = (await refs.resolve({ prs: [pr.url] })).prs[pr.url];
+    return { ...pr, ...(brief ?? {}) };
+  }
+  // GET /api/teams/session-draft?chatId=X[&pr=<url>][&messageId=Y] — what the popover offers: the task (a PR's review,
+  // help with one message or with the chat, by its read and the message that waits), the local checkouts and the one it
+  // most likely belongs to. From what is kept of the chat (its live read, its insight, its context): no model call.
+  router.get('/teams/session-draft', async (req, res) => {
+    const chatId = String(req.query.chatId ?? '');
+    if (!chatId) return res.status(400).json({ error: 'chatId required' });
+    try {
+      const thread = await liveThread(chatId);
+      const pr = req.query.pr ? await pullRequestOf(String(req.query.pr)) : null;
+      res.json(sessionDraft({
+        chat: chatOf(chatId), thread, insight: insights.peek(chatId)?.insight ?? null, context: contexts.get(chatId)?.data ?? null,
+        pr, messageId: req.query.messageId ? String(req.query.messageId) : null, repos: sessionRepos(listRepos()),
+      }));
+    } catch (e) {
+      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
+    }
+  });
+
+  // POST /api/teams/session-brief { chatId, task, repo, messageId?, pr? } → { cwd, prompt, title }: where the session
+  // works (a local checkout by its path or name; none: the first repo root) and its first prompt — the task, the chat's
+  // last messages as data, the pull request's facts (the one named, else one the task links). Starts nothing.
+  router.post('/teams/session-brief', async (req, res) => {
+    const { chatId, task, repo, messageId, pr } = req.body ?? {};
+    if (!chatId || typeof chatId !== 'string') return res.status(400).json({ error: 'chatId required' });
+    if (typeof task !== 'string' || !task.trim()) return res.status(400).json({ error: 'a task is needed' });
+    if (task.length > TASK_MAX) return res.status(400).json({ error: `a task has at most ${TASK_MAX} characters` });
+    let cwd;
+    if (repo) {
+      const r = sessionRepos(listRepos()).find((x) => x.path === repo || x.name.toLowerCase() === String(repo).toLowerCase());
+      if (!r) return res.status(400).json({ error: `no such repository here: ${repo}` });
+      cwd = r.path;
+    } else {
+      cwd = repoRoots()[0] ?? null;
+      if (!cwd) return res.status(400).json({ error: 'no repository root is set (Settings › Workspace): pick a repository' });
+    }
+    try {
+      const thread = await liveThread(chatId);
+      const tz = timezone() || undefined;
+      const prRef = await pullRequestOf(pr || pullRequestInText(task)?.url);
+      const { prompt, title } = sessionBrief({
+        chat: chatOf(chatId), thread, task, pr: prRef, messageId: messageId ? String(messageId) : null, owner: ownerFirstName(),
+        time: (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }),
+        day: (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz }),
+      });
+      res.json({ cwd, prompt, title });
+    } catch (e) {
+      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
     }
   });
 

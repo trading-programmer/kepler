@@ -25,6 +25,14 @@ app.get("/api/teams/messages", (req, res) => res.json({ mode: "live", messages: 
 app.get("/api/teams/insight", (req, res) => res.json({ insight: { key: "m9", topic: "Queue upgrade", replies: [{ id: "r1", text: "On it" }] } }));
 app.get("/api/teams/context", (req, res) => res.json({ context: { topic: null, facts: [], code: [], mentioned: { jira: [], prs: [] }, person: null } }));
 app.get("/api/teams/refs", (req, res) => res.json({ jira: Object.fromEntries(String(req.query.keys ?? "").split(",").filter(Boolean).map((k) => [k, null])), prs: Object.fromEntries([].concat(req.query.pr ?? []).map((u) => [u, null])) }));
+// A session from a chat: the brief as the route answers it (a repository it knows), the start recorded, never a real one.
+const started = [];
+app.get("/api/teams/session-draft", (req, res) => res.json({ task: `Help me with this chat (${req.query.chatId})`, repo: null, repos: [], pr: null }));
+app.post("/api/teams/session-brief", (req, res) => (req.body.repo === "C:/nowhere"
+  ? res.status(400).json({ error: "no such repository here: C:/nowhere" })
+  : res.json({ cwd: "C:/code/platform-infra", prompt: `${req.body.task}\n\n<teams_chat name="Ops">…</teams_chat>`, title: "Review PR #879" })));
+app.post("/api/sessions", (req, res) => { started.push(["start", req.body]); res.json({ key: "k-new", kind: "kepler", provider: req.body.provider, cwd: req.body.cwd, status: "starting" }); });
+app.post("/api/sessions/:key/title", (req, res) => { started.push(["title", req.params.key, req.body.title]); res.json({ ok: true }); });
 app.get("/api/teams/inbox", (req, res) => res.json({ items: [{ chatId: "19:a@thread.v2", title: "Ops", isGroup: true, from: "Dana", text: "can you?", ts: "2026-11-30T10:00:00Z", tier: 0, low: false, reasons: [], insight: null }], reading: [] }));
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -84,6 +92,37 @@ test("the read of a chat, its context, its references and the inbox: asked only 
   assert.deepEqual(got.find((m) => m.type === "orbit:teamsRefs"), { type: "orbit:teamsRefs", jira: { "PROJ-1": null }, prs: { "https://git.example.test/o/r/pull/3": null } });
   assert.equal(got.find((m) => m.type === "orbit:teamsInbox").items[0].chatId, "19:a@thread.v2");
   assert.deepEqual(asked.find(([, p]) => p === "/api/teams/refs")[2], { keys: "PROJ-1", pr: "https://git.example.test/o/r/pull/3" }, "a key that is no text is left out");
+});
+
+test("a session from a chat: the brief read, the session started as New session starts one with its prompt, named, the page into it", async (t) => {
+  const { host, got } = orbitHost(t);
+  started.length = 0;
+  await host.handle({ type: "orbit:teamsSessionDraft", ask: "a1", chatId: "19:ops", pr: "https://git.example.test/o/r/pull/879", messageId: "m7" });
+  await until(() => got.some((m) => m.type === "orbit:teamsSessionDraft"));
+  assert.equal(got.find((m) => m.type === "orbit:teamsSessionDraft").draft.task, "Help me with this chat (19:ops)");
+  assert.deepEqual(asked.filter(([, p]) => p === "/api/teams/session-draft").at(-1)[2], { chatId: "19:ops", pr: "https://git.example.test/o/r/pull/879", messageId: "m7" });
+
+  await host.handle({ type: "orbit:teamsSession", ask: "a1", chatId: "19:ops", task: "Review PR #879", repo: "C:/code/platform-infra", pr: "https://git.example.test/o/r/pull/879" });
+  await until(() => got.some((m) => m.type === "orbit:focus"));
+  const brief = asked.filter(([m, p]) => m === "POST" && p === "/api/teams/session-brief").at(-1)[2];
+  assert.deepEqual(brief, { chatId: "19:ops", task: "Review PR #879", repo: "C:/code/platform-infra", pr: "https://git.example.test/o/r/pull/879" });
+  const [, body] = started.find(([k]) => k === "start");
+  assert.equal(body.cwd, "C:/code/platform-infra");
+  assert.equal(body.prompt, 'Review PR #879\n\n<teams_chat name="Ops">…</teams_chat>');
+  assert.ok(body.provider, "on the owner's last picks (startSettings): its provider at least");
+  assert.deepEqual(started.find(([k]) => k === "title"), ["title", "k-new", "Review PR #879"]);
+  assert.ok(got.findIndex((m) => m.type === "orbit:teamsSessionStarted" && m.ask === "a1") < got.findIndex((m) => m.type === "orbit:focus"));
+  assert.deepEqual(got.find((m) => m.type === "orbit:focus").meta, { key: "k-new", kind: "kepler", provider: body.provider, cwd: "C:/code/platform-infra", status: "starting", title: "Review PR #879" });
+});
+
+test("a session that cannot start: its reason to the popover, and nothing started", async (t) => {
+  const { host, got } = orbitHost(t);
+  started.length = 0;
+  await host.handle({ type: "orbit:teamsSession", ask: "a2", chatId: "19:ops", task: "Help", repo: "C:/nowhere" });
+  await until(() => got.some((m) => m.type === "orbit:teamsSessionFailed"));
+  assert.deepEqual(got.find((m) => m.type === "orbit:teamsSessionFailed"), { type: "orbit:teamsSessionFailed", ask: "a2", error: "no such repository here: C:/nowhere" });
+  assert.deepEqual(started, []);
+  assert.ok(!got.some((m) => m.type === "orbit:focus"));
 });
 
 // ── the send route itself: what the inbox's chip and the composer send arrive the same way ──

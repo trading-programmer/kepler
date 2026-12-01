@@ -1258,6 +1258,28 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         }
         case "orbit:teamsInboxOpen": inboxOpen = true; teamsInbox(); break;
         case "orbit:teamsInboxClose": inboxOpen = false; break;
+        // A Claude session from a chat: the popover's offer (its task, the checkouts, the likely one), then the start —
+        // the brief read (where it works, its first prompt, its name), the session started as New session starts one
+        // (the owner's last model, effort and mode), named, and the page into its chat. A failure is the popover's to say.
+        case "orbit:teamsSessionDraft": {
+          const q = new URLSearchParams({ chatId: String(msg.chatId ?? "") });
+          if (msg.pr) q.set("pr", String(msg.pr));
+          if (msg.messageId) q.set("messageId", String(msg.messageId));
+          api(`/api/teams/session-draft?${q}`, { timeout: 30000 })
+            .then((draft) => post({ type: "orbit:teamsSessionDraft", ask: msg.ask ?? null, draft }))
+            .catch((e) => post({ type: "orbit:teamsSessionDraft", ask: msg.ask ?? null, error: e.message }));
+          break;
+        }
+        case "orbit:teamsSession":
+          (async () => {
+            const brief = await api("/api/teams/session-brief", { method: "POST", body: { chatId: msg.chatId, task: msg.task, repo: msg.repo || null, messageId: msg.messageId ?? undefined, pr: msg.pr ?? undefined }, timeout: 30000 });
+            const m = await api("/api/sessions", { method: "POST", body: Object.assign(startSettings(), { cwd: brief.cwd, prompt: brief.prompt }), timeout: 60000 });
+            await api("/api/sessions/" + encodeURIComponent(m.key) + "/title", { method: "POST", body: { title: brief.title } })
+              .catch((e) => console.warn(`[orbit] the session from Teams was not named: ${e.message}`));
+            post({ type: "orbit:teamsSessionStarted", ask: msg.ask ?? null });
+            post({ type: "orbit:focus", meta: { ...m, title: brief.title } });
+          })().catch((e) => post({ type: "orbit:teamsSessionFailed", ask: msg.ask ?? null, error: e.message }));
+          break;
         case "orbit:teamsSeen":
           api("/api/teams/mark-seen", { method: "POST", body: { chatId: msg.chatId, ts: msg.ts } }).then(() => teamsChats())
             .catch((e) => post({ type: "orbit:error", error: "Teams: " + e.message }));

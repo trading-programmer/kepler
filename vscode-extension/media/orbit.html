@@ -742,8 +742,19 @@
   .tl-acts .tl-note { flex: 1; font: 500 10.5px var(--mono); color: var(--mute); }
   .tl-acts .go { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
   .tl-empty { margin: auto; color: var(--mute); }
-  .tl-ctxbtn { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-ctxbtn, .tl-sessbtn { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
   .tl-ctxbtn[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); }
+  .tl-sessbtn:hover { color: var(--ice); border-color: var(--ice-edge); }
+  /* A Claude session from the chat (orbit.js openSession): from the head, a pull request's card, a message's bar; the
+     popover over the Teams pane, the kit's dialog. */
+  .o-teams { position: relative; }
+  .tl-prsess { justify-self: start; margin-top: 4px; padding: 2px 9px; border-radius: 7px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ink); font: 500 11.5px var(--sans); }
+  .tl-prsess:hover { border-color: var(--ice); }
+  .tm-react .tm-sess { padding: 1px 8px; font: 500 11px var(--sans); color: var(--soft); white-space: nowrap; }
+  .tl-sess { position: absolute; inset: 0; z-index: 20; } /* over the pane, out of its grid */
+  .tl-sess .ovbox { max-width: 560px; margin-top: 56px; }
+  .tl-sess textarea { min-height: 96px; font: 13px/1.45 var(--sans); }
+  .tl-sess .ovfoot .err { color: var(--red); font-size: 12px; }
   /* Replies in his voice (api/teamsTab.js /teams/insight): one click fills the composer — or, in the inbox, sends. */
   .tl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .tl-chips[hidden] { display: none; }
@@ -1064,6 +1075,7 @@
           <div class="tl-pick" id="oTPick" role="dialog" aria-label="Emoji" hidden></div>
         </div>
         <aside class="tl-ctx" id="oTCtx" aria-label="What Kepler knows about this chat"></aside>
+        <div class="tl-sess kit" id="oTSess" hidden></div>
       </section></div>
       <div class="dw-win" data-dw="oncall"><div class="dw-bar"><b>On-call</b><button type="button" class="dw-x" data-dw-close="oncall" title="Close (Esc)" aria-label="Close On-call">×</button></div>
       <section class="o-oncall oc kit" id="oOncall" aria-label="On-call"></section></div>

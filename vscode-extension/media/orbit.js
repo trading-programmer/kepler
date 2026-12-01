@@ -749,6 +749,7 @@
   // Esc: the sheet, then — when the chat does not take it (its panel, a dictation, a turn to stop) — back to the orbit.
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (sess) { e.preventDefault(); e.stopImmediatePropagation(); closeSession(); return; } // the Teams session popover, and only it
       if (!sheet.hidden) { e.preventDefault(); closeSheet(); return; }
       if (docked()) { deskEscape(e); return; }
       if (focused === "teams" && !focusEl.hidden && !window.keplerChat?.pictureOpen?.()) { e.preventDefault(); e.stopImmediatePropagation(); zoomOut(); return; }
@@ -968,6 +969,7 @@
       case "orbit:teams": case "orbit:teamsThread": case "orbit:teamsSendFailed": case "orbit:teamsDraft": case "orbit:teamsImage":
       case "orbit:teamsGroups": case "orbit:teamsGone": case "orbit:teamsSent": case "orbit:teamsInsight": case "orbit:teamsContext":
       case "orbit:teamsRefs": case "orbit:teamsInbox": onTeams(m); break;
+      case "orbit:teamsSessionDraft": case "orbit:teamsSessionStarted": case "orbit:teamsSessionFailed": onSession(m); break;
       case "orbit:board": case "orbit:boardOffline": case "orbit:opDone": onBacklog(m); break;
       case "orbit:keplerHistory": case "orbit:keplerStream": case "orbit:keplerProactive": case "orbit:keplerSpeech": case "orbit:keplerDictation": onKepler(m); break;
       // The commands Kepler: Open Backlog, Open On-call: that station.
@@ -2125,6 +2127,7 @@
     $("oTHead").innerHTML = (device === "phone" ? '<button type="button" class="t-back" data-tback aria-label="Back to the chats"></button>' : "")
       + (inboxNow() ? `<div class="tl-ht"><b>Waiting for you</b><span>Across all chats · the most urgent first</span></div>${ctxBtn}`
         : c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>${ctxBtn}`
+          + `<button type="button" class="tl-sessbtn" data-tsession title="A Claude session on this chat: its messages go along">Session</button>`
           + `<button type="button" class="tl-mute${c.muted ? " on" : ""}" data-mute title="${c.muted ? "Muted: it never waits for you and wakes nothing. Click to hear it again" : "Mute: it stays here, but never waits for you and wakes nothing"}">${c.muted ? "Muted" : "Mute"}</button>`
           + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>")
       + (inboxNow() ? "" : `<div class="tl-new" id="oTNew">${teamsNewChips()}</div>`);
@@ -2154,8 +2157,9 @@
     if (!p) return "";
     const meta = [p.repo.split("/").pop(), p.additions != null ? `+${p.additions} −${p.deletions}` : null, p.createdAt ? `opened ${listWhen(p.createdAt)}` : null].filter(Boolean);
     return `<div class="tm-card pr${p.ci?.failed ? " bad" : ""}" data-href="${esc(p.url)}"><div class="k">PR #${esc(p.number)}${prPills(p)}</div>`
-      + `<div class="ttl">${esc(p.title)}</div><div class="meta">${meta.map(esc).join(" · ")}</div></div>`;
+      + `<div class="ttl">${esc(p.title)}</div><div class="meta">${meta.map(esc).join(" · ")}</div>${prSessionButton(p)}</div>`;
   }
+  const prSessionButton = (p) => `<button type="button" class="tl-prsess" data-prsession="${esc(p.url)}" title="A Claude session reviews it: its branch, its diff, what the tests miss">Review in a session</button>`;
   // One message: its words (the owner's mentions, resolved Jira keys), its pictures and GIFs, the cards of what it names,
   // the reactions; the time on hover (the run's head has the first).
   function messageHtml(m) {
@@ -2169,7 +2173,8 @@
     // Reactions per emoji: how many, by whom, the owner's among them.
     const rx = new Map();
     for (const r of m.reactions ?? []) { const e = rx.get(r.type) ?? { n: 0, mine: false, by: [] }; e.n++; e.mine ||= r.mine; if (r.by) e.by.push(r.mine ? "You" : r.by); rx.set(r.type, e); }
-    const bar = mid && !m.pending ? `<div class="tm-react">${REACT.map((r) => `<button type="button" data-react="${r}" title="React with ${r}">${r}</button>`).join("")}<button type="button" data-react-more title="More">＋</button></div>` : "";
+    const bar = mid && !m.pending ? `<div class="tm-react">${REACT.map((r) => `<button type="button" data-react="${r}" title="React with ${r}">${r}</button>`).join("")}<button type="button" data-react-more title="More">＋</button>`
+      + `<button type="button" class="tm-sess" data-msession title="A Claude session on this message">Session from here</button></div>` : "";
     return `<div class="tm${mineMsg(m) ? " mine" : ""}${m.pending ? " pending" : ""}"${mid ? ` data-mid="${esc(mid)}"` : ""} title="${esc(hm(Date.parse(m.ts)))}">${bar}`
       + (text ? `<div class="tm-b">${KT.richText(text, { mentions: m.mentionsMe ?? [], refs: teamsRefs.jira })}</div>` : "")
       + (pics ? `<div class="tm-pics">${pics}</div>` : "") + cards + (m.pending ? '<span class="tm-pend">sending…</span>' : "")
@@ -2262,7 +2267,7 @@
       + `<div class="src">${[f.source, f.at && shortDate(f.at), f.said].filter(Boolean).map(esc).join(" · ")}</div></div></div>`).join("")}</section>`);
     if (x.code.length) parts.push(`<section><h3>In the code</h3>${x.code.map((u) => `<div class="tl-mini" title="${esc(u.key)}"><div class="k"><span>${esc(u.where)}</span></div><div class="ttl">${esc(u.name)}</div>${u.summary ? `<div class="sub">${esc(cut(u.summary, 160))}</div>` : ""}</div>`).join("")}</section>`);
     const named = [...x.mentioned.jira.map((r) => `<div class="tl-mini"${r.url ? ` data-href="${esc(r.url)}"` : ""}><div class="k"><span>${esc(r.key)}</span>${r.status ? `<span class="tm-st ${KT.statusTone(r)}">${esc(r.status)}</span>` : ""}</div>${r.title ? `<div class="ttl">${esc(r.title)}</div>` : ""}</div>`),
-      ...x.mentioned.prs.map((p) => `<div class="tl-mini" data-href="${esc(p.url)}"><div class="k"><span>PR #${esc(p.number)}</span><span>${prPills(p)}</span></div><div class="ttl">${esc(p.title)}</div></div>`)];
+      ...x.mentioned.prs.map((p) => `<div class="tl-mini" data-href="${esc(p.url)}"><div class="k"><span>PR #${esc(p.number)}</span><span>${prPills(p)}</span></div><div class="ttl">${esc(p.title)}</div>${prSessionButton(p)}</div>`)];
     if (named.length) parts.push(`<section><h3>Mentioned here</h3>${named.join("")}</section>`);
     const p = x.person;
     if (p) {
@@ -2354,7 +2359,67 @@
   });
   // A fact as the notes write it: its **bold** and `code` drawn, nothing else (escaped first, so no markup of its own).
   const factHTML = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  // ── A Claude session from the chat (api/teamsTab.js /teams/session-draft, /teams/session-brief): the head's Session, a
+  // pull request's "Review in a session", a message's "Session from here". The popover offers the task and the
+  // repository Kepler thinks it belongs to; Start (Enter) has the host start it as New session does and the page goes
+  // into its chat; Esc closes the popover and nothing else. A failure stays in the popover. ──
+  let sess = null; // { ask, chatId, pr, messageId, typed, busy }
+  function openSession({ pr = null, messageId = null } = {}) {
+    if (!teamsSel) return;
+    sess = { ask: `s${Date.now().toString(36)}`, chatId: teamsSel, pr, messageId, typed: false, busy: false };
+    const el = $("oTSess");
+    el.innerHTML = `<div class="ov" data-sessbg><div class="ovbox" role="dialog" aria-modal="true" aria-label="Start a Claude session">`
+      + `<div class="ovhead"><span class="ovt">${pr ? "Review in a session" : "Start a session"}</span><button type="button" class="ib bare" data-sessclose aria-label="Close (Esc)" title="Close (Esc)">×</button></div>`
+      + `<div class="ovbody"><label>Task<textarea id="oTSessTask" rows="5" placeholder="Reading the chat…"></textarea></label>`
+      + `<label>Repository<select id="oTSessRepo" disabled><option value="">Reading…</option></select></label>`
+      + `<p class="hint">The chat's last 40 messages go along, as data${pr ? ", and the pull request's facts" : ""}. It starts on your last model, effort and mode. Enter starts, Shift+Enter is a new line.</p></div>`
+      + `<div class="ovfoot"><span class="err" id="oTSessErr"></span><button type="button" class="btn" data-sessclose>Cancel</button><button type="button" class="btn primary" data-sessgo disabled>Start</button></div></div></div>`;
+    el.hidden = false;
+    $("oTSessTask").addEventListener("input", () => { if (sess) sess.typed = true; });
+    $("oTSessTask").focus();
+    vscode.postMessage({ type: "orbit:teamsSessionDraft", ask: sess.ask, chatId: teamsSel, pr, messageId });
+  }
+  function closeSession() {
+    sess = null;
+    $("oTSess").hidden = true;
+    $("oTSess").innerHTML = "";
+  }
+  function startSession() {
+    if (!sess || sess.busy) return;
+    const task = $("oTSessTask").value.trim();
+    if (!task) { $("oTSessErr").textContent = "Say what the session should do."; return; }
+    sess.busy = true;
+    const go = $("oTSess").querySelector("[data-sessgo]");
+    go.disabled = true;
+    go.textContent = "Starting…";
+    $("oTSessErr").textContent = "";
+    vscode.postMessage({ type: "orbit:teamsSession", ask: sess.ask, chatId: sess.chatId, task, repo: $("oTSessRepo").value || null, messageId: sess.messageId, pr: sess.pr });
+  }
+  function onSession(m) {
+    if (!sess || m.ask !== sess.ask) return; // one closed meanwhile, or another's
+    if (m.type === "orbit:teamsSessionStarted") { closeSession(); return; }
+    const err = $("oTSessErr"), go = $("oTSess").querySelector("[data-sessgo]");
+    if (m.type === "orbit:teamsSessionFailed") { sess.busy = false; go.disabled = false; go.textContent = "Start"; err.textContent = `Not started: ${m.error}`; return; }
+    // the draft: the task (unless he typed already), the checkouts, the likely one
+    if (m.error) { err.textContent = `No draft: ${m.error}`; go.disabled = false; $("oTSessRepo").disabled = false; $("oTSessRepo").innerHTML = '<option value="">None — the first repository folder</option>'; return; }
+    const d = m.draft, box = $("oTSessTask"), sel = $("oTSessRepo");
+    if (!sess.typed) { box.value = d.task; box.placeholder = "What should the session do?"; }
+    sel.innerHTML = '<option value="">None — the first repository folder</option>'
+      + d.repos.map((r) => `<option value="${esc(r.path)}"${r.path === d.repo ? " selected" : ""} title="${esc(r.path)}">${esc(r.label)}</option>`).join("");
+    sel.disabled = false;
+    go.disabled = false;
+  }
+  $("oTSess").addEventListener("click", (e) => {
+    if (e.target.closest("[data-sessgo]")) { startSession(); return; }
+    if (e.target.closest("[data-sessclose]") || e.target.hasAttribute?.("data-sessbg")) closeSession();
+  });
+  $("oTSess").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSession(); return; }
+    if (e.key === "Enter" && !e.shiftKey && (e.target.id === "oTSessTask" || e.target.id === "oTSessRepo")) { e.preventDefault(); startSession(); }
+  });
   $("oTCtx").addEventListener("click", (e) => {
+    const prs = e.target.closest("[data-prsession]");
+    if (prs) { openSession({ pr: prs.dataset.prsession }); return; }
     if (e.target.closest("[data-ctxclose]")) { teamsCtxPhone = false; layoutTeams(); drawTeamsHead(); return; }
     const fact = e.target.closest(".tl-fact .tx");
     if (fact) { fact.classList.toggle("open"); return; }
@@ -2391,7 +2456,7 @@
   function openTeamsChat(id) { pickChat(id); $("oTeams").classList.add("chat-open"); reportChrome(); syncInbox(); teamsWant(); }
   const closeTeamsChat = () => { $("oTeams").classList.remove("chat-open"); teamsCtxPhone = false; layoutTeams(); closePicker(); document.activeElement?.blur?.(); drawTeamsList(); reportChrome(); };
   function pickChat(id) {
-    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); }
+    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); if (sess) closeSession(); }
     teamsSel = id;
     save();
     const c = chatOf(id);
@@ -2516,6 +2581,11 @@
   });
   $("oTList").addEventListener("dragend", () => { dragChat = null; dragGroup = null; listBusy = false; clearMarks(); drawTeamsList(); });
   $("oTLog").addEventListener("click", (e) => {
+    // a session: a pull request's review (its card opens it on a click elsewhere), or the message the bar is on
+    const prs = e.target.closest("[data-prsession]");
+    if (prs) { openSession({ pr: prs.dataset.prsession }); return; }
+    const ms = e.target.closest("[data-msession]")?.closest("[data-mid]");
+    if (ms) { openSession({ messageId: ms.dataset.mid }); return; }
     const a = e.target.closest("[data-href]");
     if (a) { e.preventDefault(); vscode.postMessage({ type: "openLink", url: a.dataset.href }); return; }
     const rb = e.target.closest("[data-react], [data-react-more], [data-unreact]"), mid = rb?.closest("[data-mid]")?.dataset.mid;
@@ -2562,6 +2632,7 @@
   $("oTSend").addEventListener("click", teamsSend);
   $("oTHead").addEventListener("click", (e) => {
     if (e.target.closest("[data-tback]")) { closeTeamsChat(); return; }
+    if (e.target.closest("[data-tsession]")) { openSession(); return; }
     const next = e.target.closest("[data-tnew]");
     if (next) { teamsView = "chat"; openTeamsChat(next.dataset.tnew); return; }
     // Context: what the assistant knows beside the chat — on or off (the PC keeps the choice), on the phone over it.
@@ -3327,6 +3398,7 @@
         if (focusEl.hidden) return false;
         if (focused === "oncall") return false;
         if (focused === "teams") {
+          if (sess) { closeSession(); return true; } // the session popover first
           if (device !== "phone" || !$("oTeams").classList.contains("chat-open")) return false;
           if (teamsCtxPhone) { teamsCtxPhone = false; layoutTeams(); drawTeamsHead(); return true; } // the context over the chat first
           closeTeamsChat();
