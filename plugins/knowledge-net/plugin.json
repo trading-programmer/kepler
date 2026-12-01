@@ -1,0 +1,20 @@
+{
+  "id": "knowledge-net",
+  "name": "Knowledge Net",
+  "version": "0.1.0",
+  "description": "Your knowledge net and the code atlas as a glowing particle net in the orbit: search it and fly to what you find, watch it light up as your sessions search it and touch files, see which facts are confirmed and which are doubtful, and where other Keplers' lessons land.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.1.0",
+  "category": "code",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": true,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/station.js"], "styles": ["ui/station.css"] },
+  "setup": {
+    "summary": "Shows the knowledge net Kepler builds from your sessions, notes and chats, with the atlas of your code, as a station in the orbit. Everything it shows is already on this machine; nothing leaves it.",
+    "cost": "Free: no model calls. It draws only while something moves and nothing while it is closed.",
+    "steps": ["Nothing to set up: open the Knowledge Net from the orbit's rail."]
+  }
+}

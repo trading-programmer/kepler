@@ -98,6 +98,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Watchdog | learns what to watch from your tools, alerts when something is off | the tools you connect |
 | Swarm | Keplers share what they learn over Nostr; a team circle on its own relay | — (a relay of your own: [setup](plugins/swarm/relay/README.md)) |
 | Holodeck | 3D holograms of systems and things | — |
+| Knowledge Net | the knowledge net and the code atlas as a particle net: search it, see it light up as sessions use it | — |
 | Live Earth | the Earth as weather satellites see it right now | — |
 | FortiClient VPN | logs the free FortiClient back in after its timeout | Windows |
 | Screensaver, System monitor | a quiet screensaver; the PC's load | Windows |

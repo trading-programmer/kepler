@@ -3464,8 +3464,8 @@
         refresh() { drawAside(); },
       };
     },
-    // { plugin, id, title, icon (an <svg>), mount(root, api) → { render?, escape?, close? } } → { open() }
-    registerStation({ plugin, id, title, icon, mount }) {
+    // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?, escape?, close? } } → { open() }
+    registerStation({ plugin, id, title, icon, wide = false, mount }) {
       const k = keyOf(plugin, id, "registerStation");
       if (typeof mount !== "function") throw new Error("KeplerOrbit.registerStation needs mount(root, api)");
       const name = String(title ?? id);
@@ -3474,6 +3474,7 @@
       win.innerHTML = `<div class="dw-bar"><b>${esc(name)}</b><button type="button" class="dw-x" data-dw-close="${esc(k)}" title="Close (Esc)" aria-label="Close ${esc(name)}">×</button></div>`;
       const root = Object.assign(document.createElement("section"), { className: "o-pstation kit" });
       root.dataset.plugin = plugin;
+      if (wide) root.dataset.wide = "";
       root.setAttribute("aria-label", name);
       win.append(root);
       focusEl.insertBefore(win, $("oAside"));

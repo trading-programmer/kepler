@@ -502,6 +502,9 @@
     margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel, rgba(10, 14, 24, .92)); }
   .o-focus.pstation .o-pstation.on { display: block; }
   .stage:is(.cockpit, .desktop) .dw-win > .o-pstation { display: block; flex: 1; min-height: 0; width: auto; margin: 0; border: 0; border-radius: 0; background: none; }
+  /* A wide station (registerStation's wide: a canvas, a map) takes the pane's whole width and scrolls itself. */
+  .o-focus .o-pstation[data-wide] { width: calc(100% - 24px); overflow: hidden; }
+  .dw-win > .o-pstation[data-wide] { overflow: hidden; }
   /* The setup not finished: a card at the stage's top that leads to the wizard. */
   .o-setup { display: flex; align-items: center; gap: 12px; }
   /* A phone or tablet while the setup is not finished: the whole page waits (orbit.js drawSetup). */

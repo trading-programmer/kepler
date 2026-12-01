@@ -161,7 +161,8 @@ KeplerOrbit.on("my-plugin", "changed", (data) => { /* a broadcast */ });
 Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's, and give your elements class
 names of your own too (`my-plugin-…`): the orbit styles some short names on the whole page (`.ghost`, `.hd`), and
 those rules reach a plugin's elements as well. A widget whose plugin registers a station gets the station's `open` in
-its head, as the built-in widgets have.
+its head, as the built-in widgets have. A station is at most 1100 px wide and scrolls; `wide: true` gives it the
+pane's whole width and leaves the scrolling to it (a canvas, a map).
 
 ## Publishing to the marketplace
 
