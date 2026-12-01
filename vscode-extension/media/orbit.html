@@ -26,6 +26,10 @@
      working around it, idle outside — and a click zooms into its chat (the chat's own style above, from session.html).
      Its classes carry an o- so the chat's stay its own. */
   body { overflow: hidden; }
+  /* Every scrolling box in the orbit with a thin scrollbar in the page's own colours, not the system's wide grey one
+     (Andre, 2026-12-01: "so 1990s"); scrollbar-color is inherited, scrollbar-width is not. */
+  html { scrollbar-color: rgba(200,215,255,.18) transparent; }
+  * { scrollbar-width: thin; }
   .app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
   .obar { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 10px 18px; border-bottom: 1px solid var(--line); }
   .o-brand { display: flex; align-items: center; gap: 9px; font: 600 16px var(--display); }

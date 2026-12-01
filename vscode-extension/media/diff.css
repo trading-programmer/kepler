@@ -46,6 +46,7 @@
 .dx-step:hover, .dx-all:hover { color: var(--ice-hi) !important; background: var(--ice-soft) !important; }
 .dx-bars { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 2px 2px 0; }
 .dx-bars::-webkit-scrollbar { display: none; }
+.dx-bars { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
 .dx-none { align-self: center; font: 500 11px var(--sans); color: var(--dim); }
 .dx-bar { position: relative; flex: 1 1 0; min-width: 11px; max-width: 46px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 4px !important; }
 .dx-bar i { display: flex; flex-direction: column; justify-content: flex-end; width: 100%; min-height: 3px; border-radius: 3px 3px 1px 1px; background: rgba(255, 184, 107, .45); overflow: hidden; transition: filter .15s; }
@@ -84,6 +85,7 @@
 .dx-main:focus-visible { outline: none; }
 .dx-main { overflow: auto; overscroll-behavior: contain; scrollbar-width: none; outline: none; }
 .dx-main::-webkit-scrollbar { display: none; }
+.dx-main { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
 .dx-cards { position: relative; padding: 4px 12px 40px; }
 .dx-empty { padding: 48px 20px; text-align: center; color: var(--mute); font-size: 13px; }
 .dx-empty.err, .dx-wait.err { color: var(--red); }

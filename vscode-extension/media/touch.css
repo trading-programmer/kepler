@@ -47,6 +47,7 @@ html[data-device] .t-top .o-use { grid-area: use; justify-content: flex-start; m
 /* Kepler's chips: red pipelines, what he asks, the knowledge questions */
 html[data-device] .t-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
 html[data-device] .t-chips::-webkit-scrollbar { display: none; }
+html[data-device] .t-chips { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
 html[data-device] .t-chip { flex: none; height: 40px; padding: 0 14px 0 12px; border-radius: 99px; border: 1px solid var(--edge); background: rgba(10,14,24,.8); color: var(--soft);
   font: 500 12.5px var(--sans); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 html[data-device] .t-chip i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -389,6 +390,7 @@ html[data-device] .stage:not(.list) .t-cost { display: flex; gap: 8px; justify-c
 html[data-device] .t-tchips { position: sticky; top: 0; z-index: 2; display: flex; flex: none; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px 8px; padding: 6px 2px 10px;
   background: linear-gradient(180deg, rgba(7,10,18,.98) 80%, rgba(7,10,18,0)); }
 html[data-device] .t-tchips::-webkit-scrollbar { display: none; }
+html[data-device] .t-tchips { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
 html[data-device] .t-tchips button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px; border-radius: 99px; border: 1px solid rgba(200,215,255,.16);
   background: rgba(13,18,32,.85); color: var(--said); font: 500 13.5px var(--sans); }
 html[data-device] .t-tchips button[aria-selected="true"] { border-color: var(--ice-edge); background: var(--ice-soft); color: var(--ink); }
