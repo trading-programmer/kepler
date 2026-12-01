@@ -98,6 +98,9 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     // Pairing by QR code (Google Play services' scanner: no account, no API key).
     implementation(libs.play.services.code.scanner)
+    // The scanner brings an androidx.fragment older than 1.3.0, which lint refuses with the activity result API: the
+    // release build failed on it (InvalidFragmentVersionForActivityResult).
+    implementation(libs.androidx.fragment)
 
     debugImplementation(libs.androidx.ui.tooling)
     // JVM tests of the pure logic (pairing links, server URLs, the server's JSON).

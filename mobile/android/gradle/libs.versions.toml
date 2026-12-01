@@ -12,6 +12,7 @@ onnxruntime = "1.30.0"
 lifecycleService = "2.8.7"
 work = "2.9.1"
 codeScanner = "16.1.0"
+fragment = "1.8.5"
 junit = "4.13.2"
 
 [libraries]
@@ -32,6 +33,7 @@ onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime
 androidx-lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycleService" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
