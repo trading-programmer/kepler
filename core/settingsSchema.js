@@ -284,8 +284,7 @@ export const SETTINGS = [
     { path: "contactDigests.runAfterHour", label: "Not before", help: "The hour from which the day's digests are written.", ...hour, default: 9 },
   ]),
   ...pluginSection("teams", "Persona", [
-    { path: "personaAdapt.enabled", label: "Persona adaptation", help: "The assistant's persona learns from how you correct its drafts.", type: "bool", default: true },
-    { path: "personaAdapt.intervalHours", label: "Adapt every", help: "How often the persona is adapted.", type: "number", unit: "h", min: 1, max: 720, step: 1, default: 24, advanced: true },
+    { path: "personaAdapt.enabled", label: "Persona adaptation", help: "The assistant's persona learns from how you correct its drafts, once a day.", type: "bool", default: true },
   ]),
   ...pluginSection("teams", "Polling", [
     { path: "scanTeamsMessages.intervalSeconds", label: "Poll every", help: "How often the assistant looks for new Teams messages.", type: "number", unit: "s", min: 5, max: 600, step: 1, default: 30, advanced: true },

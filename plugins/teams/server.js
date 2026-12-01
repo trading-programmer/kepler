@@ -84,15 +84,17 @@ export default async function activate(ctx) {
     },
   });
 
-  // The persona learns from how the owner corrected the drafts.
+  // The persona learns from how the owner corrected the drafts: once a day when due (core/daily.js). Its first run was
+  // 24 h after each start, and no start lived that long (2026-12-01: the longest uptime 23.5 h, no change ever made).
   ctx.task({
     name: "persona-adapt",
-    every: () => (getConfig().personaAdapt?.intervalHours ?? 24) * 3600,
-    delay: (cfg.personaAdapt?.intervalHours ?? 24) * 3600,
+    every: 600,
+    delay: 600,
     requiresClaude: true,
     run: async () => {
       if (getConfig().personaAdapt?.enabled === false) return;
-      await (await import("../../assistant/personaAdapt.js")).runPersonaAdaptation();
+      const { runDaily } = await import("../../core/daily.js");
+      await runDaily("personaAdapt", async () => { await (await import("../../assistant/personaAdapt.js")).runPersonaAdaptation(); });
     },
   });
 

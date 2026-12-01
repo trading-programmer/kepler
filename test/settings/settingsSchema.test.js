@@ -14,7 +14,7 @@ const DEAD_KEYS = [
   "scanGroupChats.mentionsOnly", "scanGroupChats.intervalSeconds", "scanGroupChats.lookbackSeconds", "scanGroupChats.initialDelaySeconds", "scanGroupChats.requiresWorkNetwork",
   "spotify.intervalSeconds", "spotify.initialDelaySeconds", "spotify.requiresWorkNetwork",
   "sleepAnalysis.hour", "sleepAnalysis.minute", "memory.enabled", "memory.requiresWorkNetwork", "memory.topK",
-  "tts.stability", "tts.similarity", "tts.style", "brainReflection.memoryExtractModel",
+  "tts.stability", "tts.similarity", "tts.style", "brainReflection.memoryExtractModel", "personaAdapt.intervalHours",
   ...["brainReflection", "brainMemorySync", "brainProactive", "brainSessionMiner"].flatMap((b) => [`${b}.initialDelaySeconds`, `${b}.requiresWorkNetwork`]),
 ];
 const TYPES = ["bool", "number", "text", "textarea", "select", "list", "model", "days"];
