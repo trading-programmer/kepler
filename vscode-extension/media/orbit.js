@@ -133,7 +133,7 @@
   function cardHTML(s, n) {
     const st = stateOf(s);
     // kepler: Kepler drives it for the owner (a task he gave by voice or chat, assistant/operator.js).
-    const flags = [s.kind === "panel" ? "panel" : s.kind === "teams" ? (s.group ? "group" : "1:1") : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
+    const flags = [s.kind === "panel" ? "panel" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
     let mid = "";
     if (s.ask) {
       mid = `<div class="o-q">${esc(s.ask.question)}</div><div class="o-opts">${s.ask.options
@@ -145,8 +145,8 @@
         : h?.state === "running" ? '<div class="o-lean not">Help me reads the sources…</div>' : "";
       mid = `<div class="o-q">${esc(s.card.question)}</div>${lean}<div class="o-opts">${(s.card.options ?? []).slice(0, 3).map((o) => `<button type="button" data-card="${esc(o)}"${rec && rec === o.toLowerCase() ? ' class="rec"' : ""}>${esc(o)}</button>`).join("")}</div>`;
     } else if (s.tail) mid = `<div class="o-tail${st === "working" ? " live" : ""}">${esc(s.tail)}</div>`;
-    const foot = s.kind === "teams" ? "Teams · a click opens the chat" : s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "panel" ? "in another Claude client" : s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
-    const x = s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)" : s.kind === "teams" ? "Mark it read"
+    const foot = s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "panel" ? "in another Claude client" : s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
+    const x = s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
       : s.askKind === "fact" ? "Later: laid aside until tomorrow" : s.kind === "ask" ? "Hide it here" : "Hide it here until it is used again";
     return `<div class="o-top"><i class="o-dot"></i><span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(s.repo ?? "")}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<span class="o-key">${n}</span><button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
       <div class="o-title">${esc(titleOf(s))}</div>
@@ -169,7 +169,7 @@
       const cur = byKey(s.key) ?? s, b = e.target.closest("button");
       if (b?.dataset.do === "remove") { e.stopPropagation(); remove(cur); return; }
       // (Touch: the repo's name is no target of its own — a thumb hit it for the card and got the repo's question.)
-      if (!device && e.target.closest("[data-do=label]") && cur.kind !== "teams" && cur.kind !== "ask") { e.stopPropagation(); vscode.postMessage({ type: "orbit:label", id: idOf(cur), repo: cur.repo ?? null, own: !!labels[idOf(cur)] }); return; }
+      if (!device && e.target.closest("[data-do=label]") && cur.kind !== "ask") { e.stopPropagation(); vscode.postMessage({ type: "orbit:label", id: idOf(cur), repo: cur.repo ?? null, own: !!labels[idOf(cur)] }); return; }
       if (b?.dataset.do === "allow" || b?.dataset.do === "deny") {
         e.stopPropagation();
         vscode.postMessage({ type: "orbit:answer", key: cur.key, id: cur.ask.id, body: { allow: b.dataset.do === "allow" } });
@@ -471,7 +471,6 @@
   let waking = null;
   function open(s, from) {
     if (s.kind === "panel") { openSheet(s); return; }
-    if (s.kind === "teams") { zoomTeams(s.chatId, from); return; }
     if (s.kind === "ask") { openKeplerSheet(); return; } // with its context, Help me, Later, his own words
     if (s.kind === "dormant") {
       if (waking) return;
@@ -619,7 +618,7 @@
   const isOn = (k) => (docked() ? deskChats.includes(k) || deskOpen.has(k) : k === focused);
   function drawRail() {
     if (device === "tablet") { setHTML(rail, tabletList()); return; }
-    const there = asks.length + (cockpit?.offer ? 1 : 0) + sessions.filter((s) => s.key !== focused && (s.ask || s.card || s.kind === "teams")).length;
+    const there = asks.length + (cockpit?.offer ? 1 : 0) + sessions.filter((s) => s.key !== focused && (s.ask || s.card)).length;
     setHTML(rail, '<button type="button" class="o-home" data-home title="Back to the orbit (Esc)" aria-label="Back to the orbit">◎</button>'
       + ordered().filter((s) => s.kind === "kepler").map((s) => `<button type="button" class="o-rb ${stateOf(s)}${isOn(s.key) ? " on" : ""}" style="--c: ${colorOf(s.repo)}" data-key="${esc(s.key)}" title="${esc(`${s.repo ?? ""}: ${s.title ?? ""}`)}" aria-label="${esc(`${s.repo ?? ""}: ${s.title ?? ""}`)}">${esc((s.repo ?? "?").slice(0, 2).toUpperCase())}</button>`).join("")
       + (teamsChats.length ? `<button type="button" class="o-tbtn${isOn("teams") ? " on" : ""}" data-teams title="Teams" aria-label="Teams"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>${teamsNeed() ? `<span class="o-badge">${teamsNeed()}</span>` : ""}</button>` : "")
@@ -687,13 +686,13 @@
     if (s.kind === "kepler") { vscode.postMessage({ type: "orbit:end", key: s.key, busy: s.status === "working" || s.status === "waiting" }); return; }
     if (s.kind === "dormant") { slots.get(s.key)?.card.classList.add("leaving"); vscode.postMessage({ type: "orbit:forget", sessionId: s.sessionId }); return; }
     if (s.askKind === "fact") { slots.get(s.key)?.card.classList.add("leaving"); vscode.postMessage({ type: "orbit:later" }); return; }
-    if (s.kind === "teams") { teamsSeen[s.chatId] = s.lastAt; vscode.postMessage({ type: "orbit:teamsSeen", chatId: s.chatId, ts: s.lastAt }); show(); return; }
     slots.get(s.key)?.card.classList.add("leaving");
     vscode.postMessage({ type: "orbit:hide", hidden: { [s.key]: Date.parse(s.lastAt) || Date.now() } });
   }
   function show() {
-    // On touch a waiting Teams chat counts on the Teams tab, what Kepler asks in the owner's chips: the list is the sessions.
-    everything = device ? [...all] : [...all, ...teamsCards(), ...askCards()];
+    // A waiting Teams chat is no card (Andre, 2026-12-01: "not every message should pop up in the orbit"): the Teams
+    // station's badge counts them, its head names them. On touch what Kepler asks is in the owner's chips.
+    everything = device ? [...all] : [...all, ...askCards()];
     sessions = everything.map((s) => (labels[idOf(s)] ? { ...s, repo: labels[idOf(s)] } : s));
     if (seatAll(sessions)) save();
     drawCards();
@@ -1434,7 +1433,7 @@
     const opts = s.ask?.options ? s.ask.options.map((o) => `<button type="button" data-sans="${o === "Allow" ? "allow" : "deny"}">${esc(o)}</button>`).join("")
       : s.card ? (s.card.options ?? []).slice(0, 4).map((o) => `<button type="button" data-cans="${esc(o)}">${esc(o)}</button>`).join("") : "";
     return `<div class="j-card amber" data-skey="${esc(s.key)}"><div class="lb"><i style="background: ${colorOf(s.repo)}"></i>${esc(`${s.repo ?? ""} · ${titleOf(s)}`)}</div>
-      <div class="q">${esc(s.ask?.question ?? s.card?.question ?? s.tail ?? "")}</div><div class="j-opts">${opts}<button type="button" class="quiet" data-go>${s.kind === "teams" ? "Reply" : "Open"}</button></div></div>`;
+      <div class="q">${esc(s.ask?.question ?? s.card?.question ?? s.tail ?? "")}</div><div class="j-opts">${opts}<button type="button" class="quiet" data-go>Open</button></div></div>`;
   }
   // The column's sections, [widget, html]: a widget each on the desk. Over the orbit (the sheet) only on-call and what
   // Kepler asks — the rest is the orbit itself.
@@ -1483,7 +1482,7 @@
       // stands for the question of a session he drives.
       const shown = (k) => (docked() ? deskChats.includes(k) : k === focused);
       const waiting = sessions.filter((s) => !shown(s.key) && s.kind !== "ask" && !(s.operator && s.ask)
-        && (s.ask || s.card || (s.kind === "teams" && !(stationOpen("teams") && s.chatId === teamsSel))));
+        && (s.ask || s.card));
       if (waiting.length) parts.push(["waiting", `<div class="k">Waiting for you<span class="n">${waiting.length}</span></div>${waiting.map(waitCard).join("")}`]);
     }
     // The plugins' widgets (KeplerOrbit.registerWidget): each its own HTML, shown while it has some; a plugin with a
@@ -1937,11 +1936,6 @@
   // A muted chat (the header's Mute) never waits: no dot, no badge, no card, no "need you".
   const teamsWaits = (c) => !c.muted && INCOMING.has(c.lastAction) && Date.now() - Date.parse(c.lastTs) < 86_400_000
     && !(c.lastSeenTs && c.lastSeenTs >= c.lastTs) && !(teamsSeen[c.chatId] >= c.lastTs);
-  const teamsCards = () => teamsChats.filter(teamsWaits).map((c) => ({
-    key: `teams:${c.chatId}`, kind: "teams", provider: "teams", chatId: c.chatId, repo: "Teams", title: chatName(c),
-    status: "waiting", since: c.lastTs, lastAt: c.lastTs, group: !!c.isGroup,
-    tail: c.lastMessage ? `${c.isGroup && (c.lastSender ?? c.contactName) ? `${c.lastSender ?? c.contactName}: ` : ""}${c.lastMessage}` : null,
-  }));
   const teamsNeed = () => teamsChats.filter(teamsWaits).length;
   const mineMsg = (m) => (owner && m.sender === owner) || MINE.has(m.action);
   // A message sent from here comes back as two rows (manual-reply, then the poll's owner-replied): the poll's stays.
@@ -2071,12 +2065,27 @@
     box.focus();
     box.setSelectionRange(a + t.length, a + t.length);
   }
+  // The other chats that wait for him, the most urgent first — a mention, then a 1:1, then a group, the newest first —
+  // named in the head of whatever chat is open, so a new message is one click away, not in a folded group.
+  const TEAMS_MENTION = new Set(["group-mention", "channel-mention"]);
+  const chatUrgency = (c) => (TEAMS_MENTION.has(c.lastAction) ? 0 : c.isGroup ? 2 : 1);
+  function teamsNewChips() {
+    const waits = teamsChats.filter((x) => x.chatId !== teamsSel && teamsWaits(x))
+      .sort((a, b) => chatUrgency(a) - chatUrgency(b) || b.lastTs.localeCompare(a.lastTs));
+    if (!waits.length) return "";
+    const chip = (x) => `<button type="button" class="tl-nc${TEAMS_MENTION.has(x.lastAction) ? " at" : ""}" data-tnew="${esc(x.chatId)}" title="${esc(`${x.isGroup && x.lastSender ? `${x.lastSender}: ` : ""}${x.lastMessage ?? ""}`)}">`
+      + `${TEAMS_MENTION.has(x.lastAction) ? "<i>@</i>" : ""}${esc(chatName(x))}<span>${esc(hm(Date.parse(x.lastTs)))}</span></button>`;
+    return `<span class="k">New</span>${waits.slice(0, 5).map(chip).join("")}${waits.length > 5 ? `<span class="more">+${waits.length - 5}</span>` : ""}`;
+  }
+  // Only the chips again when the chats are read anew (every 20 s): the thread below stays as it is.
+  const drawTeamsNew = () => { const el = $("oTNew"); if (el) setHTML(el, teamsNewChips()); };
   function drawTeamsThread() {
     const c = chatOf(teamsSel);
     $("oTHead").innerHTML = (device === "phone" ? '<button type="button" class="t-back" data-tback aria-label="Back to the chats"></button>' : "")
       + (c ? `<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>`
       + `<button type="button" class="tl-mute${c.muted ? " on" : ""}" data-mute title="${c.muted ? "Muted: it never waits for you and wakes nothing. Click to hear it again" : "Mute: it stays here, but never waits for you and wakes nothing"}">${c.muted ? "Muted" : "Mute"}</button>`
-      + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>");
+      + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>")
+      + `<div class="tl-new" id="oTNew">${teamsNewChips()}</div>`;
     const log = $("oTLog"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     let day = null, h = "";
     for (const m of [...teamsThreadOf(teamsSel), ...teamsSending.filter((p) => p.chatId === teamsSel)]) {
@@ -2283,6 +2292,8 @@
   $("oTSend").addEventListener("click", teamsSend);
   $("oTHead").addEventListener("click", (e) => {
     if (e.target.closest("[data-tback]")) { closeTeamsChat(); return; }
+    const next = e.target.closest("[data-tnew]");
+    if (next) { openTeamsChat(next.dataset.tnew); return; }
     const c = chatOf(teamsSel);
     if (e.target.closest("[data-remove]") && c) vscode.postMessage({ type: "orbit:teamsRemove", chatId: c.chatId, name: chatName(c), group: !!c.isGroup });
     if (e.target.closest("[data-mute]") && c) teamsMute(c);
@@ -2308,7 +2319,7 @@
         drawStation();
         reportChrome(); // the app's Teams tab: only with chats
         show();
-        if (stationOpen("teams")) drawTeamsList();
+        if (stationOpen("teams")) { drawTeamsList(); drawTeamsNew(); }
         settingsStation.render(); // its muted chats
         if (!restored && focused === "teams" && teamsChats.length) { restored = true; zoomTeams(teamsSel); }
         deskRestore();
