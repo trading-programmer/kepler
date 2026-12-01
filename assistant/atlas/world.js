@@ -9,6 +9,20 @@ import { Structure } from "./structure.js";
 // it co-activates everything and says nothing.
 export const SWEEP_FILES = 100;
 
+// Release bookkeeping: a changelog, a version file, commitizen's and bump tools' state. A commit touching nothing else
+// (noise aside) is a version bump.
+export const BOOKKEEPING = /(^|\/)((CHANGELOG|CHANGES)(\.(md|txt|rst|adoc))?|\.?cz\.(ya?ml|toml|json)|\.bumpversion\.cfg|\.release-please-manifest\.json|VERSION|version\.txt)$/i;
+
+// Why a commit says nothing about how the code changes, or null: a bot's (GitHub's apps carry "[bot]" in name and
+// mail; `bots` the mails or names the owner adds, lower case), or a release's bookkeeping alone. On 2026-12-01 a
+// monitoring repo's version bumps by github-actions[bot] made its root the atlas's busiest unit (36 commits that week).
+export function leftOut(commit, bots = new Set()) {
+  const name = String(commit.authorName ?? "").toLowerCase();
+  if (commit.author.includes("[bot]") || name.includes("[bot]") || bots.has(commit.author) || bots.has(name)) return "bot";
+  const paths = commit.files.filter((p) => !NOISE.test(p));
+  return paths.length && paths.every((p) => BOOKKEEPING.test(p)) ? "bookkeeping" : null;
+}
+
 export class World {
   constructor(repos, files, commits, structure) {
     this.repos = repos;          // repo → { cwd, ref, head }
@@ -17,6 +31,7 @@ export class World {
     this.structure = structure;
     this.units = new Map();      // key → unit, for every unit a path landed on
     this.cache = new Map();
+    this.leftOut = {};           // reason → commits left out (loadWorld's leaveOut)
   }
 
   unitOf(repo, path) {
@@ -56,9 +71,11 @@ export class World {
 }
 
 // root: the directory holding the repos; repoNames in the order the world lists them, a group { root, repos } of them
-// under a root of its own (git.js repoDirs).
-export async function loadWorld(root, repoNames) {
-  const repos = {}, files = {}, every = {}, commits = [];
+// under a root of its own (git.js repoDirs). leaveOut(commit): why a commit stays out of the world (leftOut), or null —
+// none without it (the reference's world, test/atlas/golden.test.js). What it left out is counted by reason
+// (world.leftOut); their paths still shape the units.
+export async function loadWorld(root, repoNames, { leaveOut = null } = {}) {
+  const repos = {}, files = {}, every = {}, commits = [], left = {};
   for (const [repo, cwd] of repoDirs(root, repoNames)) {
     const ref = await mainline(cwd);
     repos[repo] = { cwd, ref, head: await revParse(cwd, ref) };
@@ -67,8 +84,14 @@ export async function loadWorld(root, repoNames) {
   }
   for (const repo of Object.keys(repos)) {
     const cs = await readCommits(repos[repo].cwd, repo, repos[repo].ref);
-    for (const c of cs) for (const p of c.files) every[repo].add(p);
-    commits.push(...cs);
+    for (const c of cs) {
+      for (const p of c.files) every[repo].add(p);
+      const why = leaveOut?.(c);
+      if (why) left[why] = (left[why] ?? 0) + 1;
+      else commits.push(c);
+    }
   }
-  return new World(repos, files, commits, new Structure(every));
+  const world = new World(repos, files, commits, new Structure(every));
+  Object.assign(world.leftOut, left);
+  return world;
 }

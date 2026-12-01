@@ -3,6 +3,7 @@
 // cluster warm-started from the last run, link the facts, write the graph's file.
 
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { getConfig } from "../../core/config.js";
 import { graphRows, writeAtlasGraphFile } from "../../core/db/atlasGraph.js";
 import { anatomyEdges, readAnatomy } from "./anatomy.js";
 import { evaluate, folds, month, weeks } from "./backtest.js";
@@ -10,7 +11,7 @@ import { clusterRun, topics } from "./clusters.js";
 import { edges as edgeWeights, HALF_LIFE, learn, sittings, ticketProjects, unitsOfWork } from "./learn.js";
 import { linkAll } from "./links.js";
 import { evaluatePartners, sumPartners, timeline } from "./partners.js";
-import { loadWorld } from "./world.js";
+import { leftOut, loadWorld } from "./world.js";
 
 const DAY = 86_400_000;
 // Code the mainline has no file of any more and nobody changed for this long is left out of the graph.
@@ -26,10 +27,12 @@ export function authorName(byName) {
 
 // root: where the repos lie; repos: their names (or groups under roots of their own, git.js repoDirs); prev: [[cluster id, [keys]]]
 // of the last run; nextId: the first id a new cluster may take;
-// backtestMonths: score that many months (0: skip).
-export async function build({ root, repos, prev = [], nextId = 0, backtestMonths = 0, today = new Date().toISOString().slice(0, 10) }) {
+// backtestMonths: score that many months (0: skip). botAuthors: the mails or names of authors that are bots without
+// "[bot]" in them — theirs and release bookkeeping alone are left out of everything the atlas learns (world.js leftOut).
+export async function build({ root, repos, prev = [], nextId = 0, backtestMonths = 0, botAuthors = [], today = new Date().toISOString().slice(0, 10) }) {
   const t0 = Date.now();
-  const world = await loadWorld(root, repos);
+  const bots = new Set(botAuthors.map((b) => String(b).trim().toLowerCase()).filter(Boolean));
+  const world = await loadWorld(root, repos, { leaveOut: (c) => leftOut(c, bots) });
   if (!world.commits.length) throw new Error(`no commits in ${Object.keys(world.repos).join(", ")}`);
   const since = world.commits.reduce((m, c) => (c.date.slice(0, 10) < m ? c.date.slice(0, 10) : m), "9999");
   const until = new Date(Date.parse(`${today}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
@@ -146,7 +149,7 @@ export async function build({ root, repos, prev = [], nextId = 0, backtestMonths
     // Every file at the mainline and its unit: what a path in a fact or a diff names.
     files,
     backtest,
-    stats: { ...L.stats, commits: world.commits.length, units: nodes.length, pruned: keys.size - nodes.length, edges: edges.length, clusters: clusters.length,
+    stats: { ...L.stats, commits: world.commits.length, leftOut: world.leftOut, units: nodes.length, pruned: keys.size - nodes.length, edges: edges.length, clusters: clusters.length,
       events: run.events.length, bridges: run.bridges.size, seconds: { world: (tWorld - t0) / 1000, anatomy: (tAnatomy - tWorld) / 1000, total: (Date.now() - t0) / 1000 } },
   };
 }
@@ -171,10 +174,11 @@ export function mergeChanged(changed, entityOf) {
 // none of the graph's rows: decoding them, and linking the facts on them, would hold the main thread for seconds on a
 // big graph. `facts`, `descriptions`, `edits`: what links a fact,
 // read on the main thread (the worker opens no connection to kepler.db). `entitiesOf(authors, commits)`: the colleague
-// each author's mail is (assistant/people.js reads the roster), asked for once the authors are known.
+// each author's mail is (assistant/people.js reads the roster), asked for once the authors are known. The owner's bot
+// authors (atlas.botAuthors) are read here, on the main thread: the worker reads no config.
 export function buildInWorker(args, entitiesOf) {
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { atlasBuild: args } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { atlasBuild: { botAuthors: getConfig().atlas?.botAuthors ?? [], ...args } } });
     w.on("message", (m) => {
       if (m.kind === "authors") {
         try { w.postMessage({ entities: entitiesOf(m.authors, m.commits) }); } catch (e) { reject(e); w.terminate(); }

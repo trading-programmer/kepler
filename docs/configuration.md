@@ -98,7 +98,9 @@ on your PATH.
 `workspace.repoRoots`: the folders that hold your git repositories. `workspace.repoRoot`: the working folder, where
 the assistant's own code work starts (deep chat, research, fact checks and watchdog runs open there and read the
 CLAUDE.md they find there) and where the atlas looks up repositories listed by name alone (default: the first
-root). `atlas.repos`: the repositories the atlas maps (empty = off). `workspace.atlasNoteScopes`: which Claude Code
+root). `atlas.repos`: the repositories the atlas maps (empty = off). `atlas.botAuthors`: commit authors (e-mail or
+name) that are bots besides those with `[bot]` in them; their commits, and commits touching only a changelog or version
+file, are left out of what the atlas learns. `workspace.atlasNoteScopes`: which Claude Code
 memory notes kept across repositories the atlas links to the code they name — a scope by name (`global`, or the name
 of a `~/.claude/memory/<name>/` folder), `*` for every one (the default), `[]` for none. A project's notes are linked
 when the project is one of the mapped repositories, or the folder a group of them lies under.
