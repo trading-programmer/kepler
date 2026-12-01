@@ -11,6 +11,9 @@ import { getConfig } from "../../core/config.js";
 import { readLearningByChat } from "../../core/db.js";
 
 getConfig().embeddings = { provider: "local" }; // the coaching's entry embeds the message: no network here
+// A Claude session can start here as on any set-up machine (CI has no key and no login; the host's startSettings would
+// find no provider and the session would fail): the API itself is this test's own, no call reaches Anthropic.
+process.env.ANTHROPIC_API_KEY ||= "test-key";
 
 // ── the host against a Kepler that records what it is asked ──
 const asked = [];
