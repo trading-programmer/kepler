@@ -5,6 +5,9 @@
   "description": "The screensaver plugin's own dependency: Electron, for its full-screen windows.",
   "license": "Apache-2.0",
   "type": "module",
+  "scripts": {
+    "postinstall": "install-electron"
+  },
   "dependencies": {
     "electron": "^44.4.5"
   }
