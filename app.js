@@ -17,6 +17,7 @@ import { prewarmChat } from "./assistant/chatAgent.js";
 import { serveToolsMcp } from "./assistant/toolsMcp.js";
 import { watchLoopLag } from "./core/loopLag.js";
 import { watchLoopHolds } from "./core/loopWatch.js";
+import { slowAfterMs } from "./core/httpSlow.js";
 import { watchCheckpoints } from "./core/dbCheckpoint.js";
 import { maintainDb } from "./core/dbMaintenance.js";
 import { bootMcpHub } from "./assistant/mcpHub.js";
@@ -55,11 +56,6 @@ app.use(express.json({ limit: '256kb' }));
 const cfg = getConfig();
 const startedAt = new Date();
 
-const SLOW_THRESHOLD_MS = 1000;
-// Routes that wait on someone else (an external API, Claude, the speech service): their time is the other side's,
-// and only past 5 s worth a line.
-const EXTERNAL_SLOW_MS = 5000;
-const EXTERNAL_PATHS = /^\/(plugins\/|dictation(\/|$)|sessions\/wake$)/;
 const LONG_POLL_PATHS = new Set(['/voice/proactive/next', '/deck/stream', '/dictation/stream', '/orbit/channel', '/holodeck/events']);
 // Hook traffic (one POST per Claude tool call) is logged only when it fails; so is what an orbit page sends up its
 // channel.
@@ -78,7 +74,7 @@ app.use('/api', (req, res, next) => {
     if (res.statusCode >= 500) {
       console.error(`[http] ERROR ${line}`);
       insertAudit({ action: 'httpError', details: JSON.stringify({ method: req.method, url: req.originalUrl, status: res.statusCode, durationMs: rounded }) });
-    } else if (durationMs > (EXTERNAL_PATHS.test(req.path) ? EXTERNAL_SLOW_MS : SLOW_THRESHOLD_MS)) {
+    } else if (durationMs > slowAfterMs(req.path)) {
       console.warn(`[http] SLOW ${line}`);
       insertAudit({ action: 'httpSlow', details: JSON.stringify({ method: req.method, url: req.originalUrl, status: res.statusCode, durationMs: rounded }) });
     } else if ((req.method !== 'GET' && !QUIET_PATHS.has(req.path) && !QUIET_PATTERN.test(req.path)) || res.statusCode >= 400) {
