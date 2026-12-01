@@ -7,6 +7,11 @@
 // Split or unified by the width it has, a scrubber over the session's rounds (a click, shift for a range), the change
 // map at its edge, the keys of a reviewer (j k hunks, n p files, [ ] rounds, v viewed, o open, s split, w whitespace).
 // Additions in ice, removals in a ghosted amber: red is the theme's for errors only.
+//   Map, a third view beside Story and Tree (m): the round's files as tiles in their folders — sized by the lines they
+// changed, changed ice, new white, only read an outline, what usually changes with them but was not touched (the atlas)
+// dashed — and the picked one's diff beside it, drawn as the cards are. Over every view the lanes: the session's steps
+// and each sub-agent's in the order they came, by kind; a tick picks its file. Only what the round touched is on the map,
+// never the whole repo. Nothing runs at rest: live, it follows the reload after a step; the motion is CSS's.
 //   Docked beside the chat ("rechts neben dem session window angedockt … live beides gleichzeitig"):
 // the chat's element turns into two columns — the chat, a splitter, the diff — so the turn and what it changes stay in
 // sight together. In the orbit the chat widens to its column for it; on the cockpit's desk its window grows by the
@@ -341,26 +346,32 @@
         <div class="dx-tools">
           <div class="dx-seg" role="radiogroup" aria-label="Layout"><button type="button" data-mode="split" role="radio">Split</button><button type="button" data-mode="unified" role="radio">Unified</button></div>
           <button type="button" class="dx-tog" data-tog="ws" aria-pressed="false" title="Hide changes in whitespace alone (w)">Hide ws</button>
-          <button type="button" class="dx-tog" data-tog="order" title="Files in the order Claude changed them, or as a tree">Story</button>
+          <div class="dx-seg dx-views" role="radiogroup" aria-label="Files"><button type="button" data-order="story" role="radio" title="In the order Claude changed them">Story</button><button type="button" data-order="tree" role="radio" title="As a tree">Tree</button><button type="button" data-order="map" role="radio" title="As a map: what the round changed, read and may have missed (m)">Map</button></div>
           <button type="button" class="dx-x" title="Close (Esc)" aria-label="Close">×</button>
         </div>
       </header>
       <div class="dx-rail"><button type="button" class="dx-step" data-step="-1" title="Round before ([)" aria-label="Round before">‹</button><div class="dx-bars" role="listbox" aria-label="Rounds"></div><button type="button" class="dx-step" data-step="1" title="Round after (])" aria-label="Round after">›</button><button type="button" class="dx-all" title="Every round kept, as one (a)">All</button></div>
       <div class="dx-ask"><span class="dx-q" aria-hidden="true">❯</span><span class="dx-prompt"></span><span class="dx-when"></span></div>
+      <div class="dx-lanes" role="group" aria-label="Steps by who made them"></div>
       <div class="dx-body">
         <nav class="dx-files" aria-label="Files"></nav>
-        <main class="dx-main" tabindex="-1"><div class="dx-cards"></div></main>
+        <div class="dx-plan"><div class="dx-legend"></div><div class="dx-boxes" role="group" aria-label="The round's files by folder"></div><div class="dx-notyet"></div></div>
+        <main class="dx-main" tabindex="-1"><div class="dx-mnote" hidden></div><div class="dx-cards"></div></main>
         <div class="dx-map" aria-hidden="true"><div class="dx-marks"></div><div class="dx-thumb"></div></div>
       </div>
-      <footer class="dx-keys"><span><b>j</b><b>k</b> hunk</span><span><b>n</b><b>p</b> file</span><span><b>[</b><b>]</b> round</span><span><b>v</b> viewed</span><span><b>o</b> open</span><span><b>s</b> split</span><span><b>w</b> whitespace</span><span><b>Esc</b> close</span></footer>`;
+      <footer class="dx-keys"><span><b>m</b> map</span><span><b>j</b><b>k</b> hunk</span><span><b>n</b><b>p</b> file</span><span><b>[</b><b>]</b> round</span><span><b>v</b> viewed</span><span><b>o</b> open</span><span><b>s</b> split</span><span><b>w</b> whitespace</span><span><b>Esc</b> close</span></footer>`;
     chat.append(el);
     const $ = (s) => el.querySelector(s);
     const bars = $(".dx-bars"), nav = $(".dx-files"), main = $(".dx-main"), cards = $(".dx-cards"), marksEl = $(".dx-marks"), thumb = $(".dx-thumb");
+    const lanesEl = $(".dx-lanes"), boxesEl = $(".dx-boxes"), legendEl = $(".dx-legend"), notyetEl = $(".dx-notyet"), noteEl = $(".dx-mnote");
 
     let key = null, rounds = [], from = null, to = null, anchor = null, data = null, reqN = 0, want = {};
     // dockW: the docked diff's width in px, as the owner last dragged the splitter.
     let mode = touch ? "unified" : "auto", ws = false, order = "story", dockW = DOCK_W;
     try { const p = JSON.parse(localStorage.getItem("kepler.diff") ?? "{}"); if (!touch && p.mode) mode = p.mode; ws = !!p.ws; if (p.order) order = p.order; if (p.dockW > 0) dockW = p.dockW; } catch {}
+    // The map: the file picked (its absolute path), the list view m goes back to.
+    let picked = null, listOrder = order === "map" ? "story" : order;
+    el.classList.toggle("dx-vmap", order === "map");
     const keepPrefs = () => { try { localStorage.setItem("kepler.diff", JSON.stringify({ mode, ws, order, dockW })); } catch {} };
     const files = new Map(); // file → { meta, data (its sides), model, open, viewed, el, b }
     const viewed = new Set(); // "file@b": seen as it is now
@@ -509,9 +520,9 @@
       $(".dx-prompt").textContent = first ? (first.prompt || "(a prompt without words)") + (rs.length > 1 ? `  … and ${rs.length - 1} more` : "") : "";
       $(".dx-prompt").title = rs.map((r) => `#${r.n} ${r.prompt}`).join("\n");
       $(".dx-when").textContent = first ? `${time(first.startedAt)} · ${last.endedAt ? took(first.startedAt, last.endedAt) : `running ${took(first.startedAt)}`}` : "";
-      el.querySelectorAll(".dx-seg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === (split() ? "split" : "unified"))));
+      el.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === (split() ? "split" : "unified"))));
+      el.querySelectorAll("[data-order]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.order === order)));
       $('[data-tog="ws"]').setAttribute("aria-pressed", String(ws));
-      $('[data-tog="order"]').textContent = order === "story" ? "Story" : "Tree";
     }
 
     // ── the files ──
@@ -551,7 +562,7 @@
         const { dir, name } = parts(f.path), st = STATUS[f.status] ?? STATUS.M;
         const where = repos.size > 1 || !f.repo ? `<span class="dx-repo">${esc(f.repo ?? "outside a repo")}</span>` : "";
         const tag = f.steps.length ? f.steps.map((s) => `<button type="button" class="dx-stepn" data-jump="${esc(s.id)}" title="${esc(`Step ${s.step}: ${s.tool}${s.why ? ` — ${s.why}` : ""}`)}">#${s.step}</button>`).join("")
-          : f.by === "agent" ? `<span class="dx-by">sub-agent</span>` : `<span class="dx-by" title="${esc(groupName("other"))}">${data.commands ? "command?" : "outside"}</span>`;
+          : f.by === "agent" ? `<span class="dx-by">${esc(laneOf(f.agent)?.name ?? "sub-agent")}</span>` : `<span class="dx-by" title="${esc(groupName("other"))}">${data.commands ? "command?" : "outside"}</span>`;
         const done = viewed.has(`${f.file}@${f.b}`);
         navHtml += `<button type="button" class="dx-nf${done ? " seen" : ""}" data-file="${esc(f.file)}" title="${esc(f.path)}"><i class="dx-st ${f.status}">${st[0]}</i><span class="dx-nn">${esc(name)}</span><span class="dx-nd"><bdi>${esc(dir)}</bdi></span><span class="dx-nb">${f.adds == null ? "bin" : `+${f.adds} −${f.dels}`}</span></button>`;
         const why = f.steps.find((s) => s.why);
@@ -597,9 +608,9 @@
       x.asked = true;
       ask("roundFile", { from, to, file: x.meta.file });
     }
-    // Asked for as it comes near the view: a round of 80 files reads the ones looked at.
+    // Asked for as it comes near the view: a round of 80 files reads the ones looked at (a card the map hides, none).
     const near = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const x = files.get(e.target.dataset.file); if (x && !x.folded && !x.data) fetchFile(x); } }, { root: main, rootMargin: "800px 0px" });
-    const isNear = (node) => { const r = node.getBoundingClientRect(), m = main.getBoundingClientRect(); return r.top < m.bottom + 800 && r.bottom > m.top - 800; };
+    const isNear = (node) => { if (!node.offsetParent) return false; const r = node.getBoundingClientRect(), m = main.getBoundingClientRect(); return r.top < m.bottom + 800 && r.bottom > m.top - 800; };
     function watch() { near.disconnect(); for (const x of files.values()) near.observe(x.el); }
 
     // ── one file's code ──
@@ -681,7 +692,9 @@
       }
     }
     const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
-    function redrawCode() { for (const x of files.values()) if (x.data && !x.folded) { x.model = null; drawCode(x); } layout(); }
+    // The cards in view: the open ones, or on the map the one picked (open or folded).
+    const shows = (x) => (order === "map" ? x.meta.file === picked : !x.folded);
+    function redrawCode() { for (const x of files.values()) if (x.data && shows(x)) { x.model = null; drawCode(x); } layout(); }
 
     // ── the map at the edge, the hunk and file under the eye ──
     let layoutFrame = 0;
@@ -692,7 +705,7 @@
         const H = cards.scrollHeight || 1;
         let html = "";
         for (const x of files.values()) {
-          if (x.folded || !x.data) continue;
+          if (!shows(x) || !x.data) continue;
           for (const r of x.el.querySelectorAll(".r.a, .r.d, .r2 code.a, .r2 code.d")) {
             const row = r.tagName === "CODE" ? r.parentElement : r;
             const top = (x.el.offsetTop + row.offsetTop) / H * 100;
@@ -716,18 +729,20 @@
       main.scrollTo({ top: ((e.clientY - r.top) / r.height) * cards.scrollHeight - main.clientHeight / 2 });
     });
     function current() {
+      if (order === "map") return (picked && files.get(picked)) ?? null;
       const top = main.getBoundingClientRect().top + 40;
       let best = null;
       for (const x of files.values()) { if (x.el.getBoundingClientRect().top <= top) best = x; else break; }
       return best ?? files.values().next().value ?? null;
     }
     function toHunk(d) {
-      const hs = [...cards.querySelectorAll(".dx-file:not(.folded) [data-hunk]")];
+      const hs = [...cards.querySelectorAll(order === "map" ? ".dx-file.dx-picked [data-hunk]" : ".dx-file:not(.folded) [data-hunk]")];
       const top = main.getBoundingClientRect().top + 2;
       const at = d > 0 ? hs.find((h) => h.getBoundingClientRect().top > top + 4) : hs.reverse().find((h) => h.getBoundingClientRect().top < top - 4);
       at?.scrollIntoView({ block: "start" });
     }
     function toFile(d) {
+      if (order === "map") { stepPick(d); return; }
       const xs = [...files.values()], cur = current(), i = xs.indexOf(cur);
       const top = main.getBoundingClientRect().top + 2;
       const at = d > 0 ? xs[i + 1] : cur && cur.el.getBoundingClientRect().top < top - 4 ? cur : xs[i - 1];
@@ -740,16 +755,204 @@
       x.el.classList.toggle("seen", on);
       x.el.querySelector(".dx-viewed input").checked = on;
       nav.querySelector(`.dx-nf[data-file="${CSS.escape(x.meta.file)}"]`)?.classList.toggle("seen", on);
+      tileEls.get(x.meta.file)?.classList.toggle("seen", on);
       setFold(x.meta.file, on);
-      if (on) { const xs = [...files.values()], next = xs.slice(xs.indexOf(x) + 1).find((y) => !y.folded); (next ?? x).el.scrollIntoView({ block: "start" }); }
+      // On the map the next changed file not viewed yet is picked; in the list the next open card comes into view.
+      if (on && order === "map") { const next = mapOrder.slice(mapOrder.indexOf(x.meta.file) + 1).find((f) => files.has(f) && !viewed.has(`${f}@${files.get(f).meta.b}`)); if (next) pickFile(next); }
+      else if (on) { const xs = [...files.values()], next = xs.slice(xs.indexOf(x) + 1).find((y) => !y.folded); (next ?? x).el.scrollIntoView({ block: "start" }); }
       drawHead();
     }
     function openFile(x) {
+      if (order === "map" && !x && picked && !touch) { if (mapModel().get(picked)?.openable) post({ type: "openFile", path: picked, line: null }); return; }
       if (!x || x.meta.status === "D" || touch) return;
       const top = main.getBoundingClientRect().top;
       const h = [...x.el.querySelectorAll("[data-hunk]")].find((n) => n.getBoundingClientRect().bottom > top);
       const line = h ? Number(/\+(\d+)/.exec(h.querySelector(".dx-hl").textContent)?.[1]) : null;
       post({ type: "openFile", path: x.meta.file, line: line || null });
+    }
+
+    // ── the map and the lanes ──
+    // Each hand its colour: the session's own ice, its sub-agents' in turn (a sub-agent's dot on a tile, its start's tick).
+    const LANE_C = ["var(--ice)", "var(--dx-ag1)", "var(--dx-ag2)", "var(--dx-ag3)", "var(--dx-ag4)", "var(--dx-ag5)"];
+    const KIND_WORD = { read: "Read", search: "Searched", edit: "Edited", new: "Made", bash: "Ran", agent: "Started", web: "Fetched", other: "Used" };
+    const STATE_WORD = { working: "working", quiet: "quiet", done: "done", failed: "failed", stopped: "stopped", waits: "waits for you" };
+    const tileEls = new Map(), boxEls = new Map(), laneEls = new Map(); // kept from draw to draw: a class that changes moves
+    let tilesModel = null, mapOrder = [], stepsById = new Map();
+    function laneOf(id) { return id ? (data?.lanes ?? []).find((l) => l.id === id) ?? null : null; }
+    const laneLabel = (l) => (l.id === "main" ? l.name : `Agent · ${l.name}`);
+    function laneColor(id) { const i = (data?.lanes ?? []).findIndex((l) => l.id === id); return i === 0 ? LANE_C[0] : LANE_C[1 + (Math.max(0, i - 1) % 5)]; }
+    // Into its place among a parent's children, moved only when it is not there (a move restarts what it animates).
+    const at = (parent, node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null); };
+
+    // The tiles by file: what changed (as the diff has it), then what was only read, then what usually changes too.
+    function mapModel() {
+      if (tilesModel) return tilesModel;
+      tilesModel = new Map();
+      for (const f of data?.files ?? []) tilesModel.set(f.file, {
+        file: f.file, path: f.path, repo: f.repo, ...parts(f.path), kind: f.status === "A" ? "new" : f.status === "D" ? "del" : "edit",
+        w: (f.adds ?? 0) + (f.dels ?? 0), stat: f.adds == null ? "bin" : `+${f.adds} −${f.dels}`, agent: f.agent ?? null, openable: f.status !== "D", f,
+      });
+      for (const r of data?.reads ?? []) if (!tilesModel.has(r.file)) tilesModel.set(r.file, { file: r.file, path: r.path, repo: r.repo, ...parts(r.path), kind: "read", w: 0, stat: "", agent: r.lanes.find((l) => l !== "main") ?? null, openable: true, r });
+      for (const h of data?.hints ?? []) if (!tilesModel.has(h.file)) {
+        const p = parts(h.path); // a unit spanning a folder: its folder's name, in the folder above it
+        tilesModel.set(h.file, { file: h.file, path: h.path, repo: h.repo, dir: p.dir, name: h.kind === "dir" ? `${p.name}/` : p.name, kind: "hint", w: 0, stat: `${Math.round(h.share * 100)}%`, agent: null, openable: h.kind === "file", h });
+      }
+      return tilesModel;
+    }
+    // A tile's width: its name and numbers, or more by the lines it changed.
+    const tileW = (t) => Math.round(Math.min(260, Math.max(22 + 6.4 * t.name.length + (t.stat ? 6 * t.stat.length + 6 : 0), t.w ? 56 + 14 * Math.sqrt(t.w) : 0)));
+    function tileTip(t) {
+      if (t.kind === "read") return `${t.path} — read, not changed`;
+      if (t.kind === "hint") return `${t.path} — not touched; changes with ${t.h.with ?? "these files"} ${Math.round(t.h.share * 100)} % of the time`;
+      const by = t.f.steps.length ? ` · step ${t.f.steps.map((s) => `#${s.step}`).join(" ")}` : t.agent ? ` · ${laneLabel(laneOf(t.agent) ?? { name: "a sub-agent" })}` : "";
+      return `${t.path} — ${(STATUS[t.f.status] ?? STATUS.M)[1]} ${t.stat}${by}`;
+    }
+
+    // The map: a box per folder, sized by what lies in it (row-packed, the largest first), a tile per file. Only what the
+    // round touched and what it may have missed: a large repo stays as readable as a small one.
+    function drawPlan() {
+      if (order !== "map" || !data) return;
+      const tiles = [...mapModel().values()];
+      if (!picked || !mapModel().has(picked)) picked = data.files[0]?.file ?? null;
+      const many = new Set(tiles.map((t) => t.repo)).size > 1;
+      const groups = new Map();
+      for (const t of tiles) {
+        const k = `${t.repo ?? ""}\0${t.dir}`;
+        if (!groups.has(k)) groups.set(k, { k, repo: t.repo, dir: t.dir, tiles: [], weight: 0 });
+        const g = groups.get(k);
+        g.tiles.push(t);
+        g.weight += 1 + Math.sqrt(t.w);
+      }
+      const gs = [...groups.values()].sort((a, b) => (a.repo ?? "\uffff").localeCompare(b.repo ?? "\uffff") || b.weight - a.weight || a.dir.localeCompare(b.dir));
+      mapOrder = gs.flatMap((g) => g.tiles.map((t) => t.file));
+      boxesEl.querySelector(":scope > .dx-empty")?.remove();
+      gs.forEach((g, gi) => {
+        let box = boxEls.get(g.k);
+        if (!box) { box = document.createElement("div"); box.className = "dx-box"; box.innerHTML = `<b class="dx-boxn"><bdi></bdi></b>`; boxEls.set(g.k, box); }
+        const label = `${many || !g.repo ? `${g.repo ?? "outside a repo"} · ` : ""}${g.dir.replace(/\/$/, "") || "(root)"}`;
+        box.firstChild.firstChild.textContent = label;
+        box.firstChild.title = label;
+        const widths = g.tiles.map(tileW), rows = Math.max(1, Math.round(Math.sqrt(g.tiles.length) * 0.7));
+        const basis = Math.round(Math.min(520, Math.max(150, widths.reduce((s, w) => s + w + 5, 0) / rows + 16)));
+        box.style.flex = `${basis} 1 ${basis}px`;
+        g.tiles.forEach((t, ti) => {
+          let tile = tileEls.get(t.file);
+          if (!tile) { tile = document.createElement("button"); tile.type = "button"; tile.dataset.pick = t.file; tileEls.set(t.file, tile); }
+          tile.className = `dx-tile dx-is-${t.kind}${t.file === picked ? " on" : ""}${t.f && viewed.has(`${t.file}@${t.f.b}`) ? " seen" : ""}`;
+          tile.style.setProperty("--w", `${widths[ti]}px`);
+          tile.title = tileTip(t);
+          const html = `<span class="dx-tn">${esc(t.name)}</span>${t.stat ? `<small>${esc(t.stat)}</small>` : ""}${t.agent ? `<i class="dx-dot" style="--c:${laneColor(t.agent)}"></i>` : ""}`;
+          if (tile.dataset.html !== html) { tile.innerHTML = html; tile.dataset.html = html; }
+          at(box, tile, ti + 1);
+        });
+        at(boxesEl, box, gi);
+      });
+      for (const [k, b] of boxEls) if (!groups.has(k)) { b.remove(); boxEls.delete(k); }
+      for (const [f, t] of tileEls) if (!mapModel().has(f)) { t.remove(); tileEls.delete(f); }
+      if (!tiles.length) boxesEl.innerHTML = `<div class="dx-empty">${data.live ? "Nothing touched yet in this round." : "This round touched no file."}</div>`;
+      const has = new Set(tiles.map((t) => t.kind));
+      legendEl.innerHTML = [["edit", "changed"], ["new", "new"], ["del", "deleted"], ["read", "read only"], ["hint", "usually changes too"]]
+        .filter(([k]) => has.has(k)).map(([k, w]) => `<span><i class="dx-sw dx-is-${k}"></i>${w}</span>`).join("");
+      const hints = data.hints ?? [];
+      notyetEl.innerHTML = hints.length ? `<span class="dx-k">Not touched yet</span>${hints.map((h) => `<span><button type="button" data-pick="${esc(h.file)}" title="${esc(`Changes with ${h.with ?? "these files"} ${Math.round(h.share * 100)} % of the time`)}">${esc(h.path)}${h.kind === "dir" ? "/" : ""}</button> ${Math.round(h.share * 100)} %</span>`).join("")}` : "";
+      showPick();
+    }
+
+    // The picked file beside the map: a changed one's card, drawn as in the list; else what the map knows of it.
+    function showPick() {
+      if (order !== "map") return;
+      const x = picked ? files.get(picked) : null;
+      for (const y of files.values()) y.el.classList.toggle("dx-picked", y === x);
+      for (const [f, tile] of tileEls) tile.classList.toggle("on", f === picked);
+      for (const tk of lanesEl.querySelectorAll(".dx-tick")) tk.classList.toggle("on", !!picked && stepsById.get(tk.dataset.tick)?.file === picked);
+      noteEl.hidden = !!x;
+      if (x) { if (x.data) drawCode(x); else fetchFile(x); main.scrollTop = 0; layout(); return; }
+      noteEl.innerHTML = noteHtml(picked ? mapModel().get(picked) : null);
+      layout();
+    }
+    function noteHtml(t) {
+      if (!t) return `<p>The map shows only what this round touched, by folder: a large repository stays as readable as a small one. <b>Click a tile</b> for its diff; a dashed one usually changes with these files but was not touched.</p>`;
+      const open = t.openable && !touch ? `<button type="button" class="dx-open dx-mopen" title="Open in VS Code (o)">Open file</button>` : "";
+      const head = (cls, word) => `<div class="dx-mhead"><span class="dx-mtag dx-is-${cls}">${word}</span><span class="dx-path" title="${esc(t.file)}">${t.repo ? `<span class="dx-repo">${esc(t.repo)}</span>` : ""}<span class="dir"><bdi>${esc(t.dir)}</bdi></span><b>${esc(t.name)}</b></span></div>`;
+      if (t.kind === "read") {
+        const who = t.r.lanes.map((id) => (laneOf(id) ? laneLabel(laneOf(id)) : "A sub-agent")).join(", ");
+        return `${head("read", "read only")}<p><b>Read, not changed.</b> ${esc(who)} read it in this round.</p>${open}`;
+      }
+      const h = t.h;
+      return `${head("hint", "usually changes too")}<p><b>Not touched in this round.</b> It changes with <code>${esc(h.with ?? "these files")}</code> ${Math.round(h.share * 100)} % of the time (${h.support} changes in the history).${h.kind === "dir" ? ` A part of the repo: ${esc(h.name)}.` : ""}</p>${open}`;
+    }
+    function pickFile(file) {
+      if (!mapModel().has(file)) return;
+      picked = file;
+      showPick();
+    }
+    function stepPick(d) {
+      if (!mapOrder.length) return;
+      const i = mapOrder.indexOf(picked), next = mapOrder[i < 0 ? 0 : Math.max(0, Math.min(mapOrder.length - 1, i + d))];
+      pickFile(next);
+      tileEls.get(next)?.scrollIntoView({ block: "nearest" });
+    }
+    function setView(o) {
+      if (!["story", "tree", "map"].includes(o) || o === order) return;
+      if (o !== "map") listOrder = o;
+      order = o;
+      keepPrefs();
+      el.classList.toggle("dx-vmap", order === "map");
+      if (order !== "map") noteEl.hidden = true;
+      drawHead();
+      if (data) { drawFiles(); drawLanes(); drawPlan(); }
+    }
+
+    // The lanes: a row per hand — the session, each sub-agent it started —, a tick per step at its place in the round's
+    // order (all lanes on one axis), coloured by kind; the hand's state at the end.
+    function drawLanes() {
+      const ls = data?.lanes ?? [];
+      stepsById = new Map(ls.flatMap((l) => l.steps.map((s) => [s.id, s])));
+      if (!ls.some((l) => l.steps.length || l.earlier)) { lanesEl.innerHTML = ""; laneEls.clear(); return; }
+      const n = Math.max(1, ...ls.flatMap((l) => l.steps.map((s) => s.i + 1)));
+      ls.forEach((l, li) => {
+        let row = laneEls.get(l.id);
+        if (!row) {
+          row = document.createElement("div");
+          row.className = "dx-lane";
+          row.innerHTML = `<span class="dx-lname"><i></i><span></span><em></em></span><div class="dx-track"></div><span class="dx-lstate"></span>`;
+          row.ticks = new Map();
+          laneEls.set(l.id, row);
+        }
+        const label = laneLabel(l), name = row.firstChild;
+        row.style.setProperty("--c", laneColor(l.id));
+        name.children[1].textContent = label;
+        name.title = l.type && l.id !== "main" ? `${label} (${l.type})` : label;
+        name.children[2].textContent = l.earlier ? `+${l.earlier} before` : "";
+        const state = row.lastChild;
+        state.className = `dx-lstate dx-is-${l.state}`;
+        state.textContent = STATE_WORD[l.state] ?? l.state;
+        const track = row.children[1];
+        track.style.setProperty("--n", n);
+        const now = new Set();
+        for (const s of l.steps) {
+          let tick = row.ticks.get(s.id);
+          if (!tick) { tick = document.createElement("button"); tick.type = "button"; tick.dataset.tick = s.id; row.ticks.set(s.id, tick); track.append(tick); }
+          now.add(s.id);
+          tick.className = `dx-tick dx-is-${s.kind}${s.error ? " dx-is-err" : ""}${order === "map" && picked && s.file === picked ? " on" : ""}`;
+          tick.style.setProperty("--i", s.i);
+          if (s.kind === "agent") tick.style.setProperty("--c", laneColor(s.id));
+          tick.title = `${KIND_WORD[s.kind] ?? "Used"} ${s.label}${s.step ? ` · step #${s.step}` : ""}${s.error ? " · failed" : ""}`;
+        }
+        for (const [id, tick] of row.ticks) if (!now.has(id)) { tick.remove(); row.ticks.delete(id); }
+        at(lanesEl, row, li);
+      });
+      for (const [id, row] of laneEls) if (!ls.some((l) => l.id === id)) { row.remove(); laneEls.delete(id); }
+    }
+    // A tick: its file — picked on the map, its card in the list — and in Story its step in the chat, as a step's number
+    // goes there; a step with no file on the map or in the list goes to the chat in every view.
+    function tickTo(id) {
+      const s = stepsById.get(id);
+      if (!s) return;
+      if (order === "map" && s.file && mapModel().has(s.file)) { pickFile(s.file); tileEls.get(s.file)?.scrollIntoView({ block: "nearest" }); return; }
+      const x = s.file ? files.get(s.file) : null;
+      if (x && order !== "map") { if (x.folded) setFold(x.meta.file, false); x.el.scrollIntoView({ block: "start" }); }
+      if (order === "story" || !x) { if (!docked) close(); jump(s.jump); }
     }
 
     // ── what the owner does ──
@@ -762,12 +965,18 @@
       if (m) { mode = m.dataset.mode; keepPrefs(); drawHead(); redrawCode(); return; }
       const tog = t.closest("[data-tog]");
       if (tog?.dataset.tog === "ws") { ws = !ws; keepPrefs(); drawHead(); redrawCode(); return; }
-      if (tog?.dataset.tog === "order") { order = order === "story" ? "tree" : "story"; keepPrefs(); drawHead(); drawFiles(); return; }
+      const ov = t.closest("[data-order]");
+      if (ov) { setView(ov.dataset.order); return; }
+      const tile = t.closest("[data-pick]");
+      if (tile) { pickFile(tile.dataset.pick); if (tile.closest(".dx-notyet")) tileEls.get(tile.dataset.pick)?.scrollIntoView({ block: "nearest" }); return; }
+      const tick = t.closest(".dx-tick");
+      if (tick) { tickTo(tick.dataset.tick); return; }
+      if (t.closest(".dx-mopen")) { openFile(null); return; }
       const nf = t.closest(".dx-nf");
       if (nf) { const x = files.get(nf.dataset.file); if (x) { if (x.folded) setFold(x.meta.file, false); x.el.scrollIntoView({ block: "start" }); } return; }
       const card = t.closest(".dx-file"), x = card && files.get(card.dataset.file);
       if (!x) return;
-      if (t.closest(".dx-fold") || (t.closest(".dx-fh") && !t.closest("button, label, input"))) { setFold(x.meta.file, !x.folded); return; }
+      if (order !== "map" && (t.closest(".dx-fold") || (t.closest(".dx-fh") && !t.closest("button, label, input")))) { setFold(x.meta.file, !x.folded); return; }
       if (t.closest(".dx-open")) { openFile(x); return; }
       const gap = t.closest(".dx-gap");
       if (gap) { x.expanded.add(Number(gap.dataset.gap)); drawCode(x); layout(); return; }
@@ -784,7 +993,7 @@
       if (e.target.closest?.("input:not([type=checkbox]), textarea, [contenteditable]")) return;
       const k = e.key, hit = {
         j: () => toHunk(1), k: () => toHunk(-1), n: () => toFile(1), p: () => toFile(-1), "[": () => step(-1), "]": () => step(1),
-        v: () => toggleViewed(current()), o: () => openFile(current()), a: () => $(".dx-all").click(),
+        v: () => toggleViewed(current()), o: () => openFile(current()), a: () => $(".dx-all").click(), m: () => setView(order === "map" ? listOrder : "map"),
         s: () => { mode = split() ? "unified" : "split"; keepPrefs(); drawHead(); redrawCode(); },
         w: () => { ws = !ws; keepPrefs(); drawHead(); redrawCode(); },
       }[k];
@@ -822,9 +1031,13 @@
         if (d.from !== from || d.to !== to) return;
         const same = data && data.from === d.from && data.to === d.to;
         el.dataset.live = same ? "1" : "";
+        if (!same) picked = null; // another range: its own first file
         data = d;
+        tilesModel = null;
         drawHead();
         drawFiles();
+        drawLanes();
+        drawPlan();
         if (d.live) drawBars();
         el.dataset.live = "";
         return;
@@ -835,20 +1048,25 @@
         x.asked = false;
         x.data = d.error ? { error: d.error } : d;
         x.model = null;
-        if (!x.folded) { drawCode(x); layout(); }
+        if (shows(x)) { drawCode(x); layout(); }
       }
     }
-    // A step of the running round ended: what it changed comes in a moment (a burst of edits is read once).
+    // A step of the running round ended — the session's own, or a sub-agent's (its Agent call's item carries its calls) —,
+    // or a question for the owner came or went (the lanes' "waits for you"): what it changed comes in a moment (a burst of
+    // edits is read once).
     function onItem(item) {
-      if (el.hidden || !data?.live || item.kind !== "tool" || item.state === "running") return;
+      if (el.hidden || !data?.live) return;
+      const last = item.agent?.calls?.at(-1);
+      const ended = item.kind === "ask" || (item.kind === "tool" && (item.state !== "running" || (last && last.state !== "running")));
+      if (!ended) return;
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(load, 1200);
     }
     function setKey(k) {
       if (k === key) return;
       key = k;
-      rounds = []; from = to = anchor = data = null; files.clear(); viewed.clear();
-      nav.innerHTML = ""; cards.innerHTML = ""; marksEl.innerHTML = "";
+      rounds = []; from = to = anchor = data = tilesModel = picked = null; files.clear(); viewed.clear(); tileEls.clear(); boxEls.clear(); laneEls.clear(); mapOrder = [];
+      nav.innerHTML = ""; cards.innerHTML = ""; marksEl.innerHTML = ""; boxesEl.innerHTML = ""; lanesEl.innerHTML = ""; legendEl.innerHTML = ""; notyetEl.innerHTML = ""; noteEl.hidden = true;
       close();
     }
 

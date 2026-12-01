@@ -2,13 +2,15 @@
    ice, what went is a ghost in amber (red is the theme's for errors only), what moved is striped. Everything under .dx. */
 .dx {
   position: absolute; left: 0; right: 0; z-index: 40; container-type: inline-size;
-  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
   background: linear-gradient(180deg, rgba(14, 20, 36, .985), rgba(9, 13, 23, .99));
   border-top: 1px solid var(--ice-edge);
   box-shadow: 0 -1px 0 rgba(124, 200, 255, .06), 0 -30px 60px rgba(0, 0, 0, .45);
   font: 12px/1.5 var(--sans); color: var(--ink);
   --dx-add: rgba(124, 200, 255, .075); --dx-add-mark: rgba(124, 200, 255, .30); --dx-add-ink: #DDF1FF; --dx-add-edge: rgba(124, 200, 255, .8);
   --dx-del: rgba(255, 184, 107, .05); --dx-del-mark: rgba(255, 184, 107, .22); --dx-del-ink: rgba(255, 222, 186, .6); --dx-del-edge: rgba(255, 184, 107, .55);
+  /* The sub-agents' colours on the lanes and the map, in turn (the session's own is ice; amber stays the pick's). */
+  --dx-ag1: #B79BFF; --dx-ag2: #FF8FC7; --dx-ag3: #8DE0D2; --dx-ag4: #EAD9A6; --dx-ag5: #9CC8FF;
 }
 .dx.enter { animation: dx-in .22s cubic-bezier(.2, .8, .2, 1); }
 @keyframes dx-in { from { opacity: 0; transform: translateY(10px); } }
@@ -176,6 +178,103 @@
 .dx-keys b { display: inline-block; min-width: 15px; margin-right: 3px; padding: 0 4px; text-align: center; font: 600 9.5px/15px var(--mono); color: var(--soft); border: 1px solid var(--edge); border-bottom-width: 2px; border-radius: 4px; }
 .dx.touch .dx-keys, .dx.touch .dx-open { display: none !important; }
 
+/* The lanes (diff.js drawLanes), over every view: a row per hand — the session's own, each sub-agent's —, a tick per step
+   at its place in the round's order on one axis for all of them, coloured by kind; the hand's state at the end. Empty
+   (a round without steps in the chat) it takes no room but keeps its grid row. */
+.dx-lanes { display: grid; gap: 3px; padding: 5px 14px 7px; border-bottom: 1px solid var(--line); max-height: 112px; overflow-y: auto; scrollbar-width: thin; }
+.dx-lanes:empty { padding: 0; border-bottom: 0; }
+.dx-lane { display: grid; grid-template-columns: 136px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 16px; }
+.dx-lname { display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 11px var(--sans); color: var(--said); }
+.dx-lname i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.dx-lname span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-lname em { flex: none; font: 500 9.5px var(--mono); font-style: normal; color: var(--dim); }
+.dx-track { position: relative; height: 14px; border-radius: 4px; background: rgba(255, 255, 255, .025); }
+.dx .dx-tick { position: absolute; top: 2px; height: 10px; left: calc(var(--i) * 100% / var(--n)); width: clamp(2px, calc(100% / var(--n) - 1px), 7px);
+  border-radius: 2px; background: rgba(174, 184, 204, .3); transition: left .3s ease, background-color .3s; animation: dx-tick-in .3s ease-out; }
+.dx .dx-tick.dx-is-read { background: rgba(124, 200, 255, .45); }
+.dx .dx-tick.dx-is-search { background: transparent; box-shadow: inset 0 0 0 1px rgba(124, 200, 255, .55); }
+.dx .dx-tick.dx-is-edit { background: var(--ice); }
+.dx .dx-tick.dx-is-new { background: #fff; }
+.dx .dx-tick.dx-is-bash { background: var(--green); }
+.dx .dx-tick.dx-is-agent { background: var(--c); }
+.dx .dx-tick.dx-is-err { box-shadow: inset 0 -2px 0 var(--red); }
+.dx .dx-tick:hover { outline: 1px solid #fff; z-index: 1; }
+.dx .dx-tick.on { outline: 1.5px solid var(--amber); outline-offset: 1px; z-index: 2; }
+@keyframes dx-tick-in { from { opacity: 0; transform: scaleY(.3); } }
+.dx-lstate { justify-self: end; padding: 1px 7px; border-radius: 6px; font: 600 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; transition: color .3s, background-color .3s; }
+.dx-lstate.dx-is-working { color: var(--green); background: rgba(95, 215, 160, .12); }
+.dx-lstate.dx-is-quiet { color: var(--soft); background: rgba(140, 152, 179, .14); }
+.dx-lstate.dx-is-done, .dx-lstate.dx-is-stopped { color: var(--mute); background: rgba(140, 152, 179, .1); }
+.dx-lstate.dx-is-failed { color: var(--red); background: rgba(255, 107, 107, .1); }
+.dx-lstate.dx-is-waits { color: var(--amber); background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-edge); }
+
+/* The Map view (diff.js drawPlan): the round's files as tiles in a box per folder, the picked one's diff beside them —
+   changed ice, new white, only read an outline, what usually changes with them but was not touched a dashed ice outline,
+   deleted a ghost in amber; a sub-agent's dot in its lane's colour; the pick in amber. The boxes pack in rows, the
+   largest first, so a large repository stays as readable as a small one. */
+.dx-plan { display: none; }
+.dx.dx-vmap .dx-files { display: none; }
+.dx.dx-vmap .dx-body { grid-template-columns: minmax(280px, .9fr) minmax(0, 1.1fr) 12px; }
+.dx.dx-vmap .dx-plan { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; min-width: 0; min-height: 0; padding: 10px 12px 10px 14px; border-right: 1px solid var(--line); }
+.dx-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; font: 500 10.5px var(--mono); color: var(--mute); }
+.dx-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.dx-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.dx-sw.dx-is-edit { background: var(--ice); } .dx-sw.dx-is-new { background: #fff; } .dx-sw.dx-is-del { background: rgba(255, 184, 107, .5); }
+.dx-sw.dx-is-read { box-shadow: inset 0 0 0 1.5px var(--soft); } .dx-sw.dx-is-hint { border: 1.5px dashed var(--ice-edge); }
+.dx-boxes { min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; scrollbar-width: thin; }
+.dx-boxes > .dx-empty { flex: 1; }
+.dx-box { position: relative; min-width: 140px; max-width: 100%; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; padding: 22px 7px 7px; border: 1px solid var(--line); border-radius: 8px; background: rgba(15, 21, 38, .55); }
+.dx-boxn { position: absolute; left: 8px; right: 8px; top: 4px; font: 600 10px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.dx .dx-tile { position: relative; flex: 0 1 var(--w, 90px); min-width: 54px; max-width: 100%; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 9px 0 8px;
+  border-radius: 5px; background: #18213A; color: var(--said); font: 500 10.5px var(--mono); text-align: left; overflow: hidden;
+  transition: background-color .35s, color .35s, box-shadow .35s, opacity .3s; animation: dx-tile-in .3s ease-out; }
+.dx-tile .dx-tn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-tile small { flex: none; font: 600 9.5px var(--mono); opacity: .75; }
+.dx .dx-tile.dx-is-edit { background: var(--ice); color: var(--on-ice); box-shadow: 0 0 10px rgba(124, 200, 255, .35); }
+.dx .dx-tile.dx-is-new { background: #fff; color: var(--on-ice); box-shadow: 0 0 10px rgba(255, 255, 255, .3); }
+.dx .dx-tile.dx-is-del { background: rgba(255, 184, 107, .14); color: var(--dx-del-ink); box-shadow: inset 0 0 0 1px var(--dx-del-edge); }
+.dx-tile.dx-is-del .dx-tn { text-decoration: line-through; }
+.dx .dx-tile.dx-is-read { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(174, 184, 204, .5); }
+.dx .dx-tile.dx-is-hint { background: transparent; color: var(--ice); border: 1.5px dashed var(--ice-edge); }
+.dx .dx-tile:hover { filter: brightness(1.12); }
+.dx .dx-tile.on { outline: 2px solid var(--amber); outline-offset: 2px; }
+.dx .dx-tile.seen { opacity: .55; }
+.dx-dot { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgba(6, 16, 28, .6); }
+@keyframes dx-tile-in { from { opacity: 0; transform: scale(.92); } }
+.dx-notyet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; font: 500 11px var(--mono); color: var(--mute); }
+.dx-notyet:empty { display: none; }
+.dx-notyet .dx-k { font: 600 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.dx .dx-notyet button { color: var(--ice); font: 500 11px var(--mono); }
+.dx .dx-notyet button:hover { text-decoration: underline; }
+/* Beside the map: the picked file's card as the list draws it (open even when viewed folded it there), or a note. */
+.dx.dx-vmap .dx-file:not(.dx-picked), .dx.dx-vmap .dx-gh, .dx.dx-vmap .dx-fold { display: none; }
+.dx.dx-vmap .dx-fh { cursor: default; }
+.dx.dx-vmap .dx-file.dx-picked.folded .dx-code { display: block !important; }
+.dx.dx-vmap .dx-file.dx-picked.folded .dx-why { display: flex !important; }
+.dx.dx-vmap .dx-file.dx-picked.folded .dx-fh { border-bottom-color: var(--line); }
+.dx:not(.dx-vmap) .dx-mnote { display: none; }
+.dx-mnote { padding: 14px 16px 8px; }
+.dx-mnote p { margin: 12px 0; max-width: 56ch; color: var(--mute); font-size: 12.5px; line-height: 1.6; }
+.dx-mnote p b { color: var(--ink); font-weight: 500; }
+.dx-mnote code { font: 500 11.5px var(--mono); color: var(--said); }
+.dx-mhead { display: flex; align-items: center; gap: 8px; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.dx-mtag { flex: none; padding: 1px 6px; border-radius: 5px; font: 600 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dx-mtag.dx-is-read { color: var(--soft); background: rgba(140, 152, 179, .14); }
+.dx-mtag.dx-is-hint { color: var(--ice); background: var(--ice-soft); box-shadow: inset 0 0 0 1px var(--ice-edge); }
+.dx-mnote .dx-open { display: inline-block; }
+@container (max-width: 720px) {
+  /* Narrow (a phone, a slim dock): the map over the diff. */
+  .dx.dx-vmap .dx-body { grid-template-columns: minmax(0, 1fr) 10px; grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .dx.dx-vmap .dx-plan { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@container (max-width: 520px) {
+  .dx-lane { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 7px; }
+  .dx-lanes { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dx .dx-tick, .dx .dx-tile { animation: none; transition: none; }
+}
+
 @container (max-width: 960px) {
   .dx-body { grid-template-columns: minmax(0, 1fr) 10px; }
   .dx-files { display: none; }
@@ -183,7 +282,7 @@
   .dx-cards { padding: 2px 8px 30px; }
 }
 @container (max-width: 520px) {
-  .dx-tags, .dx-seg { display: none !important; }
+  .dx-tags, .dx-seg:not(.dx-views) { display: none !important; }
   .dx-when { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

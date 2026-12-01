@@ -25,6 +25,7 @@ import { buildInWorker, mergeChanged } from "./build.js";
 import { fetchAll, mainline, repoDirs, revParse } from "./git.js";
 import { describerOn, describeUnits, nameClusters, namingDue, spentToday, lastStop } from "./describe.js";
 import { buildMatcher, buildPathIndex, linkAll, linksOf, namedIn, namesOf, pathsIn, ticketUnitsOf, unitOfPath } from "./links.js";
+import { partnersOf, strongPartners } from "./partners.js";
 
 export { REPO_ROOT };
 // The repos the atlas learns on, as the owner picked them (config atlas.repos; none = the atlas is off). An entry is a
@@ -396,6 +397,28 @@ export function changesWith({ paths = [], keys = [], repo = null, limit = 10, co
   const predicted = changesWithKeys(units, { limit });
   insertAtlasHint({ context, query: units, predicted: predicted.map((p) => p.key) });
   return { units, predicted };
+}
+
+// What usually changes with these files but is none of their units, by the partner rule (partners.js: in their repo at
+// least 30 % of a unit's changes and 12 times, elsewhere 20 % and 3 times) — a round's diff names it as what the round
+// may have missed. files: [{ repo, path, … }], a repo by the name the atlas has for it. [{ key, repo, dir (where the
+// atlas keeps that repo, if it does), path, kind ("file", or "dir" for a unit that spans a folder), name, share,
+// support, of (the entry of `files` whose unit it changes with) }], the round's repo first. None while the atlas knows
+// no unit of the files: the edges are read only then.
+export function partnersOfFiles(files) {
+  const c = current();
+  const of = new Map();
+  for (const f of files) { const u = unitOf(f.path, f.repo); if (u && !of.has(u)) of.set(u, f); }
+  if (!of.size) return [];
+  const kindOf = (k) => c.nodes.get(k)?.kind, repoOf = (k) => c.nodes.get(k)?.repo;
+  const count = new Map();
+  for (const u of of.keys()) count.set(repoOf(u), (count.get(repoOf(u)) ?? 0) + 1);
+  const repo = [...count].sort((a, b) => b[1] - a[1])[0][0];
+  const { here, elsewhere } = strongPartners(partnersOf([...of.keys()], c.cond, kindOf), repo, repoOf);
+  return [...here, ...elsewhere].map((x) => {
+    const n = c.nodes.get(x.key);
+    return { key: x.key, repo: n.repo, dir: ATLAS_REPO_DIRS.get(n.repo) ?? null, path: n.path, kind: n.kind === "file" ? "file" : "dir", name: displayOf(x.key).name, share: x.share, support: x.support, of: of.get(x.of) };
+  });
 }
 
 // Everything the atlas knows about one node.

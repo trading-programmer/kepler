@@ -78,6 +78,26 @@ function callLabel(name, i = {}) {
 }
 // What it touched, one name each (a file, a site), newest first.
 const touchedName = (call) => (call.kind === "read" || call.kind === "edit" ? call.label : call.kind === "web" && call.name === "WebFetch" ? call.label : null);
+// A round's map (roundMap): the steps shown on its lanes (the latest), the files only read; a hand still at work but
+// without a step for this long is quiet (the chat's sub-agent card says so after as long).
+const STEPS_SHOWN = 400, READS_SHOWN = 150, QUIET_MS = 180_000;
+// What usually changes with a round's files but was not touched (the atlas's partner rule, assistant/atlas/index.js
+// partnersOfFiles), each with its place in the checkout: the round's own one for its repo, else where the atlas keeps
+// that repo. None while the atlas is off. The atlas loads on the first ask (its edges are read once then).
+async function atlasHints(files) {
+  const atlas = await import("./atlas/index.js");
+  if (!atlas.atlasOn()) return [];
+  const roots = new Map(files.map((f) => [f.repo, f.root]));
+  return atlas.partnersOfFiles(files).map((h) => {
+    const dir = roots.get(h.repo) ?? h.dir;
+    return dir ? { ...h, file: path.join(dir, h.path) } : null;
+  }).filter(Boolean);
+}
+// The file a call reads or changes, absolute: a Read's or an edit's, a search's path (a folder, or one file).
+function callFile(cwd, name, i = {}) {
+  const f = i.file_path ?? i.notebook_path ?? (KINDS[name] === "search" ? i.path : null);
+  return typeof f === "string" && f ? path.resolve(cwd, f) : null;
+}
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const ORIGINALS_KEPT = 30;
@@ -209,8 +229,10 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // uuids): the local commands' outputs in it (commandOutputsOf); bookmarks: what the owner pinned (assistant/sessionBookmarks.js);
 // primer: Kepler's notes on a new session's first task and their record (assistant/sessionPrimer.js); rounds: what each
 // round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot of this
-// repo's working tree for every test's prompt); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
+// repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
+// under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
 export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds(),
+  hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000 } = {}) {
   const sessions = new Map(); // key → session
   // The models each provider offers, as the last session on it listed them (the picker of a session on the other one).
@@ -376,7 +398,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     let changed = false;
     for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
       if (m.type === "assistant" && b.type === "tool_use") {
-        const call = { id: b.id, name: b.name, kind: callKind(b.name), label: callLabel(b.name, b.input), state: "running", at: new Date(now).toISOString() };
+        // Its file whole (the round's map: what it read and changed, by path, not only by name).
+        const file = callFile(s.cwd, b.name, b.input);
+        const call = { id: b.id, name: b.name, kind: callKind(b.name), label: callLabel(b.name, b.input), state: "running", at: new Date(now).toISOString(), ...(file && { file }) };
         a.calls.push(call);
         if (a.calls.length > CALLS_KEPT) a.calls.shift();
         a.count++;
@@ -1123,14 +1147,15 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // texts — the viewer finds a step's hunks by them), the commands run, the files a sub-agent edited (by name).
   function attribution(s, from, to) {
     const items = roundItems(s, from, to);
-    const steps = new Map(), agentEdits = new Set();
+    const steps = new Map(), agentEdits = new Map(); // a file (its path, or its name) → the Agent call whose sub-agent edited it
     let n = 0, commands = 0, why = null;
     for (const it of items ?? []) {
       if (it.kind === "user") { why = null; continue; }
       if (it.kind === "text") { why = lastWords(it.text) || why; continue; }
       if (it.kind !== "tool") continue;
       if (ROUND_COMMANDS.has(it.name)) commands++;
-      for (const c of it.agent?.calls ?? []) if (ROUND_EDITS.has(c.name)) agentEdits.add(String(c.label).toLowerCase());
+      // By its path where the call kept one, else by its name (a call from before calls kept their file).
+      for (const c of it.agent?.calls ?? []) if (ROUND_EDITS.has(c.name)) { agentEdits.set(String(c.label).toLowerCase(), it.id); if (c.file) agentEdits.set(samePath(c.file), it.id); }
       const f = it.input?.file_path ?? it.input?.notebook_path;
       if (!ROUND_EDITS.has(it.name) || typeof f !== "string" || it.state === "error") continue;
       const k = samePath(path.resolve(s.cwd, f));
@@ -1149,15 +1174,104 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const rank = { edit: 0, agent: 1, other: 2 };
     const files = c.files.map((f) => {
       const own = steps.get(samePath(f.file)) ?? [];
+      const agent = own.length ? null : agentEdits.get(samePath(f.file)) ?? agentEdits.get(path.basename(f.file).toLowerCase()) ?? null;
       return {
         file: f.file, path: f.path, repo: f.repo, status: f.status, from: f.from, adds: f.adds, dels: f.dels, a: f.a, b: f.b,
-        steps: own.map(({ texts, ...x }) => x), by: own.length ? "edit" : agentEdits.has(path.basename(f.file).toLowerCase()) ? "agent" : "other",
+        steps: own.map(({ texts, ...x }) => x), by: own.length ? "edit" : agent ? "agent" : "other", ...(agent && { agent }),
       };
     });
     const first = (f) => f.steps[0]?.step ?? Infinity;
     files.sort((a, b) => rank[a.by] - rank[b.by] || first(a) - first(b) || a.file.localeCompare(b.file));
     const rs = s.rounds.filter((r) => r.n >= from && r.n <= to).map((r) => ({ n: r.n, prompt: r.prompt, promptId: r.promptId, startedAt: r.startedAt, endedAt: r.endedAt }));
-    return { key, from, to, live: c.live, rounds: rs, files, commits: c.commits, errors: c.errors, commands, attributed };
+    const { lanes, reads, hints: usually } = await roundMap(s, from, to, c.files, steps);
+    return { key, from, to, live: c.live, rounds: rs, files, commits: c.commits, errors: c.errors, commands, attributed, lanes, reads, hints: usually };
+  }
+
+  // The round as a map (the diff viewer's Map view, media/diff.js): its steps in order on a lane per hand — the session's
+  // own and each sub-agent's it started —, the files it only read, and what usually changes with the changed ones but
+  // was not touched (hints). Steps: { i (the order over all lanes), id, jump (the chat's item: a sub-agent's call goes
+  // to its Agent call), kind (read search edit new bash agent web other), file, label, step (an edit's number) }. A
+  // sub-agent's lane holds the calls its item keeps (the last CALLS_KEPT; earlier: how many came before them, and the
+  // steps past STEPS_SHOWN); a round read back from its transcript has no sub-agent calls, nor one whose prompt is no
+  // longer in the chat (read back from its last compaction) any steps.
+  async function roundMap(s, from, to, changed, steps) {
+    const items = roundItems(s, from, to);
+    if (!items) return { lanes: [], reads: [], hints: [] };
+    const sames = new Map(), same = (p) => { let k = sames.get(p); if (k === undefined) sames.set(p, k = samePath(p)); return k; };
+    const status = new Map(changed.map((f) => [same(f.file), f.status]));
+    const numbered = new Map();
+    for (const list of steps.values()) for (const x of list) numbered.set(x.id, x.step);
+    const live = !s.rounds.find((r) => r.n === to)?.endedAt;
+    const quiet = (at) => now() - Date.parse(at ?? 0) > QUIET_MS;
+    const main = { id: "main", name: "Main session", type: null, state: !live ? "done" : s.asks.size ? "waits" : quiet(s.lastAt) ? "quiet" : "working", earlier: 0, steps: [] };
+    const lanes = [main], all = [];
+    for (const it of items) {
+      if (it.kind !== "tool") continue;
+      all.push({ lane: main, id: it.id, jump: it.id, kind: AGENT_TOOLS.has(it.name) ? "agent" : callKind(it.name), file: callFile(s.cwd, it.name, it.input), label: callLabel(it.name, it.input), error: it.state === "error", at: it.at, step: numbered.get(it.id) });
+      const a = it.agent;
+      if (!a) continue;
+      const lane = {
+        id: it.id, name: short(it.input?.description || a.type || "Sub-agent", 40), type: a.type,
+        state: a.state === "running" ? (quiet(a.calls.at(-1)?.at ?? a.startedAt) ? "quiet" : "working") : a.state, earlier: Math.max(0, a.count - a.calls.length), steps: [],
+      };
+      lanes.push(lane);
+      for (const c of a.calls) all.push({ lane, id: c.id, jump: it.id, kind: c.kind, file: c.file ?? null, label: c.label, error: c.state === "error", at: c.at });
+    }
+    // In the order they began: a sub-agent's calls between the session's own (a time lacking: the step before it's).
+    let t = 0;
+    const order = all.map((x, seq) => ({ x, seq, t: (t = Date.parse(x.at) || t) })).sort((p, q) => p.t - q.t || p.seq - q.seq).map((o) => o.x);
+    // A file's first edit made it, when the round added it.
+    const edited = new Set();
+    for (const x of order) {
+      if (x.kind !== "edit" || !x.file || x.error) continue;
+      const k = same(x.file);
+      if (!edited.has(k) && status.get(k) === "A") x.kind = "new";
+      edited.add(k);
+    }
+    // What was only read: a Read's file, a search's when it searched one file (not a folder) — of every step, shown or not.
+    const searched = [...new Set(order.filter((x) => x.kind === "search" && x.file).map((x) => x.file))].slice(0, 60);
+    const oneFile = new Set((await Promise.all(searched.map((f) => fs.promises.stat(f).then((st) => (st.isFile() ? f : null), () => null)))).filter(Boolean));
+    const read = new Map();
+    for (const x of order) {
+      if (!x.file || !(x.kind === "read" || oneFile.has(x.file)) || status.has(same(x.file))) continue;
+      const k = same(x.file);
+      if (!read.has(k)) { if (read.size >= READS_SHOWN) continue; read.set(k, { file: x.file, lanes: [] }); }
+      const r = read.get(k);
+      if (!r.lanes.includes(x.lane.id)) r.lanes.push(x.lane.id);
+    }
+    // Each as the diff names its files: its repo's name and its path there, or its whole path outside the round's repos
+    // (the session's own repo known once the round's start found it).
+    const rs = s.rounds.filter((r) => r.n >= from && r.n <= to);
+    await Promise.all(rs.map((r) => r.ready));
+    const roots = [...new Set(rs.flatMap((r) => r.repos.map((x) => x.root)))]
+      .map((root) => ({ root, k: same(root) + path.sep })).sort((a, b) => b.k.length - a.k.length);
+    const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
+    const place = (file) => {
+      const k = same(file), r = roots.find((x) => k.startsWith(x.k));
+      if (!r) return { repo: null, path: file };
+      const rel = path.relative(real(r.root), real(file));
+      return { repo: path.basename(r.root), path: (rel.startsWith("..") ? k.slice(r.k.length) : rel).split(path.sep).join("/") };
+    };
+    const reads = [...read.values()].map((r) => ({ file: r.file, ...place(r.file), lanes: r.lanes }));
+    // A step's file in the spelling of the file it is on the map (git's for a changed one, its first read's): the
+    // viewer matches them as they are.
+    const spelled = new Map([...[...read].map(([k, r]) => [k, r.file]), ...changed.map((f) => [same(f.file), f.file])]);
+    for (const x of order.slice(0, Math.max(0, order.length - STEPS_SHOWN))) x.lane.earlier++;
+    order.slice(-STEPS_SHOWN).forEach((x, i) => x.lane.steps.push({
+      i, id: x.id, jump: x.jump, kind: x.kind, file: x.file && (spelled.get(same(x.file)) ?? x.file), label: x.label, ...(x.step && { step: x.step }), ...(x.error && { error: true }),
+    }));
+
+    // What usually changes with the changed files and was neither changed nor read; none where the atlas knows nothing.
+    let usually = [];
+    const inRepos = changed.filter((f) => f.repo);
+    if (inRepos.length) {
+      try { usually = await hints(inRepos.map((f) => ({ repo: f.repo, path: f.path, file: f.file, root: f.root }))); }
+      catch (e) { console.warn(`[rounds] what usually changes along was not read: ${e.message}`); }
+    }
+    const hintsOut = usually.filter((h) => !status.has(same(h.file)) && !read.has(same(h.file))).map((h) => ({
+      file: h.file, path: h.path, repo: h.repo, kind: h.kind, name: h.name, share: Math.round(Math.min(1, h.share) * 100) / 100, support: h.support, with: h.of?.path ?? null,
+    }));
+    return { lanes, reads, hints: hintsOut };
   }
   // One of them whole: both sides and its steps with their new texts.
   async function roundFile(key, from, to, file) {
