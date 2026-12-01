@@ -1,6 +1,5 @@
 // The facts' write count (core/db/schema.js memory_rows_version, core/db/knowledge.js memoryRowsVersion): SQLite moves it
-// on every write of a fact — the memory cache reads all facts again only then — and not on a recall, which the cache
-// counts itself (and each search would void it). Also: the Teams senders come from their index, not the table.
+// on every write of a fact, and not on a recall. Also: the Teams senders come from their index, not the table.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import db from "../../core/db/connection.js";

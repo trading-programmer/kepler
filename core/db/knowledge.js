@@ -220,16 +220,46 @@ export function readMemoriesByEntity(entityKey) {
   }));
 }
 
+// A live fact as the memory cache (assistant/memoryStore.js) holds it: the columns it reads, m being memories.
+const MEMORY_COLUMNS = `m.id, m.content, m.embedding, m.created_at, m.source_context, m.source, m.source_scope, m.name, m.description,
+  m.entities, m.protected_flag, m.recall_count, m.last_recalled_at, m.valid_until, m.evaluation_status, m.review_state,
+  m.last_evaluated_at, m.confirmed_at`;
+
+// Newest first, the later id first on the same moment (the index's own order, made explicit: the cache sorts so too).
 const selectAllMemoriesStmt = db.prepare(`
-  SELECT id, content, embedding, created_at, source_context, source, source_scope, name, description, entities,
-         protected_flag, recall_count, last_recalled_at, valid_until, evaluation_status, review_state, last_evaluated_at, confirmed_at
-  FROM memories
-  WHERE archived_at IS NULL
-  ORDER BY created_at DESC
+  SELECT ${MEMORY_COLUMNS}
+  FROM memories m
+  WHERE m.archived_at IS NULL
+  ORDER BY m.created_at DESC, m.id DESC
 `);
 
 export function readAllMemories() {
-  return selectAllMemoriesStmt.all().map(r => ({
+  return selectAllMemoriesStmt.all().map(memoryOf);
+}
+
+// The number of the latest change of a fact (core/db/schema.js memory_changes), 0 before the first.
+const memoryChangeSeqStmt = db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM memory_changes`);
+export const memoryChangeSeq = () => memoryChangeSeqStmt.get().seq;
+
+// The facts changed after change `seq`, in one read: each one live as readAllMemories gives it (facts), the ids of
+// those deleted or archived (gone), and the number of the latest change read (to).
+const memoriesChangedSinceStmt = db.prepare(`
+  SELECT c.seq AS change_seq, c.id AS change_id, ${MEMORY_COLUMNS}
+  FROM memory_changes c LEFT JOIN memories m ON m.id = c.id AND m.archived_at IS NULL
+  WHERE c.seq > ?
+`);
+export function readMemoriesChangedSince(seq) {
+  const out = { to: seq, facts: [], gone: [] };
+  for (const r of memoriesChangedSinceStmt.all(seq)) {
+    out.to = Math.max(out.to, r.change_seq);
+    if (r.id === null) out.gone.push(r.change_id);
+    else out.facts.push(memoryOf(r));
+  }
+  return out;
+}
+
+function memoryOf(r) {
+  return {
     id: r.id,
     content: r.content,
     embedding: unpackEmbedding(r.embedding),
@@ -248,7 +278,7 @@ export function readAllMemories() {
     reviewState: r.review_state,
     lastEvaluatedAt: r.last_evaluated_at,
     confirmedAt: r.confirmed_at,
-  }));
+  };
 }
 
 const updateMemoryEmbeddingStmt = db.prepare(`UPDATE memories SET embedding = ? WHERE id = ?`);

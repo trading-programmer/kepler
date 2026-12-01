@@ -26,7 +26,7 @@ import {
 import { cosine } from "../core/embeddings.js";
 import { callBrainLlm } from "../brain/llm.js";
 import { claudeReserve, isReserved } from "./claudeReserve.js";
-import { cachedFacts, invalidateMemoryCache } from "./memoryStore.js";
+import { cachedFacts } from "./memoryStore.js";
 
 // Restatements of one fact meet at roughly 0.65–0.85, an unrelated fact on the same topic lower. A tag in common brings
 // a fact from ENTITY_SIM on.
@@ -207,7 +207,6 @@ export async function resolveFact(id, { facts = cachedFacts(), call = callBrainL
   }
   markResolved(id);
   if (out.merged.length || out.superseded.length || out.flagged.length) {
-    invalidateMemoryCache();
     console.log(`[resolution] #${id}: ${[
       out.merged.length && `${out.merged.map((m) => `#${m}`).join(", ")} folded${out.into ? ` (into #${out.into})` : ` into #${id}`}`,
       out.superseded.length && `${out.superseded.map((m) => `#${m}`).join(", ")} superseded`,

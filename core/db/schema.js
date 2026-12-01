@@ -542,10 +542,8 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_memories_unresolved ON memories(id, enti
 // filter on: scanned from the table, each row's page comes with its embedding; the index is a small fraction of that.
 db.exec(`CREATE INDEX IF NOT EXISTS idx_memories_checkable ON memories(review_state, recall_count, source, confirmed_at, valid_until, content_hash)
   WHERE archived_at IS NULL AND protected_flag = 0`);
-// The facts' write count, kept by SQLite itself: the memory cache (assistant/memoryStore.js) reads them all
-// again only when it moved — on a clock instead, every use after a quiet minute would read all facts with their
-// embeddings. Every writer counts, other connections too; a recall
-// (recall_count, last_recalled_at) does not: the cache counts those itself, and each search would void it.
+// The facts' write count, kept by SQLite itself: a token that moves with every write of a fact (the swarm plugin's
+// topics follow it). Every writer counts, other connections too; a recall (recall_count, last_recalled_at) does not.
 db.exec(`
   CREATE TABLE IF NOT EXISTS memory_rows_version (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER NOT NULL);
   INSERT OR IGNORE INTO memory_rows_version (id, v) VALUES (1, 0);
@@ -554,6 +552,23 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS memories_rows_upd AFTER UPDATE OF content, embedding, created_at, source_context, source, source_scope, name,
     description, entities, protected_flag, valid_until, evaluation_status, review_state, last_evaluated_at, confirmed_at, archived_at
     ON memories BEGIN UPDATE memory_rows_version SET v = v + 1 WHERE id = 1; END;
+`);
+// What changed, fact by fact, for the memory cache (assistant/memoryStore.js): it reads all facts with their embeddings
+// once, then only the rows changed since its last read — a read of all of them on every write of any fact held the
+// event loop 1–5 s on a PC that pages (2026-12-01). One row a fact, kept by SQLite for every writer: a change takes the
+// next number (AUTOINCREMENT never gives one twice, so no change looks like one the cache has read), and a deleted
+// fact keeps its row, so the cache drops it. A recall counts too: the cache stays what a full read would give, the
+// session-start notes' and the knowledge MCP server's recalls included.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS memory_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER NOT NULL UNIQUE);
+  CREATE TRIGGER IF NOT EXISTS memories_changes_ins AFTER INSERT ON memories
+    BEGIN DELETE FROM memory_changes WHERE id = NEW.id; INSERT INTO memory_changes (id) VALUES (NEW.id); END;
+  CREATE TRIGGER IF NOT EXISTS memories_changes_del AFTER DELETE ON memories
+    BEGIN DELETE FROM memory_changes WHERE id = OLD.id; INSERT INTO memory_changes (id) VALUES (OLD.id); END;
+  CREATE TRIGGER IF NOT EXISTS memories_changes_upd AFTER UPDATE OF content, embedding, created_at, source_context, source, source_scope,
+    name, description, entities, protected_flag, recall_count, last_recalled_at, valid_until, evaluation_status, review_state,
+    last_evaluated_at, confirmed_at, archived_at
+    ON memories BEGIN DELETE FROM memory_changes WHERE id = NEW.id; INSERT INTO memory_changes (id) VALUES (NEW.id); END;
 `);
 // The people roster's Teams senders (core/db/teams.js readTeamsAuthors) from the index alone: from the table, each
 // row would come with its embedding.

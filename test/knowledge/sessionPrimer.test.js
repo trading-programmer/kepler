@@ -10,7 +10,6 @@ import os from "node:os";
 import path from "node:path";
 import db, { packEmbedding, readPrimerFacts } from "../../core/db.js";
 import { getConfig } from "../../core/config.js";
-import { invalidateMemoryCache } from "../../assistant/memoryStore.js";
 import { primeSession, recordPrimer, trusted, MIN_SIMILARITY, MAX_CHARS, NOTES_OPEN, PRIMER_TOOL } from "../../assistant/sessionPrimer.js";
 
 // Every task points one way (e0); a fact at similarity s lies at angle acos(s) from it. A task saying "unrelated" points
@@ -34,7 +33,6 @@ beforeEach(() => {
   db.exec("DELETE FROM fact_checks; DELETE FROM memories; DELETE FROM knowledge_calls");
   delete mem.sessionStart;
   delete mem.sessionStartFacts;
-  invalidateMemoryCache();
 });
 
 // A fact as the net holds it. note: a synced note (its file written, its description shown); ctx: its source context.
@@ -47,7 +45,6 @@ function fact(content, { source = "chat", sim = 0.9, ctx = null, entities = [], 
   const id = Number(db.prepare(`INSERT INTO memories (content, embedding, created_at, source_context, source, entities, source_path, name, description, archived_at, valid_until, review_state)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(content, packEmbedding(at(sim)), createdAt, ctx, source, JSON.stringify(entities), sourcePath, note,
     note ? `${note}: what the note says` : null, archived ? "2026-11-10T00:00:00.000Z" : null, validUntil, review).lastInsertRowid);
-  invalidateMemoryCache();
   return id;
 }
 // A fact with its check's last word.

@@ -252,8 +252,7 @@ export const grounded = (d) => !!d.source && !NET.test(d.source);
 // A corrected fact in the net, in place of the one it corrects (archived first: the store would
 // take the correction for a duplicate of it). Its id; null when the store would not take it.
 export async function storeCorrection(text, fact, why) {
-  const { addMemory, invalidateMemoryCache } = await import("./memoryStore.js");
-  invalidateMemoryCache();
+  const { addMemory } = await import("./memoryStore.js");
   const r = await addMemory(text, { kind: "factcheck", context: why }, null, { source: "factcheck", entities: fact.entities });
   if (!r) return null;
   const id = Number(r.lastInsertRowid);
@@ -292,8 +291,6 @@ async function carryOut(fact, d, { store }) {
     try { stored = await store(d.text, fact, why); } catch (e) { console.warn(`[factChecks] correction of #${fact.id} not stored: ${e.message}`); }
     if (!stored) unarchiveMemory(fact.id);
   } else if (fact.reviewState === "pending") setMemoryReview(fact.id, "rejected");
-  const { invalidateMemoryCache } = await import("./memoryStore.js");
-  invalidateMemoryCache();
   return stored;
 }
 
@@ -577,8 +574,6 @@ export async function factAnswered(id, text, { correctFact = correct, store = st
     try { stored = await store(corrected, fact, why); } finally { if (!stored && !wasArchived) unarchiveMemory(fact.id); }
     if (stored) { dropCorrection(); updateFactCheck(id, { correction: stored }); }
   }
-  const { invalidateMemoryCache } = await import("./memoryStore.js");
-  invalidateMemoryCache();
 }
 
 // The finding as an item to analyse on the local backlog, in the epic for findings (made the first time).

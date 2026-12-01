@@ -9,7 +9,7 @@ import fs from "fs";
 import db from "../../core/db.js";
 import { getConfig } from "../../core/config.js";
 import { SETTINGS } from "../../core/settingsSchema.js";
-import { addMemory, invalidateMemoryCache } from "../../assistant/memoryStore.js";
+import { addMemory } from "../../assistant/memoryStore.js";
 
 // Every text one vector: the same subject, the same direction.
 const same = Array.from({ length: 512 }, (_, i) => (i === 7 ? 1 : 0));
@@ -20,7 +20,6 @@ after(() => { axios.post = post; });
 const row = (id) => db.prepare("SELECT content, archived_at AS archivedAt FROM memories WHERE id = ?").get(id);
 
 test("a near-duplicate is not stored; one that supersedes it archives it and is kept", async () => {
-  invalidateMemoryCache();
   const first = await addMemory("On-call 2026-09-30: Protocol CaseNotFound on EMEA latest. Alex confirmed it.", { kind: "oncall" }, null, { source: "oncall" });
   const firstId = Number(first.lastInsertRowid);
   assert.equal(await addMemory("On-call 2026-09-30: Alex confirmed Protocol CaseNotFound on EMEA latest.", { kind: "chat" }, null, { source: "chat" }), null, "a duplicate");

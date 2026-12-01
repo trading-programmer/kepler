@@ -27,7 +27,7 @@ import {
 import { listRepos } from "../git/repoRegistry.js";
 import { cosine, embed, localEmbed, isLocalVector } from "../core/embeddings.js";
 import { buildEmbedText } from "../brain/modules/memorySync/sync.js";
-import { invalidateMemoryCache, factSignature } from "./memoryStore.js";
+import { factSignature } from "./memoryStore.js";
 import { updateMemoryEmbedding, factsAwaitingOwner } from "../core/db.js";
 import { linkMemoriesToPeople } from "./people.js";
 
@@ -66,7 +66,6 @@ export async function healEmbeddings({ batch = 32 } = {}) {
     updateMemoryEmbedding(slice[i].id, vectors[i]);
     healed++;
   }
-  if (healed) invalidateMemoryCache();
   const remaining = blind.length - healed;
   if (healed || remaining) console.log(`[knowledge] embedding heal: ${healed} restored, ${remaining} still blind${healed === 0 ? " (Voyage still limited)" : ""}`);
   return { healed, remaining };
@@ -235,11 +234,10 @@ export async function runKnowledgeHygiene({ dryRun = false } = {}) {
   await breathe();
 
   // 8. recount, drop the entities no fact names any more (21 stood in the registry since August, 2026-10-30; a new
-  //    fact naming one brings it back), drop caches
+  //    fact naming one brings it back)
   recountEntityFacts();
   report.emptyEntities = 0;
   for (const e of readEntities({ limit: 100_000 })) if (!e.factCount) report.emptyEntities += deleteEntity(e.key);
-  invalidateMemoryCache();
   insertAudit({ action: "knowledge-hygiene", sender: "hygiene", ...report, durationMs: Date.now() - started });
   setMeta("hygiene:lastRunAt", nowIso);
   return report;

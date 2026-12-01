@@ -5,7 +5,6 @@
 import db, { packEmbedding } from "../core/db.js";
 import { embeddingsConfig, embeddingSpace, embedWith, setStoredEmbeddingSpace, storedEmbeddingSpace } from "../core/embeddings.js";
 import { buildEmbedText } from "../brain/modules/memorySync/sync.js";
-import { invalidateMemoryCache } from "./memoryStore.js";
 
 const BATCH = 64;
 const MAX_RETRIES = 5;
@@ -76,7 +75,6 @@ export function reembedAll() {
         }
       }
       setStoredEmbeddingSpace(to);
-      invalidateMemoryCache();
       status = { ...status, state: "done", finishedAt: new Date().toISOString() };
       console.log(`[reembed] done: ${status.done} vectors now in ${to}`);
     } catch (e) {

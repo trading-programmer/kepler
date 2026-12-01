@@ -10,7 +10,7 @@ import path from "node:path";
 import axios from "axios";
 import db, { insertMemory, readAllMemories, readPrimerFacts, readMemoriesByEntity, unarchiveMemory, insertFactCheck, updateFactCheck, setMeta, getMeta, readUnresolvedFacts } from "../../core/db.js";
 import { getConfig } from "../../core/config.js";
-import { addMemory, searchMemories, invalidateMemoryCache } from "../../assistant/memoryStore.js";
+import { addMemory, searchMemories } from "../../assistant/memoryStore.js";
 import {
   candidatesFor, parseResolution, looseJson, resolveFact, queueResolution, setResolutionCallForTests, questionFor, budgetLeft, system, MAX_CANDIDATES,
   resolutionTick, backfillOrder, BACKFILL_CALLS_PER_RUN,
@@ -44,7 +44,6 @@ const resolve = (id, call) => resolveFact(id, { facts: readAllMemories(), call }
 
 beforeEach(() => {
   db.exec("DELETE FROM memories; DELETE FROM fact_checks; DELETE FROM kv_meta WHERE key LIKE 'factResolution:%'");
-  invalidateMemoryCache();
 });
 
 test("a fact's candidates: the nearest live facts, a shared tag bringing nearer ones — not a repo's —, at most eight", () => {
@@ -177,7 +176,6 @@ test("a merged or superseded fact is gone from recall, the entity's facts, the s
   const kept = fact("APIM has a standalone deploy step since Stage Deployment V4.", { vec: e(0), entities: ["service:APIM"], at: "2026-08-25T00:00:00.000Z" });
   await resolve(kept, model({ same: [{ n: 1, only_fact: "deploy configs sync first", only_other: "" }], contradicts: [{ n: 2, why: "split out" }] }));
   assert.deepEqual([row(folded).mergedInto, row(gone).supersededBy], [kept, kept]);
-  invalidateMemoryCache();
   assert.deepEqual((await searchMemories("APIM deploy step", 10, 0, { countRecall: false })).map((h) => h.id), [kept]);
   assert.deepEqual(readMemoriesByEntity("service:APIM").map((f) => f.id), [kept]);
   assert.deepEqual(readPrimerFacts().map((f) => f.id), [kept]);

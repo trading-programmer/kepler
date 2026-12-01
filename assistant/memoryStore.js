@@ -3,7 +3,7 @@
 // Designed to inject max ~300 tokens of relevant memories per request.
 
 import { embed, cosine, isZeroVector, isLocalVector, voyageHealth } from "../core/embeddings.js";
-import { insertMemory, readAllMemories, memoryRowsVersion, pruneMemories, countMemories, bumpMemoryRecalls, archiveMemoriesBulk, setMemoryValidUntil } from "../core/db.js";
+import { insertMemory, readAllMemories, readMemoriesChangedSince, memoryChangeSeq, pruneMemories, countMemories, bumpMemoryRecalls, archiveMemoriesBulk, setMemoryValidUntil } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { workspaceSetting, repoRoots } from "../core/workspace.js";
 import { ownerName, assistantName } from "../core/identity.js";
@@ -41,28 +41,33 @@ function isMetaCommentary(line) {
   return META_PATTERNS.some(re => re.test(line));
 }
 
-// All live facts with their embeddings, read again only when a fact was written (memoryRowsVersion: SQLite counts every
-// writer's writes, recalls aside — those this cache counts itself). A read of all of them holds the event loop, so it
-// happens on a change, never on a clock.
+// All live facts with their embeddings, newest first: read whole once, then only the facts changed since the last read
+// (core/db/schema.js memory_changes: SQLite logs every writer's writes, recalls too) — those read again, the deleted
+// and archived ones dropped. A read of all of them on each write held the event loop 1–5 s on a PC that pages. Each
+// refresh is a new array, as a full read was: a caller holding the last one keeps it as it was.
 let _cache = null;
-let _cacheVersion = null;
+let _cacheSeq = 0;
 let _distillQueue = Promise.resolve();
 let _distillDepth = 0;
 
+// readAllMemories' order: created_at descending, the later id first on the same moment.
+const newestFirst = (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id - a.id);
+
 function getCache() {
-  const v = memoryRowsVersion();
-  if (!_cache || v !== _cacheVersion) {
+  if (!_cache) {
+    _cacheSeq = memoryChangeSeq(); // first: a write between the two reads is read again next time
     _cache = readAllMemories();
-    _cacheVersion = v;
+  } else if (memoryChangeSeq() !== _cacheSeq) {
+    const { to, facts, gone } = readMemoriesChangedSince(_cacheSeq);
+    const byId = new Map(_cache.map((m) => [m.id, m]));
+    for (const id of gone) byId.delete(id);
+    for (const m of facts) byId.set(m.id, m);
+    _cache = [...byId.values()].sort(newestFirst);
+    _cacheSeq = to;
   }
   return _cache;
 }
 
-function invalidateCache() {
-  _cache = null;
-}
-// Other writers (knowledge hygiene) need to drop the cache after bulk edits.
-export function invalidateMemoryCache() { invalidateCache(); }
 // The live facts with their vectors, as recall reads them (assistant/factResolution.js finds a new fact's neighbours here).
 export const cachedFacts = () => getCache();
 
@@ -237,7 +242,6 @@ export async function addMemory(text, sourceContext, cachedMemories, { source = 
   if (result && validDays) setMemoryValidUntil(Number(result.lastInsertRowid), new Date(Date.now() + validDays * 86_400_000).toISOString());
   if (result && superseded.length) {
     archiveMemoriesBulk(superseded, `Superseded by #${result.lastInsertRowid}`);
-    invalidateCache();
   }
   // Resolved against the net after it is written (assistant/factResolution.js): what says the same folded, what it makes
   // history superseded. Never awaited — the writer goes on.
@@ -364,9 +368,7 @@ export async function similarityToQuery(queryText, ids) {
 export function pruneOldMemories() {
   const config = getConfig();
   const maxCount = config.memory?.maxMemories ?? 500;
-  const result = pruneMemories(maxCount);
-  if (result) invalidateCache();
-  return result;
+  return pruneMemories(maxCount);
 }
 
 const NO_OP_WORDS = new Set([
