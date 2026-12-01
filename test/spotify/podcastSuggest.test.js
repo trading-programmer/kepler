@@ -9,6 +9,9 @@ import db, { upsertSpotifyTokens } from "../../core/db.js";
 import createSpotifyRouter from "../../api/spotify.js";
 import { startRound, suggestionsView, decideSuggestion, verifyPick, resetSuggestForTests, NOT_NOW } from "../../integrations/spotify/podcastSuggest.js";
 import { resetPodcastsForTests } from "../../integrations/spotify/podcasts.js";
+import { useCuratorChatForTests } from "../../integrations/spotify/recommender.js";
+import { byOwner } from "../../assistant/claudeReserve.js";
+import { getConfig } from "../../core/config.js";
 
 upsertSpotifyTokens({ accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), scope: "user-library-read user-library-modify user-read-playback-position" });
 
@@ -105,6 +108,22 @@ test("Follow follows on Spotify and keeps the card as followed; a round under wa
   release();
   await first;
   assert.equal(suggestionsView().picking, false);
+});
+
+// On the main model (Opus 5.5 on one PC) the curators thought anyway and counted as the owner's chat.
+test("the curator's call is spotify-podcasts on the fast model without thinking; only the owner's ask is the owner's", async () => {
+  const cfg = getConfig(), kept = { model: cfg.model, fastModel: cfg.fastModel };
+  Object.assign(cfg, { model: "main-model", fastModel: "fast-model" });
+  const seen = [];
+  useCuratorChatForTests(async (p) => { seen.push([p.caller, p.claudeContext.model, p.claudeContext.disableThinking, byOwner()]); return { text: "[]" }; });
+  try {
+    await startRound({ recall }, { interactive: false }); // the week's
+    await startRound({ recall });                         // the owner's ask
+  } finally {
+    useCuratorChatForTests(null);
+    Object.assign(cfg, kept);
+  }
+  assert.deepEqual(seen, [["spotify-podcasts", "fast-model", true, false], ["spotify-podcasts", "fast-model", true, true]]);
 });
 
 test("a name that only resembles a show finds nothing; Spotify's nulls are no shows", async () => {

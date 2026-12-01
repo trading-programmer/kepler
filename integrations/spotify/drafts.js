@@ -56,7 +56,7 @@ function fill(d) {
         if (d.tracks.length >= d.count) break;
         const before = d.tracks.length;
         const { missed, spares, name } = await d.recommend({
-          request: requestOf(d), count: Math.min(ROUND, d.count - d.tracks.length), explain: true,
+          request: requestOf(d), count: Math.min(ROUND, d.count - d.tracks.length), explain: true, caller: "spotify-drafts",
           existing: [...d.tracks, ...d.dropped],
           onTrack: (t) => { if (d.status === "picking" && d.tracks.length < d.count && !d.tracks.some((x) => x.id === t.id)) d.tracks.push(entry(t)); },
         });

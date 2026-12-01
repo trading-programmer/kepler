@@ -10,12 +10,11 @@ import {
   getLatestSpotifyTaste, readRecentSpotifyListens, readMusicRecs, readOpenMusicRecs, listensOfTrackSince, listenedMusic,
   insertMusicBatch, getMusicBatch, updateMusicRec,
 } from "../../core/db.js";
-import { dispatchChat } from "../../core/llm.js";
 import { ownerFirstName, languageName } from "../../core/identity.js";
 import { spotifyFetch } from "./client.js";
 import { getConnectionStatus } from "./oauth.js";
 import { findTrack, findArtistTrack } from "./search.js";
-import { curatorModel, buildTasteSummary, extractJsonArray, mapLimit } from "./recommender.js";
+import { askCuratorModel, buildTasteSummary, extractJsonArray, mapLimit } from "./recommender.js";
 
 const SETTLE_DAYS = 7;                 // a pick nobody decided on is judged a week after it came
 const KNOWN_ARTIST_SHARE = 0.2;        // at most this much of a batch from artists he already plays
@@ -112,7 +111,7 @@ function recentSummary(listens, n = 60) {
   return seen.size ? `Recently played (newest first): ${[...seen].join("; ")}` : "";
 }
 
-async function askCurator({ count, request, taste, recs, candidates, missed, avoid = [] }) {
+async function askCurator({ count, request, taste, recs, candidates, missed, avoid = [], caller }) {
   const parts = [
     request ? `The request: ${request}` : "No request: from their taste.",
     "Their listening data:",
@@ -128,10 +127,7 @@ async function askCurator({ count, request, taste, recs, candidates, missed, avo
     avoid.length ? `Picked for them lately, so none of these artists now — not even another track of theirs: ${avoid.join("; ")}` : "",
     `Return exactly ${count} items.`,
   ];
-  const ask = (question) => dispatchChat({
-    useCase: "recommender", question, systemInstruction: systemInstruction(),
-    claudeContext: { model: curatorModel(), maxTurns: 1, disableThinking: true },
-  });
+  const ask = (question) => askCuratorModel({ caller, useCase: "recommender", question, systemInstruction: systemInstruction() });
   const question = parts.filter(Boolean).join("\n\n");
   const first = await ask(question);
   try { return extractJsonArray(first?.text ?? ""); } catch (e) {
@@ -199,7 +195,8 @@ export async function discover({ kind = "more", count = 10, genres = [], words =
   const missed = [];
   // Twice the gap and up to three rounds: known tracks, the caps and missing titles drop many (8 of 10 once).
   for (let round = 0; round < 3 && picker.tracks.length < target; round++) {
-    const picks = await askCurator({ count: Math.ceil((target - picker.tracks.length) * 2), request, taste, recs, candidates, missed, avoid });
+    const picks = await askCurator({ count: Math.ceil((target - picker.tracks.length) * 2), request, taste, recs, candidates, missed, avoid,
+      caller: kind === "radio" ? "spotify-radio" : "spotify-discover" });
     const hits = await mapLimit(picks, 6, findTrack);
     for (const [i, pick] of picks.entries()) {
       const source = candidateArtists.has(norm(pick.artist)) ? "colisten" : "curator";

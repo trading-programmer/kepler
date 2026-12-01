@@ -6,13 +6,24 @@
 // cover, live or DJ-mix uploads (see findTrack).
 
 import { getLatestSpotifyTaste, readRecentSpotifyListens } from "../../core/db.js";
-import { dispatchChat, chatModel } from "../../core/llm.js";
+import { dispatchChat, fastModel } from "../../core/llm.js";
+import { getConfig } from "../../core/config.js";
 import { ownerFirstName, assistantName, languageName } from "../../core/identity.js";
 import { searchMemories } from "../../assistant/memoryStore.js";
 import { findTrack, findArtistTrack } from "./search.js";
 
-// The chat model: the fast model lacks the music knowledge, and a voice request must not wait for a slower one.
-export const curatorModel = () => chatModel();
+// The curators' model — playlists, the radio and the discoveries, podcasts: spotify.model, else the fast model. Not the
+// main model: one that always thinks drops the "disabled" (core/llm.js), and on Opus 5.5 a radio round took 42–229 s.
+// Every pick is checked on Spotify, and a title that does not exist is asked for again.
+export const curatorModel = (cfg = getConfig()) => cfg.spotify?.model || fastModel(cfg);
+
+// The curators' one call: a JSON answer, no tools, no thinking, under its own caller in Settings › Usage (without one it
+// counted as the owner's chat). `chat`: a test's own (useCuratorChatForTests).
+let chat = dispatchChat;
+export const useCuratorChatForTests = (fn) => { chat = fn ?? dispatchChat; };
+export const askCuratorModel = ({ caller, useCase, question, systemInstruction }) =>
+  chat({ caller, useCase, question, systemInstruction, claudeContext: { model: curatorModel(), maxTurns: 1, disableThinking: true } });
+
 const SEARCH_CONCURRENCY = 6;
 
 const RANGES = [["short_term", "last 4 weeks"], ["medium_term", "last 6 months"], ["long_term", "all time"]];
@@ -94,7 +105,7 @@ const systemInstruction = (explain) => [
 
 const trackLine = (t) => `${t.artistName} — ${t.name}`;
 
-async function askCurator({ request, count, discover, existing, retry, explain }) {
+async function askCurator({ request, count, discover, existing, retry, explain, caller }) {
   const taste = getLatestSpotifyTaste();
   const recent = readRecentSpotifyListens(120);
   const owner = ownerFirstName();
@@ -117,11 +128,11 @@ async function askCurator({ request, count, discover, existing, retry, explain }
     `Return exactly ${count} items.`,
   ];
 
-  const result = await dispatchChat({
+  const result = await askCuratorModel({
+    caller,
     useCase: "recommender",
     question: parts.filter(Boolean).join("\n\n"),
     systemInstruction: systemInstruction(explain),
-    claudeContext: { model: curatorModel(), maxTurns: 1, disableThinking: true },
   });
   const text = result?.text ?? "";
   return { picks: extractJsonArray(text), name: explain ? /^\s*Name:\s*(.+?)\s*$/m.exec(text)?.[1]?.replace(/^["„]|["“]$/g, "").slice(0, 60) ?? null : null };
@@ -148,9 +159,9 @@ export async function mapLimit(items, limit, fn) {
 // didn't exist. `discover` limits the picks to music the owner doesn't play yet;
 // `existing` (tracks already in a playlist) is excluded and handed to the
 // curator as context. `explain`: each pick with its genre and why, and a name for the playlist; `onTrack` hears each
-// track as it is taken, in the curator's order; the verified picks beyond `count` come back as `spares`. `curator`: the
-// model's call (a test's own).
-export async function recommendTracks({ request, count = 20, discover = false, existing = [], explain = false, onTrack = null, curator = askCurator } = {}) {
+// track as it is taken, in the curator's order; the verified picks beyond `count` come back as `spares`. `caller`: whose
+// call it is in Settings › Usage. `curator`: the model's call (a test's own).
+export async function recommendTracks({ request, count = 20, discover = false, existing = [], explain = false, onTrack = null, caller = "spotify-playlist", curator = askCurator } = {}) {
   const target = Math.min(50, Math.max(1, count));
   const startedAt = Date.now();
 
@@ -188,7 +199,7 @@ export async function recommendTracks({ request, count = 20, discover = false, e
   let pickCount = 0, standIns = 0, name = null;
   for (let round = 0; round < 2 && tracks.length < target; round++) {
     const asked = await curator({
-      request, discover, existing, explain,
+      request, discover, existing, explain, caller,
       count: Math.min(70, Math.ceil((target - tracks.length) * 1.4)),
       retry: round ? { have: tracks, missed: notFound } : null,
     });

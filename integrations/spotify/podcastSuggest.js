@@ -6,14 +6,13 @@
 // owner's ask, with their words as its focus. Suggestions wait for nobody: the last two rounds show, older open ones
 // fade (and are never suggested again).
 
-import { dispatchChat } from "../../core/llm.js";
 import { ownerFirstName, assistantName, languageName } from "../../core/identity.js";
 import { searchMemories } from "../../assistant/memoryStore.js";
 import { forOwner } from "../../assistant/claudeReserve.js";
 import { insertPodcastSuggestions, readPodcastSuggestions, getPodcastSuggestion, decidePodcastSuggestion, lastPodcastRoundAt } from "../../core/db.js";
 import { spotifyFetch } from "./client.js";
 import { listeningProfile, followShow, showOf, episodeOf } from "./podcasts.js";
-import { extractJsonArray, curatorModel } from "./recommender.js";
+import { extractJsonArray, askCuratorModel } from "./recommender.js";
 
 export const ROUND_DAYS = 7;
 export const NOT_NOW = "Not now";   // the one reason that lets a show come back, after NOT_NOW_DAYS
@@ -44,11 +43,11 @@ async function askCurator({ shows, interests, declined, suggested, focus }) {
     declined.length ? `Turned down (never again; their reason):\n${declined.map((s) => `- ${s.name}${s.reason ? ` — ${s.reason}` : ""}`).join("\n")}` : "",
     suggested.length ? `Suggested before (not again): ${suggested.map((s) => s.name).join("; ")}` : "",
   ];
-  const result = await dispatchChat({
+  const result = await askCuratorModel({
+    caller: "spotify-podcasts",
     useCase: "podcast-suggest",
     question: parts.filter(Boolean).join("\n\n"),
     systemInstruction: systemInstruction(),
-    claudeContext: { model: curatorModel(), maxTurns: 1, disableThinking: true },
   });
   return extractJsonArray(result?.text ?? "");
 }

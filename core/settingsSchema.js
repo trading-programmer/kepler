@@ -313,6 +313,7 @@ export const SETTINGS = [
   ...pluginSection("spotify", "Spotify", [
     { path: "spotify.radio", label: "Radio", help: "While the assistant's radio plays, it picks the next songs ahead.", type: "bool", default: true },
     { path: "spotify.syncIntervalMinutes", label: "Sync every", help: "How often your recent plays are fetched from Spotify.", type: "number", unit: "min", min: 5, max: 1440, step: 1, default: 60, advanced: true },
+    { path: "spotify.model", label: "Curator model", help: "The model that picks songs, playlists and podcasts and says why; empty, the fast model.", type: "model", default: null, defaultFrom: "fastModel", advanced: true },
   ]),
 
 
