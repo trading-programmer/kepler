@@ -819,7 +819,7 @@ test("a chat's Open diff is the item's diff route; refused (no VS Code window), 
   await c.next((g) => g.type === "snapshot");
   await c.post({ type: "openDiff", id: "t1" }, { type: "openDiff", id: "t-none" });
   assert.match((await c.next((g) => g.type === "error")).error, /No VS Code window/);
-  assert.deepEqual(diffPosts, ["k2/t1", "k2/t-none"]);
+  assert.deepEqual([...diffPosts].sort(), ["k2/t-none", "k2/t1"], "both asked (side by side: in either order)");
   await c.post({ type: "host:bye" });
   c.close();
 });

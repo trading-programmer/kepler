@@ -281,7 +281,8 @@ export default async function activate(ctx) {
         groups.set(reason, g);
       }
     }
-    return [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+    // Ties by name: facts left out in the same millisecond come back in any order.
+    return [...groups.values()].sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)).slice(0, 12);
   };
   const shareView = () => {
     const s = settings(), net = new Map(netTopics(500).map((t) => [t.tag, t]));
