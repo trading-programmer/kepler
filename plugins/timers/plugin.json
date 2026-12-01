@@ -1,0 +1,13 @@
+{
+  "id": "timers",
+  "name": "Timers",
+  "version": "0.1.0",
+  "description": "The assistant sets itself timers: at a time, in some minutes, or repeating until a time; when one rings it does the task it gave itself with all its tools and tells you in a sentence.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.4.0",
+  "category": "productivity",
+  "readme": "README.md",
+  "defaultEnabled": true,
+  "server": "server.js"
+}
