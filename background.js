@@ -233,6 +233,7 @@ export async function attemptDaily(key, generate) {
 }
 
 // One tick of the atlas task (startBackgroundTasks below). `networkNow`, `run`, `describe`: a test's own.
+export const ATLAS_FORCED_MS = 44 * 3600_000;
 export async function atlasTick({ away = async () => ((await getIdleSeconds()) ?? 0) >= 15 * 60, networkNow = workNetworkNow, run = runAtlas, describe = describeAtlas } = {}) {
   const since = (k) => { const v = getMeta(k); return v ? Date.now() - new Date(v).getTime() : Infinity; };
   // Built today: what its LLM part left (the owner was at the PC) is caught up while they are away, every 20 min at
@@ -245,12 +246,18 @@ export async function atlasTick({ away = async () => ((await getIdleSeconds()) ?
     return;
   }
   if (since("atlas:lastAttemptAt") < 3600_000) return;
-  // Two hours from when the run fell due, counted over restarts (counted from each start, a day of restarts would
-  // keep it waiting for an away period that never comes).
+  // Due, the run waits for the owner to step away. It is forced only when the graph is about to age: ATLAS_FORCED_MS
+  // after the last run that fetched, a little before the two days a build on the same heads is kept for
+  // (assistant/atlas/index.js KEEP_BUILD_DAYS) — a day without a build costs little. And not within two hours of the
+  // tick that found it due, counted over restarts: the first start after a weekend would build in its own storm
+  // (counted from each start, a day of restarts would keep it waiting for an away period that never comes).
+  // Forced two hours after it fell due, it came 22 h after the last run, two hours earlier each day, into the working
+  // hours: on 2026-11-30 at 14:47 UTC, its world phase took 184 s (60 s the day before), its write 52.9 s, and the
+  // event loop stood still for 19.5, 10.8 and 5.8 s within 7 minutes.
   if (!getMeta("atlas:dueAt")) setMeta("atlas:dueAt", new Date().toISOString());
-  if (since("atlas:dueAt") < 2 * 3600_000 && !(await away())) return;
-  // It fetches its repos first, so it waits for the work network, a day at most; then it builds on what it has.
-  if (since("atlas:lastFetchedAt") < 44 * 3600_000 && !(await networkNow())) return;
+  if ((since("atlas:dueAt") < 2 * 3600_000 || since("atlas:lastFetchedAt") < ATLAS_FORCED_MS) && !(await away())) return;
+  // It fetches its repos first, so it waits for the work network until then; then it builds on what it has.
+  if (since("atlas:lastFetchedAt") < ATLAS_FORCED_MS && !(await networkNow())) return;
   setMeta("atlas:lastAttemptAt", new Date().toISOString());
   deleteMeta("atlas:dueAt");
   await run({ shouldContinue: away, fetch: await networkNow() });
@@ -297,7 +304,7 @@ export function startBackgroundTasks({ cfg }) {
 
     // Atlas: once a day while the PC is on (it may be off at night) — in
     // the first stretch the owner is away from the keyboard for 15 min, at the
-    // latest two hours after it fell due. The learning (~1 min) runs in a worker
+    // latest 44 h after the last run (atlasTick). The learning (~1 min) runs in a worker
     // thread; the LLM part (cluster names, descriptions, within the day's
     // budget) stops when he's back. A failed run retries after an hour. The
     // Knowledge tab's run button starts it right away.

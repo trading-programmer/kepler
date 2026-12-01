@@ -8,13 +8,13 @@ import { getConfig } from "../../core/config.js";
 
 // The atlas is on with a repo picked; its entries are read when assistant/atlas/index.js loads.
 getConfig().atlas = { ...getConfig().atlas, repos: ["web-app"] };
-const { atlasTick } = await import("../../background.js");
+const { atlasTick, ATLAS_FORCED_MS } = await import("../../background.js");
 
 const KEYS = ["atlas:lastRunAt", "atlas:lastFetchedAt", "atlas:lastAttemptAt", "atlas:dueAt", "atlas:describeAt"];
 const ago = (hours) => new Date(Date.now() - hours * 3600_000).toISOString();
 const state = (meta) => { for (const k of KEYS) deleteMeta(k); for (const [k, v] of Object.entries(meta)) setMeta(k, v); };
 let runs, describes;
-const tick = (online) => atlasTick({ away: async () => true, networkNow: async () => online,
+const tick = (online, away = true) => atlasTick({ away: async () => away, networkNow: async () => online,
   run: async (o) => { runs.push(o); }, describe: async () => { describes++; } });
 beforeEach(() => { runs = []; describes = 0; });
 
@@ -56,4 +56,29 @@ test("with the describer off the catch-up is not even looked at", async () => {
   } finally {
     getConfig().atlas = atlas;
   }
+});
+
+// Due, the run waits for the owner to step away. Forced two hours after it fell due, it came two hours earlier each day,
+// into the working hours (2026-11-30: the event loop stood still for up to 19.5 s while the owner worked); now it is
+// forced only when the graph is about to age, ATLAS_FORCED_MS after the last run that fetched.
+const hours = ATLAS_FORCED_MS / 3600_000;
+test("due, it waits for the owner to step away; forced only once the graph is about to age", async () => {
+  state({ "atlas:lastRunAt": ago(26), "atlas:lastAttemptAt": ago(26), "atlas:lastFetchedAt": ago(26), "atlas:dueAt": ago(6) });
+  await tick(true, false);
+  assert.equal(runs.length, 0, "due six hours, the owner at the PC: it waits");
+  await tick(true, true);
+  assert.equal(runs.length, 1, "the owner away: it runs");
+  state({ "atlas:lastRunAt": ago(hours + 0.5), "atlas:lastAttemptAt": ago(hours + 0.5), "atlas:lastFetchedAt": ago(hours + 0.5), "atlas:dueAt": ago(24.5) });
+  await tick(true, false);
+  assert.deepEqual(runs.map((o) => o.fetch), [true, true], "the graph about to age: forced at the PC");
+});
+
+test("forced, it still leaves two hours from the tick that found it due: the first start after a weekend", async () => {
+  state({ "atlas:lastRunAt": ago(64), "atlas:lastAttemptAt": ago(64), "atlas:lastFetchedAt": ago(64) });
+  await tick(true, false);
+  assert.equal(runs.length, 0, "the start's first tick");
+  assert.ok(getMeta("atlas:dueAt"), "due from now, over restarts");
+  setMeta("atlas:dueAt", ago(2.1));
+  await tick(true, false);
+  assert.equal(runs.length, 1);
 });

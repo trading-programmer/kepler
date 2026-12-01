@@ -67,6 +67,7 @@ test("names link only when they are specific", () => {
   assert.deepEqual(ids("Acme.Orders.Models / Document"), ["acmeordersmodels"]);
   assert.deepEqual(ids("FaultReset"), ["faultreset"]);
   assert.deepEqual(ids("MetaData"), []);                          // too short a token
+  assert.deepEqual(ids("Acme.Tests.Core / _messages"), ["acmetestscore"]); // "_messages" is the plain word "messages"
   const opsq = new RegExp(identifierAliases("OPSQ/Validator")[0].pattern);
   assert.ok(opsq.test("opsq/validator") && !opsq.test("opsq validator"));
 });

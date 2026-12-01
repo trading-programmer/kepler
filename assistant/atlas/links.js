@@ -3,21 +3,24 @@
 // for the code and keeps the result as links, rebuilt by every run — a link
 // that stops being true disappears. Deterministic, no LLM:
 //
-// - path:  a file or folder path in the text lands on its unit
+// - path:  a file or folder path in the text lands on its unit; one that two
+//          repos have, or none at its place, lands in the fact's own repos (its
+//          repo: tags, "web-app: …") — there also by the end of a longer path
 // - name:  a unit's name, the names the analyst or the describer gave it, or
 //          an alias; generic infrastructure words alone never count, product
 //          names are no unit, and a name that fits more than two nodes is too
 //          vague to link anything (such words were the main source of wrong
 //          component tags); a fact that
 //          names its repos (repo: tags, "web-app: …") links names only to their
-//          units, unless the text writes a unit's own name as its code does
+//          units, unless the text writes a unit's own name as its code does —
+//          and a name its own repos' units share with another repo's is theirs
 // - tag:   a producer's service:/pipeline: tag that names exactly one unit,
 //          or a code: tag (a merge's units by key)
 // - manual: set by the owner, never rebuilt
 //
 // A synced Claude Code note is linked only when it is about the atlas' repos
-// (its project lies in one, or it sits in the instance's cross-repo scope);
-// dossiers restate their entity's facts and are not linked.
+// (its project lies in one, or it sits in a cross-repo scope); dossiers
+// restate their entity's facts and are not linked.
 
 import { workspaceSetting } from "../../core/workspace.js";
 import { repoDirs, repoNames } from "./git.js";
@@ -97,7 +100,8 @@ export function derivedAliases(name, { plainWords = true } = {}) {
 // PaymentRetry" is two): a part matches only as the code writes it — with the
 // separators it has (Ledger/Validator, not "Ledger validator"), a CamelCase part
 // as one token (FaultReset, not "fault reset"). A single plain word
-// (Document, datetime) names too much, and so does a short token.
+// (Document, datetime, and _messages: a folder's "_" made it no token, and
+// "messages" in any fact linked it) names too much, and so does a short token.
 export function identifierAliases(name) {
   const out = [];
   for (const p of String(name).replace(/\([^)]*\)/g, " ").split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean)) {
@@ -108,7 +112,7 @@ export function identifierAliases(name) {
       if (camel(p) && joined.length >= 10) out.push({ norm: joined, pattern: escape(joined) });
       continue;
     }
-    if (joined.length < 8 || !ws.some((w) => !GENERIC.has(w))) continue;
+    if (ws.length < 2 || joined.length < 8 || !ws.some((w) => !GENERIC.has(w))) continue;
     const seps = [...new Set(p.match(/[._/-]/g))].map((s) => (s === "-" ? "\\-" : s)).join("");
     out.push({ norm: joined, pattern: ws.map(escape).join(`[${seps}]?`) });
   }
@@ -198,14 +202,19 @@ export function buildMatcher(names) {
   return { res, byNorm, asCode };
 }
 
-// The nodes a text names, each with whether the text wrote one of its identifiers as the code does.
-export function namesIn(matcher, text) {
+// The nodes a text names, each with whether the text wrote one of its identifiers as the code does. `own`: the repos
+// the text is about (lower case, reposOfFact) — an identifier it writes as the code of one of their units does is that
+// unit's, not another repo's twin (a repo and its fork share most file names: a fact about one linked the other's).
+export function namesIn(matcher, text, own = null) {
   const found = new Map();
   if (!matcher.res.size || !text) return found;
+  const mine = (k) => !!own?.has(repoOfUnit(k)?.toLowerCase());
   for (const m of wordMatches(matcher.res, String(text).toLowerCase())) {
     const whole = m[0].replace(/[^a-z0-9]/g, "");
     const n = matcher.byNorm.has(whole) ? whole : whole.replace(/s$/, "");
-    for (const k of matcher.byNorm.get(n) ?? []) found.set(k, found.get(k) || !!matcher.asCode.get(n)?.get(k)?.test(m[0]));
+    const hits = [...(matcher.byNorm.get(n) ?? [])].map((k) => [k, !!matcher.asCode.get(n)?.get(k)?.test(m[0])]);
+    const ownWritten = hits.some(([k, asCode]) => asCode && mine(k));
+    for (const [k, asCode] of hits) if (!ownWritten || mine(k) || !repoOfUnit(k)) found.set(k, found.get(k) || asCode);
   }
   return found;
 }
@@ -241,7 +250,7 @@ export function reposOfFact(fact, repos) {
 
 // Paths → units: every file at the mainline, and every folder whose files all
 // lie in one unit. A path in a text is repo-relative, or absolute with the
-// repo's folder in it.
+// repo's folder in it. `ends`: endsOf's, per repo as it is asked for.
 export function buildPathIndex(files) {
   const byRepo = new Map(), dirs = new Map(), repos = new Set(), units = new Set();
   for (const { repo, path, node } of files) {
@@ -255,19 +264,52 @@ export function buildPathIndex(files) {
       else if (dirs.get(k) !== node) dirs.set(k, null);
     }
   }
-  return { byRepo, dirs, repos, units };
+  return { byRepo, dirs, repos, units, ends: new Map() };
+}
+
+// A repo's files and one-unit folders by their last segment (lower case) → [path in lower case, unit]: for a path a
+// text writes without its leading folders.
+function endsOf(index, repo) {
+  if (index.ends.has(repo)) return index.ends.get(repo);
+  const ends = new Map();
+  const add = (path, node) => {
+    const lower = path.toLowerCase(), last = lower.slice(lower.lastIndexOf("/") + 1);
+    (ends.get(last) ?? ends.set(last, []).get(last)).push([lower, node]);
+  };
+  for (const [path, node] of index.byRepo.get(repo) ?? []) add(path, node);
+  for (const [k, node] of index.dirs) if (node && k.startsWith(`${repo}\0`)) add(k.slice(repo.length + 1), node);
+  index.ends.set(repo, ends);
+  return ends;
 }
 
 const PATH = /(?:[A-Za-z]:)?[\w.@-]*(?:[\\/][\w.@-]+)+/g;
+
+// A path as the index holds them, and the repo it names by its folder (an absolute path, "web-app/src/…"), if any.
+function located(index, raw) {
+  const p = raw.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const parts = p.split("/");
+  const at = parts.findIndex((s) => index.repos.has(s));
+  return at >= 0 ? { repo: parts[at], p: parts.slice(at + 1).join("/") } : { repo: null, p };
+}
+
+// The nearest folder above a path that is a unit of `repo`: where a file the mainline doesn't have yet lands.
+function unitAbove(index, repo, p) {
+  for (let i = p.lastIndexOf("/"); i > 0; i = p.lastIndexOf("/", i - 1)) {
+    const unit = `code:${repo}/${p.slice(0, i)}`;
+    if (index.units.has(unit)) return unit;
+  }
+  return null;
+}
+
+const one = (set) => (set.size === 1 ? [...set][0] : null);
 
 // The unit of a path, repo given or found in the path; null when it names
 // none. A path the mainline doesn't have yet (a new file) lands on the
 // nearest folder above it that is a unit — with the repo known.
 export function unitOfPath(index, raw, repo = null) {
-  let p = raw.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
-  const parts = p.split("/");
-  const at = parts.findIndex((s) => index.repos.has(s));
-  if (at >= 0) { repo = parts[at]; p = parts.slice(at + 1).join("/"); }
+  const at = located(index, raw);
+  const p = at.p;
+  repo = at.repo ?? repo;
   const candidates = repo ? [repo] : [...index.repos];
   const hits = new Set();
   for (const r of candidates) {
@@ -276,33 +318,61 @@ export function unitOfPath(index, raw, repo = null) {
   }
   if (hits.size === 1) return [...hits][0];
   if (hits.size || !repo) return null;
-  for (let i = p.lastIndexOf("/"); i > 0; i = p.lastIndexOf("/", i - 1)) {
-    const unit = `code:${repo}/${p.slice(0, i)}`;
-    if (index.units.has(unit)) return unit;
-  }
-  return null;
+  return unitAbove(index, repo, p);
 }
 
-export function pathsIn(index, text) {
+// The unit of a path in a fact about `own` repos (the index's spelling; none: unitOfPath's). A path whose folder names
+// its repo is that repo's. One an own repo has at its place (a file or a folder) is theirs, though another repo has it
+// too: a repo and its fork share hundreds, and a fact about one linked none of them. Else the atlas's, when one repo has
+// it. Else, in the own repos: a file not there yet that starts at a folder of a repo's root (a name with an extension:
+// "git/Teams/Jenkins" is prose) lands on the unit above it; a path that starts deeper, by the end of a longer path
+// (atlas/links.js for assistant/atlas/links.js). Each only when it is one unit. One that begins with "/" is a route.
+function unitInFact(index, raw, own) {
+  const at = located(index, raw);
+  if (at.repo || !own.length) return unitOfPath(index, raw);
+  const { p } = at;
+  const has = own.filter((r) => index.byRepo.get(r)?.has(p) || index.dirs.has(`${r}\0${p}`));
+  if (has.length) return one(new Set(has.map((r) => unitOfPath(index, p, r)).filter(Boolean)));
+  const anywhere = unitOfPath(index, raw);
+  if (anywhere) return anywhere;
+  const first = p.slice(0, p.indexOf("/"));
+  const rooted = own.filter((r) => index.dirs.has(`${r}\0${first}`));
+  if (rooted.length) return /\.\w+$/.test(p) ? one(new Set(rooted.map((r) => unitAbove(index, r, p)).filter(Boolean))) : null;
+  const lower = p.toLowerCase(), end = `/${lower}`;
+  const ending = new Set();
+  for (const r of own) for (const [path, node] of endsOf(index, r).get(lower.slice(lower.lastIndexOf("/") + 1)) ?? []) if (path.endsWith(end)) ending.add(node);
+  return one(ending);
+}
+
+// The units the paths in a text land on. `own`: the repos the text is about (lower case, reposOfFact).
+export function pathsIn(index, text, own = null) {
   const found = new Set();
+  const ownRepos = own?.size ? [...index.repos].filter((r) => own.has(r.toLowerCase())) : [];
   for (const m of String(text ?? "").matchAll(PATH)) {
     if (m[0].split(/[\\/]/).filter(Boolean).length < 2) continue;
-    const node = unitOfPath(index, m[0]);
+    const node = unitInFact(index, m[0], ownRepos);
     if (node) found.add(node);
   }
   return [...found];
 }
 
 // A synced note is about the atlas when its project lies in one of the
-// atlas' repos, or when it sits in a cross-repo scope the owner named
-// (workspace.atlasNoteScopes, e.g. ["work"]). Project scopes are Claude
-// Code's path slugs: every character outside [A-Za-z0-9] becomes "-".
-const pathSlug = (p) => p.replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
+// atlas' repos or is the folder a group of them lies under ({ root, repos }),
+// or when it sits in a scope workspace.atlasNoteScopes names: a scope by name,
+// or "*" for every one that is no project's — the notes kept across repos
+// (global, and each ~/.claude/memory/<name>/ folder memorySync reads). That is
+// the default: those folders are named by their owner ("work", "private"), and
+// memorySync's scopes already decide which of them come in. Project scopes are
+// Claude Code's path slugs: every character outside [A-Za-z0-9] becomes "-".
+export const ATLAS_NOTE_SCOPES = ["*"];
+const pathSlug = (p) => p.replace(/[\\/]+$/, "").replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
 export function isAtlasNote(scope, repos, root) {
-  if (new Set(workspaceSetting("atlasNoteScopes", [])).has(scope)) return true;
   const s = String(scope ?? "").toLowerCase();
-  if (!s.startsWith("project:")) return false;
+  const named = workspaceSetting("atlasNoteScopes", ATLAS_NOTE_SCOPES).map((x) => String(x).toLowerCase());
+  if (named.includes(s)) return true;
+  if (!s.startsWith("project:")) return named.includes("*");
   const project = s.slice("project:".length);
+  if (repos.some((e) => typeof e?.root === "string" && pathSlug(e.root) === project)) return true;
   return [...repoDirs(root, repos).values()].some((dir) => { const slug = pathSlug(dir); return project === slug || project.startsWith(`${slug}-`); });
 }
 
@@ -342,8 +412,8 @@ export function linksOf(fact, { matcher, paths, nodes, repos, root, ticketUnits 
   // "storage integration tests" in one repo's facts would link another repo's integration tests).
   const own = reposOfFact(fact, repos);
   const ours = (node, asCode) => asCode || !own.size || !repoOfUnit(node) || own.has(repoOfUnit(node).toLowerCase());
-  for (const node of pathsIn(paths, fact.content)) out.set(node, "path");
-  for (const [node, asCode] of namesIn(matcher, fact.content)) if (!out.has(node) && ours(node, asCode)) out.set(node, "name");
+  for (const node of pathsIn(paths, fact.content, own)) out.set(node, "path");
+  for (const [node, asCode] of namesIn(matcher, fact.content, own)) if (!out.has(node) && ours(node, asCode)) out.set(node, "name");
   for (const tag of fact.entities ?? []) {
     if (tag.startsWith("code:")) {
       for (const node of unitsOfTag(tag, nodes, paths)) if (!out.has(node)) out.set(node, "tag");
@@ -355,7 +425,7 @@ export function linksOf(fact, { matcher, paths, nodes, repos, root, ticketUnits 
     }
     const m = /^(service|pipeline):(.+)$/.exec(tag);
     if (!m) continue;
-    const hit = [...namesIn(matcher, m[2])].filter(([node, asCode]) => ours(node, asCode));
+    const hit = [...namesIn(matcher, m[2], own)].filter(([node, asCode]) => ours(node, asCode));
     if (hit.length === 1 && !out.has(hit[0][0])) out.set(hit[0][0], "tag");
   }
   return [...out].map(([node, how]) => ({ fact: fact.id, node, how }));

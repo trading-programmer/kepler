@@ -2,7 +2,9 @@
 // repos a fact is about.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMatcher, buildPathIndex, linksOf, namesOf } from "../../assistant/atlas/links.js";
+import { ATLAS_NOTE_SCOPES, buildMatcher, buildPathIndex, isAtlasNote, linksOf, namesOf } from "../../assistant/atlas/links.js";
+import { getConfig } from "../../core/config.js";
+import { SETTINGS } from "../../core/settingsSchema.js";
 
 const node = (key, name, kind = "unit", activation = 10) => {
   const [repo, ...path] = key.slice("code:".length).split("/");
@@ -10,10 +12,10 @@ const node = (key, name, kind = "unit", activation = 10) => {
 };
 const described = (key, name, { source = "describer", names = [] } = {}) => ({ key, name, kind: null, source, names });
 
-function atlas({ nodes = [], descriptions = [], edits = [], files = [] }) {
+function atlas({ nodes = [], descriptions = [], edits = [], files = [], repos = ["Harbor", "QUASAR"] }) {
   return {
     matcher: buildMatcher(namesOf({ nodes, descriptions, edits })), paths: buildPathIndex(files), nodes: new Map(nodes.map((n) => [n.key, n])),
-    repos: ["Harbor", "QUASAR"], root: "C:/Git/Private",
+    repos, root: "C:/Git/Private",
   };
 }
 const linked = (ctx, fact) => linksOf({ id: 1, source: "session", entities: [], ...fact }, ctx).map((l) => l.node).sort();
@@ -94,4 +96,68 @@ test("a fact's ticket: tag links the units the ticket's commits changed most", a
   assert.deepEqual(linksOf(fact, ctx), ["b", "c", "a"].map((x) => ({ fact: 3, node: `code:Harbor/api/${x}`, how: "ticket" })));
   assert.deepEqual(linked(ctx, { entities: ["ticket:PROJ-2"], content: "PROJ-2" }), []);
   assert.deepEqual(linked(atlas({ nodes: [node("code:Harbor/api/a", "a")] }), { entities: ["ticket:PROJ-1"], content: "PROJ-1" }), []); // no changes given
+});
+
+// Harbor and its fork Skiff share their paths and file names. A fact about one is about its code: a path both have, or
+// one written without its leading folders, lands in the fact's own repo, and so does a name both repos' units go by
+// (2026-12-01: a repo and its fork shared 348 paths, so a fact's core/db.js linked nothing, and 20 facts about the one
+// linked the other's twins by name).
+function twins() {
+  const nodes = [], files = [];
+  for (const repo of ["Harbor", "Skiff"]) {
+    files.push({ repo, path: "core/db.js", node: `code:${repo}/core` }, { repo, path: "core/llm.js", node: `code:${repo}/core` },
+      { repo, path: "assistant/atlas/links.js", node: `code:${repo}/assistant/atlas` },
+      { repo, path: "assistant/SessionHost.js", node: `code:${repo}/assistant/SessionHost.js` });
+    nodes.push(node(`code:${repo}/core`, "core", "folder"), node(`code:${repo}/assistant/atlas`, "atlas", "folder"),
+      node(`code:${repo}/assistant/SessionHost.js`, "SessionHost", "file"));
+  }
+  files.push({ repo: "Skiff", path: "web/app.ts", node: "code:Skiff/web" }, { repo: "Skiff", path: "pipelines/SkiffSyncPipeline.groovy", node: "code:Skiff/pipelines/SkiffSyncPipeline.groovy" },
+    { repo: "Harbor", path: "docs/index.md", node: "code:Harbor/docs" });
+  nodes.push(node("code:Skiff/web", "web", "folder"), node("code:Skiff/pipelines/SkiffSyncPipeline.groovy", "SkiffSyncPipeline", "file"), node("code:Harbor/docs", "docs", "docs"));
+  return atlas({ nodes, files, repos: ["Harbor", "Skiff"], descriptions: [described("code:Harbor/docs", "Harbor documentation", { names: ["SkiffSyncPipeline"] })] });
+}
+
+test("a path two repos have lands in the fact's own repo; one written shorter, in its own repo by the path's end", () => {
+  const ctx = twins();
+  const harbor = (content, entities = ["repo:Harbor"]) => linked(ctx, { content, entities });
+  assert.deepEqual(harbor("core/db.js opens the store."), ["code:Harbor/core"]);
+  assert.deepEqual(harbor("core/db.js opens the store.", ["repo:Skiff"]), ["code:Skiff/core"]);
+  assert.deepEqual(linked(ctx, { content: "Skiff: core/db.js opens the store." }), ["code:Skiff/core"]);  // its lead
+  assert.deepEqual(harbor("core/db.js opens the store.", []), []);                                         // no repo: no guess
+  assert.deepEqual(harbor("core/db.js opens the store.", ["repo:Harbor", "repo:Skiff"]), []);
+  // A path whose folder names its repo is that repo's; one only the other repo has stays the other's.
+  assert.deepEqual(harbor("C:/Git/Private/Skiff/core/db.js and web/app.ts"), ["code:Skiff/core", "code:Skiff/web"]);
+  assert.deepEqual(harbor("atlas/links.js links the facts."), ["code:Harbor/assistant/atlas"]);
+  // A file not there yet under a folder of the root lands on the unit above it; prose and routes are no files.
+  assert.deepEqual(harbor("core/cache.js is new."), ["code:Harbor/core"]);
+  assert.deepEqual(harbor("core/Teams/Jenkins all moved; GET /core/health answers."), []);
+});
+
+test("a name both repos' units go by is the fact's own repo's; another repo's code it writes still counts", () => {
+  const ctx = twins();
+  assert.deepEqual(linked(ctx, { content: "SessionHost restarts the turn.", entities: ["repo:Harbor"] }), ["code:Harbor/assistant/SessionHost.js"]);
+  assert.deepEqual(linked(ctx, { content: "Skiff: SessionHost restarts the turn." }), ["code:Skiff/assistant/SessionHost.js"]);
+  assert.deepEqual(linked(ctx, { content: "SessionHost restarts the turn." }), ["code:Harbor/assistant/SessionHost.js", "code:Skiff/assistant/SessionHost.js"]);
+  // Harbor's docs only name the pipeline: the pipeline's own code stays linked too.
+  assert.deepEqual(linked(ctx, { content: "SkiffSyncPipeline copies the docs.", entities: ["repo:Harbor"] }), ["code:Harbor/docs", "code:Skiff/pipelines/SkiffSyncPipeline.groovy"]);
+});
+
+// The scopes of the notes kept across repos are their owner's names (~/.claude/memory/<name>/): by default every one
+// links (2026-12-01: 101 notes in one install's "work" scope linked nothing, the setting unset).
+test("notes kept across repos link by default, whatever their scope is called; a group's root is about its repos", () => {
+  const ws = getConfig().workspace;
+  const entries = ["web-app", { root: "C:/Code/FLEET", repos: ["fleet-api"] }];
+  const about = (scope) => isAtlasNote(scope, entries, "C:/Code");
+  try {
+    assert.deepEqual(["global", "work", "notes"].map(about), [true, true, true]);
+    assert.deepEqual(["project:c--Code-web-app", "project:c--Code-FLEET", "project:c--Code-FLEET-fleet-api-ui"].map(about), [true, true, true]);
+    assert.deepEqual(["project:c--Code-FLEET-scratch", "project:c--Code-other"].map(about), [false, false]);
+    getConfig().workspace = { ...ws, atlasNoteScopes: ["Work"] };
+    assert.deepEqual(["work", "global", "private", "project:c--Code-web-app"].map(about), [true, false, false, true]);
+    getConfig().workspace = { ...ws, atlasNoteScopes: [] };
+    assert.deepEqual(["work", "project:c--Code-web-app"].map(about), [false, true]);
+  } finally {
+    getConfig().workspace = ws;
+  }
+  assert.deepEqual(SETTINGS.find((e) => e.path === "workspace.atlasNoteScopes").default, ATLAS_NOTE_SCOPES);
 });

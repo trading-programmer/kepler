@@ -1,7 +1,7 @@
 // core/daily.js — a job done once a day, when it is due. A machine that is off every night would never run a job at a
 // fixed hour, and one at the start would run in the boot's storm. Due 20 h after its last run, it runs at the
 // first tick that finds the owner away from the PC (15 min without input, core/atPc.js), two hours after it fell due at the
-// latest — counted over restarts, as the atlas's run (background.js atlasTick). Never at a tick the machine just woke
+// latest — counted over restarts. Never at a tick the machine just woke
 // for: every timer that fell due in the standby fires then (background.js wakeDelay).
 import { getMeta, setMeta, deleteMeta } from "./db.js";
 import { getIdleSeconds } from "./atPc.js";
