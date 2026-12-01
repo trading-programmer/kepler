@@ -769,7 +769,7 @@
   .tl-open:hover { color: var(--ice-hi); }
   /* What Kepler knows about the chat (api/teamsTab.js /teams/context): its topic, the net's facts by trust, the code,
      what is mentioned, the person. */
-  .tl-ctx { min-width: 0; min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); padding: 12px 14px 18px; display: grid; gap: 14px; align-content: start; }
+  .tl-ctx { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; border-left: 1px solid var(--line); padding: 12px 14px 18px; display: grid; gap: 14px; align-content: start; }
   .tl-ctx h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; font: 600 10px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
   .tl-ctx h3 em { font: 500 11px var(--mono); font-style: normal; letter-spacing: 0; text-transform: none; color: var(--ice); }
   .tl-ctx .wait { color: var(--dim); font: 500 11px var(--mono); }
@@ -783,8 +783,16 @@
   .tl-fact > i.confirmed { background: var(--green); }
   .tl-fact > i.plain { background: #B79BFF; }
   .tl-fact > i.doubtful { border: 1.5px solid var(--amber); }
-  .tl-fact .tx { color: var(--said); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+  /* Long facts (a note's whole paragraph) show five lines; a click opens all of it. */
+  .tl-fact .tx { color: var(--said); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; cursor: pointer;
+    display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  .tl-fact .tx.open { display: block; -webkit-line-clamp: unset; }
+  .tl-fact .tx code { font: 11.5px var(--mono); color: var(--ice); background: var(--ice-soft); padding: 0 3px; border-radius: 4px; }
+  .tl-fact .tx b { color: var(--ink); font-weight: 600; }
   .tl-fact .src { margin-top: 2px; font: 10.5px var(--mono); color: var(--dim); }
+  /* A code path or a long title wraps where it must: the column never scrolls sideways. */
+  .tl-mini > * { min-width: 0; overflow-wrap: anywhere; }
+  .tl-mini .k span { min-width: 0; overflow-wrap: anywhere; }
   .tl-mini { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); text-align: left; }
   .tl-mini + .tl-mini { margin-top: 6px; }
   .tl-mini[data-href] { cursor: pointer; }

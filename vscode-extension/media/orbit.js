@@ -2258,7 +2258,7 @@
     if (st.error) { setHTML(box, `${head}<div class="wait">No context: ${esc(st.error)}</div>`); return; }
     const x = st.context, parts = [];
     if (x.topic) parts.push(`<div class="tl-topic"><b>${esc(x.topic.title)}</b><span>${esc(x.topic.about)} · from the knowledge net and the atlas</span></div>`);
-    if (x.facts.length) parts.push(`<section><h3>What the net knows <em>${x.facts.length} fact${x.facts.length === 1 ? "" : "s"}</em></h3>${x.facts.map((f) => `<div class="tl-fact"><i class="${esc(f.trust)}" title="${esc(TRUST_DOT[f.trust] ?? f.trust)}"></i><div><div class="tx">${esc(f.text)}</div>`
+    if (x.facts.length) parts.push(`<section><h3>What the net knows <em>${x.facts.length} fact${x.facts.length === 1 ? "" : "s"}</em></h3>${x.facts.map((f) => `<div class="tl-fact"><i class="${esc(f.trust)}" title="${esc(TRUST_DOT[f.trust] ?? f.trust)}"></i><div><div class="tx" title="A click shows all of it">${factHTML(f.text)}</div>`
       + `<div class="src">${[f.source, f.at && shortDate(f.at), f.said].filter(Boolean).map(esc).join(" · ")}</div></div></div>`).join("")}</section>`);
     if (x.code.length) parts.push(`<section><h3>In the code</h3>${x.code.map((u) => `<div class="tl-mini" title="${esc(u.key)}"><div class="k"><span>${esc(u.where)}</span></div><div class="ttl">${esc(u.name)}</div>${u.summary ? `<div class="sub">${esc(cut(u.summary, 160))}</div>` : ""}</div>`).join("")}</section>`);
     const named = [...x.mentioned.jira.map((r) => `<div class="tl-mini"${r.url ? ` data-href="${esc(r.url)}"` : ""}><div class="k"><span>${esc(r.key)}</span>${r.status ? `<span class="tm-st ${KT.statusTone(r)}">${esc(r.status)}</span>` : ""}</div>${r.title ? `<div class="ttl">${esc(r.title)}</div>` : ""}</div>`),
@@ -2352,8 +2352,12 @@
     teamsDraftMeta = { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: st.insight.incoming?.message ?? "", draftIncomingSender: st.insight.incoming?.sender ?? null };
     $("oTNote").textContent = "In your voice — edit it if you like, then send";
   });
+  // A fact as the notes write it: its **bold** and `code` drawn, nothing else (escaped first, so no markup of its own).
+  const factHTML = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
   $("oTCtx").addEventListener("click", (e) => {
     if (e.target.closest("[data-ctxclose]")) { teamsCtxPhone = false; layoutTeams(); drawTeamsHead(); return; }
+    const fact = e.target.closest(".tl-fact .tx");
+    if (fact) { fact.classList.toggle("open"); return; }
     const a = e.target.closest("[data-href]");
     if (a) vscode.postMessage({ type: "openLink", url: a.dataset.href });
   });
