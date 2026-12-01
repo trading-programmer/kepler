@@ -146,6 +146,7 @@ export default async function activate(ctx) {
     },
   });
 
+  let allRead = null; // the net's state when the topics task last found nothing to read
   // The technologies each fact is about, read from its words (lib/share.js classifyFacts): thirty facts a round, the
   // newest first, until every fact that could go out has been read — then only the new ones. What it names shows among
   // the topics offered and is judged like them by the task above.
@@ -157,10 +158,14 @@ export default async function activate(ctx) {
     run: async () => {
       const circles = active().map(([name]) => name);
       if (!circles.length) return;
+      // Once every fact is read, nothing to do until the net or the picks change: no scan every ten minutes.
+      const key = `${memoryRowsVersion()}|${circles}|${JSON.stringify(pick())}`;
+      if (allRead === key) return;
       // The known names the model may reuse: the owner's topics judged public technology — never an internal one.
       const s = settings(), f = filters();
       const known = [...new Set([...netTopics().map((t) => t.name), ...namesOf(s.sharedTopics ?? [])])].filter((n) => publicTopic(n, { store, filters: f }).ok);
       const n = await classifyFacts({ db, store, ask: llm(TOPICS_FROM_TEXT), circles, pick: pick(), known });
+      allRead = n ? null : key;
       if (n) ctx.log.info(`read the technologies of ${n} fact(s)`);
     },
   });
@@ -180,7 +185,7 @@ export default async function activate(ctx) {
     },
   });
 
-  const tries = new Map();
+  const tries = new Map(), nothingNew = new Map(); // circle → the state a round last found nothing in
   ctx.task({
     name: "share",
     every: 1800,
@@ -190,11 +195,15 @@ export default async function activate(ctx) {
       for (const [name, c] of active()) {
         const topics = topicsOf(name);
         if (!topics.length) continue;
+        // A round that found nothing finds nothing again until the facts, their topics or the picks change.
+        const key = `${memoryRowsVersion()}|${store.textTopicsVersion()}|${topics}|${JSON.stringify(pick())}`;
+        if (nothingNew.get(name) === key) continue;
         const r = await shareRound({
           db, store, circle: name, topics, maxPerDay: Number(settings().maxPerDay ?? 20), publish: publish(name), secretKey: c.secretKey, label: c.label,
           generalise: generaliseWith(name), filters: filters(), pick: pick(), tries, log: ctx.log,
         });
         if (r.shared || r.failed) ctx.log.info(`${name}: shared ${r.shared}, left out ${r.skipped}, not published ${r.failed}`);
+        if (r.shared || r.skipped || r.failed || r.capped) nothingNew.delete(name); else nothingNew.set(name, key);
       }
     },
   });

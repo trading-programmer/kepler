@@ -50,31 +50,42 @@ export function topicSuggestions(db, limit = 40) {
 }
 
 // The facts that may go out at all, the newest first: live, from the owner's own work (the sources picked), not
-// outdated; onlyChecked: only the owner's notes and the facts a fact check or the owner confirmed.
-function liveFacts(db, now, { sources = SOURCES, onlyChecked = false } = {}, limit = 500) {
+// outdated; onlyChecked: only the owner's notes and the facts a fact check or the owner confirmed. Without their words:
+// a scan of hundreds of rows with their text held the event loop 3 s on a PC that paged (2026-12-01) — the words are
+// read for the few facts picked (wordsOf). unread: only facts whose technologies were not read yet.
+function liveFacts(db, now, { sources = SOURCES, onlyChecked = false } = {}, limit = 500, { unread = false } = {}) {
   const from = sources.filter((s) => SOURCES.includes(s));
   if (!from.length) return [];
-  return db.prepare(`SELECT id, content, entities, source, created_at FROM memories
+  return db.prepare(`SELECT id, entities, source, created_at FROM memories
     WHERE archived_at IS NULL AND (valid_until IS NULL OR valid_until > ?) AND source IN (${from.map(() => "?").join(",")})
       ${onlyChecked ? "AND (source = 'claude-code' OR confirmed_at IS NOT NULL)" : ""}
+      ${unread ? "AND NOT EXISTS (SELECT 1 FROM swarm_fact_topics t WHERE t.memory_id = memories.id)" : ""}
       AND COALESCE(evaluation_status, '') != 'outdated' ORDER BY created_at DESC LIMIT ${Number(limit)}`).all(new Date(now).toISOString(), ...from);
+}
+// The words of the facts picked, by id.
+function wordsOf(db, ids) {
+  if (!ids.length) return new Map();
+  return new Map(db.prepare(`SELECT id, content FROM memories WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids).map((r) => [r.id, r.content]));
 }
 
 // The facts to look at now for a circle: those that may go out, with a topic shared there — tagged, or read from their
-// words — and nothing private there, not looked at for that circle before; the newest first.
-export function candidates(db, store, topics, now = Date.now(), circle = "public", pick = {}) {
+// words — and nothing private there, not looked at for that circle before; the newest first, at most `limit`, with
+// their words.
+export function candidates(db, store, topics, now = Date.now(), circle = "public", pick = {}, limit = Infinity) {
   const on = new Set(topics);
-  if (!on.size) return [];
+  if (!on.size || limit <= 0) return [];
   const text = store.textTopics(), out = [];
   for (const row of liveFacts(db, now, pick)) {
+    if (out.length >= limit) break;
     const keys = entitiesOf(row);
     if (keys.some((k) => PRIVATE_KINDS[circle].has(kindOf(k)))) continue;
     const names = [...keys.filter((k) => TOPIC_KINDS.has(kindOf(k))).map(nameOf), ...(text.get(row.id) ?? [])];
     const tags = [...new Set(names.map(topicTag).filter((t) => on.has(t)))];
     if (!tags.length || store.handled(row.id, circle)) continue;
-    out.push({ id: row.id, content: row.content, source: row.source, createdAt: row.created_at, topics: tags });
+    out.push({ id: row.id, source: row.source, createdAt: row.created_at, topics: tags });
   }
-  return out;
+  const words = wordsOf(db, out.map((c) => c.id));
+  return out.map((c) => ({ ...c, content: words.get(c.id) }));
 }
 
 // ── the technologies a fact is about, from its words ──
@@ -118,12 +129,13 @@ export function parseTextTopics(text, ids) {
 // known: the owner's topic names. → how many facts were read.
 export async function classifyFacts({ db, store, ask, circles, pick = {}, known = [], calls = 3, now = Date.now() }) {
   const open = [];
-  for (const row of liveFacts(db, now, pick, 2000)) {
+  for (const row of liveFacts(db, now, pick, 2000, { unread: true })) {
     if (open.length >= calls * TEXT_BATCH) break;
     const kinds = entitiesOf(row).map(kindOf);
-    if (!circles.some((c) => !kinds.some((k) => PRIVATE_KINDS[c].has(k)))) continue;
-    if (!store.classified(row.id)) open.push(row);
+    if (circles.some((c) => !kinds.some((k) => PRIVATE_KINDS[c].has(k)))) open.push(row);
   }
+  const words = wordsOf(db, open.map((r) => r.id));
+  for (const r of open) r.content = words.get(r.id);
   let n = 0;
   for (let i = 0; i < open.length; i += TEXT_BATCH) {
     const batch = open.slice(i, i + TEXT_BATCH), ids = batch.map((r) => String(r.id));
@@ -189,8 +201,8 @@ async function judgeFact(c, { circle, generalise, filters }) {
 // publish(event) → { ok: [...], failed: [...] }. Answers what came of it.
 export async function shareRound({ db, store, circle = "public", topics, maxPerDay, generalise, filters, pick = {}, publish, secretKey, label, now = Date.now(), log = console, tries = new Map() }) {
   const left = Math.max(0, maxPerDay - store.sharedSince(new Date(now - 86_400_000).toISOString(), circle));
-  const picked = candidates(db, store, topics, now, circle, pick).slice(0, Math.min(PER_RUN, left));
-  const result = { shared: 0, skipped: 0, failed: 0 };
+  const result = { shared: 0, skipped: 0, failed: 0, capped: left === 0 };
+  const picked = candidates(db, store, topics, now, circle, pick, Math.min(PER_RUN, left));
   for (const c of picked) {
     const answer = await judgeFact(c, { circle, generalise, filters });
     if (!answer.go) { store.recordSkipped(c.id, circle, answer.reason, c.topics); result.skipped++; continue; }
@@ -215,7 +227,7 @@ export async function shareRound({ db, store, circle = "public", topics, maxPerD
 // → [{ memoryId, source, createdAt, go, lesson, reason }].
 export async function previewRound({ db, store, circle = "public", topic, generalise, filters, pick = {}, limit = 3, now = Date.now() }) {
   const out = [];
-  for (const c of candidates(db, store, [topic], now, circle, pick).slice(0, limit)) {
+  for (const c of candidates(db, store, [topic], now, circle, pick, limit)) {
     const a = await judgeFact(c, { circle, generalise, filters });
     out.push({ memoryId: c.id, source: c.source, createdAt: c.createdAt, go: a.go, lesson: a.lesson ?? null, reason: a.reason ?? null });
   }

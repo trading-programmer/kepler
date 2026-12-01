@@ -172,7 +172,7 @@ test("a share round: the model's lesson filtered, signed and published; a skip, 
     db, store, topics: ["azure-functions"], maxPerDay: 20, secretKey: sk, filters: {},
     generalise: async (note) => answers[note], publish: async (ev) => { sent.push(ev); return ok(); },
   });
-  assert.deepEqual(r, { shared: 1, skipped: 2, failed: 0 });
+  assert.deepEqual(r, { shared: 1, skipped: 2, failed: 0, capped: false });
   assert.equal(sent.length, 1);
   assert.ok(eventFromWire(wire(sent[0])), "what went out is a valid signed public lesson");
   assert.deepEqual(sent[0].tags.filter((t) => t[0] === "t" || t[0] === "v"), [["t", "azure-functions"], ["v", "4.x"]]);
@@ -191,7 +191,7 @@ test("a share round: the model's lesson filtered, signed and published; a skip, 
   fact(db, 5, "Fifth note", ["service:Azure Functions"]);
   answers["Fifth note"] = '{"lesson": "Another plain lesson.", "version": null}';
   const r2 = await shareRound({ db, store, topics: ["azure-functions"], maxPerDay: 1, secretKey: sk, filters: {}, generalise: async (n) => answers[n], publish: ok });
-  assert.deepEqual(r2, { shared: 0, skipped: 0, failed: 0 }, "one shared today already");
+  assert.deepEqual(r2, { shared: 0, skipped: 0, failed: 0, capped: true }, "one shared today already: the day's limit, no fact looked at");
   assert.deepEqual(parseAnswer("no json here"), { skip: "the model answered no JSON" });
 });
 
@@ -208,7 +208,7 @@ test("a team round keeps the project's words, refuses an address, and signs unde
     db, store, circle: "team", topics: ["gateway"], maxPerDay: 20, secretKey: sk, label: TEAM_LABEL, filters: { repos: ["billing-service"] },
     generalise: async (note) => answers[note], publish: async (ev) => { sent.push(ev); return ok(); },
   });
-  assert.deepEqual(r, { shared: 1, skipped: 1, failed: 0 }, "the address refused");
+  assert.deepEqual(r, { shared: 1, skipped: 1, failed: 0, capped: false }, "the address refused");
   assert.ok(eventFromWire(wire(sent[0]), Date.now(), TEAM_LABEL));
   assert.equal(eventFromWire(wire(sent[0])), null, "never readable as a public lesson");
   assert.deepEqual(db.prepare("SELECT memory_id, circle FROM swarm_shared").all(), [{ memory_id: 1, circle: "team" }]);
@@ -624,4 +624,20 @@ test("the net's topics are counted once per change of the facts or of the topics
   assert.deepEqual(names(), ["Billing", "Kafka", "Redis", "Terraform"], "a new version: counted again");
   await p.tasks.topics.run();
   assert.ok(p.on.summary().topics.length >= 4, "the topics read from the words move the list too");
+});
+
+test("the topics task and the share round look again only once the net, its topics or the picks changed", async (t) => {
+  process.env.SWARM_NOSTR_SECRET = newSecretKey();
+  t.after(() => { delete process.env.SWARM_NOSTR_SECRET; });
+  const p = await activated({ relays: ["ws://public"], onlyChecked: false, sharedTopics: ["kafka"] });
+  p.rows.fixed = 1;
+  const reads = () => p.asked.filter((a) => /public technologies each one is about/.test(a.systemInstruction)).length;
+  await p.tasks.topics.run();
+  assert.equal(reads(), 1, "the three facts read");
+  await p.tasks.topics.run();
+  assert.equal(reads(), 1, "all read and nothing changed: no scan, no call");
+  fact(p.db, 4, "Redis note", ["tool:Redis"]);
+  p.rows.fixed = 2;
+  await p.tasks.topics.run();
+  assert.equal(reads(), 2, "a new fact: read");
 });
