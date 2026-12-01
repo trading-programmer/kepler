@@ -91,11 +91,13 @@ export function ticketKeysIn(text) {
 const instanceRepos = () => listRepos().filter(r => !r.worktreeOf && repoAllowed(r));
 
 // The registered repo a Claude Code project folder (~/.claude/projects/<slug>,
-// the path with separators as '-') is, or null: the folder above the repos is
-// none of them (its last segment is no repo). A worktree is its repo's.
+// the path with every character but a letter or digit as '-', as Claude Code
+// names it: /Users/alex.doe/code/web_app → -Users-alex-doe-code-web-app) is, or
+// null: the folder above the repos is none of them (its last segment is no
+// repo). A worktree is its repo's.
 export function repoOfSlug(slug, repos = listRepos()) {
   const norm = String(slug).toLowerCase();
-  const r = repos.find(r => r.path.replace(/[:\\/]/g, "-").toLowerCase() === norm);
+  const r = repos.find(r => r.path.replace(/[^A-Za-z0-9]/g, "-").toLowerCase() === norm);
   return r ? (r.worktreeOf ?? r.name) : null;
 }
 // A repo's other spellings that name it in prose like its registered one

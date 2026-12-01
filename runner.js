@@ -88,10 +88,12 @@ try {
   console.log("   skipped:", e.message);
 }
 
-// 3. Spawn the children: the voice companion (F8 push-to-talk) only where SoX records the microphone.
+// 3. Spawn the children: the voice companion (F8 push-to-talk) only on Windows — its hotkey hook and its player are
+// Windows's — and only where SoX records the microphone. The orbit's dictation is the server's: SoX alone, anywhere.
 const hasSox = () => { try { execSync("sox --version", { stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
-const withVoice = hasSox();
-console.log(withVoice ? "▶  starting server + voice companion\n" : "▶  starting the server (no SoX here: no voice companion)\n");
+const withVoice = process.platform === "win32" && hasSox();
+const noVoice = process.platform === "win32" ? "no SoX here" : "push-to-talk runs on Windows only";
+console.log(withVoice ? "▶  starting server + voice companion\n" : `▶  starting the server (${noVoice}: no voice companion)\n`);
 
 // Every line also goes to logs/server-<day>.log, as scripts/supervise.js writes it, so an error at runtime leaves a
 // trace beyond this console. Kept 14 days; a day's file stops at 50 MB with a line saying so.

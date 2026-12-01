@@ -1,10 +1,11 @@
 // "Is the owner at the PC?" — used by the proactive module to decide whether to
-// speak (TTS) or push to the phone. Implementation: Win32 (other platforms: unknown)
-// GetLastInputInfo, asked of one PowerShell that compiled it once and stays up
-// (below); returns seconds since last keyboard/mouse activity. Result is cached
-// for CACHE_TTL_MS so the helper is not asked on every routing decision.
+// speak (TTS) or push to the phone. Implementation: on Windows GetLastInputInfo,
+// asked of one PowerShell that compiled it once and stays up (below); on macOS the
+// HID system's idle time (ioreg); other platforms: unknown. Returns seconds since
+// last keyboard/mouse activity. Result is cached for CACHE_TTL_MS so neither is
+// asked on every routing decision.
 
-import { spawn } from "child_process";
+import { spawn, execFile } from "child_process";
 
 // A minute: the proactive routing, the fact checks and the atlas's "away" ask it.
 const CACHE_TTL_MS = 60_000;
@@ -119,6 +120,23 @@ export function createIdleProbe({ start = startHelper, timeoutMs = PROBE_TIMEOUT
   return { ask };
 }
 
+// macOS: the IOHIDSystem's HIDIdleTime, nanoseconds since the last keyboard, mouse or trackpad input — no permission
+// needed. One ioreg per ask (a few ms), within the same time limit as the Windows helper.
+export function idleFromIoreg(text) {
+  const ns = /"HIDIdleTime"\s*=\s*(\d+)/.exec(String(text))?.[1];
+  if (ns === undefined) throw new Error("ioreg named no HIDIdleTime");
+  return Math.floor(Number(ns) / 1e9);
+}
+
+export function askIoreg({ timeoutMs = PROBE_TIMEOUT_MS, run = execFile } = {}) {
+  return new Promise((done, fail) => {
+    run("ioreg", ["-c", "IOHIDSystem", "-d", "4"], { timeout: timeoutMs, maxBuffer: 4 << 20 }, (err, stdout) => {
+      if (err) return fail(new Error(err.killed ? `timed out after ${timeoutMs / 1000} s` : `ioreg failed: ${err.message}`));
+      try { done(idleFromIoreg(stdout)); } catch (e) { fail(e); }
+    });
+  });
+}
+
 let probe = null;
 let cachedIdleSec = null;
 let cachedAt = 0;
@@ -128,18 +146,19 @@ let probing = null; // the probe under way: callers meanwhile wait for it instea
  * Seconds since last keyboard/mouse input on the local machine. Cached for
  * CACHE_TTL_MS to avoid asking the helper on hot paths.
  *
- * On non-Windows platforms or any failure (PowerShell missing, P/Invoke
- * blocked, etc.) returns null — callers should treat null as "unknown" and
- * fall back to a conservative default (e.g. assume away).
+ * On platforms other than Windows and macOS, or any failure (PowerShell missing,
+ * P/Invoke blocked, ioreg without an answer, etc.) returns null — callers should
+ * treat null as "unknown" and fall back to a conservative default (e.g. assume away).
+ * platform, ioreg: a test's own.
  */
-export async function getIdleSeconds() {
-  if (process.platform !== "win32") return null;
+export async function getIdleSeconds({ platform = process.platform, ioreg = askIoreg } = {}) {
+  if (platform !== "win32" && platform !== "darwin") return null;
   const now = Date.now();
   if (cachedIdleSec !== null && now - cachedAt < CACHE_TTL_MS) {
     // Cache stores the idle measurement; extrapolate by adding elapsed time.
     return cachedIdleSec + Math.floor((now - cachedAt) / 1000);
   }
-  probing ??= (probe ??= createIdleProbe()).ask()
+  probing ??= (platform === "darwin" ? ioreg() : (probe ??= createIdleProbe()).ask())
     .then((idle) => {
       cachedIdleSec = idle;
       cachedAt = now;

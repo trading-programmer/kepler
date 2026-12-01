@@ -380,8 +380,22 @@ const samePath = (a, b) => {
   return process.platform === "win32" ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 };
 
-export function mcpWanted({ server, port }) {
-  return { command: process.execPath, args: [server, ...(port === 8081 ? [] : ["--url", `http://127.0.0.1:${port}`])] };
+// The node a registration names. process.execPath has its links resolved: under Homebrew a versioned Cellar folder
+// that the next upgrade removes, and the knowledge server with it. Off Windows the first node on PATH that is this same
+// binary is named instead (/opt/homebrew/bin/node, an opt or nvm link), else process.execPath. The arguments: a test's.
+export function stableNodePath({ platform = process.platform, execPath = process.execPath, pathEnv = process.env.PATH ?? "", realpath = fs.realpathSync } = {}) {
+  if (platform === "win32") return execPath;
+  let real;
+  try { real = realpath(execPath); } catch { return execPath; }
+  for (const dir of pathEnv.split(":").filter((d) => path.posix.isAbsolute(d))) {
+    const node = path.posix.join(dir, "node");
+    try { if (realpath(node) === real) return node; } catch { /* no node in this folder */ }
+  }
+  return execPath;
+}
+
+export function mcpWanted({ server, port, node = stableNodePath() }) {
+  return { command: node, args: [server, ...(port === 8081 ? [] : ["--url", `http://127.0.0.1:${port}`])] };
 }
 
 // { registered, current } of the entry in an MCP config file (Claude Code's or Copilot's, both { mcpServers: {…} }):

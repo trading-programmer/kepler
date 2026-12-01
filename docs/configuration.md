@@ -90,8 +90,8 @@ names the model. Changing the provider later means re-embedding what is stored: 
 ## Voice
 
 `voice.tts.provider`: `openai`, `elevenlabs` (`ELEVENLABS_API_KEY`, `voice.tts.voice` = a voice id) or `none`.
-`voice.stt.provider`: `openai` or `none`. Push-to-talk on the PC (F8) needs [SoX](https://sourceforge.net/projects/sox/)
-on your PATH.
+`voice.stt.provider`: `openai` or `none`. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on
+your PATH; push-to-talk on the PC (F8) needs it too and runs on Windows only.
 
 ## Your code
 
@@ -125,7 +125,8 @@ marketplace at another registry. Changes to plugins take effect after a restart.
 | | |
 |---|---|
 | `npm start` | the server in this terminal |
-| `npm run kepler` | server plus the voice companion (where SoX exists), with a coloured log |
-| `npm run supervise` | server and voice restarted when they exit (also what the Windows tray runs) |
+| `npm run kepler` | server plus the voice companion (on Windows, where SoX exists), with a coloured log |
+| `npm run supervise` | server and voice restarted when they exit (what the Windows tray and `kepler.sh` run) |
+| `npm run stop` | ends the supervised Kepler: the tray's or `kepler.sh`'s |
 | `npm run autostart` | Windows: a logon task with a tray icon |
 | `PORT=8099 npm start` | another port |

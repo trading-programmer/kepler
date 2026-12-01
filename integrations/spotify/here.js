@@ -28,20 +28,32 @@ export function hereOf(devices) {
 // The device lists' entry: this PC's name and its device while one is listed.
 export const hereView = (devices) => ({ name: os.hostname(), deviceId: hereOf(devices)?.id ?? null });
 
-// The installed desktop app: the classic installer's, or the Store's alias.
-function desktopApp() {
-  const candidates = [
-    process.env.APPDATA && path.join(process.env.APPDATA, "Spotify", "Spotify.exe"),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps", "Spotify.exe"),
-  ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) ?? null;
+// What starts Spotify here: the installed desktop app — on Windows the classic installer's or the Store's alias, on macOS
+// Spotify.app opened by `open` —, else the web player in the default browser. → { cmd, args, kind: "desktop" | "web" }.
+// The arguments: a test's.
+export function launchCommand({ platform = process.platform, env = process.env, home = os.homedir(), exists = fs.existsSync } = {}) {
+  if (platform === "win32") {
+    const app = [
+      env.APPDATA && path.win32.join(env.APPDATA, "Spotify", "Spotify.exe"),
+      env.LOCALAPPDATA && path.win32.join(env.LOCALAPPDATA, "Microsoft", "WindowsApps", "Spotify.exe"),
+    ].filter(Boolean).find((p) => exists(p));
+    return app ? { cmd: app, args: [], kind: "desktop" } : { cmd: "rundll32", args: ["url.dll,FileProtocolHandler", WEB_PLAYER], kind: "web" };
+  }
+  if (platform === "darwin") {
+    const app = ["/Applications/Spotify.app", path.posix.join(home, "Applications", "Spotify.app")].find((p) => exists(p));
+    return { cmd: "open", args: app ? ["-a", app] : [WEB_PLAYER], kind: app ? "desktop" : "web" };
+  }
+  return { cmd: "xdg-open", args: [WEB_PLAYER], kind: "web" };
 }
 
-function launch() {
-  const app = desktopApp();
-  const [cmd, args] = app ? [app, []] : ["rundll32", ["url.dll,FileProtocolHandler", WEB_PLAYER]];
-  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: !app }).unref();
-  return app ? "desktop" : "web";
+// A program that does not start (none at that path, no opener) is said: unheard, its error would end the server.
+// spawn: a test's.
+export function launch({ start = spawn, command = launchCommand() } = {}) {
+  const { cmd, args, kind } = command;
+  const child = start(cmd, args, { detached: true, stdio: "ignore", windowsHide: kind === "web" });
+  child.on("error", (e) => console.warn(`[spotify] could not start ${kind === "web" ? "the web player" : "the Spotify app"}: ${e.message}`));
+  child.unref();
+  return kind;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

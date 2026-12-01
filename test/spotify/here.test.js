@@ -1,9 +1,10 @@
 // "This PC" in the device lists (integrations/spotify/here.js): the device this PC's Spotify brings up — the desktop
 // app under the computer's name, a web player this PC opened —, started when none is listed, the playback moved there.
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, mock } from "node:test";
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import os from "node:os";
-import { hereOf, hereView, playHere, resetHereForTests } from "../../integrations/spotify/here.js";
+import { hereOf, hereView, playHere, resetHereForTests, launchCommand, launch, WEB_PLAYER } from "../../integrations/spotify/here.js";
 
 const phone = { id: "p", name: "Pixel 9", type: "Smartphone" };
 const desk = { id: "d", name: os.hostname().toLowerCase(), type: "Computer" };
@@ -51,4 +52,30 @@ test("none came up in time: said, nothing moved", async () => {
     playHere({ devices: listing([phone]), start: () => "web", move: async () => assert.fail("moved"), waitMs: 20, pollMs: 5 }),
     (e) => e.code === "HERE_TIMEOUT" && /log in to the web player/i.test(e.message),
   );
+});
+
+test("what starts Spotify here: the desktop app where it is installed, else the web player — on Windows, macOS and Linux", () => {
+  const only = (...paths) => (p) => paths.includes(p);
+  const env = { APPDATA: String.raw`C:\Users\alex\AppData\Roaming`, LOCALAPPDATA: String.raw`C:\Users\alex\AppData\Local` };
+  const exe = String.raw`C:\Users\alex\AppData\Roaming\Spotify\Spotify.exe`;
+  assert.deepEqual(launchCommand({ platform: "win32", env, exists: only(exe) }), { cmd: exe, args: [], kind: "desktop" });
+  assert.deepEqual(launchCommand({ platform: "win32", env, exists: only() }), { cmd: "rundll32", args: ["url.dll,FileProtocolHandler", WEB_PLAYER], kind: "web" });
+  assert.deepEqual(launchCommand({ platform: "darwin", home: "/Users/alex", exists: only("/Applications/Spotify.app") }), { cmd: "open", args: ["-a", "/Applications/Spotify.app"], kind: "desktop" });
+  assert.deepEqual(launchCommand({ platform: "darwin", home: "/Users/alex", exists: only("/Users/alex/Applications/Spotify.app") }).args, ["-a", "/Users/alex/Applications/Spotify.app"]);
+  assert.deepEqual(launchCommand({ platform: "darwin", home: "/Users/alex", exists: only() }), { cmd: "open", args: [WEB_PLAYER], kind: "web" });
+  assert.deepEqual(launchCommand({ platform: "linux", exists: only() }), { cmd: "xdg-open", args: [WEB_PLAYER], kind: "web" });
+});
+
+test("a launcher that does not start is said, never left to end the server", async () => {
+  const warned = mock.method(console, "warn", () => {});
+  try {
+    let child;
+    const start = (cmd, args, opts) => { child = new EventEmitter(); child.unref = () => {}; child.opts = opts; return child; };
+    assert.equal(launch({ start, command: { cmd: "open", args: [WEB_PLAYER], kind: "web" } }), "web");
+    assert.equal(child.opts.detached, true);
+    child.emit("error", Object.assign(new Error("spawn open ENOENT"), { code: "ENOENT" })); // throws without a listener
+    assert.match(warned.mock.calls[0].arguments[0], /could not start the web player: spawn open ENOENT/);
+  } finally {
+    warned.mock.restore();
+  }
 });

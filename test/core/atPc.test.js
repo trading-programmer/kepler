@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
-import { createIdleProbe } from "../../core/atPc.js";
+import { createIdleProbe, idleFromIoreg, askIoreg, getIdleSeconds } from "../../core/atPc.js";
 
 // A child process as spawn gives one: each line the probe writes goes to onLine(line, child); the test answers with
 // child.say(text), ends it with child.end(code, stderr).
@@ -91,4 +91,32 @@ test("a helper silent for two asks in a row is ended; the next ask starts a new 
   assert.equal(started[0].killed, true, "two: ended");
   assert.equal(await probe.ask(), 60);
   assert.equal(started.length, 2);
+});
+
+// macOS: the HID system's idle time from ioreg (core/atPc.js askIoreg), a stand-in for execFile here.
+const IOREG = `+-o IOHIDSystem  <class IOHIDSystem, id 0x100000123, registered, matched, active, busy 0 (0 ms), retain 20>
+    {
+      "HIDIdleTime" = 125400000000
+      "HIDParameters" = {"HIDKeyRepeat"=83333333}
+    }
+`;
+
+test("macOS: the idle seconds are ioreg's HIDIdleTime, nanoseconds rounded down", async () => {
+  assert.equal(idleFromIoreg(IOREG), 125);
+  assert.throws(() => idleFromIoreg("+-o IOHIDSystem\n    {\n    }\n"), /no HIDIdleTime/);
+  const asked = [];
+  const run = (file, args, opts, cb) => { asked.push([file, args, opts.timeout]); setImmediate(() => cb(null, IOREG)); };
+  assert.equal(await askIoreg({ run, timeoutMs: 1000 }), 125);
+  assert.deepEqual(asked, [["ioreg", ["-c", "IOHIDSystem", "-d", "4"], 1000]]);
+  await assert.rejects(askIoreg({ run: (f, a, o, cb) => cb(Object.assign(new Error("Command failed"), { killed: true })), timeoutMs: 1000 }), { message: "timed out after 1 s" });
+  await assert.rejects(askIoreg({ run: (f, a, o, cb) => cb(new Error("spawn ioreg ENOENT")) }), { message: "ioreg failed: spawn ioreg ENOENT" });
+});
+
+test("idle seconds: unknown off Windows and macOS; on macOS asked of ioreg once a minute, extrapolated between", async () => {
+  assert.equal(await getIdleSeconds({ platform: "linux", ioreg: () => assert.fail("asked") }), null);
+  let asks = 0;
+  const ioreg = async () => { asks++; return 42; };
+  assert.equal(await getIdleSeconds({ platform: "darwin", ioreg }), 42);
+  assert.ok((await getIdleSeconds({ platform: "darwin", ioreg })) >= 42);
+  assert.equal(asks, 1, "the cached answer");
 });

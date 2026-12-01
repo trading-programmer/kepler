@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mcpStatus, registerMcp, copilotMcpStatus, registerCopilotMcp, MCP_NAME } from "../../core/setup.js";
+import { mcpStatus, registerMcp, copilotMcpStatus, registerCopilotMcp, MCP_NAME, stableNodePath } from "../../core/setup.js";
+
+const node = stableNodePath(); // process.execPath on Windows; elsewhere the PATH node that is this binary
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-mcp-"));
 const configFile = path.join(dir, ".claude.json");
@@ -39,19 +41,37 @@ test("not registered: no config file, or none of ours in it", () => {
 
 test("registered through the CLI for this Kepler; another port replaces it and tells the server where Kepler is", async () => {
   assert.deepEqual(await registerMcp({ server, port: 8081, cli, configFile }), { registered: true, current: true });
-  assert.deepEqual(logged().at(-1), ["mcp", "add", "--scope", "user", MCP_NAME, "--", process.execPath, server]);
+  assert.deepEqual(logged().at(-1), ["mcp", "add", "--scope", "user", MCP_NAME, "--", node, server]);
   assert.deepEqual(mcpStatus({ server, port: 8099, configFile }), { registered: true, current: false }, "another port is not this one");
   assert.deepEqual(await registerMcp({ server, port: 8099, cli, configFile }), { registered: true, current: true });
   assert.deepEqual(logged().slice(-2), [
     ["mcp", "remove", "--scope", "user", MCP_NAME],
-    ["mcp", "add", "--scope", "user", MCP_NAME, "--", process.execPath, server, "--url", "http://127.0.0.1:8099"],
+    ["mcp", "add", "--scope", "user", MCP_NAME, "--", node, server, "--url", "http://127.0.0.1:8099"],
   ]);
   // A registration from before, with Kepler's address as env: not current (ACP agents refuse a stdio server with env).
   const c = JSON.parse(fs.readFileSync(configFile, "utf8"));
-  c.mcpServers[MCP_NAME] = { type: "stdio", command: process.execPath, args: [server], env: { KEPLER_URL: "http://127.0.0.1:8099" } };
+  c.mcpServers[MCP_NAME] = { type: "stdio", command: node, args: [server], env: { KEPLER_URL: "http://127.0.0.1:8099" } };
   fs.writeFileSync(configFile, JSON.stringify(c));
   assert.deepEqual(mcpStatus({ server, port: 8099, configFile }), { registered: true, current: false });
   assert.equal(JSON.parse(fs.readFileSync(configFile, "utf8")).mcpServers.other.command, "x", "the rest of the config untouched");
+});
+
+test("the node it names: process.execPath on Windows; elsewhere the PATH node that is this binary, which an upgrade keeps", () => {
+  // A Homebrew install as the file system sees it: the links on PATH and the versioned Cellar binary they lead to.
+  const cellar = "/opt/homebrew/Cellar/node@22/22.21.1/bin/node";
+  const links = { "/opt/homebrew/opt/node@22/bin/node": cellar, "/opt/homebrew/bin/node": "/opt/homebrew/Cellar/node/25.2.0/bin/node", [cellar]: cellar, "/usr/bin/node": "/usr/bin/node" };
+  const realpath = (p) => { if (!links[p]) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" }); return links[p]; };
+  const mac = (pathEnv) => stableNodePath({ platform: "darwin", execPath: cellar, pathEnv, realpath });
+  assert.equal(mac("/Users/alex/bin:/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin"), "/opt/homebrew/opt/node@22/bin/node", "the first one that is this binary, not another node");
+  assert.equal(mac("/usr/bin:relative/bin"), cellar, "none on PATH is this binary");
+  assert.equal(stableNodePath({ platform: "darwin", execPath: "/gone/node", pathEnv: "/usr/bin", realpath }), "/gone/node");
+  assert.equal(stableNodePath({ platform: "win32", execPath: "C:\\Program Files\\nodejs\\node.exe", pathEnv: "/opt/homebrew/bin", realpath: () => assert.fail("asked") }), "C:\\Program Files\\nodejs\\node.exe");
+});
+
+test("an older registration of the resolved Cellar path is not current: the VS Code step registers the stable one", () => {
+  const file = path.join(dir, "older.json");
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { [MCP_NAME]: { type: "stdio", command: "/opt/homebrew/Cellar/node@22/22.21.1/bin/node", args: [server], env: {} } } }));
+  assert.deepEqual(mcpStatus({ server, port: 8081, configFile: file }), { registered: true, current: false });
 });
 
 test("without the CLI: said so", async () => {
@@ -71,9 +91,9 @@ test("the Copilot CLI: registered through its own mcp add, written as Copilot wr
   };
   assert.deepEqual(copilotMcpStatus({ server, port: 8099, configFile: copilotFile }), { registered: false, current: false });
   assert.deepEqual(await registerCopilotMcp({ server, port: 8099, run, configFile: copilotFile }), { registered: true, current: true });
-  assert.deepEqual(ran, [["mcp", "add", MCP_NAME, "--", process.execPath, server, "--url", "http://127.0.0.1:8099"]]);
+  assert.deepEqual(ran, [["mcp", "add", MCP_NAME, "--", node, server, "--url", "http://127.0.0.1:8099"]]);
   assert.deepEqual(await registerCopilotMcp({ server, port: 8081, run, configFile: copilotFile }), { registered: true, current: true });
-  assert.deepEqual(ran.slice(-2), [["mcp", "remove", MCP_NAME], ["mcp", "add", MCP_NAME, "--", process.execPath, server]]);
+  assert.deepEqual(ran.slice(-2), [["mcp", "remove", MCP_NAME], ["mcp", "add", MCP_NAME, "--", node, server]]);
 });
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

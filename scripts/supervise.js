@@ -1,9 +1,10 @@
-// Keeps Kepler running without a console: server.js and, where SoX is, the voice companion (F8 push-to-talk; without
-// SoX it exits at once). Each is started again when it exits, the server's exit-42 restart request included (backoff
-// 1 s → 60 s, reset after 5 min up), and writes its output to logs/server-<day>.log as the console's runner does —
-// `[server]` / `[voice]` before each line, ` ERR` after the tag for what went to stderr (14 days kept). Started by the
-// tray (scripts/tray.ps1, from the logon task of scripts/install-autostart.ps1), which names itself with --parent: when
-// the tray is gone, so is Kepler. `npm run stop` ends it all.
+// Keeps Kepler running without a console: server.js and, on Windows where SoX is, the voice companion (F8 push-to-talk;
+// without SoX it exits at once; its hotkey hook and player are Windows's). Each is started again when it exits, the
+// server's exit-42 restart request included (backoff 1 s → 60 s, reset after 5 min up), and writes its output to
+// logs/server-<day>.log as the console's runner does — `[server]` / `[voice]` before each line, ` ERR` after the tag for
+// what went to stderr (14 days kept). Started by the tray (scripts/tray.ps1, from the logon task of
+// scripts/install-autostart.ps1), which names itself with --parent: when the tray is gone, so is Kepler; elsewhere by
+// scripts/open-app.mjs (kepler.sh), detached, the leader of its own process group. `npm run stop` ends it all.
 //
 //   node scripts/supervise.js [--parent <tray pid>]
 
@@ -47,7 +48,9 @@ const hasSox = () => { try { execFileSync('sox', ['--version'], { stdio: 'ignore
 
 // name → { script, child, backoffMs, startedAt }
 const kept = new Map([['server', { script: 'server.js' }]]);
-if (hasSox()) kept.set('voice', { script: 'assistant/voiceCompanion.js' });
+// Off Windows its hotkey hook needs a permission it would ask for at every start, and its player is Windows's: it
+// would end and be started again every minute. The orbit's dictation (the server's, SoX alone) is not this.
+if (process.platform === 'win32' && hasSox()) kept.set('voice', { script: 'assistant/voiceCompanion.js' });
 
 const writePids = () => fs.writeFileSync(pidFile, JSON.stringify({
   supervisor: process.pid, ...Object.fromEntries([...kept].map(([name, k]) => [name, k.child?.pid ?? null])),
@@ -105,7 +108,7 @@ if (await portHeld()) {
 }
 prune();
 setInterval(prune, 6 * 3600_000).unref();
-log(`[supervisor] up (pid ${process.pid})${kept.has('voice') ? '' : ' — no SoX here: the server alone'}`);
+log(`[supervisor] up (pid ${process.pid})${kept.has('voice') ? '' : ` — ${process.platform === 'win32' ? 'no SoX here' : 'push-to-talk runs on Windows only'}: the server alone`}`);
 const parentArg = process.argv.indexOf('--parent');
 if (parentArg > 0) watchParent(Number(process.argv[parentArg + 1]));
 for (const name of kept.keys()) start(name);

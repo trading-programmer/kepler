@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stableNodePath } from "../core/setup.js";
 
 const NAME = "kepler-knowledge";
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "mcp", "knowledge-server.mjs");
@@ -24,8 +25,9 @@ const unknown = args.filter((a, i) => !["--apply", "--url"].includes(a) && (urlA
 if (unknown.length) throw new Error(`unknown argument(s): ${unknown.join(" ")}`);
 
 // `claude mcp add [options] <name> -- <command> [args…]`: the server runs with node, from any session's folder. Kepler's
-// address as the server's own argument, not as env: ACP agents refuse a stdio server with env.
-const claudeArgs = ["mcp", "add", "--scope", "user", NAME, "--", process.execPath, SERVER, ...(url ? ["--url", url] : [])];
+// address as the server's own argument, not as env: ACP agents refuse a stdio server with env. The node as the setup
+// names it (core/setup.js stableNodePath): one a Homebrew upgrade does not remove.
+const claudeArgs = ["mcp", "add", "--scope", "user", NAME, "--", stableNodePath(), SERVER, ...(url ? ["--url", url] : [])];
 const quote = (a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 const printed = `claude ${claudeArgs.map(quote).join(" ")}`;
 

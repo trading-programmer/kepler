@@ -50,3 +50,11 @@ test("the folder is a repo only when a registered repo lies there: the one above
   assert.equal(repoOfSlug("C--Git-Projects", repos), null);
   assert.equal(repoOfSlug("C--Git-Projects-Tools-Reports-Analysis", repos), null);
 });
+
+test("every character but a letter or digit is a '-', as Claude Code names the folder: a home with a dot, a repo with an underscore", () => {
+  const mac = [{ path: "/Users/alex.doe/code/web_app", name: "web_app" }, { path: "/Users/alex.doe/code/api.v2", name: "api.v2" }, { path: "/Users/alex.doe/code/api-v2-docs", name: "api-v2-docs" }];
+  assert.equal(repoOfSlug("-Users-alex-doe-code-web-app", mac), "web_app");
+  assert.equal(repoOfSlug("-Users-alex-doe-code-api-v2", mac), "api.v2");
+  assert.equal(repoOfSlug("-Users-alex-doe-code", mac), null);
+  assert.equal(repoOfSlug("C--Git-Projects-Billing-worker", repos), "Billing", "Windows' names as before");
+});
