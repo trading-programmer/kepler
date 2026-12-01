@@ -7,7 +7,7 @@
 import express from "express";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
-import { GROUPS, SETTINGS, KNOWN_MODELS, settingError } from "../core/settingsSchema.js";
+import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, lookup, effective } from "../core/settingsSchema.js";
 import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet } from "../core/secrets.js";
 import { bgHealth } from "../background.js";
@@ -40,24 +40,6 @@ const VIA = {
   "/feature": (entry, value) => setFeature(entry.path.split(".")[0], value),
   "/silent": (entry, value) => setSilentMode(value),
 };
-
-// Where the config holds a path: { found, value }. A key that is there holding null counts as there.
-function lookup(cfg, path) {
-  let node = cfg;
-  for (const key of path.split(".")) {
-    if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, key)) return { found: false };
-    node = node[key];
-  }
-  return { found: true, value: node };
-}
-
-// The value Kepler runs on: the saved one, else what the code takes when the key is missing — for a model that
-// follows another setting (the session miner's follows the fast model), that setting's value.
-function effective(cfg, entry, byPath) {
-  const { found, value } = lookup(cfg, entry.path);
-  if (found) return value;
-  return entry.defaultFrom ? effective(cfg, byPath.get(entry.defaultFrom), byPath) : entry.default;
-}
 
 // A config patch for patchConfig: { "a.b": v } as { a: { b: v } }.
 function setAt(patch, path, value) {

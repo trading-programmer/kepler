@@ -12,6 +12,7 @@ import { runDaily } from './core/daily.js';
 import { runAtlas, describeAtlas, atlasCatchUpDue } from './assistant/atlas/index.js';
 import { linkMemoriesToPeople } from './assistant/people.js';
 import { maybeRunMorningKickoff } from './assistant/proactiveTriggers.js';
+import { brainConfig } from './core/settingsSchema.js';
 import { claudeReserve, isReserved } from './assistant/claudeReserve.js';
 import { contributions } from './core/plugins.js';
 import { parseWorkNetworkTarget, probeWorkNetwork } from './core/workNetwork.js';
@@ -353,17 +354,14 @@ export function startBackgroundTasks({ cfg }) {
 
     // Brain — single cycle ticker. Each module decides per tick whether it's
     // due (based on its own intervalSeconds) and whether it's enabled. Tick
-    // every 60s. Modules: reflection, memorySync, proactiveCheck, sessionMiner.
-    const anyBrainModuleEnabled =
-        cfg.brainReflection?.enabled ||
-        cfg.brainMemorySync?.enabled ||
-        cfg.brainProactive?.enabled ||
-        cfg.brainSessionMiner?.enabled;
+    // every 60s. Modules: reflection, memorySync, proactiveCheck, sessionMiner — each on by default (brainConfig).
+    const anyBrainModuleEnabled = ["brainReflection", "brainMemorySync", "brainProactive", "brainSessionMiner"]
+        .some((block) => brainConfig(block, cfg).enabled);
     if (anyBrainModuleEnabled) {
         runBackgroundTask("brain-cycle", runBrainCycle, 60, 30);
 
         // Nightly prune of old brain_runs rows (keeps the DB lean + Brain tab snappy).
-        const retentionDays = cfg.brainReflection?.runRetentionDays ?? 7;
+        const retentionDays = brainConfig("brainReflection", cfg).runRetentionDays;
         runBackgroundTask("brain-prune", async () => {
             const cutoff = new Date(Date.now() - retentionDays * 86400_000).toISOString();
             const removed = pruneBrainRuns(cutoff);
@@ -374,7 +372,7 @@ export function startBackgroundTasks({ cfg }) {
     // Proactive morning kickoff — runs every 60s, fires once per day after the
     // configured hour:minute. Catch-up safe (PC turned on at 06:45 still gets
     // its kickoff). Cheap when not due, no LLM call.
-    if (cfg.brainProactive?.enabled) {
+    if (brainConfig("brainProactive", cfg).enabled) {
         runBackgroundTask("proactive-kickoff", async () => {
             maybeRunMorningKickoff();
         }, 60, 30);

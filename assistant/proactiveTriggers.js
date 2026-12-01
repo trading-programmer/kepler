@@ -8,7 +8,7 @@
 // here too — they bypass the debouncer (so the floor doesn't get pushed
 // out forever by trigger spam).
 
-import { getConfig } from "../core/config.js";
+import { brainConfig } from "../core/settingsSchema.js";
 import { getMeta, setMeta } from "../core/db.js";
 import { evaluate as evaluateProactive } from "../brain/modules/proactiveCheck/index.js";
 import { insertBrainRun } from "../brain/store.js";
@@ -17,8 +17,6 @@ import { isReserved } from "./claudeReserve.js";
 let pendingSources = new Set();
 let debounceTimer = null;
 let runInFlight = false;
-
-const DEFAULT_DEBOUNCE_MS = 180_000;
 
 async function fire(triggerSource) {
   if (runInFlight) {
@@ -30,11 +28,11 @@ async function fire(triggerSource) {
   const startedAt = new Date().toISOString();
   const started = Date.now();
   try {
-    const cfg = getConfig();
-    if (cfg?.brainProactive?.enabled === false) return;
+    const proCfg = brainConfig("brainProactive");
+    if (!proCfg.enabled) return;
     // Side-channel triggerSource through modCfg so the brain module's
     // dispatch step records it on the proactive_messages row.
-    const modCfg = { ...cfg.brainProactive, _triggerSource: triggerSource };
+    const modCfg = { ...proCfg, _triggerSource: triggerSource };
     const result = await evaluateProactive({ symbol: null, config: modCfg });
 
     insertBrainRun({
@@ -84,10 +82,10 @@ async function fire(triggerSource) {
  */
 export function requestProactiveCheck({ source }) {
   if (!source) return;
-  const cfg = getConfig();
-  if (cfg?.brainProactive?.enabled === false) return;
+  const proCfg = brainConfig("brainProactive");
+  if (!proCfg.enabled) return;
   pendingSources.add(source);
-  const debounceMs = cfg?.brainProactive?.triggerDebounceMs ?? DEFAULT_DEBOUNCE_MS;
+  const debounceMs = proCfg.triggerDebounceMs;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     const sources = [...pendingSources];
@@ -115,14 +113,13 @@ export async function fireProactiveNow({ triggerSource }) {
 const KICKOFF_META_KEY = "proactive:lastKickoffDate";
 
 export function maybeRunMorningKickoff() {
-  const cfg = getConfig();
-  const proCfg = cfg?.brainProactive;
-  if (!proCfg || proCfg.enabled === false) return;
+  const proCfg = brainConfig("brainProactive");
+  if (!proCfg.enabled) return;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   if (getMeta(KICKOFF_META_KEY) === today) return;
-  const targetH = proCfg.morningKickoffHour ?? 6;
-  const targetM = proCfg.morningKickoffMinute ?? 30;
+  const targetH = proCfg.morningKickoffHour;
+  const targetM = proCfg.morningKickoffMinute;
   const targetMs = new Date(now);
   targetMs.setHours(targetH, targetM, 0, 0);
   // Catchup: fire if we're past target today and haven't done it yet.

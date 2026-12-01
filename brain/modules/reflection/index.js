@@ -47,8 +47,8 @@ export async function evaluate({ symbol, config }) {
     },
   });
 
-  // --- Memory extraction (optional, on by default) ---
-  if (config?.memoryExtraction?.enabled !== false) {
+  // --- Memory extraction (optional, off unless memoryExtraction.enabled: half the facts it stored were false) ---
+  if (config?.memoryExtraction?.enabled === true) {
     const memStart = Date.now();
     const mem = await extractMemoriesFromInsight(insight, config?.memoryExtraction || {});
     tokensIn += mem.tokensIn || 0;

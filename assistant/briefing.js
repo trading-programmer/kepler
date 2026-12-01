@@ -214,10 +214,10 @@ export async function generateBriefing({ force = false } = {}) {
     sources.structure = '';
   }
 
-  // On-call: what it alerted since the edition before, with the owner's answers (brain/modules/onCall, where it runs).
+  // On-call: what it alerted since the edition before, with the owner's answers (brain/modules/onCall, where it runs:
+  // the watchdog plugin's module — no brainOnCall block switches it).
   try {
-    const oc = getConfig().brainOnCall;
-    if (oc && oc.enabled !== false) {
+    if (isPluginActive('watchdog')) {
       const owner = ownerFirstName();
       const { readRounds } = await import('../brain/modules/onCall/store.js');
       sources.oncall = readRounds({ state: 'alerted', since, limit: 20 })

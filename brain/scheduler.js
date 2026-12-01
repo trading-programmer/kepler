@@ -7,7 +7,7 @@
 // A module may belong to a plugin (`export const plugin = "<id>"`): it runs only while that plugin is active, on the
 // plugin's settings, and its plugin's own task drives it (runPluginModule) — the brain cycle leaves it out.
 
-import { getConfig } from "../core/config.js";
+import { brainConfig } from "../core/settingsSchema.js";
 import { isPluginActive, getPlugin, pluginConfig } from "../core/plugins.js";
 import { insertBrainRun, brainTokensSince, lastBrainStartedAt } from "./store.js";
 import { isReserved } from "../assistant/claudeReserve.js";
@@ -64,16 +64,16 @@ export async function getModules() {
 }
 
 // A module's config as it runs here, or null when it does not run: a plugin's module while its plugin is active, on the
-// plugin's settings (the manifest's defaults overlaid with config plugins.<id>); any other on its config block, unless
-// that is missing or switched off.
+// plugin's settings (the manifest's defaults overlaid with config plugins.<id>); any other on its config block over the
+// Settings schema's defaults (brainConfig), unless switched off.
 export function moduleConfig({ impl, configKey }) {
   if (impl.plugin) {
     if (!isPluginActive(impl.plugin)) return null;
     const defaults = Object.fromEntries((getPlugin(impl.plugin).manifest.settings ?? []).map((s) => [s.key, s.default ?? null]));
     return { ...defaults, ...pluginConfig(impl.plugin) };
   }
-  const c = getConfig()[configKey];
-  return c && c.enabled !== false ? c : null;
+  const c = brainConfig(configKey);
+  return c.enabled ? c : null;
 }
 
 function isTokenCapReached(moduleName, modCfg) {
@@ -189,7 +189,7 @@ export async function runBrainManual({ module: moduleName, symbol = null }) {
   const entry = MODULES[moduleName];
   if (!entry) throw new Error(`unknown brain module: ${moduleName}`);
   const modCfg = moduleConfig(entry);
-  if (!modCfg) throw new Error(entry.impl.plugin ? `${moduleName} runs only while the ${entry.impl.plugin} plugin is active` : `no config for ${entry.configKey}`);
+  if (!modCfg) throw new Error(entry.impl.plugin ? `${moduleName} runs only while the ${entry.impl.plugin} plugin is active` : `${entry.configKey} is switched off`);
 
   const startedAt = new Date().toISOString();
   const started = Date.now();

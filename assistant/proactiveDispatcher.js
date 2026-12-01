@@ -14,6 +14,7 @@ import fs from "fs";
 import path from "path";
 import { synthesize, ttsEnabled } from "./tts.js";
 import { timezone } from "../core/identity.js";
+import { brainConfig } from "../core/settingsSchema.js";
 import { isAtPc } from "../core/atPc.js";
 import {
   insertProactiveMessage,
@@ -54,9 +55,9 @@ async function pickRoute({ severity, cfg }) {
   if (cfg?.silentMode) return "silent";
   if (inMuteWindow(cfg)) return "chat"; // mute = no voice or phone, but chat history still records it
   const atPc = await isAtPc();
-  const proCfg = cfg?.brainProactive ?? {};
-  const minVoice = proCfg.minSeverityForVoice ?? "med";
-  const minPhone = proCfg.minSeverityForPhone ?? "high";
+  const proCfg = brainConfig("brainProactive", cfg);
+  const minVoice = proCfg.minSeverityForVoice;
+  const minPhone = proCfg.minSeverityForPhone;
 
   if (atPc && meetsSeverity(severity, minVoice) && ttsEnabled(cfg)) {
     // Real presence (calendar, chat status) beats every heuristic: no voice into a call, meeting, presentation or

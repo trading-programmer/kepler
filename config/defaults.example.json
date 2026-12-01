@@ -84,13 +84,17 @@
     "maxTurns": 60
   },
   "brainReflection": {
-    "enabled": false,
+    "_comment": "Insights from recent commits, chats and builds. memoryExtraction.enabled: also store up to three facts per insight (off: half of them were false).",
+    "enabled": true,
     "intervalSeconds": 14400,
-    "lookbackHours": 48
+    "lookbackHours": 48,
+    "memoryExtraction": {
+      "enabled": false
+    }
   },
   "brainProactive": {
-    "_comment": "The assistant speaks up on its own. muteWindow: hours it stays quiet. minSeverityForVoice / minSeverityForPhone: low | med | high.",
-    "enabled": false,
+    "_comment": "The assistant speaks up on its own. muteWindow: hours it stays quiet (without one, none). minSeverityForVoice / minSeverityForPhone: low | med | high.",
+    "enabled": true,
     "intervalSeconds": 3600,
     "triggerDebounceMs": 180000,
     "lookbackHours": 24,
@@ -102,12 +106,19 @@
     "minSeverityForPhone": "high"
   },
   "brainSessionMiner": {
-    "_comment": "Facts mined from your idle Claude Code transcripts.",
-    "enabled": false,
-    "intervalSeconds": 7200,
-    "maxFilesPerCycle": 8,
-    "idleMinutes": 45,
-    "backfillDays": 7
+    "_comment": "Facts mined from your idle Claude Code transcripts, on the fast model unless model says otherwise. maxTokensPerDay: 0, no cap.",
+    "enabled": true,
+    "intervalSeconds": 0,
+    "maxFilesPerCycle": 4,
+    "idleMinutes": 30,
+    "backfillDays": 14,
+    "maxTokensPerDay": 0
+  },
+  "brainMemorySync": {
+    "_comment": "Claude Code's memory notes synced into the knowledge net and checked for what is outdated, on the main model unless evalModel says otherwise.",
+    "enabled": true,
+    "intervalSeconds": 43200,
+    "evalRecheckDays": 14
   },
   "runs": {
     "_comment": "The one-shot runs Kepler starts: deep research, fact checks, watchdog rounds.",

@@ -14,7 +14,7 @@ import {
 } from "../core/db.js";
 import { runSync } from "../brain/modules/memorySync/sync.js";
 import { runEvaluation } from "../brain/modules/memorySync/evaluator.js";
-import { getConfig } from "../core/config.js";
+import { brainConfig } from "../core/settingsSchema.js";
 import { approvePending } from "../assistant/curation.js";
 
 const META_LAST_SYNC = "memory_last_sync_ms";
@@ -111,7 +111,7 @@ export default function createMemoryRouter() {
 
   router.post("/memory/eval-now", async (req, res) => {
     try {
-      const cfg = getConfig().brainMemorySync || {};
+      const cfg = brainConfig("brainMemorySync");
       // Force re-check of all 'current' rows by setting recheck to 0 days.
       const result = await runEvaluation({ ...cfg, evalRecheckDays: 0 });
       setMeta(META_LAST_EVAL, String(Date.now()));

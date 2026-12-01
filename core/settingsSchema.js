@@ -19,6 +19,7 @@
 //   be after the save (the Holodeck's model and thinking are a pair).
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
 
+import { getConfig } from "./config.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -135,16 +136,18 @@ export const SETTINGS = [
     { path: "brainProactive.intervalSeconds", label: "Check every", help: "How often the proactive check runs without a trigger.", type: "number", unit: "s", min: 60, max: 86400, step: 1, default: 3600, advanced: true },
     { path: "brainProactive.triggerDebounceMs", label: "Trigger debounce (ms)", help: "Triggers this close together start one check.", type: "number", min: 0, max: 3600000, step: 1000, default: 180000, advanced: true },
     { path: "brainProactive.lookbackHours", label: "Look back", help: "How far back each check reads.", type: "number", unit: "h", min: 1, max: 168, step: 1, default: 24, advanced: true },
-    { path: "brainProactive.model", label: "Proactive model", help: "The model that decides what is worth telling you.", type: "model", default: SONNET, advanced: true },
+    { path: "brainProactive.model", label: "Proactive model", help: "The model that decides what is worth telling you; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
   ]),
   ...section("brain", "Reflection", [
     { path: "brainReflection.enabled", label: "Reflection", help: "The assistant looks back over recent commits, chats and builds and writes down insights.", type: "bool", default: true, via: "/feature", task: "brain-cycle" },
-    { path: "brainReflection.memoryExtraction.enabled", label: "Facts from reflection", help: "Each reflection also stores up to three durable facts.", type: "bool", default: true },
+    // Off unless switched on: of 110 reflection facts the fact checks decided, 55 were false and 17 needed a correction
+    // (2026-10-25).
+    { path: "brainReflection.memoryExtraction.enabled", label: "Facts from reflection", help: "Each reflection also stores up to three durable facts.", type: "bool", default: false },
     { path: "brainReflection.intervalSeconds", label: "Reflect every", help: "How often the reflection runs.", type: "number", unit: "s", min: 600, max: 604800, step: 1, default: 14400, advanced: true },
     { path: "brainReflection.lookbackHours", label: "Look back", help: "How far back each reflection reads.", type: "number", unit: "h", min: 1, max: 336, step: 1, default: 48, advanced: true },
-    { path: "brainReflection.model", label: "Reflection model", help: "The model that writes the insights.", type: "model", default: HAIKU, advanced: true },
+    { path: "brainReflection.model", label: "Reflection model", help: "The model that writes the insights; empty, the fast model.", type: "model", default: null, defaultFrom: "fastModel", advanced: true },
     // brainReflection.memoryExtractModel is no key: the fact extraction reads it inside memoryExtraction.
-    { path: "brainReflection.memoryExtraction.memoryExtractModel", label: "Fact model", help: "The model that distills the facts.", type: "model", default: HAIKU, advanced: true },
+    { path: "brainReflection.memoryExtraction.memoryExtractModel", label: "Fact model", help: "The model that distills the facts; empty, the fast model.", type: "model", default: null, defaultFrom: "fastModel", advanced: true },
   ]),
 
   // ── System: plugins of the owner's own ──
@@ -234,7 +237,7 @@ export const SETTINGS = [
     // Clamped to 1..12 in brain/modules/memorySync/evaluator.js.
     { path: "brainMemorySync.evalBatchPerCall", label: "Notes per call", help: "How many notes one model call checks.", type: "number", min: 1, max: 12, step: 1, default: 10, advanced: true },
     { path: "brainMemorySync.evalConfidenceAutoArchive", label: "Archive from confidence", help: "A note judged outdated with at least this confidence is archived.", type: "number", min: 0, max: 1, step: 0.05, default: 0.85, advanced: true },
-    { path: "brainMemorySync.evalModel", label: "Check model", help: "The model that judges the notes.", type: "model", default: SONNET, advanced: true },
+    { path: "brainMemorySync.evalModel", label: "Check model", help: "The model that judges the notes; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
   ]),
   ...section("knowledge", "Session miner", [
     { path: "brainSessionMiner.enabled", label: "Session miner", help: "Idle Claude sessions are read for facts worth keeping.", type: "bool", default: true, task: "brain-cycle" },
@@ -389,4 +392,41 @@ export function settingError(entry, value) {
     default:
       throw new Error(`setting ${entry.path} has the unknown type ${entry.type}`);
   }
+}
+
+// Where the config holds a path: { found, value }. A key that is there holding null counts as there.
+export function lookup(cfg, path) {
+  let node = cfg;
+  for (const key of path.split(".")) {
+    if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, key)) return { found: false };
+    node = node[key];
+  }
+  return { found: true, value: node };
+}
+
+const BY_PATH = new Map(SETTINGS.map((e) => [e.path, e]));
+
+// The value Kepler runs on: the saved one, else what the code takes when the key is missing — for a model that
+// follows another setting (the session miner's follows the fast model), that setting's value.
+export function effective(cfg, entry, byPath = BY_PATH) {
+  const { found, value } = lookup(cfg, entry.path);
+  if (found) return value;
+  return entry.defaultFrom ? effective(cfg, byPath.get(entry.defaultFrom), byPath) : entry.default;
+}
+
+// A brain module's config as it runs: its block (brainReflection, brainProactive, brainMemorySync, brainSessionMiner)
+// over what this schema says of each of the block's own keys when it is missing — `enabled` true among them. Read where
+// a module runs (brain/scheduler.js), where its tasks are registered (background.js) and wherever else its block is
+// read. A missing block was a module switched off while Settings showed it on: a fresh install has none, and on one PC
+// the session miner, the memory sync and the reflection never ran from 2026-11-29 to 12-01. Only the block's direct
+// keys: a sub-block stays as the config has it — no muteWindow is no quiet hours, no memoryExtraction no facts.
+export function brainConfig(block, cfg = getConfig()) {
+  const defaults = {};
+  for (const entry of SETTINGS) {
+    const key = entry.path.slice(block.length + 1);
+    if (!entry.path.startsWith(`${block}.`) || key.includes(".")) continue;
+    const value = effective(cfg, entry);
+    if (value !== null) defaults[key] = value;
+  }
+  return { ...defaults, ...cfg[block] };
 }
