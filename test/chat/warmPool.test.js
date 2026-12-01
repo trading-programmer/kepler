@@ -62,9 +62,9 @@ test("idle 0 keeps a warm process; a newer one for its key replaces and closes i
   assert.deepEqual(spawned.map((w) => w.closed), [1, 0]);
 });
 
-test("cfg.llm.warmPool: warm at boot and never closed unless the config says otherwise; a wrong value throws", () => {
-  assert.deepEqual(warmPoolConfig({}), { atBoot: true, idleMinutes: 0 });
-  assert.deepEqual(warmPoolConfig({ llm: { warmPool: { atBoot: false, idleMinutes: 30 } } }), { atBoot: false, idleMinutes: 30 });
+test("cfg.llm.warmPool: warm at boot and closed after 30 idle minutes unless the config says otherwise; a wrong value throws", () => {
+  assert.deepEqual(warmPoolConfig({}), { atBoot: true, idleMinutes: 30 });
+  assert.deepEqual(warmPoolConfig({ llm: { warmPool: { atBoot: false, idleMinutes: 0 } } }), { atBoot: false, idleMinutes: 0 });
   assert.throws(() => warmPoolConfig({ llm: { warmPool: { idleMinutes: "30" } } }), /idleMinutes/);
   assert.throws(() => warmPoolConfig({ llm: { warmPool: { atBoot: "no" } } }), /atBoot/);
 });

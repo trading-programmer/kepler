@@ -107,7 +107,7 @@ export const SETTINGS = [
     { path: "deep.maxTurns", label: "Steps per deep answer", help: "How many tool steps a deep-work answer may take.", type: "number", min: 1, max: 300, step: 1, default: 60, advanced: true },
     { path: "deep.model", label: "Deep-work model", help: "The model for deep-work answers; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
     { path: "llm.warmPool.atBoot", label: "Warm up at start", help: "Chat and voice processes start with the server, so the first answer comes fast; each holds memory while it waits.", type: "bool", default: true, advanced: true, restart: true },
-    { path: "llm.warmPool.idleMinutes", label: "Close idle warm processes after", help: "A warm process nobody used for this long is closed; 0 keeps them.", type: "number", unit: "min", min: 0, max: 1440, step: 1, default: 0, advanced: true },
+    { path: "llm.warmPool.idleMinutes", label: "Close idle warm processes after", help: "A warm process nobody used for this long is closed; 0 keeps them.", type: "number", unit: "min", min: 0, max: 1440, step: 1, default: 30, advanced: true },
   ]),
   ...section("general", "Voice", [
     {

@@ -71,12 +71,12 @@ export function claudeEnv(extra = {}) {
 // Each warm process (~150 MB of claude.exe plus its own MCP servers) costs
 // while it waits: cfg.llm.warmPool { atBoot, idleMinutes } — atBoot (default
 // true) warms voice and dashboard at start (assistant/chatAgent.js prewarmChat),
-// else a key is warm only after its first real turn; idleMinutes (default 0 =
-// never) closes a warm process nobody took for that long — the next turn
+// else a key is warm only after its first real turn; idleMinutes (default 30;
+// 0 = never) closes a warm process nobody took for that long — the next turn
 // starts cold and warms the key again.
 export function warmPoolConfig(cfg = getConfig()) {
     const w = cfg.llm?.warmPool ?? {};
-    const atBoot = w.atBoot ?? true, idleMinutes = w.idleMinutes ?? 0;
+    const atBoot = w.atBoot ?? true, idleMinutes = w.idleMinutes ?? 30;
     if (typeof atBoot !== "boolean") throw new Error(`llm.warmPool.atBoot must be true or false, not ${JSON.stringify(atBoot)}`);
     if (!(typeof idleMinutes === "number" && idleMinutes >= 0)) throw new Error(`llm.warmPool.idleMinutes must be a number of minutes ≥ 0 (0: never), not ${JSON.stringify(idleMinutes)}`);
     return { atBoot, idleMinutes };
