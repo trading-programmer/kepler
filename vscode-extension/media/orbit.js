@@ -1470,11 +1470,10 @@
       parts.push(["oncall", `<div class="k">On-call<button type="button" class="go" data-oncall-open>open</button></div>
         <div class="o-oc ${st.cls}"><div class="st"><i></i>${esc(st.head)}</div><div class="sub">${esc(st.sub)}</div>${ocLine(oncallO)}</div>${alert ? askCard(alert, pre) : ""}`]);
     }
-    // Red pipelines (the cockpit's GitHub runs): open the run, or seen — off the list until the next red one.
-    const red = cockpit?.github ?? [];
-    if (red.length) parts.push(["pipelines", `<div class="k">Pipelines<span class="n">${red.length} red</span></div>${red.map((g) => `<div class="j-card red">
-        <div class="lb">CI · ${esc(g.repo)}</div><div class="q">${esc(g.name || "workflow")} is red</div><div class="ctx">${esc([g.branch, g.cause || "cause not parsed yet"].filter(Boolean).join(" · "))}</div>
-        <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button></div></div>`).join("")}`]);
+    // Red pipelines: in the sheet only — on the orbit they pop up over the Earth (pipelinesHTML, #oAlarm), where a
+    // widget slot behind the others would hide them.
+    const red = pipelinesHTML();
+    if (overOrbit && red) parts.push(["pipelines", red]);
     const know = knowledgeCard();
     if (know) parts.push(["knowledge", `<div class="k">Knowledge<button type="button" class="go" data-knowledge-open>open</button></div>${know}`]);
     const mine = asks.filter((a) => a.kind !== "oncall"), offer = cockpit?.offer;
@@ -1497,6 +1496,13 @@
       if (html) parts.push([k, `<div class="k">${esc(w.title)}${open}</div><div class="o-pw" data-pw="${esc(k)}">${html}</div>`]);
     }
     return parts;
+  }
+  // Red pipelines (the cockpit's GitHub runs): open the run, or seen — off the list until the next red one.
+  function pipelinesHTML() {
+    const red = cockpit?.github ?? [];
+    return red.length ? `<div class="k">Pipelines<span class="n">${red.length} red</span></div>${red.map((g) => `<div class="j-card red">
+        <div class="lb">CI · ${esc(g.repo)}</div><div class="q">${esc(g.name || "workflow")} is red</div><div class="ctx">${esc([g.branch, g.cause || "cause not parsed yet"].filter(Boolean).join(" · "))}</div>
+        <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button></div></div>`).join("")}` : "";
   }
   const asideHTML = (pre, overOrbit = false) => asideParts(pre, overOrbit).map(([, h]) => `<section class="o-as">${h}</section>`).join("");
   // The knowledge questions (assistant/factChecks.js): Kepler researches each itself and settles it; only an important one
@@ -1524,7 +1530,8 @@
     const jsheet = !sheet.hidden && sheetKind === "kepler" ? keplerSheetHTML() : "";
     // The On-call tab answers its own cards: an alert's Real problem / OK / False alarm / Ignore, a notice's OK.
     const oc = ocAsk ? asks.filter((a) => a.kind === "oncall").map((a) => askCard(a, "oc-")).join("") : "";
-    const was = `${deskMode()}|${[...popped].join(",")}|${html}${jsheet}${oc}`;
+    const alarm = device ? "" : pipelinesHTML();
+    const was = `${deskMode()}|${[...popped].join(",")}|${html}${jsheet}${oc}${alarm}`;
     if (was === asideWas) return;
     asideWas = was;
     const act = document.activeElement, keep = act?.dataset?.draft ? { id: act.id, at: act.selectionStart } : null;
@@ -1538,6 +1545,9 @@
     if (bare !== focusEl.classList.contains("bare")) requestAnimationFrame(() => { relayout(); desk.fit(); });
     if (jsheet) sheet.innerHTML = jsheet;
     if (ocAsk) ocAsk.innerHTML = oc;
+    const alarmEl = $("oAlarm");
+    alarmEl.hidden = !alarm;
+    alarmEl.innerHTML = alarm;
     if (keep) { const i = document.getElementById(keep.id); if (i) { i.focus(); i.setSelectionRange(keep.at, keep.at); } }
     // Over the orbit: the satellite.
     const sat = $("oSat");
@@ -1622,6 +1632,7 @@
     if (e.target.matches?.("[data-mu-dev]") && e.target.value) vscode.postMessage(e.target.value === "here" ? { type: "orbit:spotifyCtl", action: "here" } : { type: "orbit:spotifyCtl", action: "transfer", deviceId: e.target.value });
   };
   for (const el of [$("oAside"), $("oFloat")]) { el.addEventListener("change", asideChange); el.addEventListener("click", asideClick); }
+  $("oAlarm").addEventListener("click", asideClick);
   $("oSat").addEventListener("click", () => zoomOncall($("oSat")));
   // ── On-call (the Kepler view's tab, a station now): the module's whole overview (media/oncall.js),
   // the host's poll of it (every 30 s while the station shows, every minute else for the satellite). ──
@@ -3144,7 +3155,7 @@
 
   // Kepler's widgets: the column's sections, each a window (its head moves it), shown while it has something to say.
   // At first they stand in the left column's place, in as many columns as fit, each under the shortest.
-  const WIDGETS = ["research", "holodeck", "music", "news", "oncall", "pipelines", "knowledge", "asks", "waiting", "system"];
+  const WIDGETS = ["research", "holodeck", "music", "news", "oncall", "knowledge", "asks", "waiting", "system"];
   const allWidgets = () => [...WIDGETS, ...pluginWidgets.keys()];
   const widgets = new Map();
   function widgetHome(id) {
