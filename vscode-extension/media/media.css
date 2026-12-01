@@ -172,6 +172,8 @@
 .ms-drow { display: grid; grid-template-columns: 24px minmax(0, 1.2fr) 90px minmax(0, 1.4fr) 40px 28px; gap: 0 12px; align-items: center; padding: 5px 8px; border-radius: 8px; }
 .ms-drow:hover { background: var(--card); }
 .ms-drow .ms-num { color: var(--dim); }
+.ms-tr.pending:hover, .ms-qi.pending:hover { background: none; }
+.ms-tr.pending .ms-jv { font-size: 12px; }
 .ms-skel { height: 9px; border-radius: 4px; background: linear-gradient(90deg, var(--line2), var(--line), var(--line2)); background-size: 200% 100%; animation: ms-sk 1.4s linear infinite; }
 @keyframes ms-sk { to { background-position: -200% 0; } }
 .ms-skipped { margin-top: 8px; }

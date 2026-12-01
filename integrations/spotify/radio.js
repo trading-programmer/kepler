@@ -13,19 +13,23 @@ import { createPlaylist, listMyPlaylists, getPlaylistTracks, getPlaylistPage, ad
 export const radioName = () => `${assistantName()} Radio`;
 export const RADIO_GENRES = ["Pop", "Rock", "Hip-Hop", "Electronic", "Country", "Indie", "Jazz", "Metal", "R&B", "Classical"];
 const META = "music:radio"; // { playlist, on, last, genres, custom }
-const LOW = 2;              // fewer ahead than this: the curator picks again,
-const FULL = 4;             // up to this many ahead
+const LOW = 3;              // fewer ahead than this: the curator picks again,
+const FULL = 8;             // up to this many ahead — a list that visibly runs on, in fewer, larger picks
 const BEHIND = 5;           // the played ones kept for previous
 
 const read = () => ({ playlist: null, on: false, last: null, genres: [], custom: [], ...JSON.parse(getMeta(META) ?? "null") });
 const write = (patch) => { const next = { ...read(), ...patch }; setMeta(META, JSON.stringify(next)); return next; };
 
 let picking = null;
+// Bumped whenever its playlist changes here: the Media station reads it again when this moves, not on a timer.
+let rev = 0;
+const add = (id, uris) => addTracksToPlaylist(id, uris).then((r) => { rev++; return r; });
+const drop = (id, uris) => removeTracksFromPlaylist(id, uris).then((r) => { rev++; return r; });
 
 // What the Music widget shows: on or not, the genres picked and the owner's own, whether the curator is at it.
 export function radioView() {
   const r = read();
-  return { on: r.on, genres: r.genres, custom: r.custom, fixed: RADIO_GENRES, picking: !!picking };
+  return { on: r.on, genres: r.genres, custom: r.custom, fixed: RADIO_GENRES, picking: !!picking, rev, low: LOW };
 }
 
 // The playlist the radio plays from, and whether it plays now — the Media station marks it and keeps it from deletion.
@@ -65,7 +69,7 @@ function fill(playlist, count, pick) {
     const { genres } = read();
     const batch = await pick({ kind: "radio", count, genres });
     if (String(read().genres) !== String(genres)) return 0;
-    await addTracksToPlaylist(playlist.id, batch.recs.map((r) => r.uri));
+    await add(playlist.id, batch.recs.map((r) => r.uri));
     setMusicBatchPlaylist(batch.id, { playlistId: playlist.id, playlistUrl: playlist.url });
     console.log(`[radio] ${batch.recs.length} picked ahead${genres.length ? ` (${genres.join(", ")})` : ""}`);
     return batch.recs.length;
@@ -79,7 +83,7 @@ export async function startRadio({ pick = discover } = {}) {
   let tracks = await getPlaylistTracks(playlist.id);
   const heard = tracks.findIndex((t) => t.uri === read().last) + 1;
   if (heard) {
-    await removeTracksFromPlaylist(playlist.id, tracks.slice(0, heard).map((t) => t.uri));
+    await drop(playlist.id, tracks.slice(0, heard).map((t) => t.uri));
     tracks = tracks.slice(heard);
   }
   // Picks for genres the owner changed while it picked are dropped: once more, for the owner's new ones.
@@ -102,7 +106,7 @@ export async function radioTick({ pick = discover } = {}) {
   const { tracks, at, ahead } = await position(r.playlist, state);
   if (at < 0) return null;
   write({ last: state.trackUri });
-  if (at > BEHIND && !state.shuffleState) await removeTracksFromPlaylist(r.playlist.id, tracks.slice(0, at - BEHIND).map((t) => t.uri));
+  if (at > BEHIND && !state.shuffleState) await drop(r.playlist.id, tracks.slice(0, at - BEHIND).map((t) => t.uri));
   if (ahead < LOW) await fill(r.playlist, FULL - ahead, pick);
   return { ahead };
 }
@@ -122,10 +126,10 @@ export async function freshRadio({ pick = discover } = {}) {
   const { tracks, at } = await position(playlist, state);
   const playing = state?.contextUri === playlist.uri && at >= 0;
   const from = playing ? at + 2 : tracks.findIndex((t) => t.uri === read().last) + 1;
-  const drop = tracks.slice(from);
-  if (drop.length) await removeTracksFromPlaylist(playlist.id, drop.map((t) => t.uri));
+  const stale = tracks.slice(from);
+  if (stale.length) await drop(playlist.id, stale.map((t) => t.uri));
   const kept = playing ? Math.min(1, tracks.length - at - 1) : 0;
-  return { dropped: drop.length, added: await fill(playlist, FULL - kept, pick) };
+  return { dropped: stale.length, added: await fill(playlist, FULL - kept, pick) };
 }
 
 export const nudgeRadio = (opts) => radioTick(opts).catch((e) => console.warn(`[radio] ${e.message}`));
@@ -139,7 +143,7 @@ export async function setRadioGenres({ genres = [], custom = [] }, { pick = disc
     if (state?.contextUri === r.playlist.uri) {
       const { tracks, at } = await position(r.playlist, state);
       const after = at < 0 ? [] : tracks.slice(at + 2);
-      if (after.length) await removeTracksFromPlaylist(r.playlist.id, after.map((t) => t.uri));
+      if (after.length) await drop(r.playlist.id, after.map((t) => t.uri));
       nudgeRadio({ pick });
     }
   }

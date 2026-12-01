@@ -52,25 +52,27 @@ beforeEach(() => {
 
 test("started, it makes its playlist, picks first when nothing waits, and plays from its first track with shuffle off", async () => {
   assert.deepEqual(await startRadio({ pick }), { played: "Kepler Radio" });
-  assert.deepEqual(asked, [{ kind: "radio", count: 4, genres: [] }]);
-  assert.equal(spotify.tracks.length, 4);
+  assert.deepEqual(asked, [{ kind: "radio", count: 8, genres: [] }]);
+  assert.equal(spotify.tracks.length, 8);
   assert.deepEqual([spotify.player.context, spotify.player.track, spotify.player.shuffle], [PL, spotify.tracks[0], false]);
   assert.equal(radioView().on, true);
   assert.equal(getMusicBatch(1).playlistId, "pl1"); // its picks are the playlist's: the Music page's Play all plays them
 });
 
-test("as he listens, the played ones leave it behind him (five kept) and it picks again when fewer than two wait", async () => {
+test("as he listens, the played ones leave it behind him (five kept) and it picks again when fewer than three wait", async () => {
   await startRadio({ pick });
-  spotify.tracks.push(...Array.from({ length: 6 }, (_, i) => `spotify:track:old${i}`)); // 10 in all
-  at(8); // the ninth of ten: one ahead
+  spotify.tracks.push(...Array.from({ length: 6 }, (_, i) => `spotify:track:old${i}`)); // 14 in all
+  at(12); // the thirteenth of fourteen: one ahead
+  const rev = radioView().rev;
   assert.deepEqual(await radioTick({ pick }), { ahead: 1 });
   assert.equal(asked.length, 2, "one ahead: picked again");
-  assert.equal(asked[1].count, 3);
+  assert.equal(asked[1].count, 7);
+  assert.ok(radioView().rev > rev, "its playlist changed: the station reads it again");
   assert.equal(spotify.tracks.indexOf(spotify.player.track), 5, "five played ones kept behind him");
-  assert.equal(spotify.tracks.length - spotify.tracks.indexOf(spotify.player.track) - 1, 4);
+  assert.equal(spotify.tracks.length - spotify.tracks.indexOf(spotify.player.track) - 1, 8);
   calls.length = 0;
-  assert.deepEqual(await radioTick({ pick }), { ahead: 4 });
-  assert.equal(asked.length, 2, "four ahead: nothing picked");
+  assert.deepEqual(await radioTick({ pick }), { ahead: 8 });
+  assert.equal(asked.length, 2, "eight ahead: nothing picked");
 });
 
 test("something else playing turns it off; its playlist played from Spotify itself turns it on", async () => {
@@ -81,7 +83,7 @@ test("something else playing turns it off; its playlist played from Spotify itse
   assert.equal(await radioTick({ pick }), null);
   assert.equal(radioView().on, false);
   spotify.player.context = PL;
-  assert.deepEqual(await radioTick({ pick }), { ahead: 3 });
+  assert.deepEqual(await radioTick({ pick }), { ahead: 7 });
   assert.equal(radioView().on, true);
 });
 
@@ -93,7 +95,7 @@ test("started again, it goes on after the last song he heard: the heard ones are
   await radioTick({ pick }); // off
   const waiting = spotify.tracks.slice(2);
   await startRadio({ pick });
-  assert.deepEqual(spotify.tracks.slice(0, 2), waiting);
+  assert.deepEqual(spotify.tracks, waiting, "six still wait: nothing picked");
   assert.equal(spotify.player.track, waiting[0]);
 });
 
@@ -104,8 +106,8 @@ test("new genres: the next song stays, the rest ahead make way, and the next pic
   assert.deepEqual([view.genres, view.custom, view.fixed.includes("Country")], [["Country", "Sea shanties"], ["Sea shanties"], true]);
   await new Promise((r) => setTimeout(r, 20)); // the nudge it left running
   assert.equal(spotify.tracks[1], next);
-  assert.deepEqual(asked.at(-1), { kind: "radio", count: 3, genres: ["Country", "Sea shanties"] });
-  assert.equal(spotify.tracks.length, 5);
+  assert.deepEqual(asked.at(-1), { kind: "radio", count: 7, genres: ["Country", "Sea shanties"] });
+  assert.equal(spotify.tracks.length, 9);
 });
 
 test("picks made for genres he changed meanwhile are dropped: started, it picks once more for his new ones", async () => {
@@ -117,7 +119,7 @@ test("picks made for genres he changed meanwhile are dropped: started, it picks 
   release();
   await starting;
   assert.deepEqual(asked.map((a) => a.genres), [[], ["Jazz"]]);
-  assert.equal(spotify.tracks.length, 4, "only the Jazz picks went in");
+  assert.equal(spotify.tracks.length, 8, "only the Jazz picks went in");
   assert.equal(spotify.player.track, spotify.tracks[0]);
 });
 
@@ -128,24 +130,24 @@ test("five more by hand go onto its end, playing or not", async () => {
   const from = made; // the curator's numbers run on across the tests
   assert.deepEqual(await moreRadio({ count: 5, pick }), { added: 5 });
   assert.deepEqual(asked, [{ kind: "radio", count: 5, genres: [] }]);
-  assert.equal(spotify.tracks.length, 9);
+  assert.equal(spotify.tracks.length, 13);
   assert.deepEqual(spotify.tracks.slice(-5), [1, 2, 3, 4, 5].map((i) => `spotify:track:n${from + i}`));
 });
 
 test("new picks while it plays: the song on and the next stay, the rest goes, the rest picked anew", async () => {
   await startRadio({ pick });
   at(1); // the second plays
-  await radioTick({ pick }); // where he is (no fill: two wait)
+  await radioTick({ pick }); // where he is (no fill: six wait)
   const [first, now, next] = spotify.tracks;
   asked.length = 0;
   const r = await freshRadio({ pick });
-  assert.deepEqual(r, { dropped: 1, added: 3 });
-  assert.deepEqual(asked, [{ kind: "radio", count: 3, genres: [] }]);
+  assert.deepEqual(r, { dropped: 5, added: 7 });
+  assert.deepEqual(asked, [{ kind: "radio", count: 7, genres: [] }]);
   assert.deepEqual(spotify.tracks.slice(0, 3), [first, now, next], "the one heard, the one on and the next stay");
-  assert.equal(spotify.tracks.length, 6);
+  assert.equal(spotify.tracks.length, 10);
 });
 
-test("new picks while it is off: what was not heard yet goes, four picked anew", async () => {
+test("new picks while it is off: what was not heard yet goes, eight picked anew", async () => {
   await startRadio({ pick });
   at(1);
   await radioTick({ pick }); // heard up to the second
@@ -154,7 +156,7 @@ test("new picks while it is off: what was not heard yet goes, four picked anew",
   assert.equal(radioView().on, false);
   const heard = spotify.tracks.slice(0, 2);
   asked.length = 0;
-  assert.deepEqual(await freshRadio({ pick }), { dropped: 2, added: 4 });
+  assert.deepEqual(await freshRadio({ pick }), { dropped: 6, added: 8 });
   assert.deepEqual(spotify.tracks.slice(0, 2), heard, "the heard ones stay (a start trims them)");
-  assert.equal(spotify.tracks.length, 6);
+  assert.equal(spotify.tracks.length, 10);
 });
