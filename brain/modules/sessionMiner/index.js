@@ -16,6 +16,7 @@ import { getConfig } from "../../../core/config.js";
 import { getMeta, setMeta, listMetaKeys, deleteMeta, isOrchestratedSession, isUnminedSession, isHostedSession } from "../../../core/db.js";
 import { addMemory, searchMemories, ticketKeysIn, repoOfSlug } from "../../../assistant/memoryStore.js";
 import { callBrainLlm } from "../../llm.js";
+import { isReserved } from "../../../assistant/claudeReserve.js";
 import { fastModel } from "../../../core/llm.js";
 
 import { listRepos } from "../../../git/repoRegistry.js";
@@ -359,6 +360,8 @@ export async function evaluate({ config }) {
       usage.costUsd += r.usage?.costUsd ?? 0;
       stages.push({ stage: "mine", file: path.basename(t.full), slug: t.slug, facts: r.facts, candidates: r.candidates, chars: r.chars, skipped: r.skipped });
     } catch (e) {
+      // Claude held for the background: the cycle ends, the transcript stays due; the scheduler records the wait.
+      if (isReserved(e)) throw e;
       console.warn(`[session-miner] ${path.basename(t.full)} failed: ${e.message}`);
       stages.push({ stage: "mine", file: path.basename(t.full), error: e.message });
     }

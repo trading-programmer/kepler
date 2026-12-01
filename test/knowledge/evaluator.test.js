@@ -21,3 +21,14 @@ test("a verdict it cannot use is counted and logged with its reason; a valid one
     "[memorySync] invalid verdict (claude-code): no slot 7 in a batch of 2",
   ]);
 });
+
+test("Claude held for the background ends the pass at its first batch: no batch after it is tried, nothing logged", async (t) => {
+  const warns = t.mock.method(console, "warn", () => {});
+  const { ClaudeReserved } = await import("../../assistant/claudeReserve.js");
+  for (const content of ["Held one.", "Held two.", "Held three."]) insertMemory({ content, embedding: new Array(512).fill(0.01), source: "claude-code" });
+  let calls = 0;
+  const call = async () => { calls++; throw new ClaudeReserved({ reason: "the API's rate limit", until: "15:00" }, "memorySync-eval-claude-code"); };
+  await assert.rejects(runEvaluation({ evalBatchSize: 10, evalBatchPerCall: 1 }, { call }), (e) => e.code === "CLAUDE_RESERVE");
+  assert.equal(calls, 1);
+  assert.equal(warns.mock.calls.length, 0);
+});

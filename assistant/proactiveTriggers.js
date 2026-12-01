@@ -60,13 +60,15 @@ async function fire(triggerSource) {
       console.log(`[proactive] cycle outcome: ${result.outcome}`);
     }
   } catch (e) {
-    console.error("[proactive] fire failed:", e.message);
+    // Claude held for the background is a wait, not a failure (the scheduler's own runs record it the same way).
+    const reserved = isReserved(e);
+    if (!reserved) console.error("[proactive] fire failed:", e.message);
     insertBrainRun({
       module: "proactiveCheck",
       symbol: null,
       startedAt,
       finishedAt: new Date().toISOString(),
-      outcome: "error",
+      outcome: reserved ? "skipped-reserve" : "error",
       durationMs: Date.now() - started,
       errorText: e.message || String(e),
     });

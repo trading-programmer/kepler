@@ -18,6 +18,7 @@ import fs from "fs";
 import path from "path";
 
 import { callBrainLlm } from "../../llm.js";
+import { isReserved } from "../../../assistant/claudeReserve.js";
 import { getConfig } from "../../../core/config.js";
 import {
   listMemoriesNeedingEval,
@@ -267,6 +268,9 @@ async function evaluateOneBatch({ batch, source, scopeSystemInstruction, model, 
       disableThinking: true,
     });
   } catch (e) {
+    // Claude held for the background: the pass ends here, the notes stay due (2026-12-01: every batch of the first pass
+    // tried and logged it, 13 in five minutes); the brain scheduler records the wait.
+    if (isReserved(e)) throw e;
     console.warn(`[memorySync] batch call failed (${source}, ${batch.length} memories): ${e.message}`);
     stats.errors += batch.length;
     return;
