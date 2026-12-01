@@ -10,7 +10,7 @@ knowledge net remembers what you and your code know, Keplers share what they lea
 tools you work with: Jira, GitHub, Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS
 Code, in a browser, by voice, or from your phone.
 
-> Status: **0.3 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
+> Status: **0.4 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
 
 https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
@@ -92,7 +92,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Jira & Confluence | your sprint, your teams' stories, research in Confluence | Jira Cloud or Server/Data Center, an API token |
 | GitHub | red Actions runs with their cause, re-run offers | a token (github.com or Enterprise) |
 | Jenkins | failed builds analysed | URL, user, API token |
-| Microsoft Teams | your chats, drafts, optional auto-replies | an Entra ID app registration (no admin consent) |
+| Microsoft Teams | your chats with what the knowledge net knows beside them, replies in your voice, a "For you" inbox, a Claude session started from a chat; optional auto-replies | an Entra ID app registration (no admin consent) |
 | Mail & Calendar | meetings on the orbit's horizon, mail triage, reminders | Google account, or Microsoft via an ICS feed |
 | Spotify | music and podcasts, the assistant's radio | a Spotify developer app; Premium for playback |
 | Morning edition | a newspaper about your work every morning | — |
