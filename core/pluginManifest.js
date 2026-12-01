@@ -27,6 +27,19 @@ export function validateManifest(m, dir) {
   if (m.server != null) inside(m.server, `"server"`);
   for (const f of m.ui?.scripts ?? []) inside(f, `"ui.scripts"`);
   for (const f of m.ui?.styles ?? []) inside(f, `"ui.styles"`);
+  // Themes: what the orbit shows at its centre and behind it instead of the Earth (their look: KeplerOrbit.registerTheme
+  // in the ui scripts), and the screensaver's own script for one.
+  if (m.themes != null) {
+    if (!Array.isArray(m.themes) || m.themes.length > 8) fail(`"themes" must be a list of at most 8`);
+    const ids = new Set();
+    for (const t of m.themes) {
+      if (!/^[\w-]{1,64}$/.test(t?.id ?? "")) fail(`a theme needs an "id" (letters, digits, - or _)`);
+      if (ids.has(t.id)) fail(`theme "${t.id}" is listed twice`);
+      ids.add(t.id);
+      if (typeof t.title !== "string" || !t.title.trim()) fail(`theme "${t.id}": "title" is required`);
+      if (t.screensaver != null && !/\.js$/i.test(inside(t.screensaver, `theme "${t.id}": "screensaver"`))) fail(`theme "${t.id}": "screensaver" must be a .js file`);
+    }
+  }
   // Its page in the Marketplace: an icon, a README, screenshots — files of the plugin's own.
   if (m.icon != null && !/\.(svg|png)$/i.test(inside(m.icon, `"icon"`))) fail(`"icon" must be an .svg or .png file`);
   if (m.readme != null && !/\.md$/i.test(inside(m.readme, `"readme"`))) fail(`"readme" must be a .md file`);

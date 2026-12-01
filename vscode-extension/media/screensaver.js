@@ -3,7 +3,7 @@
 // /api/orbit/earth-map, asked again every 30 min), lit as the Sun stands now and seen from a satellite on a 12-hour
 // orbit — its night side from the Earth at night (GET /api/orbit/night-map, once), the Sun where the satellite sees it
 // (#sun). Drawn every 30 s: the satellite moves a quarter of a degree in that. A click ends it (a key: the window's app
-// itself); the mouse moving does not.
+// itself); the mouse moving does not. Under a plugin's theme with a screensaver of its own, that instead.
 (() => {
   const canvas = document.getElementById("globe"), sun = document.getElementById("sun");
   let map = null, at = null, night = null;
@@ -53,10 +53,15 @@
   };
   fetch("/api/orbit/screensaver").then((r) => r.json()).then((s) => { nightHours = s.night; warm(); });
   setInterval(warm, 60_000);
-  fetchMap();
-  fetchNight();
-  setInterval(fetchMap, 30 * 60_000);
-  setInterval(draw, 30_000);
-  addEventListener("resize", draw);
+  // The orbit's theme (GET /api/orbit/theme): a plugin's that gives the screensaver a script of its own loads it — the
+  // page is that script's then (what it draws goes before #warm, which stays on top); else the turning Earth.
+  fetch("/api/orbit/theme").then((r) => r.json()).then(({ screensaver }) => {
+    if (screensaver) return document.body.append(Object.assign(document.createElement("script"), { src: screensaver }));
+    fetchMap();
+    fetchNight();
+    setInterval(fetchMap, 30 * 60_000);
+    setInterval(draw, 30_000);
+    addEventListener("resize", draw);
+  });
   addEventListener("mousedown", () => window.close());
 })();

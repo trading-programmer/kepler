@@ -204,6 +204,14 @@ export function pluginUi() {
   return { scripts, styles };
 }
 
+// The screensaver's script of an active plugin's theme ("<plugin>/<theme>"): only the file its manifest names, else null.
+export function themeScreensaverFile(key) {
+  const [id, theme] = String(key ?? "").split("/");
+  const p = plugins.get(id);
+  const t = p?.state === "active" ? p.manifest.themes?.find((x) => x.id === theme) : null;
+  return t?.screensaver ? path.resolve(p.dir, t.screensaver) : null;
+}
+
 // A plugin's screenshot as the Marketplace asks for it: only a file its manifest names as one.
 const mediaUrl = (id, file) => `/api/plugins/${encodeURIComponent(id)}/media?file=${encodeURIComponent(file)}`;
 
@@ -271,6 +279,7 @@ export function pluginSummaries() {
       category: m.category ?? null, platforms: m.platforms ?? null, builtin: p.builtin, local: p.local === true, enabled: isEnabled(p), state: p.state, reason: p.reason,
       settings: m.settings ?? [], secrets: (m.secrets ?? []).map((s) => ({ ...s, set: Boolean(process.env[s.env]?.trim()) })),
       setup: setupOf(m.setup), hasTest: Boolean(p.contributions?.testConnection?.length), account: accountOf(p),
+      themes: (m.themes ?? []).map((t) => ({ id: t.id, title: t.title })),
       dependencies: depsState(p), dependenciesError: depsError(m.id),
     };
   });

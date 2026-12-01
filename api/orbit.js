@@ -16,9 +16,9 @@ import os from "node:os";
 import crypto from "node:crypto";
 import QRCode from "qrcode";
 import { getConfig } from "../core/config.js";
-import { isPluginActive, pluginUi } from "../core/plugins.js";
+import { isPluginActive, pluginUi, themeScreensaverFile } from "../core/plugins.js";
 import { setSecret } from "../core/secrets.js";
-import { createOrbitHosts, seed, startSettings } from "../assistant/orbitHost.js";
+import { createOrbitHosts, orbitTheme, seed, startSettings } from "../assistant/orbitHost.js";
 import { createChannels } from "../assistant/orbitChannel.js";
 import { MEDIA, orbitPage, sessionPage } from "../assistant/orbitPages.js";
 import { earthImage } from "../assistant/earth.js";
@@ -109,6 +109,18 @@ export default function createOrbitRouter({ base, retryMs, active = isPluginActi
       console.warn(`[screensaver] no greeting: ${e.message}`);
       res.status(502).json({ error: e.message });
     }
+  });
+
+  // The orbit's theme for the screensaver (assistant/orbitHost.js orbitTheme): its key and, when its plugin gives the
+  // screensaver a script of its own, where that is — the screensaver then loads it instead of drawing the Earth.
+  router.get("/orbit/theme", (req, res) => {
+    const theme = orbitTheme();
+    res.json({ theme, screensaver: themeScreensaverFile(theme) ? "/api/orbit/theme/screensaver.js" : null });
+  });
+  router.get("/orbit/theme/screensaver.js", (req, res) => {
+    const file = themeScreensaverFile(orbitTheme());
+    if (!file) return res.status(404).json({ error: `the theme "${orbitTheme()}" has no screensaver of its own` });
+    res.set("Cache-Control", "no-cache").type("application/javascript").sendFile(file);
   });
 
   // What a new or resumed session starts on, for the extension's own commands (New Session, Open Session).

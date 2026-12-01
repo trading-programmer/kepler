@@ -271,3 +271,25 @@ test("the list carries the icon as a data URL; the README and only the declared 
   assert.equal(pluginMediaFile("demo", "shot.png"), path.resolve(dir, "shot.png"));
   for (const other of ["server.js", "icon.svg", "plugin.json", "../demo/shot.png", ""]) assert.equal(pluginMediaFile("demo", other), null, other);
 });
+
+test("themes: an id and a title each, no id twice, the screensaver a script of the plugin's own", () => {
+  assert.equal(validateManifest(manifest({ themes: [{ id: "night", title: "Night", screensaver: "saver.js" }, { id: "day", title: "Day" }] }), "/x").id, "demo");
+  assert.throws(() => validateManifest(manifest({ themes: { id: "night" } }), "/x"), /"themes" must be a list/);
+  assert.throws(() => validateManifest(manifest({ themes: [{ id: "a b", title: "A" }] }), "/x"), /a theme needs an "id"/);
+  assert.throws(() => validateManifest(manifest({ themes: [{ id: "night", title: "N" }, { id: "night", title: "M" }] }), "/x"), /listed twice/);
+  assert.throws(() => validateManifest(manifest({ themes: [{ id: "night", title: " " }] }), "/x"), /"title" is required/);
+  assert.throws(() => validateManifest(manifest({ themes: [{ id: "night", title: "N", screensaver: "../saver.js" }] }), "/x"), /outside the plugin folder/);
+  assert.throws(() => validateManifest(manifest({ themes: [{ id: "night", title: "N", screensaver: "saver.css" }] }), "/x"), /must be a \.js file/);
+});
+
+test("a theme's screensaver script is served only while its plugin runs, and only the file it names", async () => {
+  const { themeScreensaverFile } = await import("../../core/plugins.js");
+  const themes = [{ id: "night", title: "Night", screensaver: "saver.js" }, { id: "day", title: "Day" }];
+  const dir = folder(builtinDir, manifest({ id: "skies", defaultEnabled: true, themes }), { "saver.js": "" });
+  folder(builtinDir, manifest({ id: "dusk", themes: [{ id: "dusk", title: "Dusk", screensaver: "saver.js" }] }), { "saver.js": "" });
+  discoverPlugins({ builtinDir, installedDir });
+  await activatePlugins();
+  assert.deepEqual(pluginSummaries().find((s) => s.id === "skies").themes, [{ id: "night", title: "Night" }, { id: "day", title: "Day" }]);
+  assert.equal(themeScreensaverFile("skies/night"), path.resolve(dir, "saver.js"));
+  for (const key of ["skies/day", "skies/noon", "dusk/dusk", "earth", "", undefined]) assert.equal(themeScreensaverFile(key), null, String(key));
+});

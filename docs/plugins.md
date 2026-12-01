@@ -44,6 +44,7 @@ Settings › System › Plugins (config `pluginDirs`), and every subfolder there
   "defaultEnabled": false,
   "server": "server.js",
   "ui": { "scripts": ["ui.js"], "styles": ["ui.css"] },
+  "themes": [{ "id": "night", "title": "Night" }],
   "settings": [
     { "key": "baseUrl", "label": "Server address", "help": "Where your instance runs.", "type": "text", "default": "" },
     { "key": "intervalMinutes", "label": "Check every", "type": "number", "default": 15, "min": 5, "advanced": true }
@@ -71,6 +72,7 @@ Settings › System › Plugins (config `pluginDirs`), and every subfolder there
 | `settings[].choices` | a `list` the owner picks from: `true` loads them on a click, `"auto"` as soon as the setting shows. `server.js` exports `choices(key)` → `[{ value, label?, group?, first? }]`, or `{ unavailable: "why", plugin: "<id>" }` when what they need is not there yet (another plugin not connected) |
 | `secrets[].env` | an environment variable name; stored in `data/secrets.env`, never shown again |
 | `setup` | what the setup wizard and Settings show: a summary, what it costs, a docs link, markdown steps; `{{origin}}` in them is this Kepler's own address (`http://127.0.0.1:<port>`), for a redirect URI |
+| `themes` | up to 8 themes for the orbit's centre and background instead of the Earth: `[{ "id", "title", "screensaver"? }]` — see [Themes](#themes) |
 
 Settings are kept in `data/config.json` under `plugins.<id>`. Switching a plugin on or off, and installing one, takes
 effect at the next start (the Marketplace has a restart button).
@@ -163,6 +165,34 @@ names of your own too (`my-plugin-…`): the orbit styles some short names on th
 those rules reach a plugin's elements as well. A widget whose plugin registers a station gets the station's `open` in
 its head, as the built-in widgets have. A station is at most 1100 px wide and scrolls; `wide: true` gives it the
 pane's whole width and leaves the scrolling to it (a canvas, a map).
+
+## Themes
+
+A theme replaces what the orbit shows at its centre and behind it; the built-in one is the Earth. The manifest lists
+a plugin's themes, its `ui.js` gives each its look:
+
+```json
+"ui": { "scripts": ["theme.js"], "styles": ["theme.css"] },
+"themes": [{ "id": "night", "title": "Night", "screensaver": "theme.js" }]
+```
+
+```js
+KeplerOrbit.registerTheme({
+  plugin: "my-plugin",
+  id: "night",
+  apply: ({ stage, globe }) => {          // the stage, and the round box at its centre where the Earth was
+    const el = Object.assign(document.createElement("i"), { className: "my-plugin-moon" });
+    globe.append(el);
+    return () => el.remove();             // taking it off again: leave the page as it was
+  },
+});
+```
+
+While a theme stands, the stage carries `data-theme="<plugin>/<id>"` (scope the styles to it), the Earth's pictures
+and its Sun are hidden and the globe is not drawn. With two or more themes the orbit shows a button beside the
+screensaver's that goes on to the next. The pick is one for every client — the PC, the phone, the tablet — and kept
+while the plugin is off (the Earth shows then). `screensaver` is a script the screensaver loads instead of drawing the
+Earth: it has the black page to itself (put what it draws before `#warm`, the night filter), `KeplerOrbit` is not there.
 
 ## Publishing to the marketplace
 

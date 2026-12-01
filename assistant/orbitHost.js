@@ -16,7 +16,7 @@ import { defaultProvider, isProviderReady } from "./sessionHost.js";
 import { isPluginActive, pluginSummaries } from "../core/plugins.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
-import { handlePluginMessage, joinBroadcasts } from "./orbitPlugins.js";
+import { handlePluginMessage, joinBroadcasts, toEveryPage } from "./orbitPlugins.js";
 
 const who = () => assistantName();
 // The hosts' timers keep no process alive on their own (the HTTP server does that): a test ends when its server closes.
@@ -87,6 +87,16 @@ export function deskOf(d) {
   if (!ok) throw new Error(`not a desk layout: ${JSON.stringify(d)?.slice(0, 200)}`);
   return { layouts: { cockpit: layouts.cockpit, desktop: layouts.desktop }, chats: d.chats, open: d.open, popped: d.popped ?? [] };
 }
+
+// The orbit's theme, one for every client (the screensaver's too): the built-in Earth or a plugin's ("<plugin>/<theme>",
+// its manifest's themes). Kept even while its plugin is off: the orbit shows the Earth then, and the theme again once it
+// is back.
+const THEME = /^(?:earth|[a-z][a-z0-9-]{1,39}\/[\w-]{1,64})$/;
+export function themeOf(t) {
+  if (typeof t !== "string" || !THEME.test(t)) throw new Error(`not a theme: ${JSON.stringify(t)?.slice(0, 100)}`);
+  return t;
+}
+export const orbitTheme = () => kept().theme ?? "earth";
 
 // The blocks of a server-sent event stream. The search for a block's end goes on where the last chunk's stopped: a
 // session's snapshot runs to megabytes and comes in many chunks.
@@ -609,6 +619,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       const done = isSetUp();
       post({ type: "orbit:server", assistant: who(), owner: done ? ownerFirstName() : null, setUp: done });
       post({ type: "orbit:plugins", plugins: plugins() });
+      post({ type: "orbit:theme", theme: orbitTheme() });
     }
     // What a poll brought; onlyNew (the timers, the orbit shown again): nothing when it is what the page has.
     const sent = new Map();
@@ -1237,6 +1248,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           if (Array.isArray(msg.groups)) keep({ teamsGroups: msg.groups.filter((g) => g && typeof g.id === "string" && typeof g.name === "string") });
           break;
         case "orbit:deskSave": keep({ desk: deskOf(msg.desk) }); break;
+        // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
+        case "orbit:themeSet": toEveryPage({ type: "orbit:theme", theme: keep({ theme: themeOf(msg.theme) }).theme }); break;
         // Text, with pasted screenshots as the endpoint's multipart `images` (Graph hosted contents, ≤ 6).
         case "orbit:teamsSend":
           (msg.images?.length ? teamsSendImages(msg) : api("/api/teams/send", { method: "POST", body: { chatId: msg.chatId, text: msg.text, ...(msg.draft ?? {}) }, timeout: 30000 }))

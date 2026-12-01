@@ -935,6 +935,7 @@
       // Who the page is of, and which plugins run (before anything they draw).
       case "orbit:server": serverHeard(m); break;
       case "orbit:plugins": pluginsHeard(m.plugins ?? []); break;
+      case "orbit:theme": themeKept = m.theme; drawTheme(); break;
       // A plugin's answer to its UI, and what it says to every page (KeplerOrbit).
       case "plugin:reply": pluginReply(m); break;
       case "plugin:event": pluginEvent(m); break;
@@ -1121,7 +1122,7 @@
   // The globe (media/globe.js) into its canvas at the box's device pixels, and the Sun where it stands beside it.
   function drawGlobe() {
     const c = $("oEarthMap"), box = $("oGlobe"), sun = $("oSun");
-    if (!earthMap || !box.clientWidth) return;
+    if (!earthMap || !box.clientWidth || stage.dataset.theme) return;
     const at = window.KeplerGlobe.draw(c, earthMap, Math.round(box.clientWidth * Math.min(2, window.devicePixelRatio || 1)), Date.now(), nightMap);
     // The Sun where the satellite sees it, in the globe's radii (media/globe.js sunScreen): behind the satellite not
     // drawn; seen sideways, at 3.5 radii in its direction (past the core, on the stage); behind the Earth its disk is
@@ -3374,11 +3375,45 @@
     marketNeeds = marketStation.needs();
     $("oSaver").hidden = !!device || !on("screensaver");
     drawEarthWait();
+    themesDeclared = list.filter((p) => p.state === "active").flatMap((p) => (p.themes ?? []).map((t) => ({ key: `${p.id}/${t.id}`, title: t.title })));
+    drawTheme();
     if (!on("holodeck") && stationOpen("holodeck")) { if (docked()) deskStationClose("holodeck"); else zoomOut(); }
     drawRail();
     drawAside();
     deskRestore();
   }
+
+  // ── themes: what the orbit shows at its centre and behind it — the built-in Earth or a plugin's (its manifest's themes,
+  // its look by KeplerOrbit.registerTheme). One for every client, kept by the host (orbit:theme); the button beside the
+  // screensaver's goes on to the next. A theme this page cannot show (its plugin off, or switched on after the page
+  // loaded its scripts) leaves the Earth. Under a theme the globe is not drawn (drawGlobe). ──
+  const themeLooks = new Map(); // "<plugin>/<theme>" → apply({ stage, globe }) → undo()
+  let themesDeclared = [], themeKept = "earth", themeShown = { key: "earth", undo: null };
+  const themesOffered = () => [{ key: "earth", title: "Earth" }, ...themesDeclared.filter((t) => themeLooks.has(t.key))];
+  function drawTheme() {
+    const offered = themesOffered(), want = offered.some((t) => t.key === themeKept) ? themeKept : "earth";
+    const at = offered.findIndex((t) => t.key === want), next = offered[(at + 1) % offered.length], btn = $("oTheme");
+    btn.hidden = offered.length < 2;
+    btn.title = `Theme: ${offered[at].title} — a click shows ${next.title}`;
+    btn.dataset.next = next.key;
+    if (want === themeShown.key) return;
+    try { themeShown.undo?.(); } catch (e) { console.error(`[theme ${themeShown.key}] taking it off: ${e.stack ?? e.message}`); }
+    themeShown = { key: "earth", undo: null };
+    delete stage.dataset.theme;
+    if (want !== "earth") {
+      stage.dataset.theme = want;
+      try {
+        const undo = themeLooks.get(want)({ stage, globe: $("oGlobe") });
+        if (typeof undo !== "function") throw new Error("apply() must return a function that takes the theme off again");
+        themeShown = { key: want, undo };
+      } catch (e) {
+        delete stage.dataset.theme;
+        console.error(`[theme ${want}] ${e.stack ?? e.message}`);
+      }
+    }
+    if (!stage.dataset.theme) drawGlobe(); // the Earth back: not drawn while the theme stood
+  }
+  $("oTheme").addEventListener("click", (e) => vscode.postMessage({ type: "orbit:themeSet", theme: e.currentTarget.dataset.next }));
 
   // ── KeplerOrbit: the plugins' UI in the orbit (a plugin's ui.scripts, inlined after this script). A widget is a section
   // of the column (on the desk a window of its own); a station a pane with a rail button (on the desk a window). The
@@ -3484,6 +3519,14 @@
       drawRail();
       deskRestore();
       return { open: () => zoomPluginStation(k) };
+    },
+    // { plugin, id, apply({ stage, globe }) → undo() }: the look of a theme the plugin's manifest lists (themes); the
+    // stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's styles
+    registerTheme({ plugin, id, apply }) {
+      keyOf(plugin, id, "registerTheme");
+      if (typeof apply !== "function") throw new Error("KeplerOrbit.registerTheme needs apply({ stage, globe }) → undo()");
+      themeLooks.set(`${plugin}/${id}`, apply);
+      drawTheme();
     },
   });
   function deskSave() {

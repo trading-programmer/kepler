@@ -13,6 +13,12 @@ export function joinBroadcasts(send) {
   return () => pages.delete(send);
 }
 
+// A message of the orbit's own for every open page (the theme one page picked: assistant/orbitHost.js).
+export function toEveryPage(m) {
+  for (const send of pages) send(m);
+  return pages.size;
+}
+
 export function broadcast(pluginId, type, data) {
   if (typeof type !== "string" || !type) throw new Error(`[plugin:${pluginId}] orbit.broadcast() needs a message type`);
   const m = { type: "plugin:event", plugin: pluginId, msg: type, data: data ?? null };
