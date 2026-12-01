@@ -58,6 +58,20 @@ test("with the describer off the catch-up is not even looked at", async () => {
   }
 });
 
+// 2026-11-30: ten catch-ups in an evening read the whole atlas, each only to be told Claude was held.
+test("while background work is held the catch-up is not even looked at", async () => {
+  const budget = getConfig().budget;
+  getConfig().budget = { ...budget, dailyUsd: 0 };
+  try {
+    state({ "atlas:lastRunAt": ago(1), "atlas:lastAttemptAt": ago(1.5), "atlas:lastFetchedAt": ago(1) });
+    let asked = 0;
+    await atlasTick({ away: async () => { asked++; return true; }, networkNow: async () => true, run: async (o) => { runs.push(o); }, describe: async () => { describes++; } });
+    assert.deepEqual([runs.length, describes, asked, getMeta("atlas:describeAt")], [0, 0, 0, null]);
+  } finally {
+    getConfig().budget = budget;
+  }
+});
+
 // Due, the run waits for the owner to step away. Forced two hours after it fell due, it came two hours earlier each day,
 // into the working hours (2026-11-30: the event loop stood still for up to 19.5 s while the owner worked); now it is
 // forced only when the graph is about to age, ATLAS_FORCED_MS after the last run that fetched.

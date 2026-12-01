@@ -22,8 +22,9 @@ import { foldName, isOwnerName, peopleInText } from "../people.js";
 import { createIdentityResolver } from "../../git/identityResolver.js";
 import { describedNote } from "../../mcp/knowledgeTools.mjs";
 import { buildInWorker, mergeChanged } from "./build.js";
-import { fetchAll, mainline, repoDirs, revParse } from "./git.js";
-import { describerOn, describeUnits, nameClusters, namingDue, spentToday, lastStop } from "./describe.js";
+import { fetchAll, headsOf, repoDirs } from "./git.js";
+import { describerOn, describeDue, describeUnits, nameClusters, namingDue, spentToday, lastStop } from "./describe.js";
+import { claudeReserve } from "../claudeReserve.js";
 import { buildMatcher, buildPathIndex, linkAll, linksOf, namedIn, namesOf, pathsIn, ticketUnitsOf, unitOfPath } from "./links.js";
 import { partnersOf, strongPartners } from "./partners.js";
 
@@ -143,15 +144,15 @@ export async function describeAtlas({ shouldContinue = () => true } = {}) {
   }
 }
 
-// Whether the LLM part has anything to catch up: units while the describer is on, clusters while naming is due
-// (background.js atlasTick asks before it looks at the clock or the keyboard).
-export const atlasCatchUpDue = () => atlasOn() && (describerOn() || namingDue());
+// Whether the LLM part has anything to catch up: units while today's describe budget has room, clusters while naming is
+// due — and background work is not held (background.js atlasTick asks before it looks at the clock or the keyboard).
+// 2026-11-30: ten catch-ups in an evening read the whole atlas, each only to be told Claude was held.
+export const atlasCatchUpDue = () => atlasOn() && !claudeReserve() && (describeDue() || namingDue());
 
 // What a build is made of: each repo's mainline head and the atlas's own code (this folder — the build's worker loads it
 // afresh every run). Kept next to the last build (meta atlas:builtFrom).
 async function sourceOf(root, repos) {
-  const heads = {};
-  for (const [repo, dir] of repoDirs(root, repos)) heads[repo] = await revParse(dir, await mainline(dir));
+  const heads = await headsOf(root, repos);
   const dir = fileURLToPath(new URL(".", import.meta.url)), code = createHash("sha256");
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".js")).sort()) code.update(f).update(readFileSync(`${dir}/${f}`));
   return JSON.stringify({ heads, code: code.digest("hex") });

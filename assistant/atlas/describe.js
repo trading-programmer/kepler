@@ -14,6 +14,7 @@ import {
 } from "../../core/db.js";
 import { getConfig } from "../../core/config.js";
 import { dispatchChat, fastModel } from "../../core/llm.js";
+import { claudeReserve, reserveLine } from "../claudeReserve.js";
 
 const RENAME_BELOW = 0.7;   // Jaccard of the members named and the members now
 const DESCRIBE_MIN_COMMITS = 3;
@@ -43,10 +44,14 @@ export const describerOn = () => budget() > 0;
 const OFF = "the describer is off (atlas.dailyBudgetUsd is 0)";
 const NAMING_OFF = "naming is off (atlas.nameBudgetUsd is 0)";
 const BACK = "the owner is back at the keyboard";
+const held = () => { const r = claudeReserve(); return r ? `background work is held: ${reserveLine(r)}` : null; };
+// Asked before the first batch's reads too: a stop after them read every description, file and node for nothing.
 const describeStop = async (shouldContinue) => (!describerOn() ? OFF
-  : !left("atlas-describe", budget()) ? "the day's budget is spent" : !(await shouldContinue()) ? BACK : null);
+  : !left("atlas-describe", budget()) ? "the day's budget is spent" : held() ?? (!(await shouldContinue()) ? BACK : null));
 const nameStop = async (shouldContinue) => (nameBudget() <= 0 ? NAMING_OFF
-  : !left("atlas-names", nameBudget()) ? "the day's naming budget is spent" : !(await shouldContinue()) ? BACK : null);
+  : !left("atlas-names", nameBudget()) ? "the day's naming budget is spent" : held() ?? (!(await shouldContinue()) ? BACK : null));
+// Whether describing has room today: on, and the day's budget not spent.
+export const describeDue = () => describerOn() && left("atlas-describe", budget());
 
 function jaccard(a, b) {
   const A = new Set(a), B = new Set(b);
@@ -118,12 +123,11 @@ export const namingDue = () => nameBudget() > 0 && hasUnnamedAtlasCluster() && l
 
 // Names new clusters and clusters whose members moved. Returns how many. `chat`: the model call (a stub in the tests).
 export async function nameClusters({ shouldContinue = () => true, chat = dispatchChat } = {}) {
-  if (nameBudget() <= 0) { stoppedBy = NAMING_OFF; return 0; }
+  if ((stoppedBy = await nameStop(shouldContinue))) return 0;
   const due = clustersToName();
   let named = 0, described = null;
-  stoppedBy = null;
-  for (const batch of chunks(due, CLUSTERS_PER_CALL)) {
-    if ((stoppedBy = await nameStop(shouldContinue))) break;
+  for (const [i, batch] of chunks(due, CLUSTERS_PER_CALL).entries()) {
+    if (i && (stoppedBy = await nameStop(shouldContinue))) break;
     described ??= new Map(readAtlasDescriptions().map((d) => [d.key, d]));
     try {
       const answers = await ask("atlas-names", CLUSTER_SYSTEM, batch.map(({ c }) => clusterBrief(c, described)).join("\n\n"), chat);
@@ -159,7 +163,7 @@ function unitBrief(id, n, files, neighbours) {
 // description, as far as the budget reaches. `neighboursOf(key)`: names of
 // the units it changes with. `chat`: the model call (a stub in the tests).
 export async function describeUnits({ shouldContinue = () => true, neighboursOf = () => [], chat = dispatchChat } = {}) {
-  if (!describerOn()) { stoppedBy = OFF; return 0; }
+  if ((stoppedBy = await describeStop(shouldContinue))) return 0;
   const described = new Map(readAtlasDescriptions().map((d) => [d.key, d]));
   const files = new Map();
   for (const f of readAtlasFiles()) { if (!files.has(f.node)) files.set(f.node, []); files.get(f.node).push(f.path); }
@@ -175,9 +179,8 @@ export async function describeUnits({ shouldContinue = () => true, neighboursOf 
     return d?.source === "describer" && d.basis && n.commits - Number(d.basis) >= REDESCRIBE_AFTER;
   }).sort((a, b) => b.activation - a.activation);
   let done = 0;
-  stoppedBy = null;
-  for (const batch of chunks([...fresh, ...stale], UNITS_PER_CALL)) {
-    if ((stoppedBy = await describeStop(shouldContinue))) break;
+  for (const [i, batch] of chunks([...fresh, ...stale], UNITS_PER_CALL).entries()) {
+    if (i && (stoppedBy = await describeStop(shouldContinue))) break;
     try {
       // Units go out by id, not by key: a model shortens and merges long keys ("code:web-app" for
       // "code:web-app/(root) (own files)"), and then no answer matches its unit.

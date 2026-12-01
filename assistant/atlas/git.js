@@ -89,6 +89,18 @@ export async function mainline(cwd) {
 
 export const revParse = async (cwd, ref) => (await text(cwd, ["rev-parse", ref])).trim();
 
+// Each repo's mainline head, `limit` repos at a time — one after another, 46 repos took 27–29 s —, keyed in the
+// entries' order: the heads are part of the source a build is compared by (assistant/atlas/index.js sourceOf).
+// `head`: a test's own.
+export async function headsOf(root, repos, { limit = 6, head = async (dir) => revParse(dir, await mainline(dir)) } = {}) {
+  const dirs = [...repoDirs(root, repos)];
+  const out = new Array(dirs.length);
+  let next = 0;
+  const one = async () => { while (next < dirs.length) { const i = next++; out[i] = await head(dirs[i][1]); } };
+  await Promise.all(Array.from({ length: Math.min(limit, dirs.length) }, one));
+  return Object.fromEntries(dirs.map(([repo], i) => [repo, out[i]]));
+}
+
 // The mainline's last commit before a date (local midnight, as git reads it), null if there was none.
 export const commitAt = async (cwd, ref, at) => (await text(cwd, ["rev-list", "-1", `--before=${at}T00:00:00`, ref])).trim() || null;
 
