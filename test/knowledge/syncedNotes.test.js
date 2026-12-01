@@ -3,7 +3,7 @@
 // (audit 2026-10-15) —, and a rewritten note is no longer the expired one. In-memory database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import db, { upsertSyncedMemory, listMemoriesNeedingEval, insertFactCheck, updateFactCheck } from "../../core/db.js";
+import db, { upsertSyncedMemory, listMemoriesNeedingEval, insertFactCheck, updateFactCheck, deleteMemoriesNotSyncedSince } from "../../core/db.js";
 import { noteEntities } from "../../brain/modules/memorySync/sync.js";
 
 const repos = ["Kepler", "Harbor", "signal-desk"].map((name) => ({ name, path: `C:/Git/Private/${name}` }));
@@ -122,4 +122,18 @@ test("a note past its expiry is put to Alex as outdated, his answer from before 
   updateFactCheck(check, { state: "asked", answer: null, answeredAt: null });
   await factAnswered(check, "True");
   assert.equal(db.prepare("SELECT valid_until AS v FROM memories WHERE id = ?").get(before).v, null);
+});
+
+test("a sync pass deletes the untouched notes of the scopes it read, never a note of a scope it left out", () => {
+  const old = "2026-11-01T00:00:00.000Z", pass = "2026-12-01T00:00:00.000Z";
+  const rec = (scope, file) => ({ sourcePath: `C:/notes/${file}.md`, sourceScope: scope, content: `note ${file}`, contentHash: file,
+    embedding: new Array(512).fill(0.01), lastSyncedAt: old });
+  upsertSyncedMemory(rec("work", "work-gone"));
+  upsertSyncedMemory(rec("global", "global-gone"));
+  upsertSyncedMemory({ ...rec("global", "global-kept"), lastSyncedAt: pass });
+  const removed = deleteMemoriesNotSyncedSince("claude-code", pass, (scope) => scope === "global");
+  assert.deepEqual(removed.map((r) => r.source_path), ["C:/notes/global-gone.md"]);
+  const left = db.prepare("SELECT source_path p FROM memories WHERE source_path LIKE 'C:/notes/%-gone.md' OR source_path = 'C:/notes/global-kept.md' ORDER BY 1").all().map((r) => r.p);
+  assert.deepEqual(left, ["C:/notes/global-kept.md", "C:/notes/work-gone.md"], "the work note stays: its scope was not read");
+  assert.throws(() => deleteMemoriesNotSyncedSince("claude-code", pass), /needs the scopes/);
 });

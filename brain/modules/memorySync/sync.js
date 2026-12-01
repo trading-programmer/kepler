@@ -23,7 +23,7 @@ import {
   getMeta,
   setMeta,
 } from "../../../core/db.js";
-import { scanAllMemories } from "./scanner.js";
+import { scanAllMemories, scopeAllowed } from "./scanner.js";
 
 export function buildEmbedText(rec) {
   const parts = [];
@@ -160,8 +160,9 @@ export async function runSync() {
   }
   if (backfill) setMeta("notes:taggedAt", startedAt);
 
-  // Anything not touched in this pass is gone from disk → delete (claude-code source only).
-  const removed = deleteMemoriesNotSyncedSince("claude-code", startedAt);
+  // Anything of the scopes read that this pass did not touch is gone from disk → delete (claude-code source only); a
+  // note of a scope not read stays.
+  const removed = deleteMemoriesNotSyncedSince("claude-code", startedAt, scopeAllowed);
   // touchEntities only counts up; retagged and deleted notes need a recount.
   if (tagged || updated || removed.length) recountEntityFacts();
 

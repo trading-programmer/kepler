@@ -536,12 +536,14 @@ export function getMemoryBySourcePath(source, sourcePath) {
   return rowToMemory(getMemoryBySourcePathStmt.get(source, sourcePath));
 }
 
-const deleteMemoriesNotSyncedStmt = db.prepare(`
-  DELETE FROM memories WHERE source = ? AND last_synced_at < ?
-  RETURNING id, source_path
-`);
-export function deleteMemoriesNotSyncedSince(source, isoCutoff) {
-  const removed = deleteMemoriesNotSyncedStmt.all(source, isoCutoff);
+const notSyncedSinceStmt = db.prepare(`SELECT id, source_path, source_scope FROM memories WHERE source = ? AND last_synced_at < ?`);
+// The rows a sync pass did not touch, of the scopes it read (inScope(scope)): their files are gone. A row of a scope the
+// pass did not read stays as it is — a scope out of the config is no file deleted (2026-12-01: Kepler's first sync
+// would have deleted 101 notes of the "work" scope its default scopes leave out, with their links and confirmations).
+export function deleteMemoriesNotSyncedSince(source, isoCutoff, inScope) {
+  if (typeof inScope !== "function") throw new Error("deleteMemoriesNotSyncedSince needs the scopes the pass read");
+  const removed = db.transaction(() => notSyncedSinceStmt.all(source, isoCutoff).filter((r) => inScope(r.source_scope ?? ""))
+    .map((r) => { deleteMemoryByIdStmt.run(r.id); return { id: r.id, source_path: r.source_path }; }))();
   if (removed.length) knowledgeNetChanged();
   return removed;
 }
