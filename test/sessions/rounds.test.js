@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createSnapshots } from "../../assistant/roundSnapshot.js";
-import { createRounds } from "../../assistant/sessionRounds.js";
+import { createRounds, commandPaths } from "../../assistant/sessionRounds.js";
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -172,4 +172,66 @@ test("the host's round: begun by the prompt, ended by the result, each file told
   ]);
   const one = await host.roundFile(meta.key, 1, 1, a);
   assert.deepEqual([one.before, one.after, one.steps[0].texts], ["one\ntwo\nthree\n", "one\ntwo\nthree\nfour\n", ["three\nfour\n"]]);
+});
+
+// A session whose folder holds repos rather than being one (a folder of repos): it has no state of its own, so a
+// round keeps each repo its work touches before that work — an edit's, the ones a command names, else the one it works
+// in most.
+function fleet(names) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-fleet-")), folder = path.join(dir, "fleet");
+  for (const name of names) {
+    const repo = path.join(folder, name);
+    fs.mkdirSync(repo, { recursive: true });
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "t@example.com");
+    git(repo, "config", "user.name", "T");
+    git(repo, "config", "core.autocrlf", "false");
+    fs.writeFileSync(path.join(repo, "README.md"), `# ${name}\n`);
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "start");
+  }
+  return { dir, folder, snap: createSnapshots({ storeDir: path.join(dir, "store.git") }) };
+}
+
+test("a folder of repos: an edit's repo and the repos a command names are kept before they change; a command naming none is measured in the repo the session works in most", async () => {
+  const { folder, snap } = fleet(["alpha", "beta", "gamma"]);
+  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} }, fallback: (s) => path.join(s.cwd, "gamma") });
+  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "fix the fleet" });
+  assert.equal(await r.ready, null); // the folder is no repo
+  await rounds.before(s, "Edit", { file_path: path.join(folder, "alpha", "README.md") }, folder);
+  fs.writeFileSync(path.join(folder, "alpha", "README.md"), "# alpha\nedited\n");
+  fs.writeFileSync(path.join(folder, "beta", "early.txt"), "before the command named beta\n"); // not the round's: before its state
+  await rounds.before(s, "PowerShell", { command: "Set-Location beta; Set-Content notes.txt 'new'" }, folder);
+  fs.writeFileSync(path.join(folder, "beta", "notes.txt"), "new\n");
+  await rounds.before(s, "Bash", { command: "npm test" }, folder);
+  fs.writeFileSync(path.join(folder, "gamma", "out.txt"), "by the tests\n");
+  rounds.end(s);
+  await r.closing;
+  const c = await rounds.changes(s, 1, 1);
+  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]).sort(), [["alpha", "README.md", "M"], ["beta", "notes.txt", "A"], ["gamma", "out.txt", "A"]]);
+  assert.equal(r.stats.files, 3);
+});
+
+test("a folder of repos: a round takes at most four repos for its commands; a repo it met already costs nothing more", async () => {
+  const names = ["r1", "r2", "r3", "r4", "r5"];
+  const { folder, snap } = fleet(names);
+  let states = 0;
+  const counted = { ...snap, state: (...a) => { states++; return snap.state(...a); } };
+  const rounds = createRounds({ snap: counted, store: { load: () => ({}), save() {} } });
+  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "status everywhere" });
+  await r.ready;
+  await rounds.before(s, "Bash", { command: names.map((n) => `git -C ${n} status`).join(" && ") }, folder);
+  await rounds.before(s, "Bash", { command: "git -C r1 status" }, folder);
+  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["r1", "r2", "r3", "r4"]); // taken side by side
+  assert.equal(states, 4);
+  rounds.end(s);
+  await r.closing;
+});
+
+test("a command's paths: whole ones, the folders it goes into, relative ones with a folder — not a URL, not a flag", () => {
+  const cwd = path.join(os.tmpdir(), "fleet"), whole = path.join(os.tmpdir(), "fleet", "beta", "README.md");
+  const got = commandPaths(`cd alpha && git -C ../other status; Set-Location -Path "gamma"; cat ${whole} alpha/src/x.js https://example.com/a/b; cd -; cd ~`, cwd);
+  assert.deepEqual(got.sort(), [whole, path.join(cwd, "alpha"), path.join(os.tmpdir(), "other"), path.join(cwd, "gamma"), path.join(cwd, "alpha", "src", "x.js")].sort());
 });

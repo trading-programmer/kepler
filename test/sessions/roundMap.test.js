@@ -27,12 +27,28 @@ function repo() {
   git(root, "commit", "-q", "-m", "start");
   return { root, rounds: createRounds({ snap: createSnapshots({ storeDir: path.join(dir, "store.git") }), store: { load: () => ({}), save() {} } }) };
 }
+// A folder of repos (no repo itself): alpha and beta, each with a README.
+function fleet() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-roundfleet-")), root = path.join(dir, "fleet");
+  for (const name of ["alpha", "beta"]) {
+    const r = path.join(root, name);
+    fs.mkdirSync(r, { recursive: true });
+    git(r, "init", "-q", "-b", "main");
+    git(r, "config", "user.email", "t@example.com");
+    git(r, "config", "user.name", "T");
+    git(r, "config", "core.autocrlf", "false");
+    fs.writeFileSync(path.join(r, "README.md"), `# ${name}\n`);
+    git(r, "add", ".");
+    git(r, "commit", "-q", "-m", "start");
+  }
+  return { root, rounds: createRounds({ snap: createSnapshots({ storeDir: path.join(dir, "store.git") }), store: { load: () => ({}), save() {} } }) };
+}
 
 // The SDK's stream as a fake: what a test emits is what the session says. Each say() is taken in before the next comes,
 // a few ms later, so each item has a time of its own (the lanes put the steps of all hands in the order they began).
-async function session(t, hints) {
+async function session(t, hints, made = repo()) {
   const { createSessionHost } = await import("../../assistant/sessionHost.js");
-  const { root, rounds } = repo();
+  const { root, rounds } = made;
   let q = null;
   const query = ({ prompt, options }) => {
     const out = [];
@@ -140,4 +156,61 @@ test("the map: a question open while the round runs is the session's lane waitin
   assert.deepEqual([agentLane.name, agentLane.steps.length, agentLane.earlier], ["look around", 40, 5]);
   assert.deepEqual(c.reads.map((r) => [r.path, r.lanes]), [["src/cart/tax.js", ["a1"]]]);
   assert.deepEqual(c.hints, []); // nothing changed: the atlas is not asked
+});
+
+// The CLI wakes the model when a background task it ran has ended: a turn no prompt of the owner's started. It is a
+// round of its own, named by the task's notification, from its first item to its result.
+test("a turn the session starts on its own is a round of its own, named by the task that woke it", async (t) => {
+  const { host, key, root, q, say } = await session(t, async () => []);
+  host.send(key, "Run the tests in the background");
+  const hook = q().options.hooks.PreToolUse[0].hooks[0];
+  await say({ type: "system", subtype: "init", session_id: "s-self", model: "m", permissionMode: "default", mcp_servers: [] });
+  await hook({ tool_name: "Bash", tool_input: { command: "npm test", run_in_background: true }, cwd: root });
+  await say(use("b1", "Bash", { command: "npm test", run_in_background: true }), done("b1"),
+    { type: "result", uuid: "res1", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  await until(() => host.roundList(key).rounds[0]?.stats);
+  assert.equal(host.list().find((x) => x.key === key).status, "idle");
+
+  // The task ends; the model wakes and fixes what the tests found.
+  const price = path.join(root, "src/cart/price.js");
+  await say({ type: "system", subtype: "task_notification", task_id: "t-b1", tool_use_id: "b1", status: "completed", summary: "Background command \"npm test\" completed (exit code 1)" });
+  assert.equal(host.roundList(key).rounds.length, 1); // a task's word alone starts nothing
+  await say({ type: "assistant", parent_tool_use_id: null, message: { id: "m-wake", content: [{ type: "text", text: "One test fails: the price is off." }] } });
+  const [, r2] = host.roundList(key).rounds;
+  assert.deepEqual([r2.n, r2.prompt, r2.running], [2, "On its own: Background command \"npm test\" completed (exit code 1)", true]);
+  assert.equal(host.list().find((x) => x.key === key).status, "working");
+  await hook({ tool_name: "Edit", tool_input: { file_path: price }, cwd: root });
+  fs.writeFileSync(price, "export const price = 3;\n");
+  await say(use("e1", "Edit", { file_path: price, old_string: "2", new_string: "3" }), done("e1"),
+    { type: "result", uuid: "res2", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  await until(() => host.roundList(key).rounds[1]?.stats);
+  assert.equal(host.list().find((x) => x.key === key).status, "idle");
+  const c = await host.roundFiles(key, 2);
+  assert.deepEqual(c.files.map((f) => [f.path, f.by]), [["src/cart/price.js", "edit"]]);
+  assert.equal(c.attributed, true); // anchored on the turn's first item
+  assert.deepEqual(c.lanes[0].steps.map((s) => [s.id, s.kind]), [["e1", "edit"]]);
+  assert.deepEqual((await host.roundFiles(key, 1)).files, []); // the first round's command changed nothing
+
+  // Woken without a word from a task: it says so.
+  await say({ type: "assistant", parent_tool_use_id: null, message: { id: "m-wake2", content: [{ type: "text", text: "Checking once more." }] } },
+    { type: "result", uuid: "res3", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  assert.equal(host.roundList(key).rounds[2].prompt, "On its own (no prompt from you)");
+});
+
+// A session in a folder of repos: its commands' repos are kept before they run, and the files a reading command names
+// are reads on the map, in their repo.
+test("a session in a folder of repos: a command's repo is measured, a file it reads is a read in its repo", async (t) => {
+  const { host, key, root, q, say } = await session(t, async () => [], fleet());
+  host.send(key, "Add a note to alpha");
+  const hook = q().options.hooks.PreToolUse[0].hooks[0];
+  const readme = path.join(root, "beta", "README.md"), command = `Get-Content ${readme}; Set-Location alpha; Add-Content notes.txt 'checked'`;
+  await say({ type: "system", subtype: "init", session_id: "s-fleet", model: "m", permissionMode: "default", mcp_servers: [] });
+  await hook({ tool_name: "PowerShell", tool_input: { command }, cwd: root });
+  fs.writeFileSync(path.join(root, "alpha", "notes.txt"), "checked\n");
+  await say(use("p1", "PowerShell", { command }), done("p1"), { type: "result", uuid: "res1", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  await until(() => host.roundList(key).rounds[0]?.stats);
+  const c = await host.roundFiles(key, 1);
+  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status, f.by]), [["alpha", "notes.txt", "A", "other"]]);
+  assert.deepEqual(c.reads.map((r) => [r.repo, r.path, r.lanes]), [["beta", "README.md", ["main"]]]);
+  assert.deepEqual(c.lanes[0].steps.map((s) => [s.id, s.kind]), [["p1", "bash"]]);
 });

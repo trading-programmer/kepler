@@ -1,12 +1,14 @@
 // assistant/sessionRounds.js — a session's rounds and what each changed ("I press a button and the diff
 // of all files of the last or the running round shows"). A round is a turn: from their prompt, sent while the session was
-// idle, to its result; what they send meanwhile is part of it. At its start the working tree of the session's repo is
+// idle, to its result; what they send meanwhile is part of it — or a turn the session starts on its own (a background
+// task ended and the CLI woke the model), from its first message to its result. At its start the working tree of the session's repo is
 // kept as a tree (assistant/roundSnapshot.js), at its end again: the diff between them is everything that changed — Edit
 // and Write, Bash and its scripts, Claude's own commits — and what changed alongside (another session in the same
 // checkout, their editor), which the chat's tool calls tell apart (sessionHost roundFiles).
 //   Before a tool changes anything (the session's PreToolUse hook, before): an edit waits for its repo's start state —
 // taken then for a repo the round had not met yet (an edit in another repo) —, a file outside any repo is kept as it
-// was (its first touch in the round), a command waits for the session's own repo. So no change gets ahead of the state
+// was (its first touch in the round), a command waits for the session's own repo — in a session whose folder holds
+// repos rather than being one, for the repos the command names. So no change gets ahead of the state
 // it is measured from; the start costs the prompt nothing (the snapshot runs while Claude reads and thinks).
 //   Kept per session id in data/session-rounds.json for two weeks (the snapshot store is pruned after that); a round
 // from before Kepler hosted the session has no snapshot and is not listed.
@@ -20,6 +22,49 @@ const KEEP_MS = 14 * 86_400_000;
 const ROUNDS_KEPT = 300; // a session's last ones
 export const EDITS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 export const COMMANDS = new Set(["Bash", "PowerShell"]);
+
+// The paths a shell command names (the tally of a session's repos counts them too, sessionHost countRepos): absolute
+// ones — C:\… or C:/…, Git Bash's /c/… (not the "s://" of a URL), elsewhere /… —, the folders it changes into (cd, pushd,
+// Set-Location, Push-Location, sl, git -C) and relative paths with a folder in them, those two from the command's folder.
+export const IN_SHELL = /(?<![\w.:/])\/[a-z]\/[^\s'"`;|&<>()]+|(?<!\w)[a-zA-Z]:(?:\\|\/(?!\/))[^\s'"`;|&<>()]+/g;
+const POSIX_PATH = /(?<![\w.:/~$-])\/[\w.@+-]+(?:\/[\w.@+-]+)*\/?/g;
+const INTO = /(?:^|[\s;&|(])(?:cd|pushd|Set-Location|Push-Location|sl)\s+(?:-(?:Literal)?Path\s+)?("[^"]*"|'[^']*'|[^\s;&|)]+)|\bgit\s+-C\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/gi;
+const RELATIVE = /(?<![\w$@~:/\\.%-])(?:\.{1,2}[\\/])?[\w@-][\w.@-]*(?:[\\/][\w.@-]+)+[\\/]?/g;
+const A_URL = /[a-z][\w+.-]*:\/\/\S+/gi;
+const PATHS_PER_COMMAND = 16;
+export function commandPaths(command, cwd) {
+  const text = String(command ?? ""), out = new Set();
+  const add = (p) => { if (out.size < PATHS_PER_COMMAND) out.add(path.resolve(cwd, p)); };
+  for (const m of text.matchAll(IN_SHELL)) add(process.platform === "win32" ? m[0].replace(/^\/([a-z])\//i, "$1:/") : m[0]);
+  if (process.platform !== "win32") for (const m of text.matchAll(POSIX_PATH)) add(m[0]);
+  for (const m of text.matchAll(INTO)) { const p = (m[1] ?? m[2]).replace(/^["']|["']$/g, ""); if (p && !/^[-$~]/.test(p)) add(p); }
+  for (const m of text.replace(A_URL, " ").matchAll(RELATIVE)) add(m[0]);
+  return [...out];
+}
+// The repos those paths lie in — and the folder it runs in (extra), where an earlier cd left the shell —, by their .git
+// on disk (no git run; a few stats a path).
+export function commandRepos(command, cwd, extra = []) {
+  const roots = new Map(), seen = new Map();
+  const rootAt = (p) => {
+    const trail = [];
+    let dir = p, root = null;
+    for (;;) {
+      if (seen.has(dir)) { root = seen.get(dir); break; }
+      trail.push(dir);
+      if (fs.existsSync(path.join(dir, ".git"))) { root = dir; break; }
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+    for (const d of trail) seen.set(d, root);
+    return root;
+  };
+  for (const p of [...extra, ...commandPaths(command, cwd)]) { const root = rootAt(path.resolve(p)); if (root) roots.set(samePath(root), root); }
+  return [...roots.values()];
+}
+// A session in a folder of repos (no repo of its own) changes them through its commands: a command's repos are kept
+// before it runs, at most this many a round (a state is 1–2 s a repo, and the command waits for it).
+const COMMAND_REPOS = 4;
 
 function fileStore(file) {
   if (process.env.NODE_TEST_CONTEXT) return { load: () => ({}), save() {} };
@@ -49,7 +94,9 @@ export const NO_ROUNDS = {
   file: async () => { throw Object.assign(new Error("no rounds are kept here"), { status: 404 }); },
 };
 
-export function createRounds({ snap = createSnapshots(), store = fileStore(FILE) } = {}) {
+// fallback(s): the repo (its folder) a session without one of its own works in most — what a command naming none is
+// measured in; null: none known.
+export function createRounds({ snap = createSnapshots(), store = fileStore(FILE), fallback = () => null } = {}) {
   const now = Date.now();
   // The snapshot store pruned once a start, out of the start's way.
   if (!process.env.NODE_TEST_CONTEXT) setTimeout(() => snap.prune().catch((e) => console.warn(`[rounds] the snapshot store was not pruned: ${e.message}`)), 600_000).unref();
@@ -86,7 +133,8 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     return x;
   }
 
-  // A round starts (send, with the session idle): its number, their prompt, the state of the session's repo.
+  // A round starts (send, with the session idle; or a turn the session starts on its own, its prompt none — the host
+  // anchors it on the turn's first item): its number, their prompt, the state of the session's repo.
   function begin(s, { promptId, prompt }) {
     s.rounds ??= [];
     const r = {
@@ -100,10 +148,22 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
   }
 
   // Before a tool runs (the session's PreToolUse hook): an edit's file kept as it is, a command after the start state.
+  // A session whose folder is no repo (a folder of repos) has no start state of its own: a command waits for the states
+  // of the repos it names (commandRepos) — naming none, of the one the session works in most (fallback) —, the first
+  // COMMAND_REPOS of the round; a repo the round has met already costs nothing more.
   async function before(s, tool, input, cwd) {
     const r = s.round;
     if (!r || r.endedAt) return;
-    if (COMMANDS.has(tool)) { await r.ready; return; }
+    if (COMMANDS.has(tool)) {
+      if (await r.ready) return;
+      let roots = commandRepos(input?.command, cwd || s.cwd, cwd ? [cwd] : []);
+      if (!roots.length) { const f = fallback(s); if (f) roots = [f]; }
+      const met = new Set(r.repos.map((x) => samePath(x.root)));
+      const fresh = roots.filter((x) => !met.has(samePath(x))).slice(0, Math.max(0, COMMAND_REPOS - (r.byCommand ?? 0)));
+      r.byCommand = (r.byCommand ?? 0) + fresh.length;
+      await Promise.all([...roots.filter((x) => met.has(samePath(x))), ...fresh].map((x) => repoIn(r, x).catch(() => null)));
+      return;
+    }
     const f = EDITS.has(tool) ? input?.file_path ?? input?.notebook_path : null;
     if (typeof f !== "string" || !f) return;
     const abs = path.resolve(cwd || s.cwd, f);

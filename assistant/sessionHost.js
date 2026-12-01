@@ -30,7 +30,7 @@ import { createBookmarks } from "./sessionBookmarks.js";
 import { markHostedSession } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { primeSession, recordPrimer } from "./sessionPrimer.js";
-import { createRounds, NO_ROUNDS, EDITS as ROUND_EDITS, COMMANDS as ROUND_COMMANDS } from "./sessionRounds.js";
+import { createRounds, NO_ROUNDS, EDITS as ROUND_EDITS, COMMANDS as ROUND_COMMANDS, IN_SHELL, commandPaths } from "./sessionRounds.js";
 import { samePath } from "./roundSnapshot.js";
 
 // The prompt of a long-lived session: the SDK reads it as a stream that ends only when the session closes.
@@ -81,6 +81,8 @@ const touchedName = (call) => (call.kind === "read" || call.kind === "edit" ? ca
 // A round's map (roundMap): the steps shown on its lanes (the latest), the files only read; a hand still at work but
 // without a step for this long is quiet (the chat's sub-agent card says so after as long).
 const STEPS_SHOWN = 400, READS_SHOWN = 150, QUIET_MS = 180_000;
+// A shell command that reads files: one of these at the start of the command or of a part of it (after ; & | or ().
+const SHELL_READS = /(?:^|[;&|(\n])\s*(?:cat|type|head|tail|less|more|grep|egrep|fgrep|rg|sed|awk|wc|jq|Get-Content|gc|Select-String|sls)\b/i;
 // What usually changes with a round's files but was not touched (the atlas's partner rule, assistant/atlas/index.js
 // partnersOfFiles), each with its place in the checkout: the round's own one for its repo, else where the atlas keeps
 // that repo. None while the atlas is off. The atlas loads on the first ask (its edges are read once then).
@@ -231,7 +233,7 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot of this
 // repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
 // under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
-export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds(),
+export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
   hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000 } = {}) {
   const sessions = new Map(); // key → session
@@ -309,6 +311,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const i = s.index.get(item.id);
     item.rev = ++s.rev;
     item.at ??= i === undefined ? new Date().toISOString() : s.items[i].at;
+    // A round without a prompt of the owner's (one the session started on its own) begins at its first item: its id is
+    // the one the transcript gives it too, so the round finds its items after a resume.
+    if (i === undefined && s.round && s.round.promptId == null && item.kind !== "note") s.round.promptId = item.id;
     if (i === undefined) { s.index.set(item.id, s.items.length); s.items.push(item); }
     else s.items[i] = item;
     if (!item.streaming) s.live.delete(item.id);
@@ -421,6 +426,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // (a Bash command) rides on its own call's item (onToolTask).
   function onTask(s, m) {
     if (m.subtype === "task_started" && m.tool_use_id) s.tasks.set(m.task_id, m.tool_use_id);
+    // A task's end may wake the model (selfStart): what it said names that turn's round.
+    if (m.subtype === "task_notification") s.notice = { text: m.summary ?? null, at: Date.now() };
     const toolUseId = m.tool_use_id ?? s.tasks.get(m.task_id);
     const tool = agentOf(s, toolUseId);
     if (!tool) { onToolTask(s, toolUseId, m); return; }
@@ -628,9 +635,28 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     r.closing?.then(() => tellRound(s, r));
   }
 
+  // A turn the session starts on its own — the CLI wakes the model when a background task it ran has ended, no prompt
+  // of the owner's (send) — begins a round too, at its first message of the model's work while the session is idle (the
+  // last turn's result came; a sub-agent's own messages and a task's word are no such message). Its prompt line says so,
+  // with the task's notification where one came: the SDK's task_notification (onTask) or the notice the CLI hands the
+  // model as a user message. It works till its result as a turn of the owner's does.
+  const SELF_NOTICE_MS = 600_000;
+  function selfStart(s, m) {
+    if (s.busy || s.round || s.ended || m.parent_tool_use_id) return;
+    const work = (m.type === "stream_event" && m.event?.type === "message_start") || (m.type === "assistant" && !m.local_command_source)
+      || (m.type === "user" && !(m.isSynthetic && s.compaction?.boundary));
+    if (!work) return;
+    const told = m.type === "user" ? /<summary>([\s\S]*?)<\/summary>/.exec(textsOf(m.message?.content).join("\n"))?.[1] : null;
+    const said = short(told ?? (s.notice && Date.now() - s.notice.at < SELF_NOTICE_MS ? s.notice.text : null), 300);
+    s.notice = null;
+    beginRound(s, { promptId: null, prompt: said ? `On its own: ${said}` : "On its own (no prompt from you)" });
+    s.busy = true;
+    refresh(s);
+    emit(s, "meta", meta(s));
+  }
   async function pump(s) {
     try {
-      for await (const m of s.q) { const refused = refusalOf(m); if (refused) noteRefusal(refused, "a session"); onMessage(s, m); }
+      for await (const m of s.q) { const refused = refusalOf(m); if (refused) noteRefusal(refused, "a session"); selfStart(s, m); onMessage(s, m); }
     } catch (e) {
       s.error = String(e.message ?? e).slice(0, 500);
       note(s, `The session stopped: ${s.error}`);
@@ -820,8 +846,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.driver) { s.driver.send(prompt, images, { promptId: id, prompt: t }); return id; } // it says when it works: one prompt at a time
     // uuid: the CLI keeps it as the transcript entry's (measured), so the prompt read back after a resume is
     // this item again — a pin on it holds.
-    // A prompt into an idle session starts a round (one sent while it works is part of the one running).
-    if (!s.busy) beginRound(s, { promptId: id, prompt: t });
+    // A prompt into an idle session starts a round (one sent while it works is part of the one running); a task's notice
+    // from before it names no later turn.
+    if (!s.busy) { s.notice = null; beginRound(s, { promptId: id, prompt: t }); }
     deliver(s, { type: "user", uuid: id, message: { role: "user", content: images.length || seen ? content : prompt }, parent_tool_use_id: null, origin: { kind: "human" } }, t);
     s.busy = true;
     refresh(s);
@@ -1207,7 +1234,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const lanes = [main], all = [];
     for (const it of items) {
       if (it.kind !== "tool") continue;
-      all.push({ lane: main, id: it.id, jump: it.id, kind: AGENT_TOOLS.has(it.name) ? "agent" : callKind(it.name), file: callFile(s.cwd, it.name, it.input), label: callLabel(it.name, it.input), error: it.state === "error", at: it.at, step: numbered.get(it.id) });
+      all.push({
+        lane: main, id: it.id, jump: it.id, kind: AGENT_TOOLS.has(it.name) ? "agent" : callKind(it.name), file: callFile(s.cwd, it.name, it.input), label: callLabel(it.name, it.input),
+        error: it.state === "error", at: it.at, step: numbered.get(it.id), command: ROUND_COMMANDS.has(it.name) && SHELL_READS.test(it.input?.command ?? "") ? it.input.command : null,
+      });
       const a = it.agent;
       if (!a) continue;
       const lane = {
@@ -1229,15 +1259,22 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       edited.add(k);
     }
     // What was only read: a Read's file, a search's when it searched one file (not a folder) — of every step, shown or not.
-    const searched = [...new Set(order.filter((x) => x.kind === "search" && x.file).map((x) => x.file))].slice(0, 60);
+    // A shell command of the session's that reads (cat, Get-Content, grep, Select-String…): the files it names — by a
+    // whole path, or one from the session's folder (commandPaths) — that are files.
+    const shellNamed = new Map(order.filter((x) => x.command).map((x) => [x, commandPaths(x.command, s.cwd)]));
+    const searched = [...new Set([...order.filter((x) => x.kind === "search" && x.file).map((x) => x.file), ...[...shellNamed.values()].flat()])].slice(0, 60);
     const oneFile = new Set((await Promise.all(searched.map((f) => fs.promises.stat(f).then((st) => (st.isFile() ? f : null), () => null)))).filter(Boolean));
     const read = new Map();
-    for (const x of order) {
-      if (!x.file || !(x.kind === "read" || oneFile.has(x.file)) || status.has(same(x.file))) continue;
-      const k = same(x.file);
-      if (!read.has(k)) { if (read.size >= READS_SHOWN) continue; read.set(k, { file: x.file, lanes: [] }); }
+    const readBy = (x, file) => {
+      if (status.has(same(file))) return;
+      const k = same(file);
+      if (!read.has(k)) { if (read.size >= READS_SHOWN) return; read.set(k, { file, lanes: [] }); }
       const r = read.get(k);
       if (!r.lanes.includes(x.lane.id)) r.lanes.push(x.lane.id);
+    };
+    for (const x of order) {
+      if (x.file && (x.kind === "read" || (x.kind === "search" && oneFile.has(x.file)))) readBy(x, x.file);
+      for (const f of shellNamed.get(x) ?? []) if (oneFile.has(f)) readBy(x, f);
     }
     // Each as the diff names its files: its repo's name and its path there, or its whole path outside the round's repos
     // (the session's own repo known once the round's start found it).
@@ -1246,8 +1283,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const roots = [...new Set(rs.flatMap((r) => r.repos.map((x) => x.root)))]
       .map((root) => ({ root, k: same(root) + path.sep })).sort((a, b) => b.k.length - a.k.length);
     const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
+    // A repo the round took no state of (only read, in a folder of repos): found by its .git (gitRoot, cached).
     const place = (file) => {
-      const k = same(file), r = roots.find((x) => k.startsWith(x.k));
+      const k = same(file);
+      let r = roots.find((x) => k.startsWith(x.k));
+      if (!r) { const root = gitRoot(path.resolve(file)); if (root && k.startsWith(same(root) + path.sep)) r = { root, k: same(root) + path.sep }; }
       if (!r) return { repo: null, path: file };
       const rel = path.relative(real(r.root), real(file));
       return { repo: path.basename(r.root), path: (rel.startsWith("..") ? k.slice(r.k.length) : rel).split(path.sep).join("/") };
@@ -1519,8 +1559,7 @@ const STR = '("(?:[^"\\\\]|\\\\.)*")';
 const EDITED = new RegExp(`"name":"(?:Edit|Write|MultiEdit|NotebookEdit)","input":\\{"(?:file_path|notebook_path)":${STR}`, "g");
 const LOOKED = new RegExp(`"name":"(?:Read|Glob|Grep)","input":\\{[^}]*?"(?:file_path|path)":${STR}`, "g");
 const SHELL = new RegExp(`"name":"Bash","input":\\{"command":${STR}`, "g");
-// /c/… (Git Bash) or C:\… — not the "s://" of a URL.
-const IN_SHELL = /(?<![\w.:/])\/[a-z]\/[^\s'"`;|&<>()]+|(?<!\w)[a-zA-Z]:(?:\\|\/(?!\/))[^\s'"`;|&<>()]+/g;
+// A command's paths: /c/… (Git Bash) or C:\… — not the "s://" of a URL (IN_SHELL, assistant/sessionRounds.js).
 // Adds the repositories a piece of transcript (whole lines) works in to n (repo → score).
 export function countRepos(text, n) {
   const add = (p, w) => { const r = repoOfPath(p); if (r) n[r] = (n[r] ?? 0) + w; };
@@ -1540,6 +1579,14 @@ if (!process.env.NODE_TEST_CONTEXT && fs.existsSync(REPOS_FILE)) {
 }
 export function sessionRepo(sessionId) {
   return Object.entries(tallies.get(sessionId)?.n ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+// That repo's folder, for a session whose own folder is no repo (a folder of repos): under its folder, beside it, or
+// one the tallies met by that name. What a round measures a command in that names no repo (sessionRounds before).
+function attributedRepo(s) {
+  const name = s.sessionId && sessionRepo(s.sessionId);
+  if (!name) return null;
+  const places = [path.join(s.cwd, name), path.join(path.dirname(s.cwd), name), ...found.map(([, root]) => root).filter((root) => path.basename(root) === name)];
+  return places.find((dir) => fs.existsSync(path.join(dir, ".git"))) ?? null;
 }
 async function tally(file, t) {
   const fh = await fs.promises.open(file, "r");
