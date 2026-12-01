@@ -168,6 +168,20 @@ export async function getIssue(key, { maxComments = 10 } = {}) {
   return { ...trimIssue(issue, ids), comments, transitions: (issue.transitions ?? []).map((t) => ({ id: t.id, name: t.name, to: t.to?.name })) };
 }
 
+// One issue as a card shows it — key, summary, status with its category (new, indeterminate, done), type, assignee —
+// in one light read; null when Jira has no such issue (or the sign-in may not see it).
+export async function issueBrief(key) {
+  try {
+    const issue = await jiraJson(`${issuePath(key)}?fields=summary,status,issuetype,assignee`, { timeoutMs: 10_000 });
+    const f = issue.fields ?? {};
+    return { key: issue.key, summary: f.summary ?? null, status: f.status?.name ?? null, statusCategory: f.status?.statusCategory?.key ?? null,
+      type: f.issuetype?.name ?? null, assignee: f.assignee?.displayName ?? null, url: browseUrl(issue.key) };
+  } catch (e) {
+    if (e.status === 404 || e.response?.status === 404) return null;
+    throw e;
+  }
+}
+
 // project: the first project followed unless named.
 export async function createIssue({ summary, description, issueType, project = projects()[0], components, labels, extraFields }) {
   if (!project) throw new Error("Jira: name the project (or set one in Settings › Plugins › Jira & Confluence)");

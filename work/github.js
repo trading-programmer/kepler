@@ -181,6 +181,33 @@ export async function dispatchWorkflow(repo, workflow, ref, inputs = {}) {
   return { ok: true, repo, workflow, ref };
 }
 
+// A pull request's link as { repo: "owner/name", number } when it is one on this GitHub host, else null: the token goes
+// to this host's API only, whatever a message links to.
+export function pullRequestOf(url, host = webHost()) {
+  const m = /^https:\/\/([^/\s]+)\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]\S*)?$/i.exec(String(url ?? "").trim());
+  return m && m[1].toLowerCase() === host.toLowerCase() ? { repo: `${m[2]}/${m[3]}`, number: Number(m[4]) } : null;
+}
+
+// A pull request as a card shows it: title, state (open, closed, merged), draft, its size and its checks on the head
+// commit — passed, failed, running of how many. null when GitHub has no such pull request for the token.
+export async function pullRequestBrief(repo, number) {
+  let pr;
+  try { pr = await call("get", `/repos/${repo}/pulls/${number}`, { timeout: 10_000 }); }
+  catch (e) { if (e.response?.status === 404) return null; throw e; }
+  const ci = { passed: 0, failed: 0, running: 0, total: 0 };
+  const runs = (await call("get", `/repos/${repo}/commits/${pr.head?.sha}/check-runs?per_page=100`, { timeout: 10_000 })).check_runs ?? [];
+  for (const r of runs) {
+    ci.total++;
+    if (r.status !== "completed") ci.running++;
+    else if (["success", "neutral", "skipped"].includes(r.conclusion)) ci.passed++;
+    else ci.failed++;
+  }
+  return {
+    repo, number, title: pr.title, url: pr.html_url, draft: !!pr.draft, state: pr.merged_at ? "merged" : pr.state,
+    author: pr.user?.login ?? null, additions: pr.additions ?? null, deletions: pr.deletions ?? null, createdAt: pr.created_at, ci,
+  };
+}
+
 // Settings' "Test connection": who the token belongs to.
 // The repositories to pick the watched ones from: those cloned on this computer first (group LOCAL_GROUP), then every
 // repository the token reaches (own, collaborator, organisation member; an enterprise's internal ones make thousands),

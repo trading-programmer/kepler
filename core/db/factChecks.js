@@ -69,6 +69,9 @@ export function updateFactCheck(id, fields) {
 }
 
 export const getFactCheck = (id) => db.prepare(`SELECT * FROM fact_checks WHERE id = ?`).get(id) ?? null;
+// The checks of these facts, as the trust rule reads them (assistant/factTrust.js): { fact, state, answer, verdict }.
+export const readFactChecksOf = (ids) => (ids.length
+  ? db.prepare(`SELECT fact, state, answer, verdict FROM fact_checks WHERE fact IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)) : []);
 
 // The checks in a state, in the order they are worked on: pending notes first, then the most recalled facts.
 export function readFactChecks(state, { limit = 100 } = {}) {

@@ -388,6 +388,20 @@ export const readJiraStoriesOf = (team, statusRe = null) => db.prepare(`SELECT *
 export const readOwedJiraStories = (limit) => db.prepare(`SELECT * FROM jira_stories WHERE owesNew = 1 OR owesDone = 1 ORDER BY updated, key LIMIT ?`).all(limit).map(parseStory);
 export const settleJiraStory = (key, { owesNew, owesDone }) => db.prepare(`UPDATE jira_stories SET owesNew = ?, owesDone = ? WHERE key = ?`).run(owesNew ? 1 : 0, owesDone ? 1 : 0, key);
 export const countJiraStories = () => db.prepare(`SELECT COUNT(*) AS n FROM jira_stories`).get().n;
+// The stories someone has and nobody closed yet (the Teams station's person: their open tickets).
+export const readOpenJiraStories = () => db.prepare(`SELECT key, title, status, assignee FROM jira_stories WHERE resolved IS NULL AND assignee IS NOT NULL AND assignee != ''`).all();
+// Issues the syncs keep (the sprint's tickets, the teams' stories) by key, as they were last read: { key, title, status,
+// assignee, syncedAt }. The sprint's row wins where both have one.
+export function readKnownJiraIssues(keys) {
+  if (!keys.length) return [];
+  const json = JSON.stringify(keys);
+  const sprint = db.prepare(`SELECT key, title, status, assignee, updatedAt AS syncedAt FROM jira_tickets WHERE key IN (SELECT value FROM json_each(?))`).all(json);
+  const have = new Set(sprint.map((r) => r.key));
+  const stories = db.prepare(`SELECT key, title, status, assignee, syncedAt FROM jira_stories WHERE key IN (SELECT value FROM json_each(?))`).all(json);
+  return [...sprint, ...stories.filter((r) => !have.has(r.key))];
+}
+// The project keys those issues carry (PROJ of PROJ-123): what a key in a message must start with to be one of them.
+export const readKnownJiraProjects = () => db.prepare(`SELECT DISTINCT substr(key, 1, instr(key, '-') - 1) AS p FROM (SELECT key FROM jira_tickets UNION SELECT key FROM jira_stories)`).all().map((r) => r.p).filter(Boolean);
 // The teams of the stories changed since (UTC ISO), busiest first: [{ name, stories }].
 export const readJiraTeams = (sinceIso) => db.prepare(`SELECT team AS name, COUNT(*) AS stories FROM jira_stories WHERE team IS NOT NULL AND team != '' AND updated >= ? GROUP BY team ORDER BY stories DESC, team`).all(sinceIso);
 

@@ -3,10 +3,10 @@
 // pulses — which nodes and facts a session's knowledge call or a touched file lights up.
 import path from "node:path";
 import { hash } from "./layout.js";
+import { trustOf } from "../../../assistant/factTrust.js";
 
 export const REL = { changes: 1, references: 2, changed: 3 }; // an edge's relation as a number; 0 = facts in common
 export const TRUST = ["plain", "confirmed", "doubtful", "stale"]; // a fact's trust as a number (its index)
-const DOUBT = new Set(["pending", "needs-update", "outdated"]);
 
 const tagsOf = (s) => { try { const t = JSON.parse(s ?? "[]"); return Array.isArray(t) ? t : []; } catch { return []; } };
 const clip = (s, n) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -20,16 +20,9 @@ export function graphSig(graph) {
   return `${(h >>> 0).toString(36)}.${graph.nodes.length}.${graph.edges.length}`;
 }
 
-// What the station trusts a fact as: stale once its validity ran out; doubtful while the evaluator doubts it, a fact
-// check is open on it or its check came back false; confirmed when confirmed (a check or the owner) or one of the
-// owner's own notes; else plain. f: { source, confirmedAt, evaluation, validUntil }; check: its fact_checks row.
-export function trustOf(f, check, now = new Date().toISOString()) {
-  if (f.validUntil && f.validUntil <= now) return "stale";
-  if (DOUBT.has(f.evaluation)) return "doubtful";
-  if (check && (check.state !== "done" || check.answer === "false" || (check.answer == null && check.verdict === "refuted"))) return "doubtful";
-  if (f.confirmedAt || f.source === "claude-code") return "confirmed";
-  return "plain";
-}
+// What the station trusts a fact as: the core's rule (assistant/factTrust.js), the Teams station's context panel reads
+// facts by it too.
+export { trustOf };
 
 // The lookups a net needs, built once per graph: index by key, the atlas units by repo (deepest path first) for a
 // touched file, the names a query can mention.

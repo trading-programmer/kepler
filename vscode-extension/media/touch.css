@@ -195,6 +195,18 @@ html[data-device=phone] .tm-react { display: none; }
 html[data-device=phone] .tl-comp { padding: 10px 12px 14px; gap: 8px; background: rgba(7,10,18,.96); }
 html[data-device=phone] .tl-comp textarea { min-height: 48px; padding: 12px 16px; border-radius: 24px; font-size: 15.5px; }
 html[data-device=phone] .tl-acts button { min-height: 44px; border-radius: 22px; padding: 0 14px; font-size: 14px; }
+/* the reply chips in his voice: big enough for a thumb */
+html[data-device=phone] .tl-chip { min-height: 40px; padding: 8px 14px; border-radius: 20px; font-size: 14px; }
+html[data-device=phone] .tl-head .tl-av { display: none; }
+/* For you on the phone: a chip over the list (orbit.js drawTeamsList), its cards in the list's place */
+html[data-device] .tl-inbox.t-inbox { display: grid; gap: 10px; padding: 0 2px 24px; }
+html[data-device] .t-inbox .tl-ib { padding: 13px 14px; border-radius: 14px; }
+html[data-device] .t-inbox .tl-ib .q { font-size: 14.5px; }
+/* the context: over the chat when its head's Context asks (Back closes it), never beside it */
+html[data-device=phone] .o-teams.ctx-phone .tl-chat { display: none !important; }
+html[data-device=phone] .o-teams.ctx-phone .tl-ctx { display: grid !important; border-left: 0; padding: 0 14px 24px; }
+html[data-device=phone] .tl-ctxhead { display: flex; position: sticky; top: 0; z-index: 2; margin: 0 -14px; padding: 8px 6px; background: rgba(7,10,18,.96); }
+html[data-device=phone] .tl-ctxhead button { min-height: 44px; border: 0; background: none; color: var(--ice); font-size: 15px; }
 
 /* the Backlog: its pane the whole screen */
 html[data-device=phone] .o-backlog .bl-main { padding: 4px 6px 24px; }

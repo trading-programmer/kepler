@@ -13,17 +13,27 @@ import {
   setChatMuted,
   mutedChatIds,
   readLatestIncomingForChat,
-  readValenceTrendForChat,
   readChatMeta,
   isGroupChat,
+  readFactChecksOf,
+  readGitEventsSince,
+  readJiraTickets,
+  readOpenJiraStories,
+  readKnownJiraIssues,
+  readKnownJiraProjects,
 } from '../core/db.js';
-import { getProfile, clearAutoReplyState } from '../assistant/profiles.js';
+import { getProfile, listProfiles, clearAutoReplyState } from '../assistant/profiles.js';
 import { readPrompt } from '../core/workspace.js';
 import { ownerFirstName } from '../core/identity.js';
+import { getConfig } from '../core/config.js';
+import { isPluginActive, pluginConfig } from '../core/plugins.js';
 import { getToken, pendingLogin, ownerUserId } from '../core/auth.js';
 import { restartBackgroundTask } from '../background.js';
 import { findSimilarReplies, upsertEntry as upsertLearningEntry, compareDraftToActual } from '../assistant/learningStore.js';
-import { searchMemories } from '../assistant/memoryStore.js';
+import { searchMemories, cachedFacts } from '../assistant/memoryStore.js';
+import { createInsights, rankInbox, waitsForOwner, INBOX_INSIGHTS } from '../assistant/teamsInsight.js';
+import { assembleContext, createRefs, personStats, MAX_KEYS, MAX_PRS } from '../assistant/teamsContext.js';
+import { atlasOn, nodesInText, codeOf, displayOf } from '../assistant/atlas/index.js';
 import { dispatchChat, fastModel } from '../core/llm.js';
 import { askKepler } from '../assistant/chatAgent.js';
 import { appendChatMemory } from '../assistant/memory.js';
@@ -74,6 +84,54 @@ function loadTeamsPrompt() {
   _teamsPromptCache ??= readPrompt('teams-draft.md');
   return _teamsPromptCache;
 }
+// The station's read of a chat (assistant/teamsInsight.js): the same voice, three replies and the chat's topic as JSON.
+let _insightPromptCache = null;
+const loadInsightPrompt = () => (_insightPromptCache ??= readPrompt('teams-insight.md'));
+
+// What a reply in the owner's voice is written from — the ✦ Draft button's and the station's reply chips': the
+// contact's profile, the owner's own past replies to like messages in this chat (sent drafts and their corrections: the
+// coaching), what the knowledge net knows.
+async function pastAndKnown(chatId, text) {
+  return Promise.all([
+    text ? findSimilarReplies(text, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
+    text ? searchMemories(text, 3, 0.55).catch(() => []) : [],
+  ]);
+}
+function materialSections({ profile, similar, memory }) {
+  const owner = ownerFirstName();
+  const sections = [];
+  if (profile) {
+    const knowledge = (profile.knowledge ?? []).slice(0, 8).join(', ');
+    sections.push(
+      `## Contact profile\n` +
+      `Name: ${profile.displayName ?? '?'}\n` +
+      (profile.role ? `Role: ${profile.role}\n` : '') +
+      (profile.tonality ? `Tonality: ${profile.tonality}\n` : '') +
+      (knowledge ? `Knowledge: ${knowledge}\n` : '') +
+      (profile.language ? `Language: ${profile.language}\n` : '')
+    );
+  }
+  if (similar.length) {
+    const lines = similar.map(s =>
+      `- INCOMING: "${(s.incomingMessage ?? '').slice(0, 160)}"\n  ${owner.toUpperCase()} REPLIED: "${(s.reply ?? '').slice(0, 240)}"`
+    ).join('\n');
+    sections.push(`## Past similar exchanges (${owner}'s actual style — copy this)\n${lines}`);
+  }
+  if (memory.length) {
+    const lines = memory.map(m => `- ${(m.content ?? '').slice(0, 200)}`).join('\n');
+    sections.push(`## Long-term memory hits\n${lines}`);
+  }
+  return sections;
+}
+// A 1:1's contact profile: by the sender id the log has, else by the name Teams shows.
+function contactProfile(chatId, name) {
+  const meta = readChatMeta(chatId);
+  if (meta.isGroup) return null;
+  const byId = meta.senderId ? getProfile(meta.senderId) : null;
+  if (byId || !name) return byId;
+  const want = String(name).trim().toLowerCase();
+  return listProfiles().find((p) => p.displayName?.trim().toLowerCase() === want) ?? null;
+}
 
 // Both 1:1 and group chats are polled by ONE background task (plugins/teams/server.js).
 const POLL_TASK = 'teams-poll';
@@ -112,6 +170,176 @@ const reactionOf = (r, me) => ({
   mine: !!me && r.user?.user?.id === me,
 });
 
+// A chat's last 50 messages as Teams has them now (Graph), in the log's shape, oldest first: every message, everyone's
+// reactions, and the owner's mentions (mentionsMe: the text each mention of the owner reads as). The open chat's poll
+// reads it every 10 s; the station's read of the chat and its context panel take that read while it is fresh, and share
+// one under way, so opening a chat reads Graph once.
+const LIVE_MS = 15_000;
+const liveThreads = new Map(), liveReads = new Map(); // chatId → { at, list } / the read under way
+function liveShape(raw) {
+  const me = ownerUserId();
+  return raw.slice().reverse().map((m) => {
+    const rich = extractMessageRich(m), mine = !!me && m.from?.user?.id === me;
+    const mentionsMe = (m.mentions ?? []).filter((x) => me && x.mentioned?.user?.id === me).map((x) => x.mentionText).filter(Boolean);
+    return {
+      id: m.id, ts: m.createdDateTime, action: mine ? 'owner-replied' : 'group-message',
+      sender: mine ? OWNER_SENDER : m.from?.user?.displayName ?? m.from?.application?.displayName ?? 'Unknown',
+      message: rich.plain, messageHtml: rich.html, attachments: rich.attachments, messageId: m.id,
+      reactions: (m.reactions ?? []).map((r) => reactionOf(r, me)),
+      ...(mentionsMe.length && { mentionsMe }),
+    };
+  });
+}
+function liveThread(chatId, { maxAgeMs = LIVE_MS } = {}) {
+  const kept = liveThreads.get(chatId);
+  if (kept && Date.now() - kept.at < maxAgeMs) return Promise.resolve(kept.list);
+  if (liveReads.has(chatId)) return liveReads.get(chatId);
+  const read = readGraphMessages(chatId, 50).then((raw) => {
+    const list = liveShape(raw);
+    liveThreads.delete(chatId);
+    liveThreads.set(chatId, { at: Date.now(), list });
+    if (liveThreads.size > 200) liveThreads.delete(liveThreads.keys().next().value);
+    return list;
+  }).finally(() => liveReads.delete(chatId));
+  liveReads.set(chatId, read);
+  return read;
+}
+// The thread as the station's read and its context take it.
+const threadOf = (list) => list.map((m) => ({ id: m.id, ts: m.ts, sender: m.sender, mine: m.action === 'owner-replied', text: m.message ?? '', mentionsMe: !!m.mentionsMe?.length }));
+
+// The project keys a Jira key in a message must start with: memory.ticketProjects, the atlassian plugin's projects and
+// those of the issues the syncs keep; none of them known — any key is asked (a miss is kept half an hour).
+function jiraProjects() {
+  const cfg = getConfig();
+  return [...new Set([
+    ...(cfg.memory?.ticketProjects ?? []),
+    ...(isPluginActive('atlassian') ? pluginConfig('atlassian').projects ?? [] : []),
+    ...readKnownJiraProjects(),
+  ].map((p) => String(p).trim().toUpperCase()).filter(Boolean))];
+}
+// Jira and GitHub through their plugins' clients, while those run and are set up; the syncs' rows where Jira is not.
+// Every chat Teams lists (Graph), with what the log knows of it: the newer of Graph's last message and the log's, its
+// last action (a message the poll never read: the owner's own is owner-replied, another's group-message or, in a 1:1,
+// skipped-manual — as the poll would have logged it), the read state. The last list is kept by chat for the routes that
+// take one chat (its name, group or not).
+const chatInfo = new Map();
+async function allChats() {
+  const graph = await allGraphChats();
+  const me = ownerUserId();
+  const audit = new Map(readChatList({ sinceIso: new Date(Date.now() - 180 * 86400_000).toISOString() }).map((r) => [r.chatId, r]));
+  const readState = readAllChatReadState(), muted = mutedChatIds();
+  const chats = [];
+  for (const c of graph) {
+    if (c.viewpoint?.isHidden) continue; // hidden in Teams (or from the orbit): until its next message
+    // Graph's last message only when someone wrote it: a meeting chat's is often an event ("meeting ended"), which
+    // neither waits for the owner nor tells what was said.
+    const a = audit.get(c.id), last = c.lastMessagePreview;
+    const p = last && (last.messageType ?? 'message') === 'message' && !last.eventDetail && !last.isDeleted ? last : null;
+    if (!a && !p) continue; // a chat nobody wrote in
+    const isGroup = c.chatType !== 'oneOnOne';
+    const others = memberNames.get(c.id) ?? [];
+    const contactName = isGroup ? (a?.contactName ?? p?.from?.user?.displayName ?? null) : (others[0] ?? a?.contactName ?? null);
+    const pTs = p?.createdDateTime ?? null, mineP = !!me && p?.from?.user?.id === me;
+    const fromGraph = pTs && (!a || pTs > a.lastTs);
+    chats.push({
+      chatId: c.id,
+      isGroup,
+      title: c.topic || (isGroup ? others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') : others[0]) || a?.chatTopic || a?.contactName || 'Unknown',
+      contactName,
+      contactId: a?.contactId ?? null,
+      contactRole: !isGroup && a?.contactId ? getProfile(a.contactId)?.role ?? null : null,
+      lastTs: fromGraph ? pTs : a.lastTs,
+      // read here or in Teams itself (a message read in the Teams app waits no more)
+      lastSeenTs: [readState.get(c.id), c.viewpoint?.lastMessageReadDateTime].filter(Boolean).sort().at(-1) ?? null,
+      lastMessage: fromGraph ? extractMessageText(p) : a.lastMessage ?? '',
+      lastAction: fromGraph ? (mineP ? 'owner-replied' : isGroup ? 'group-message' : 'skipped-manual') : a.lastAction ?? '',
+      lastSender: fromGraph ? (mineP ? OWNER_SENDER : p.from?.user?.displayName ?? null) : null,
+      polled: !!a,
+      ...(muted.has(c.id) && { muted: true }),
+    });
+  }
+  chats.sort((x, y) => y.lastTs.localeCompare(x.lastTs));
+  for (const c of chats) chatInfo.set(c.chatId, c);
+  return chats;
+}
+// One chat as the list had it last, or what the log says of it.
+function chatOf(chatId) {
+  const c = chatInfo.get(chatId);
+  if (c) return c;
+  const meta = readChatMeta(chatId);
+  return { chatId, isGroup: meta.isGroup, title: meta.chatTopic ?? null, contactName: null };
+}
+
+const jiraClient = () => import('../work/jira.js'), githubClient = () => import('../work/github.js');
+const refs = createRefs({
+  jira: {
+    on: () => isPluginActive('atlassian'),
+    projects: jiraProjects,
+    known: readKnownJiraIssues,
+    live: async () => (await jiraClient()).isConfigured(),
+    brief: async (key) => (await jiraClient()).issueBrief(key),
+  },
+  github: {
+    on: () => isPluginActive('github'),
+    live: async () => (await githubClient()).isConfigured(),
+    parse: async (url) => (await githubClient()).pullRequestOf(url),
+    brief: async (repo, number) => (await githubClient()).pullRequestBrief(repo, number),
+  },
+});
+
+// The station's read of a chat: the draft's voice and material (the contact, the owner's past replies, memory hits),
+// the fast model, the owner's call; the thread from the live read.
+const insights = createInsights({
+  readThread: async (chatId) => threadOf(await liveThread(chatId)),
+  llm: ({ question }) => dispatchChat({
+    systemInstruction: loadInsightPrompt(),
+    question,
+    model: fastModel(),
+    caller: 'teams-insight',
+    interactive: true, // the owner looks at the chat or the inbox
+    useCase: 'teams-insight',
+    claudeContext: { bare: true, disableThinking: true, maxTurns: 1 },
+  }),
+  material: async ({ chatId, chat, incoming }) => {
+    const text = (incoming?.text ?? '').slice(0, 800);
+    const profile = chat.isGroup ? null : contactProfile(chatId, chat.contactName ?? chat.title);
+    const [similar, memory] = await pastAndKnown(chatId, text);
+    return materialSections({ profile, similar, memory });
+  },
+  owner: ownerFirstName,
+});
+
+// The context panel's, per chat and last message, a few minutes: the knowledge net's search is an embedding call.
+const CONTEXT_MS = 5 * 60_000;
+const contexts = new Map();
+const contextSources = {
+  // The knowledge net's facts on the topic, with what the trust rule reads (assistant/factTrust.js). Browsing: no recall.
+  facts: async (query) => {
+    const hits = await searchMemories(query, 4, 0.5, { countRecall: false });
+    if (!hits.length) return [];
+    const byId = new Map(cachedFacts().map((f) => [f.id, f]));
+    const checks = new Map(readFactChecksOf(hits.map((h) => h.id)).map((c) => [c.fact, c]));
+    return hits.map((h) => {
+      const f = byId.get(h.id) ?? {};
+      return { id: h.id, content: h.content, source: f.source ?? null, createdAt: f.createdAt ?? h.createdAt ?? null, confirmedAt: f.confirmedAt ?? null,
+        evaluation: f.evaluationStatus ?? null, validUntil: f.validUntil ?? null, check: checks.get(h.id) ?? null };
+    });
+  },
+  // The code the messages name (paths, unit names) and the code the mentioned issues changed.
+  code: (text, keys) => {
+    if (!atlasOn()) return [];
+    const units = new Set(nodesInText(text).filter((k) => k.startsWith('code:')));
+    for (const k of keys) for (const c of codeOf(`ticket:${k}`, { limit: 2 })) units.add(c.key);
+    return [...units].map((key) => ({ key, ...displayOf(key) })).filter((u) => !u.hidden).slice(0, 5)
+      .map((u) => ({ key: u.key, name: u.name, where: u.key.slice(5), summary: u.summary }));
+  },
+  refs: (r) => refs.resolve(r),
+  person: (name) => personStats(name, {
+    profiles: listProfiles(),
+    commits: readGitEventsSince(new Date(Date.now() - 7 * 86400_000).toISOString(), 5000),
+    tickets: [...readJiraTickets({ inSprintOnly: true }), ...readOpenJiraStories()],
+  }),
+};
 export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
   const router = express.Router();
 
@@ -178,42 +406,7 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
   // /teams/chats.
   router.get('/teams/all-chats', async (req, res) => {
     try {
-      const graph = await allGraphChats();
-      const me = ownerUserId();
-      const audit = new Map(readChatList({ sinceIso: new Date(Date.now() - 180 * 86400_000).toISOString() }).map((r) => [r.chatId, r]));
-      const readState = readAllChatReadState(), muted = mutedChatIds();
-      const chats = [];
-      for (const c of graph) {
-        if (c.viewpoint?.isHidden) continue; // hidden in Teams (or from the orbit): until its next message
-        // Graph's last message only when someone wrote it: a meeting chat's is often an event ("meeting ended"), which
-        // neither waits for the owner nor tells what was said.
-        const a = audit.get(c.id), last = c.lastMessagePreview;
-        const p = last && (last.messageType ?? 'message') === 'message' && !last.eventDetail && !last.isDeleted ? last : null;
-        if (!a && !p) continue; // a chat nobody wrote in
-        const isGroup = c.chatType !== 'oneOnOne';
-        const others = memberNames.get(c.id) ?? [];
-        const contactName = isGroup ? (a?.contactName ?? p?.from?.user?.displayName ?? null) : (others[0] ?? a?.contactName ?? null);
-        const pTs = p?.createdDateTime ?? null, mineP = !!me && p?.from?.user?.id === me;
-        const fromGraph = pTs && (!a || pTs > a.lastTs);
-        chats.push({
-          chatId: c.id,
-          isGroup,
-          title: c.topic || (isGroup ? others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') : others[0]) || a?.chatTopic || a?.contactName || 'Unknown',
-          contactName,
-          contactId: a?.contactId ?? null,
-          contactRole: !isGroup && a?.contactId ? getProfile(a.contactId)?.role ?? null : null,
-          lastTs: fromGraph ? pTs : a.lastTs,
-          // read here or in Teams itself (a message read in the Teams app waits no more)
-          lastSeenTs: [readState.get(c.id), c.viewpoint?.lastMessageReadDateTime].filter(Boolean).sort().at(-1) ?? null,
-          lastMessage: fromGraph ? extractMessageText(p) : a.lastMessage ?? '',
-          lastAction: fromGraph ? (mineP ? 'owner-replied' : isGroup ? 'group-message' : 'skipped-manual') : a.lastAction ?? '',
-          lastSender: fromGraph ? (mineP ? OWNER_SENDER : p.from?.user?.displayName ?? null) : null,
-          polled: !!a,
-          ...(muted.has(c.id) && { muted: true }),
-        });
-      }
-      chats.sort((x, y) => y.lastTs.localeCompare(x.lastTs));
-      res.json({ chats });
+      res.json({ chats: await allChats() });
     } catch (e) {
       res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
     }
@@ -226,20 +419,7 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
     // everyone's reactions; in the log's shape (the orbit's Teams pane).
     if (req.query.live === '1') {
       try {
-        const list = await readGraphMessages(chatId, 50);
-        const me = ownerUserId();
-        return res.json({
-          mode: 'live',
-          messages: list.reverse().map((m) => {
-            const rich = extractMessageRich(m), mine = !!me && m.from?.user?.id === me;
-            return {
-              id: m.id, ts: m.createdDateTime, action: mine ? 'owner-replied' : 'group-message',
-              sender: mine ? OWNER_SENDER : m.from?.user?.displayName ?? m.from?.application?.displayName ?? 'Unknown',
-              message: rich.plain, messageHtml: rich.html, attachments: rich.attachments, messageId: m.id,
-              reactions: (m.reactions ?? []).map((r) => reactionOf(r, me)),
-            };
-          }),
-        });
+        return res.json({ mode: 'live', messages: await liveThread(chatId, { maxAgeMs: 0 }) });
       } catch (e) {
         return res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
       }
@@ -385,73 +565,76 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
     }
   });
 
-  // GET /api/teams/context?chatId=X — sidebar payload: profile, similar replies,
-  // memory hits, open TODOs, valence trend. Independent sections are computed
-  // in parallel. Each section is best-effort — a failure in one (e.g. Voyage
-  // rate-limit) leaves it null/empty rather than failing the whole call.
-  router.get('/teams/context', async (req, res) => {
-    const chatId = req.query.chatId;
+  // GET /api/teams/insight?chatId=X[&lastTs=ISO] — the station's read of a chat as it stands (assistant/teamsInsight.js):
+  // its topic, whether it wants the owner's answer and why, three replies in their voice. One fast-model call per last
+  // message, on the owner's behalf (never held by the background budget); the station asks it only for the chat it shows
+  // and the inbox's top chats. lastTs (the list's time of the last message) spares the thread's read when it is known.
+  router.get('/teams/insight', async (req, res) => {
+    const chatId = String(req.query.chatId ?? '');
     if (!chatId) return res.status(400).json({ error: 'chatId required' });
+    try {
+      res.json({ insight: await insights.insightFor(chatId, { lastTs: req.query.lastTs ? String(req.query.lastTs) : null, chat: chatOf(chatId) }) });
+    } catch (e) {
+      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
+    }
+  });
 
-    const latestIncoming = readLatestIncomingForChat(chatId);
-    const queryText = latestIncoming?.message?.slice(0, 500) ?? '';
-    // isGroup is determined ONLY by chatTopic / @thread chatId — never by
-    // missing senderId (older audit rows may simply lack it).
-    const meta = readChatMeta(chatId);
-    const { isGroup } = meta;
-    const senderIdForProfile = latestIncoming?.senderId ?? meta.senderId;
+  // GET /api/teams/context?chatId=X — what the station shows beside a chat (assistant/teamsContext.js): the topic of its
+  // recent messages, the knowledge net's facts on it with their trust, the atlas's code it names, the Jira issues and pull
+  // requests mentioned, the person. Kept per last message for a few minutes; the topic is the chat's insight (one call
+  // with the reply chips').
+  router.get('/teams/context', async (req, res) => {
+    const chatId = String(req.query.chatId ?? '');
+    if (!chatId) return res.status(400).json({ error: 'chatId required' });
+    try {
+      const thread = threadOf(await liveThread(chatId));
+      const key = thread.at(-1)?.id ?? null, kept = contexts.get(chatId);
+      if (kept && kept.key === key && Date.now() - kept.at < CONTEXT_MS) return res.json({ context: kept.data });
+      const chat = chatOf(chatId);
+      const insight = thread.length
+        ? await insights.insightFor(chatId, { chat }).catch((e) => { console.warn(`[teams] context without a topic: ${e.message}`); return null; })
+        : null;
+      const data = await assembleContext({ chat, thread, insight, sources: contextSources });
+      contexts.set(chatId, { key, at: Date.now(), data });
+      if (contexts.size > 100) contexts.delete(contexts.keys().next().value);
+      res.json({ context: data });
+    } catch (e) {
+      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
+    }
+  });
 
-    const profile = (!isGroup && senderIdForProfile)
-      ? getProfile(senderIdForProfile)
-      : null;
+  // GET /api/teams/inbox — the owner's "For you": every chat that waits for them, the most urgent first
+  // (assistant/teamsInsight.js rankInbox). The top INBOX_INSIGHTS are read for their replies and whether they want one at
+  // all, kept per last message; what is not read yet is asked for behind the answer and named in `reading`, so the page
+  // asks again shortly.
+  router.get('/teams/inbox', async (req, res) => {
+    try {
+      const waiting = (await allChats()).filter((c) => waitsForOwner(c));
+      const read = new Map(), reading = [];
+      for (const it of rankInbox(waiting).slice(0, INBOX_INSIGHTS)) {
+        const kept = insights.peek(it.chatId, it.ts);
+        if (kept?.insight) { read.set(it.chatId, kept.insight); continue; }
+        if (kept?.error) continue; // a failed read holds a while: no replies for it meanwhile
+        reading.push(it.chatId);
+        if (!kept?.busy) insights.insightFor(it.chatId, { lastTs: it.ts, chat: chatOf(it.chatId) })
+          .catch((e) => console.warn(`[teams] a chat not read for the inbox: ${e.message}`));
+      }
+      res.json({ items: rankInbox(waiting, read), reading });
+    } catch (e) {
+      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
+    }
+  });
 
-    // Run async lookups in parallel; swallow failures per-section.
-    const [similar, memory] = await Promise.all([
-      queryText
-        ? findSimilarReplies(queryText, { chatId, threshold: 0.5, topK: 4 }).catch(() => [])
-        : Promise.resolve([]),
-      queryText
-        ? searchMemories(queryText, 4, 0.55).catch(() => [])
-        : Promise.resolve([]),
-    ]);
-
-    const valenceTrend = readValenceTrendForChat(chatId, 12);
-
-    res.json({
-      isGroup,
-      latestIncoming: latestIncoming
-        ? { ts: latestIncoming.ts, sender: latestIncoming.sender, message: latestIncoming.message }
-        : null,
-      profile: profile
-        ? {
-            displayName: profile.displayName,
-            role: profile.role,
-            tonality: profile.tonality,
-            language: profile.language,
-            knowledge: profile.knowledge ?? [],
-            topics: profile.topics ?? [],
-            pinnedNotes: profile.pinnedNotes ?? [],
-            messageCount: profile.messageCount,
-            valenceAvg: profile.valenceAvg,
-            lastSeen: profile.lastSeen,
-            replyMode: profile.replyMode,
-          }
-        : null,
-      similar: (similar ?? []).map(s => ({
-        incoming: s.incomingMessage,
-        reply: s.reply,
-        outcome: s.outcome,
-        similarity: s.similarity,
-        contactName: s.contactName,
-      })),
-      memory: (memory ?? []).map(m => ({
-        content: m.content,
-        score: m.score,
-        similarity: m.similarity,
-        createdAt: m.createdAt,
-      })),
-      valenceTrend,
-    });
+  // GET /api/teams/refs?keys=A-1,B-2&pr=<url>&pr=<url> — the Jira issues and pull requests a thread names, with their
+  // status; null for one Kepler cannot resolve (its plugin off, not this host's, none such): the page shows the plain key.
+  router.get('/teams/refs', async (req, res) => {
+    const keys = String(req.query.keys ?? '').split(',').map((k) => k.trim()).filter((k) => /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(k)).slice(0, MAX_KEYS);
+    const prs = [].concat(req.query.pr ?? []).map(String).filter((u) => /^https:\/\/\S+$/.test(u)).slice(0, MAX_PRS);
+    try {
+      res.json(await refs.resolve({ keys, prs }));
+    } catch (e) {
+      res.status(502).json({ error: e.message });
+    }
   });
 
   // POST /api/teams/draft { chatId, messageId? } — generate an on-demand reply
@@ -478,38 +661,14 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
     const senderId = incoming.senderId ?? meta.senderId;
     const profile = (!meta.isGroup && senderId) ? getProfile(senderId) : null;
 
-    const [similar, memory] = await Promise.all([
-      queryText ? findSimilarReplies(queryText, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
-      queryText ? searchMemories(queryText, 3, 0.55).catch(() => []) : [],
-    ]);
+    const [similar, memory] = await pastAndKnown(chatId, queryText);
 
     // Recent thread context (last 8 audited messages, oldest-first)
     const recentThread = readChatMessages({ chatId, limit: 8 });
 
     // Build user prompt with structured context blocks
     const owner = ownerFirstName();
-    const sections = [];
-    if (profile) {
-      const knowledge = (profile.knowledge ?? []).slice(0, 8).join(', ');
-      sections.push(
-        `## Contact profile\n` +
-        `Name: ${profile.displayName ?? '?'}\n` +
-        (profile.role ? `Role: ${profile.role}\n` : '') +
-        (profile.tonality ? `Tonality: ${profile.tonality}\n` : '') +
-        (knowledge ? `Knowledge: ${knowledge}\n` : '') +
-        (profile.language ? `Language: ${profile.language}\n` : '')
-      );
-    }
-    if (similar.length) {
-      const lines = similar.map(s =>
-        `- INCOMING: "${(s.incomingMessage ?? '').slice(0, 160)}"\n  ${owner.toUpperCase()} REPLIED: "${(s.reply ?? '').slice(0, 240)}"`
-      ).join('\n');
-      sections.push(`## Past similar exchanges (${owner}'s actual style — copy this)\n${lines}`);
-    }
-    if (memory.length) {
-      const lines = memory.map(m => `- ${(m.content ?? '').slice(0, 200)}`).join('\n');
-      sections.push(`## Long-term memory hits\n${lines}`);
-    }
+    const sections = materialSections({ profile, similar, memory });
     if (recentThread.length) {
       const lines = recentThread.map(m => {
         const who = (m.sender === OWNER_SENDER || OUTGOING.has(m.action)) ? owner : (m.sender ?? '?');

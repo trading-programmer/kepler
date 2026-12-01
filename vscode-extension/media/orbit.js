@@ -122,7 +122,7 @@
     return x ? `${x[1].length <= 3 ? x[1].toUpperCase() : cap(x[1])} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : id || null;
   }
   const costOf = (s) => (s.kind === "panel" ? null : s.provider !== "claude" ? (s.requests ? `${+s.requests.toFixed(2)} req` : null) : s.costUsd ? `$${s.costUsd.toFixed(2)}` : null);
-  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, teamsSel, teamsChip } });
+  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, teamsSel, teamsChip, teamsView, teamsCtx: teamsCtxPref } });
   // A session without a prompt yet: a panel session as one.
   const titleOf = (s) => s.title || (s.kind === "panel" ? "Claude session" : "New session");
 
@@ -966,7 +966,8 @@
       // The desk's layout as Kepler keeps it (data/orbit-host.json), sent before the sessions.
       case "orbit:desk": deskHeard(m.desk); break;
       case "orbit:teams": case "orbit:teamsThread": case "orbit:teamsSendFailed": case "orbit:teamsDraft": case "orbit:teamsImage":
-      case "orbit:teamsGroups": case "orbit:teamsGone": onTeams(m); break;
+      case "orbit:teamsGroups": case "orbit:teamsGone": case "orbit:teamsSent": case "orbit:teamsInsight": case "orbit:teamsContext":
+      case "orbit:teamsRefs": case "orbit:teamsInbox": onTeams(m); break;
       case "orbit:board": case "orbit:boardOffline": case "orbit:opDone": onBacklog(m); break;
       case "orbit:keplerHistory": case "orbit:keplerStream": case "orbit:keplerProactive": case "orbit:keplerSpeech": case "orbit:keplerDictation": onKepler(m); break;
       // The commands Kepler: Open Backlog, Open On-call: that station.
@@ -1930,6 +1931,18 @@
   let teamsChats = [], teamsSel = vscode.getState()?.orbit?.teamsSel ?? null, teamsDraftMeta = null, teamsSending = [];
   let teamsChip = vscode.getState()?.orbit?.teamsChip ?? "all"; // touch: what the list shows (drawTeamsList)
   const teamsMsgs = new Map(), teamsPics = new Map(), teamsSeen = {};
+  // The station grown by what Teams itself cannot do (media/teams.js the message helpers): the PC's view — the chat, or
+  // "For you", every chat that waits for him; the Context column (null: by the pane's width); per chat the read of it
+  // (its reply chips and topic, api/teamsTab.js /teams/insight) and its context, each for the last message it was asked
+  // at; the Jira issues and pull requests the threads name (null: none Kepler can resolve); the inbox and what was sent
+  // from it.
+  const KT = window.KeplerTeams;
+  let teamsView = vscode.getState()?.orbit?.teamsView === "inbox" ? "inbox" : "chat";
+  let teamsCtxPref = vscode.getState()?.orbit?.teamsCtx ?? null, teamsWide = false, teamsCtxPhone = false;
+  const teamsInsights = new Map(), teamsContexts = new Map(); // chatId → { key, busy } | { key, insight | context } | { key, error }
+  const teamsRefs = { jira: new Map(), prs: new Map() }, refsAsked = new Map(); // what was asked, when (asked again after 2 min)
+  let inbox = { items: [], reading: [], error: null, heard: false }, inboxPosted = false;
+  const inboxSent = new Map(); // chatId → { text, state: "sending" | "sent" | "failed", at }
   const chatOf = (id) => teamsChats.find((c) => c.chatId === id) ?? null;
   const chatName = (c) => (c?.isGroup ? c.title || c.contactName : c?.contactName || c?.title) || "Unknown";
   // A chat whose last message is someone else's, of the last day, not opened since.
@@ -1944,9 +1957,6 @@
     return list.filter((m) => !(m.action === "manual-reply" && list.some((k) => k.action === "owner-replied"
       && (k.message || "").trim() === (m.message || "").trim() && Math.abs(Date.parse(k.ts) - Date.parse(m.ts)) < 300_000)));
   }
-  const picsOf = (m) => [...new Set([...String(m.messageHtml ?? "").matchAll(/\/api\/teams\/attachment\/[^"'\s<>]+/g)].map((x) => x[0].replace(/&amp;/g, "&")))];
-  // Escaped text, its links to the browser (the session bridge's openLink).
-  const linkified = (t) => esc(t).replace(/\bhttps?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]/g, (u) => `<a class="lnk" data-href="${u}" title="${u}">${u}</a>`);
   const dayOf = (iso) => new Date(iso).toDateString();
   // His groups of chats (as in Teams — a group made, chats dragged into it): [{ id, name, open, chats }],
   // kept by the extension (orbit:teamsGroups); a chat in no group stands under Chats. Not drawn again while a chat is
@@ -1960,12 +1970,14 @@
     if (now - d < 6 * 86_400_000) return d.toLocaleDateString("en-GB", { weekday: "short" });
     return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
+  const avatar = (name, cls = "") => `<span class="tl-av${cls ? ` ${cls}` : ""}" style="--av:${KT.colorOf(name)}" aria-hidden="true">${esc(KT.initials(name))}</span>`;
   const chatItem = (c) => `<button type="button" class="tl-item${c.chatId === teamsSel ? " on" : ""}" data-chat="${esc(c.chatId)}" draggable="true">
-      <b>${teamsWaits(c) ? "<i></i>" : ""}<span class="nm">${esc(chatName(c))}</span>${c.isGroup ? '<span class="g">GROUP</span>' : ""}${c.muted ? '<span class="g mu" title="Muted: it never waits for you">MUTED</span>' : ""}</b><span class="w">${esc(listWhen(c.lastTs))}</span>
+      ${avatar(chatName(c))}<b>${teamsWaits(c) ? "<i></i>" : ""}<span class="nm">${esc(chatName(c))}</span>${c.isGroup ? '<span class="g">GROUP</span>' : ""}${c.muted ? '<span class="g mu" title="Muted: it never waits for you">MUTED</span>' : ""}</b><span class="w">${esc(listWhen(c.lastTs))}</span>
       <span class="s">${esc(c.lastMessage || "")}</span></button>`;
   const byNeed = (a, b) => Number(teamsWaits(b)) - Number(teamsWaits(a)) || b.lastTs.localeCompare(a.lastTs);
   function drawTeamsList() {
     if (listBusy) return;
+    syncInbox();
     const inGroup = new Set(teamsGroups.flatMap((g) => g.chats));
     const sec = (g, chats) => {
       const open = !g || g.open !== false, waits = chats.filter(teamsWaits).length;
@@ -1978,18 +1990,23 @@
       + sec(null, teamsChats.filter((c) => !inGroup.has(c.chatId)).slice(0, 80));
     if (!teamsChats.length) { $("oTList").innerHTML = '<div class="tl-empty">No Teams chats yet.</div>'; return; }
     if (!device) {
-      $("oTList").innerHTML = '<div class="tl-tools"><button type="button" data-newgroup title="A group of your own for chats; drag chats into it">+ Group</button></div>' + sections;
+      const n = teamsNeed();
+      $("oTList").innerHTML = `<div class="tl-tabs" role="group" aria-label="View"><button type="button" class="tl-tab" data-tview="chat" aria-pressed="${teamsView === "chat"}">Chats</button>`
+        + `<button type="button" class="tl-tab" data-tview="inbox" aria-pressed="${teamsView === "inbox"}" title="Waiting for you, across all chats">For you${n ? `<span class="tl-badge">${n}</span>` : ""}</button></div>`
+        + '<div class="tl-tools"><button type="button" data-newgroup title="A group of your own for chats; drag chats into it">+ Group</button></div>' + sections;
       return;
     }
-    // On touch (the design's): chips over the list — all of it (the owner's groups as its sections), what waits, one group, each
-    // with what waits in it — and no "+ Group" (a group is made and filled by dragging, on the PC).
+    // On touch (the design's): chips over the list — all of it (the owner's groups as its sections), what waits, For you (the
+    // inbox: what waits, the most urgent first, replies a tap away), one group, each with what waits in it — and no "+ Group"
+    // (a group is made and filled by dragging, on the PC).
     const groupChats = (g) => g.chats.map(chatOf).filter(Boolean);
     const unread = teamsChats.filter(teamsWaits);
-    const chips = [["all", "All", 0], ["unread", "Unread", unread.length], ...teamsGroups.map((g) => [g.id, g.name, groupChats(g).filter(teamsWaits).length])];
+    const chips = [["all", "All", 0], ["unread", "Unread", unread.length], ["foryou", "For you", unread.length], ...teamsGroups.map((g) => [g.id, g.name, groupChats(g).filter(teamsWaits).length])];
     if (!chips.some(([id]) => id === teamsChip)) teamsChip = "all";
-    const only = teamsChip === "all" ? null : teamsChip === "unread" ? unread : groupChats(teamsGroups.find((g) => g.id === teamsChip));
+    const only = teamsChip === "all" || teamsChip === "foryou" ? null : teamsChip === "unread" ? unread : groupChats(teamsGroups.find((g) => g.id === teamsChip));
     $("oTList").innerHTML = `<div class="t-tchips" role="tablist" aria-label="Show">${chips.map(([id, name, n]) => `<button type="button" role="tab" aria-selected="${id === teamsChip}" data-tchip-t="${esc(id)}">${esc(name)}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</div>`
-      + (only ? only.sort(byNeed).map(chatItem).join("") || `<div class="tl-empty">${teamsChip === "unread" ? "Nothing unread." : "No chats in this group."}</div>` : sections);
+      + (teamsChip === "foryou" ? `<div class="tl-inbox t-inbox">${inboxHtml()}</div>`
+        : only ? only.sort(byNeed).map(chatItem).join("") || `<div class="tl-empty">${teamsChip === "unread" ? "Nothing unread." : "No chats in this group."}</div>` : sections);
   }
   // A group named: a new one (id null) or a rename, in a field in the list; Enter or leaving it keeps the name, Esc not.
   function editGroupName(id) {
@@ -2022,13 +2039,17 @@
     input.addEventListener("blur", () => end(true));
   }
   // A message's words from its HTML when it has one — Teams' emoji live there only (the plain text of "Same 🤣" was
-  // "Same") —, read in an inert document: nothing of it is shown as HTML. Kept per row.
+  // "Same") —, read in an inert document: nothing of it is shown as HTML. A picture or a GIF is no word (it was its alt
+  // text, "Lets Go GIF by 1huddle (GIF Image)"): it shows as itself (media/teams.js picturesIn). Kept per row.
   const parser = new DOMParser(), words = new Map();
   function textOf(m) {
     if (!m.messageHtml) return (m.message || "").trim();
     if (words.has(m.id)) return words.get(m.id);
     const doc = parser.parseFromString(m.messageHtml, "text/html");
-    for (const e of doc.querySelectorAll("emoji, img[alt]")) if (e.tagName === "EMOJI" || !/\/api\/teams\/attachment\//.test(e.getAttribute("src") ?? "")) e.replaceWith(e.getAttribute("alt") ?? "");
+    for (const e of doc.querySelectorAll("emoji, img")) {
+      if (e.tagName !== "EMOJI" && KT.pictureKind(e.getAttribute("src"))) e.remove();
+      else e.replaceWith(e.getAttribute("alt") ?? "");
+    }
     for (const b of doc.querySelectorAll("br")) b.replaceWith("\n");
     for (const el of doc.querySelectorAll("p, div, li, tr, blockquote")) el.append("\n");
     const t = doc.body.textContent.replace(/ /g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() || (m.message || "").trim();
@@ -2079,29 +2100,96 @@
   }
   // Only the chips again when the chats are read anew (every 20 s): the thread below stays as it is.
   const drawTeamsNew = () => { const el = $("oTNew"); if (el) setHTML(el, teamsNewChips()); };
-  function drawTeamsThread() {
+  // The PC's "For you" shows in the middle (the phone's in its list); the Context column by the pane's width unless the
+  // owner chose (its button), on the phone over the chat when asked.
+  const inboxNow = () => teamsView === "inbox" && device !== "phone";
+  const ctxShown = () => (device === "phone" ? teamsCtxPhone : teamsCtxPref ?? teamsWide);
+  function layoutTeams() {
+    // The inbox spans no single chat: its Context column would only say "open a chat", so it gets the width.
+    const t = $("oTeams"), on = ctxShown() && !inboxNow(), w = t.clientWidth;
+    t.classList.toggle("with-inbox", inboxNow());
+    t.classList.toggle("with-ctx", on && device !== "phone");
+    t.classList.toggle("ctx-phone", on && device === "phone");
+    t.classList.toggle("no-list", on && device !== "phone" && w > 0 && w < 900);
+  }
+  new ResizeObserver(() => {
+    const w = $("oTeams").clientWidth;
+    if (!w) return; // not shown
+    const wide = w >= 1080;
+    if (wide !== teamsWide) { teamsWide = wide; drawTeamsHead(); teamsWant(); drawTeamsCtx(); }
+    layoutTeams();
+  }).observe($("oTeams"));
+  function drawTeamsHead() {
     const c = chatOf(teamsSel);
+    const ctxBtn = `<button type="button" class="tl-ctxbtn" data-ctx aria-pressed="${ctxShown()}" title="What ${esc(Who())} knows about this chat: its topic, facts, code, the issues it names, the person">Context</button>`;
     $("oTHead").innerHTML = (device === "phone" ? '<button type="button" class="t-back" data-tback aria-label="Back to the chats"></button>' : "")
-      + (c ? `<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>`
-      + `<button type="button" class="tl-mute${c.muted ? " on" : ""}" data-mute title="${c.muted ? "Muted: it never waits for you and wakes nothing. Click to hear it again" : "Mute: it stays here, but never waits for you and wakes nothing"}">${c.muted ? "Muted" : "Mute"}</button>`
-      + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>")
-      + `<div class="tl-new" id="oTNew">${teamsNewChips()}</div>`;
+      + (inboxNow() ? `<div class="tl-ht"><b>Waiting for you</b><span>Across all chats · the most urgent first</span></div>${ctxBtn}`
+        : c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>${ctxBtn}`
+          + `<button type="button" class="tl-mute${c.muted ? " on" : ""}" data-mute title="${c.muted ? "Muted: it never waits for you and wakes nothing. Click to hear it again" : "Mute: it stays here, but never waits for you and wakes nothing"}">${c.muted ? "Muted" : "Mute"}</button>`
+          + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>")
+      + (inboxNow() ? "" : `<div class="tl-new" id="oTNew">${teamsNewChips()}</div>`);
+  }
+  // The day over a run: today, yesterday, else its date.
+  function dayLabel(iso) {
+    const d = new Date(iso), now = new Date(), y = new Date(now - 86_400_000);
+    return d.toDateString() === now.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday"
+      : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  }
+  // A Jira issue or a pull request named in a message, as a card with its status (null: none Kepler could resolve —
+  // the key stays plain text).
+  function jiraCard(r) {
+    if (!r) return "";
+    const tone = KT.statusTone(r);
+    return `<div class="tm-card ${tone}"${r.url ? ` data-href="${esc(r.url)}"` : ""}${r.from === "sync" ? ` title="As Kepler's sync last read it${r.syncedAt ? `, ${esc(listWhen(r.syncedAt))}` : ""}"` : ""}>`
+      + `<div class="k">${esc(r.key)}${r.status ? `<span class="tm-st ${tone}">${esc(r.status)}</span>` : ""}</div>`
+      + (r.title ? `<div class="ttl">${esc(r.title)}</div>` : "")
+      + (r.assignee ? `<div class="meta">${esc(r.assignee)}</div>` : "") + "</div>";
+  }
+  function prPills(p) {
+    const ci = p.ci ?? { total: 0 };
+    return (ci.total ? `<span class="tm-st ${ci.failed ? "bad" : ci.running ? "prog" : "ok"}" title="${ci.passed} passed, ${ci.failed} failed, ${ci.running} running">CI ${ci.passed}/${ci.total}</span>` : "")
+      + (p.state === "merged" ? '<span class="tm-st ok">Merged</span>' : p.state === "closed" ? '<span class="tm-st bad">Closed</span>' : p.draft ? '<span class="tm-st">Draft</span>' : "");
+  }
+  function prCard(p) {
+    if (!p) return "";
+    const meta = [p.repo.split("/").pop(), p.additions != null ? `+${p.additions} −${p.deletions}` : null, p.createdAt ? `opened ${listWhen(p.createdAt)}` : null].filter(Boolean);
+    return `<div class="tm-card pr${p.ci?.failed ? " bad" : ""}" data-href="${esc(p.url)}"><div class="k">PR #${esc(p.number)}${prPills(p)}</div>`
+      + `<div class="ttl">${esc(p.title)}</div><div class="meta">${meta.map(esc).join(" · ")}</div></div>`;
+  }
+  // One message: its words (the owner's mentions, resolved Jira keys), its pictures and GIFs, the cards of what it names,
+  // the reactions; the time on hover (the run's head has the first).
+  function messageHtml(m) {
+    const text = textOf(m), mid = midOf(m);
+    const pics = KT.picturesIn(m.messageHtml).map((p) => (p.kind === "attachment"
+      ? `<img class="pv" data-tpic="${esc(p.src)}"${teamsPics.get(p.src) ? ` src="${teamsPics.get(p.src)}"` : ""} alt="${esc(p.alt || "picture")}">`
+      : `<img class="pv${p.kind === "gif" ? " gif" : ""}" src="${esc(p.src)}" alt="${esc(p.alt || (p.kind === "gif" ? "GIF" : "picture"))}" title="${esc(p.alt ?? "")}" loading="lazy">`)).join("")
+      + (m.thumbs ?? []).map((u) => `<img class="pv" src="${u}" alt="screenshot">`).join("");
+    const named = KT.refsIn([text]);
+    const cards = [...named.keys.map((k) => jiraCard(teamsRefs.jira.get(k))), ...named.prs.map((u) => prCard(teamsRefs.prs.get(u)))].filter(Boolean).slice(0, 3).join("");
+    // Reactions per emoji: how many, by whom, the owner's among them.
+    const rx = new Map();
+    for (const r of m.reactions ?? []) { const e = rx.get(r.type) ?? { n: 0, mine: false, by: [] }; e.n++; e.mine ||= r.mine; if (r.by) e.by.push(r.mine ? "You" : r.by); rx.set(r.type, e); }
+    const bar = mid && !m.pending ? `<div class="tm-react">${REACT.map((r) => `<button type="button" data-react="${r}" title="React with ${r}">${r}</button>`).join("")}<button type="button" data-react-more title="More">＋</button></div>` : "";
+    return `<div class="tm${mineMsg(m) ? " mine" : ""}${m.pending ? " pending" : ""}"${mid ? ` data-mid="${esc(mid)}"` : ""} title="${esc(hm(Date.parse(m.ts)))}">${bar}`
+      + (text ? `<div class="tm-b">${KT.richText(text, { mentions: m.mentionsMe ?? [], refs: teamsRefs.jira })}</div>` : "")
+      + (pics ? `<div class="tm-pics">${pics}</div>` : "") + cards + (m.pending ? '<span class="tm-pend">sending…</span>' : "")
+      + `${rx.size ? `<div class="tm-rs">${[...rx].map(([t, e]) => `<button type="button" class="tm-r${e.mine ? " mine" : ""}" ${e.mine ? `data-unreact="${t}"` : `data-react="${t}"`} title="${esc((e.by.length ? e.by.join(", ") : `${e.n}`) + (e.mine ? " — a click takes yours back" : " — a click adds yours"))}">${t}${e.n > 1 ? ` <span>${e.n}</span>` : ""}</button>`).join("")}</div>` : ""}</div>`;
+  }
+  function drawTeamsThread() {
+    drawTeamsHead();
+    layoutTeams();
+    if (inboxNow()) { drawInbox(); drawTeamsCtx(); syncInbox(); return; }
     const log = $("oTLog"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    // Runs: one sender's messages in a row under one name, time and face; the owner's on the right.
+    const runs = KT.runsOf([...teamsThreadOf(teamsSel), ...teamsSending.filter((p) => p.chatId === teamsSel)], { mine: mineMsg, who: (m) => (mineMsg(m) ? "You" : m.sender || "Unknown") });
     let day = null, h = "";
-    for (const m of [...teamsThreadOf(teamsSel), ...teamsSending.filter((p) => p.chatId === teamsSel)]) {
-      if (dayOf(m.ts) !== day) { day = dayOf(m.ts); h += `<div class="tl-day">${esc(new Date(m.ts).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}</div>`; }
-      const pics = picsOf(m).map((src) => `<img class="pv" data-tpic="${esc(src)}"${teamsPics.get(src) ? ` src="${teamsPics.get(src)}"` : ""} alt="picture">`).join("")
-        + (m.thumbs ?? []).map((u) => `<img class="pv" src="${u}" alt="screenshot">`).join("");
-      const text = textOf(m), mid = midOf(m);
-      // Reactions per emoji: how many, by whom, the owner's among them.
-      const rx = new Map();
-      for (const r of m.reactions ?? []) { const e = rx.get(r.type) ?? { n: 0, mine: false, by: [] }; e.n++; e.mine ||= r.mine; if (r.by) e.by.push(r.mine ? "You" : r.by); rx.set(r.type, e); }
-      const bar = mid && !m.pending ? `<div class="tm-react">${REACT.map((r) => `<button type="button" data-react="${r}" title="React with ${r}">${r}</button>`).join("")}<button type="button" data-react-more title="More">＋</button></div>` : "";
-      h += `<div class="tm${mineMsg(m) ? " mine" : ""}${m.pending ? " pending" : ""}"${mid ? ` data-mid="${esc(mid)}"` : ""}>${bar}<div class="tm-h">${esc(mineMsg(m) ? "You" : m.sender || "Unknown")} · ${esc(hm(Date.parse(m.ts)))}${m.pending ? " · sending…" : ""}</div>`
-        + `${text ? `<div class="tm-b">${linkified(text)}</div>` : ""}${pics ? `<div class="tm-pics">${pics}</div>` : ""}`
-        + `${rx.size ? `<div class="tm-rs">${[...rx].map(([t, e]) => `<button type="button" class="tm-r${e.mine ? " mine" : ""}" ${e.mine ? `data-unreact="${t}"` : `data-react="${t}"`} title="${esc((e.by.length ? e.by.join(", ") : `${e.n}`) + (e.mine ? " — a click takes yours back" : " — a click adds yours"))}">${t}${e.n > 1 ? ` <span>${e.n}</span>` : ""}</button>`).join("")}</div>` : ""}</div>`;
+    for (const r of runs) {
+      if (dayOf(r.ts) !== day) { day = dayOf(r.ts); h += `<div class="tl-day">${esc(dayLabel(r.ts))}</div>`; }
+      h += `<div class="tl-run${r.mine ? " mine" : ""}">${r.mine ? "" : avatar(r.sender)}<div class="tl-rb"><div class="tl-who">${esc(r.sender)} <span>${esc(hm(Date.parse(r.ts)))}</span></div>`
+        + `<div class="tl-msgs">${r.msgs.map(messageHtml).join("")}</div></div></div>`;
     }
-    log.innerHTML = h || `<div class="tl-empty">${teamsMsgs.has(teamsSel) ? "No messages in the last weeks." : "Loading…"}</div>`;
+    // Only when it changed: a GIF drawn again would start over.
+    setHTML(log, h || `<div class="tl-empty">${teamsMsgs.has(teamsSel) ? "No messages in the last weeks." : "Loading…"}</div>`);
     for (const img of log.querySelectorAll("img[data-tpic]:not([src])")) {
       const src = img.dataset.tpic;
       if (teamsPics.has(src)) continue;
@@ -2109,7 +2197,166 @@
       vscode.postMessage({ type: "orbit:teamsImage", src });
     }
     if (stick) log.scrollTop = log.scrollHeight;
+    drawTeamsChips();
+    drawTeamsCtx();
+    syncInbox();
   }
+  // ── What the station reads for what it shows (api/teamsTab.js): the open chat's read — its replies in the owner's
+  // voice while the last message is someone else's — and its context while the column shows, each once per last
+  // message; the Jira issues and pull requests its thread names. Nothing for a chat that is not on screen. ──
+  const keyOfMsg = (m) => m?.id ?? m?.messageId ?? m?.ts ?? null;
+  function teamsWant() {
+    if (!teamsSel || !stationOpen("teams") || (device === "phone" && !$("oTeams").classList.contains("chat-open"))) return;
+    const list = teamsMsgs.get(teamsSel);
+    if (!list?.length) return; // its thread first
+    const last = list.at(-1), key = keyOfMsg(last);
+    // asked for this last message already (a failure: again after two minutes)
+    const had = (st) => st && (st.busy || (st.key === key && !(st.error && Date.now() - st.at > 120_000)));
+    const ins = teamsInsights.get(teamsSel);
+    if (!inboxNow() && !mineMsg(last) && !had(ins)) {
+      teamsInsights.set(teamsSel, { key, busy: true });
+      vscode.postMessage({ type: "orbit:teamsInsight", chatId: teamsSel });
+    }
+    const cx = teamsContexts.get(teamsSel);
+    if (ctxShown() && !had(cx)) {
+      teamsContexts.set(teamsSel, { key, busy: true });
+      vscode.postMessage({ type: "orbit:teamsContext", chatId: teamsSel });
+    }
+    askRefs(list.map(textOf));
+  }
+  function askRefs(texts) {
+    const { keys, prs } = KT.refsIn(texts), now = Date.now();
+    const due = (map, k) => !map.has(k) && now - (refsAsked.get(k) ?? 0) > 120_000;
+    const k2 = keys.filter((k) => due(teamsRefs.jira, k)).slice(0, 12), p2 = prs.filter((u) => due(teamsRefs.prs, u)).slice(0, 6);
+    if (!k2.length && !p2.length) return;
+    for (const k of [...k2, ...p2]) refsAsked.set(k, now);
+    vscode.postMessage({ type: "orbit:teamsRefs", keys: k2, prs: p2 });
+  }
+  // The reply chips over the composer: while the last message is someone else's, its three replies in the owner's voice;
+  // a click fills the composer (he sends — the draft's coaching follows what he does with it).
+  function drawTeamsChips() {
+    const el = $("oTChips"), last = (teamsMsgs.get(teamsSel) ?? []).at(-1), st = teamsInsights.get(teamsSel);
+    let h = "";
+    if (last && !mineMsg(last) && st && !teamsSending.some((p) => p.chatId === teamsSel)) {
+      if (st.busy) h = '<span class="lbl">In your voice</span><span class="wait">reading the chat…</span>';
+      else if (st.error) h = `<span class="lbl">In your voice</span><span class="wait">no replies: ${esc(st.error)}</span>`;
+      else if (st.insight?.replies?.length) h = `<span class="lbl">In your voice</span>${st.insight.replies.map((r, i) => `<button type="button" class="tl-chip" data-reply="${i}">${esc(r.text)}</button>`).join("")}`;
+    }
+    el.hidden = !h;
+    setHTML(el, h);
+  }
+  // What the assistant knows about the chat, beside it: the topic, the net's facts by trust, the code, what it names,
+  // the person. A section with nothing is left out.
+  const TRUST_DOT = { confirmed: "confirmed", plain: "unchecked", doubtful: "doubtful" };
+  const shortDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  function drawTeamsCtx() {
+    if (!ctxShown()) return;
+    const box = $("oTCtx"), c = chatOf(teamsSel), st = teamsContexts.get(teamsSel);
+    const head = device === "phone" ? '<div class="tl-ctxhead"><button type="button" data-ctxclose>← Back to the chat</button></div>' : "";
+    if (!c || (!st && !teamsMsgs.has(teamsSel))) { setHTML(box, `${head}<div class="wait">Open a chat to see what ${esc(Who())} knows about it.</div>`); return; }
+    if (!st || st.busy) { setHTML(box, `${head}<div class="wait">${esc(Who())} reads what it knows about this chat…</div>`); return; }
+    if (st.error) { setHTML(box, `${head}<div class="wait">No context: ${esc(st.error)}</div>`); return; }
+    const x = st.context, parts = [];
+    if (x.topic) parts.push(`<div class="tl-topic"><b>${esc(x.topic.title)}</b><span>${esc(x.topic.about)} · from the knowledge net and the atlas</span></div>`);
+    if (x.facts.length) parts.push(`<section><h3>What the net knows <em>${x.facts.length} fact${x.facts.length === 1 ? "" : "s"}</em></h3>${x.facts.map((f) => `<div class="tl-fact"><i class="${esc(f.trust)}" title="${esc(TRUST_DOT[f.trust] ?? f.trust)}"></i><div><div class="tx">${esc(f.text)}</div>`
+      + `<div class="src">${[f.source, f.at && shortDate(f.at), f.said].filter(Boolean).map(esc).join(" · ")}</div></div></div>`).join("")}</section>`);
+    if (x.code.length) parts.push(`<section><h3>In the code</h3>${x.code.map((u) => `<div class="tl-mini" title="${esc(u.key)}"><div class="k"><span>${esc(u.where)}</span></div><div class="ttl">${esc(u.name)}</div>${u.summary ? `<div class="sub">${esc(cut(u.summary, 160))}</div>` : ""}</div>`).join("")}</section>`);
+    const named = [...x.mentioned.jira.map((r) => `<div class="tl-mini"${r.url ? ` data-href="${esc(r.url)}"` : ""}><div class="k"><span>${esc(r.key)}</span>${r.status ? `<span class="tm-st ${KT.statusTone(r)}">${esc(r.status)}</span>` : ""}</div>${r.title ? `<div class="ttl">${esc(r.title)}</div>` : ""}</div>`),
+      ...x.mentioned.prs.map((p) => `<div class="tl-mini" data-href="${esc(p.url)}"><div class="k"><span>PR #${esc(p.number)}</span><span>${prPills(p)}</span></div><div class="ttl">${esc(p.title)}</div></div>`)];
+    if (named.length) parts.push(`<section><h3>Mentioned here</h3>${named.join("")}</section>`);
+    const p = x.person;
+    if (p) {
+      const oneOnOne = c.isGroup ? teamsChats.find((o) => !o.isGroup && KT.nameKey(chatName(o)) === KT.nameKey(p.name)) : null;
+      const line = [p.role, p.owns?.length ? `owns ${p.owns.join(", ")}` : null].filter(Boolean).join(" · ");
+      const stats = (p.commitsWeek ? `<span><b>${p.commitsWeek}</b> commit${p.commitsWeek === 1 ? "" : "s"} this week</span>` : "")
+        + (p.openCount ? `<span title="${esc(p.openTickets.map((t) => `${t.key} ${t.title}`).join("\n"))}"><b>${p.openCount}</b> open ticket${p.openCount === 1 ? "" : "s"}</span>` : "")
+        + (oneOnOne ? `<span>last 1:1 · ${esc(listWhen(oneOnOne.lastTs))}</span>` : "");
+      if (line || stats) parts.push(`<section><h3>${esc(p.name)}</h3><div class="tl-person">${avatar(p.name, "lg")}<b>${esc(p.name)}</b><span>${esc(line || (c.isGroup ? "wrote last here" : "1:1"))}</span></div>${stats ? `<div class="tl-stats">${stats}</div>` : ""}</section>`);
+    }
+    setHTML(box, head + (parts.join("") || `<div class="wait">${esc(Who())} knows nothing more about this chat.</div>`));
+  }
+  // ── For you: every chat that waits for the owner, the most urgent first (api/teamsTab.js /teams/inbox, read while it
+  // shows). A reply chip there sends at once — the composer's way (/teams/send, with the reply as the draft it came from)
+  // — and the chat is marked read. ──
+  function syncInbox() {
+    // touch: its list's For you chip (the phone's list hides under an open chat); the PC: its tab
+    const want = stationOpen("teams") && (device ? teamsChip === "foryou" && !(device === "phone" && $("oTeams").classList.contains("chat-open")) : teamsView === "inbox");
+    if (want === inboxPosted) return;
+    inboxPosted = want;
+    vscode.postMessage({ type: want ? "orbit:teamsInboxOpen" : "orbit:teamsInboxClose" });
+  }
+  function inboxItems() {
+    for (const [id, s] of inboxSent) if (Date.now() - s.at > 15 * 60_000) inboxSent.delete(id);
+    const listed = inbox.items.filter((i) => { const c = chatOf(i.chatId); return inboxSent.has(i.chatId) || !c || teamsWaits(c); });
+    const gone = [...inboxSent.values()].filter((s) => s.item && !listed.some((i) => i.chatId === s.item.chatId)).map((s) => s.item);
+    return [...listed, ...gone];
+  }
+  function inboxCard(it) {
+    const sent = inboxSent.get(it.chatId), reading = inbox.reading.includes(it.chatId), t = Date.parse(it.ts);
+    const replies = (it.insight?.replies ?? []).map((r, i) => `<button type="button" class="tl-chip" data-ireply="${i}">${esc(r.text)}</button>`).join("");
+    const open = '<button type="button" class="tl-open" data-iopen>Open chat →</button>';
+    const chips = sent?.state === "sent" ? `<span class="lbl ok">Sent ✓</span><span class="sent">${esc(sent.text)}</span>`
+      : sent?.state === "sending" ? `<span class="lbl">Sending…</span><span class="sent">${esc(sent.text)}</span>`
+      : it.low ? "" : `${sent?.state === "failed" ? '<span class="lbl" style="color:var(--red)">Not sent</span>' : ""}${replies}${reading ? '<span class="wait">replies in your voice…</span>' : ""}${open}`;
+    const who = it.from || it.title || "Someone";
+    return `<div class="tl-ib${it.tier === 0 && !it.low && !sent ? " top" : ""}${it.low || sent?.state === "sent" ? " low" : ""}" data-ib="${esc(it.chatId)}">`
+      + `<div class="row">${avatar(who)}<span class="from">${esc(who)}</span><span class="where">${esc(it.isGroup ? `in ${it.title}` : "1:1")}</span><span class="age">${esc(`${hm(t)} · ${ago(Date.now() - t).replace(/ ago$/, "")}`)}</span></div>`
+      + `<div class="q" data-iopen title="Open the chat">${KT.richText(cut(it.text, 400), { refs: teamsRefs.jira })}</div>`
+      + `<div class="tl-why">${it.reasons.map((r) => `<span${r.hot ? ' class="hot"' : ""}>${esc(r.text)}</span>`).join("")}</div>`
+      + (chips ? `<div class="tl-chips">${chips}</div>` : "") + "</div>";
+  }
+  function inboxHtml() {
+    if (!inbox.heard) return '<div class="tl-empty">Reading what waits for you…</div>';
+    const items = inboxItems();
+    if (!items.length) return `<div class="tl-empty">${inbox.error ? `The inbox did not load: ${esc(inbox.error)}` : "Nothing waits for you."}</div>`;
+    return items.map(inboxCard).join("");
+  }
+  function drawInbox() {
+    if (inboxNow()) setHTML($("oTInbox"), inboxHtml());
+    else if (device && teamsChip === "foryou") drawTeamsList();
+  }
+  function inboxSend(chatId, i) {
+    const it = inbox.items.find((x) => x.chatId === chatId), r = it?.insight?.replies?.[i];
+    if (!r || inboxSent.get(chatId)?.state === "sending") return;
+    inboxSent.set(chatId, { text: r.text, state: "sending", at: Date.now(), item: it });
+    vscode.postMessage({
+      type: "orbit:teamsSend", chatId, text: r.text, via: "inbox", seenTs: chatOf(chatId)?.lastTs ?? it.ts,
+      draft: { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: it.insight.incoming?.message ?? it.text, draftIncomingSender: it.insight.incoming?.sender ?? it.from ?? null },
+    });
+    drawInbox();
+  }
+  function inboxClick(e) {
+    const card = e.target.closest("[data-ib]");
+    if (!card) return false;
+    const id = card.dataset.ib, reply = e.target.closest("[data-ireply]");
+    if (reply) { inboxSend(id, Number(reply.dataset.ireply)); return true; }
+    if (e.target.closest("[data-href]")) return false; // a key's issue: the log's own handler opens it
+    if (e.target.closest("[data-iopen]")) {
+      if (device === "phone") openTeamsChat(id);
+      else { teamsView = "chat"; pickChat(id); if (!device) $("oTMsg").focus(); }
+      return true;
+    }
+    return false;
+  }
+  $("oTInbox").addEventListener("click", (e) => {
+    if (inboxClick(e)) return;
+    const a = e.target.closest("[data-href]");
+    if (a) vscode.postMessage({ type: "openLink", url: a.dataset.href });
+  });
+  $("oTChips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-reply]"), st = teamsInsights.get(teamsSel), r = b && st?.insight?.replies?.[Number(b.dataset.reply)];
+    if (!r) return;
+    $("oTMsg").value = r.text;
+    $("oTMsg").focus();
+    // As a draft: sent as it is, it was right; edited, his words correct it (api/teamsTab.js /teams/send's coaching).
+    teamsDraftMeta = { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: st.insight.incoming?.message ?? "", draftIncomingSender: st.insight.incoming?.sender ?? null };
+    $("oTNote").textContent = "In your voice — edit it if you like, then send";
+  });
+  $("oTCtx").addEventListener("click", (e) => {
+    if (e.target.closest("[data-ctxclose]")) { teamsCtxPhone = false; layoutTeams(); drawTeamsHead(); return; }
+    const a = e.target.closest("[data-href]");
+    if (a) vscode.postMessage({ type: "openLink", url: a.dataset.href });
+  });
   function drawStation() {
     const st = $("oStation"), n = teamsNeed();
     st.hidden = !teamsChats.length;
@@ -2127,14 +2374,18 @@
     const first = teamsChats.find(teamsWaits) ?? teamsChats.slice().sort((a, b) => b.lastTs.localeCompare(a.lastTs))[0];
     // the zoom first, from the card while it stands: opened, the chat is read and its card goes
     zoomIn({ key: "teams", station: "teams" }, from);
+    inboxPosted = false; // the host let the inbox go with the station's last leave (orbit:teamsClose)
     // The phone: the list first, a chat when one is asked for (its own screen); touch: no keyboard unasked.
     if (device === "phone") { if (chatId) openTeamsChat(chatId); else { $("oTeams").classList.remove("chat-open"); drawTeamsList(); } return; }
+    if (chatId) teamsView = "chat";
+    // For you shows: no chat is opened (and so read) behind it.
+    if (inboxNow()) { drawTeamsList(); drawTeamsThread(); show(); return; }
     pickChat(chatId ?? teamsSel ?? first?.chatId ?? null);
     if (!device && !restoring) setTimeout(() => $("oTMsg").focus(), reduce ? 0 : 460); // not when the desk reopens it
   }
   // The phone's Teams: a chat over the list, Back to the list.
-  function openTeamsChat(id) { pickChat(id); $("oTeams").classList.add("chat-open"); reportChrome(); }
-  const closeTeamsChat = () => { $("oTeams").classList.remove("chat-open"); closePicker(); document.activeElement?.blur?.(); drawTeamsList(); reportChrome(); };
+  function openTeamsChat(id) { pickChat(id); $("oTeams").classList.add("chat-open"); reportChrome(); syncInbox(); teamsWant(); }
+  const closeTeamsChat = () => { $("oTeams").classList.remove("chat-open"); teamsCtxPhone = false; layoutTeams(); closePicker(); document.activeElement?.blur?.(); drawTeamsList(); reportChrome(); };
   function pickChat(id) {
     if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); }
     teamsSel = id;
@@ -2143,6 +2394,7 @@
     if (c) { teamsSeen[id] = c.lastTs; vscode.postMessage({ type: "orbit:teamsOpen", chatId: id, ts: c.lastTs }); }
     drawTeamsList();
     drawTeamsThread();
+    teamsWant();
     show();
   }
   // Screenshots pasted (or dropped) into the composer go with the text as pictures (≤ 6, the endpoint's limit).
@@ -2177,6 +2429,17 @@
   $("oTList").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-tchip-t]");
     if (chip) { teamsChip = chip.dataset.tchipT; save(); drawTeamsList(); $("oTList").scrollTop = 0; return; }
+    if (inboxClick(e)) return; // the phone's For you
+    const tab = e.target.closest("[data-tview]");
+    if (tab) {
+      teamsView = tab.dataset.tview === "inbox" ? "inbox" : "chat";
+      save();
+      drawTeamsList();
+      drawTeamsThread();
+      teamsWant();
+      if (teamsView === "chat" && teamsSel) pickChat(teamsSel); // back on the chat: it is read now
+      return;
+    }
     if (e.target.closest("[data-newgroup]")) { editGroupName(null); return; }
     const del = e.target.closest("[data-del]");
     if (del) { teamsGroups = teamsGroups.filter((g) => g.id !== del.dataset.del); saveGroups(); drawTeamsList(); return; }
@@ -2186,7 +2449,10 @@
     if (head) { const g = teamsGroups.find((x) => x.id === head.dataset.toggle); if (g) { g.open = g.open === false; saveGroups(); drawTeamsList(); } return; }
     const b = e.target.closest("[data-chat]");
     if (b && device === "phone") openTeamsChat(b.dataset.chat);
-    else if (b) { pickChat(b.dataset.chat); if (!device) $("oTMsg").focus(); }
+    else if (b) { teamsView = "chat"; pickChat(b.dataset.chat); if (!device) $("oTMsg").focus(); }
+    // a key in the phone's For you: its issue
+    const a = !b && e.target.closest("[data-href]");
+    if (a) vscode.postMessage({ type: "openLink", url: a.dataset.href });
   });
   $("oTList").addEventListener("dblclick", (e) => { const r = e.target.closest("[data-rename]"); if (r) { e.preventDefault(); editGroupName(r.dataset.rename); } });
   // Dragged: a chat — into a group, onto a chat in one (its place: before it, or after it in its lower half), back under
@@ -2293,7 +2559,17 @@
   $("oTHead").addEventListener("click", (e) => {
     if (e.target.closest("[data-tback]")) { closeTeamsChat(); return; }
     const next = e.target.closest("[data-tnew]");
-    if (next) { openTeamsChat(next.dataset.tnew); return; }
+    if (next) { teamsView = "chat"; openTeamsChat(next.dataset.tnew); return; }
+    // Context: what the assistant knows beside the chat — on or off (the PC keeps the choice), on the phone over it.
+    if (e.target.closest("[data-ctx]")) {
+      if (device === "phone") teamsCtxPhone = !teamsCtxPhone;
+      else { teamsCtxPref = !ctxShown(); save(); }
+      layoutTeams();
+      drawTeamsHead();
+      drawTeamsCtx();
+      teamsWant();
+      return;
+    }
     const c = chatOf(teamsSel);
     if (e.target.closest("[data-remove]") && c) vscode.postMessage({ type: "orbit:teamsRemove", chatId: c.chatId, name: chatName(c), group: !!c.isGroup });
     if (e.target.closest("[data-mute]") && c) teamsMute(c);
@@ -2319,7 +2595,7 @@
         drawStation();
         reportChrome(); // the app's Teams tab: only with chats
         show();
-        if (stationOpen("teams")) { drawTeamsList(); drawTeamsNew(); }
+        if (stationOpen("teams")) { drawTeamsList(); drawTeamsNew(); if (inboxNow()) drawInbox(); }
         settingsStation.render(); // its muted chats
         if (!restored && focused === "teams" && teamsChats.length) { restored = true; zoomTeams(teamsSel); }
         deskRestore();
@@ -2329,9 +2605,14 @@
         // a pending message stays until the thread has it
         teamsSending = teamsSending.filter((p) => !(p.chatId === m.chatId && (m.messages ?? []).some((x) => mineMsg(x) && (x.message || "").trim() === p.message))
           && Date.now() - Date.parse(p.ts) < 120_000);
-        if (m.chatId === teamsSel) drawTeamsThread();
+        if (m.chatId === teamsSel) { drawTeamsThread(); teamsWant(); }
         break;
       case "orbit:teamsSendFailed": {
+        if (m.via === "inbox") { // a reply chip of the inbox: its card offers them again
+          const s = inboxSent.get(m.chatId);
+          if (s) { s.state = "failed"; drawInbox(); }
+          break;
+        }
         const lost = teamsSending.find((p) => p.chatId === m.chatId && p.message === m.text);
         teamsSending = teamsSending.filter((p) => p !== lost);
         if (m.chatId === teamsSel && !$("oTMsg").value.trim()) $("oTMsg").value = m.text;
@@ -2339,6 +2620,42 @@
         drawTeamsThread();
         break;
       }
+      // Sent from the inbox: its card says so, and the chat waits no more (Kepler marked it read).
+      case "orbit:teamsSent": {
+        if (m.via !== "inbox") break;
+        const s = inboxSent.get(m.chatId), c = chatOf(m.chatId);
+        if (s) s.state = "sent";
+        if (c) teamsSeen[m.chatId] = c.lastTs;
+        drawStation();
+        if (stationOpen("teams")) { drawTeamsList(); drawTeamsNew(); drawInbox(); }
+        drawRail();
+        reportChrome();
+        break;
+      }
+      // The read of a chat (its reply chips) and its context: kept for the last message they were asked at.
+      case "orbit:teamsInsight":
+      case "orbit:teamsContext": {
+        const map = m.type === "orbit:teamsInsight" ? teamsInsights : teamsContexts, asked = map.get(m.chatId)?.key ?? null;
+        map.set(m.chatId, m.error ? { key: asked, error: m.error, at: Date.now() } : { key: asked, [m.type === "orbit:teamsInsight" ? "insight" : "context"]: m.insight ?? m.context });
+        if (m.chatId !== teamsSel) break;
+        drawTeamsChips();
+        drawTeamsCtx();
+        teamsWant(); // a message came while it was read: that one next
+        break;
+      }
+      case "orbit:teamsRefs": {
+        if (m.failed) break; // asked again in a while (refsAsked)
+        let named = false;
+        for (const [k, r] of Object.entries(m.jira ?? {})) { teamsRefs.jira.set(k, r); named ||= !!r; }
+        for (const [u, r] of Object.entries(m.prs ?? {})) { teamsRefs.prs.set(u, r); named ||= !!r; }
+        if (named && stationOpen("teams")) { if (inboxNow() || teamsChip === "foryou") drawInbox(); else drawTeamsThread(); }
+        break;
+      }
+      case "orbit:teamsInbox":
+        if (m.error) inbox = { ...inbox, error: m.error, heard: true };
+        else { inbox = { items: m.items ?? [], reading: m.reading ?? [], error: null, heard: true }; askRefs(inbox.items.map((i) => i.text)); }
+        if (stationOpen("teams")) drawInbox();
+        break;
       // Hidden or left (the owner's word, the extension's modal): off the list at once; a left chat out of the owner's groups too.
       case "orbit:teamsGone": {
         teamsChats = teamsChats.filter((c) => c.chatId !== m.chatId);
@@ -3005,7 +3322,12 @@
         if (!sheet.hidden) { closeSheet(); return true; }
         if (focusEl.hidden) return false;
         if (focused === "oncall") return false;
-        if (focused === "teams") { if (device !== "phone" || !$("oTeams").classList.contains("chat-open")) return false; closeTeamsChat(); return true; }
+        if (focused === "teams") {
+          if (device !== "phone" || !$("oTeams").classList.contains("chat-open")) return false;
+          if (teamsCtxPhone) { teamsCtxPhone = false; layoutTeams(); drawTeamsHead(); return true; } // the context over the chat first
+          closeTeamsChat();
+          return true;
+        }
         if (focused === "backlog") { const took = backlog.escape(); reportChrome(); return took; }
         zoomOut(); // a session's chat
         return true;
