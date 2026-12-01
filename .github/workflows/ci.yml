@@ -8,9 +8,12 @@ on:
 permissions:
   contents: read
 
+# Only in the public repository, where GitHub-hosted runners are free: a private fork or mirror would pay for every
+# push, macOS at ten times the minutes.
 jobs:
   test:
     name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    if: github.repository == 'trading-programmer/kepler'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -32,6 +35,7 @@ jobs:
 
   secrets:
     name: Secret scan
+    if: github.repository == 'trading-programmer/kepler'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +47,7 @@ jobs:
 
   android:
     name: Android app
+    if: github.repository == 'trading-programmer/kepler'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -66,6 +71,7 @@ jobs:
 
   vscode-extension:
     name: VS Code extension
+    if: github.repository == 'trading-programmer/kepler'
     runs-on: ubuntu-latest
     defaults:
       run:
