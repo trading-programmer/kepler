@@ -42,7 +42,7 @@ test("Settings takes a Copilot model only where the field offers Copilot", () =>
   assert.equal("copilot" in text, false);
 });
 
-test("Copilot's models come with the settings only for a field that offers them, and only with someone signed in", async () => {
+test("the knowledge models offer Copilot, the core ones Claude only; Copilot's list comes with the settings, with someone signed in", async () => {
   const calls = [];
   const app = express();
   app.use(express.json());
@@ -50,9 +50,9 @@ test("Copilot's models come with the settings only for a field that offers them,
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   try {
     const s = await (await fetch(`http://127.0.0.1:${server.address().port}/api/settings`)).json();
-    // No plugin with such a field is on here: Copilot is not started for nothing.
-    assert.equal(s.settings.some((e) => e.copilot), false);
-    assert.deepEqual([s.copilotModels, calls.length], [[], 0]);
+    assert.deepEqual(s.settings.filter((e) => e.copilot).map((e) => e.path),
+      ["brainMemorySync.evalModel", "brainSessionMiner.model", "factChecks.model", "research.model", "research.deepModel"]);
+    assert.deepEqual([s.copilotModels, calls.length], [[{ id: "gpt-5.2", label: "GPT-5.2 (1x)", usage: "1x" }], 1]);
   } finally { server.close(); }
   assert.deepEqual(await copilotModelsHere({ signedIn: () => null }), []);
   assert.deepEqual(await copilotModelsHere({ signedIn: () => { throw new Error("config.json: unexpected token"); } }), []);

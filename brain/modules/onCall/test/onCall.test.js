@@ -11,7 +11,7 @@ import { insertSignal, getSignal, readSignals, readHistory, readRounds, getRound
 const updateSignalState = (id, state) => updateSignal(id, { state });
 import { specProblem, readSignal } from "../signals.js";
 import { outlier, watch, MIN_HISTORY, BROKEN_AFTER } from "../watcher.js";
-import { applyPlan, parseVerdict, roundPrompt, surveyPrompt, startRound } from "../rounds.js";
+import { applyPlan, parseVerdict, roundPrompt, surveyPrompt } from "../rounds.js";
 import { deliver, answered, readAnswer, alertText, sessionOf, options } from "../alert.js";
 import { dueTrigger, followRounds, tick, settings, surveyDue, RETRY_SURVEY_MS, RETRY_ROUND_MS } from "../tick.js";
 import { overview } from "../overview.js";
@@ -808,18 +808,7 @@ test("the module belongs to the watchdog plugin: the brain cycle leaves it out, 
   await assert.rejects(runPluginModule("reflection"), /no plugin's brain module/);
 });
 
-test("a round on one of Copilot's models runs on Copilot and waits on its day; the plan read is Copilot's", async () => {
-  const runs = [], holds = [];
-  const deps = { startRun: (o) => { runs.push(o); return { runId: null }; }, holdForReserve: (what, o) => holds.push([what, o.provider]) };
-  await startRound("outlier", {}, { prompt: "p", runBudgetUsd: 1, model: "copilot:gpt-5.2" }, deps);
-  await startRound("outlier", {}, { prompt: "p", runBudgetUsd: 1, model: "claude-sonnet-5-5" }, deps);
-  assert.deepEqual(runs.map((r) => [r.agent, r.model]), [["copilot", "gpt-5.2"], [null, "claude-sonnet-5-5"]]);
-  assert.deepEqual(holds, [["Watchdog outlier", "copilot"]]); // a Claude round is held by startRun itself, as before
-  // The day's Copilot requests used: the round is not started.
-  const held = Object.assign(new Error("Copilot is held"), { code: "CLAUDE_RESERVE" });
-  await assert.rejects(startRound("outlier", {}, { prompt: "p", model: "copilot:gpt-5.2" }, { ...deps, holdForReserve: () => { throw held; } }), /Copilot is held/);
-  assert.equal(runs.length, 2);
-
+test("on one of Copilot's models the plan the rounds wait on is Copilot's", async () => {
   const asked = [];
   const quota = (agent) => { asked.push(agent); return null; };
   const tickDeps = { start: async () => null, sessionFactory: () => stubSession({}), readingTools: async () => tools(), background: false, quota };

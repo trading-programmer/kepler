@@ -20,7 +20,7 @@ cfg.scanTeamsMessages ??= {};
 cfg.brainProactive ??= {};
 const app = express();
 app.use(express.json());
-app.use("/api", createSettingsRouter());
+app.use("/api", createSettingsRouter({ copilotModels: async () => [] })); // no Copilot started under test
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 after(() => { server.close(); persistConfig(saved); });
 const base = `http://127.0.0.1:${server.address().port}/api/settings`;

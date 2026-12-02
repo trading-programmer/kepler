@@ -145,6 +145,33 @@ test("the day's premium requests: background work on Copilot waits once copilot.
   assert.throws(() => claudeReserve(), /copilot.dailyRequests must be a whole number/);
 });
 
+test("a setting's own Copilot model (copilot:<id>) goes to Copilot on that model while background work is on Claude, held by Copilot's day only", async () => {
+  useCopilotLlmForTests(newLlm());
+  cfg.llm = { backgroundProvider: "claude", chatProvider: "claude" };
+  cfg.copilot = { model: "big", fastModel: "cheap", dailyRequests: 2 };
+  // Claude's own day is spent: a Claude call would wait, the Copilot pick does not.
+  const budget = cfg.budget;
+  cfg.budget = { ...budget, dailyUsd: 0 };
+  try {
+    assert.equal(claudeReserve().kind, "budget");
+    const research = await dispatchChat({ caller: "research", interactive: true, question: "Look", systemInstruction: "x", claudeContext: { model: "copilot:big" } });
+    assert.equal(seen(research).model, "big");
+    const miner = await callBrainLlm({ caller: "session-miner", model: "copilot:cheap", systemInstruction: "x", question: "y" });
+    assert.equal(miner.json.model, "cheap");
+    assert.equal(requestsToday(), 0.33); // the research was the owner's: not counted
+    const { runId } = startRun({ title: "Fact check: #3", input: "check it", readOnly: "strict", model: "copilot:cheap" });
+    let run;
+    for (let i = 0; i < 100 && !["done", "failed"].includes((run = getSessionRun(runId))?.status); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual([run.status, run.model, run.requests], ["done", "cheap", 0.33]);
+    // Copilot's day used: background picks wait, the owner's do not.
+    await callBrainLlm({ caller: "session-miner", model: "copilot:big", systemInstruction: "x", question: "y" });
+    await assert.rejects(callBrainLlm({ caller: "session-miner", model: "copilot:cheap", systemInstruction: "x", question: "y" }), isReserved);
+    await assert.rejects(dispatchChat({ caller: "mail-triage", question: "y", systemInstruction: "x", claudeContext: { model: "copilot:cheap" } }), isReserved);
+    assert.throws(() => startRun({ title: "Fact check: #4", input: "y", model: "copilot:cheap" }), isReserved);
+    await dispatchChat({ caller: "research", interactive: true, question: "mine", systemInstruction: "x", claudeContext: { model: "copilot:cheap" } });
+  } finally { cfg.budget = budget; }
+});
+
 test("a run with background work on Copilot goes over ACP on copilot.model, isolated, and counts its requests", async () => {
   cfg.llm = { backgroundProvider: "copilot" };
   cfg.copilot = { model: "cheap" };

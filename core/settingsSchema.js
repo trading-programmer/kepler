@@ -243,7 +243,7 @@ export const SETTINGS = [
     // Clamped to 1..12 in brain/modules/memorySync/evaluator.js.
     { path: "brainMemorySync.evalBatchPerCall", label: "Notes per call", help: "How many notes one model call checks.", type: "number", min: 1, max: 12, step: 1, default: 10, advanced: true },
     { path: "brainMemorySync.evalConfidenceAutoArchive", label: "Archive from confidence", help: "A note judged outdated with at least this confidence is archived.", type: "number", min: 0, max: 1, step: 0.05, default: 0.85, advanced: true },
-    { path: "brainMemorySync.evalModel", label: "Check model", help: "The model that judges the notes; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
+    { path: "brainMemorySync.evalModel", label: "Check model", help: "The model that judges the notes; empty, the main model.", type: "model", copilot: true, default: null, defaultFrom: "model", advanced: true },
   ]),
   ...section("knowledge", "Session miner", [
     { path: "brainSessionMiner.enabled", label: "Session miner", help: "Idle Claude sessions are read for facts worth keeping.", type: "bool", default: true, task: "brain-cycle" },
@@ -254,18 +254,18 @@ export const SETTINGS = [
     { path: "brainSessionMiner.maxCharsPerFile", label: "Characters per session", help: "How much of a session's end is read.", type: "number", min: 1000, max: 1000000, step: 1, default: 60000, advanced: true },
     { path: "brainSessionMiner.maxTokensPerDay", label: "Tokens per day", help: "The day's token cap of the miner; 0, none.", type: "number", min: 0, max: 1e9, step: 1, default: 0, advanced: true },
     { path: "brainSessionMiner.intervalSeconds", label: "Mine every", help: "How often the miner runs; 0, every minute.", type: "number", unit: "s", min: 0, max: 86400, step: 1, default: 0, advanced: true },
-    { path: "brainSessionMiner.model", label: "Miner model", help: "The model that picks the facts; empty, the fast model.", type: "model", default: HAIKU, defaultFrom: "fastModel", advanced: true },
+    { path: "brainSessionMiner.model", label: "Miner model", help: "The model that picks the facts; empty, the fast model.", type: "model", copilot: true, default: HAIKU, defaultFrom: "fastModel", advanced: true },
   ]),
   ...section("knowledge", "Fact checks", [
     { path: "factChecks.enabled", label: "Fact checks", help: "Facts in use are checked against their sources; what no source decides is put to you.", type: "bool", default: true },
     { path: "factChecks.askEveryMinutes", label: "Ask at most every", help: "How often a fact question comes to you.", type: "number", unit: "min", min: 1, max: 1440, step: 1, default: 30, advanced: true },
-    { path: "factChecks.model", label: "Check model", help: "The model fact checks run on; empty, the review model.", type: "model", default: null, defaultFrom: "runs.reviewModel", advanced: true },
+    { path: "factChecks.model", label: "Check model", help: "The model fact checks run on; empty, the review model.", type: "model", copilot: true, default: null, defaultFrom: "runs.reviewModel", advanced: true },
     { path: "factChecks.runBudgetUsd", label: "Budget per check", help: "The most one fact check may spend.", type: "number", unit: "USD", min: 0.5, max: 20, step: 0.5, default: 3, advanced: true },
     { path: "factChecks.helpBudgetUsd", label: "Budget per Help me", help: "The most one Help me run may spend.", type: "number", unit: "USD", min: 0.5, max: 20, step: 0.5, default: 1, advanced: true },
   ]),
   ...section("knowledge", "Research", [
-    { path: "research.model", label: "Research model", help: "The model for quick research.", type: "model", default: SONNET, advanced: true },
-    { path: "research.deepModel", label: "Deep research model", help: "The model for deep research; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
+    { path: "research.model", label: "Research model", help: "The model for quick research.", type: "model", copilot: true, default: SONNET, advanced: true },
+    { path: "research.deepModel", label: "Deep research model", help: "The model for deep research; empty, the main model.", type: "model", copilot: true, default: null, defaultFrom: "model", advanced: true },
     { path: "research.deepBudgetUsd", label: "Budget per deep research", help: "The most one deep research may spend.", type: "number", unit: "USD", min: 0.5, max: 50, step: 0.5, default: 2, advanced: true },
   ]),
 

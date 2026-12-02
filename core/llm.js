@@ -15,7 +15,7 @@ import { phrase } from "./i18n.js";
 import { KEPLER_VERSION } from "./version.js";
 import { REPO_ROOT } from "./workspace.js";
 import { holdForReserve, refusalOf, refusalOfError, noteRefusal, claudeReserve, ClaudeReserved, byOwner } from "../assistant/claudeReserve.js";
-import { chatProvider, backgroundProvider, copilotModel, copilotFastModel } from "./providers.js";
+import { chatProvider, backgroundProvider, copilotModel, copilotFastModel, modelChoice } from "./providers.js";
 import { askCopilot, askCopilotChat } from "./acpLlm.js";
 
 // Dedicated cwd for internal SDK calls — keeps their auto-created session
@@ -374,13 +374,18 @@ export async function dispatchChat(params) {
     const caller = params.caller ?? (params.useCase === 'reflection' ? 'reflect' : 'chat');
     // A chat turn with tools is chat whoever asks (a colleague's too); a call without them follows who started it.
     const tools = withTools(params.claudeContext || {});
-    const provider = tools || owners ? chatProvider(config) : backgroundProvider(config);
+    // A feature's setting may name one of Copilot's own models ("copilot:<id>"): the call goes there, whatever the
+    // providers are, and waits on the day's Copilot requests as background work on Copilot does.
+    const picked = modelChoice(model ?? params.model);
+    const pickedCopilot = picked.provider === "copilot" ? picked : null;
+    const provider = pickedCopilot ? "copilot" : tools || owners ? chatProvider(config) : backgroundProvider(config);
     // Not for a background caller while background work is held (params.interactive: the owner started it). The hold is
     // the background provider's budget: a colleague's chat turn on the other provider is not its to hold.
-    if (provider === backgroundProvider(config)) holdForReserve(params.caller ?? params.useCase, { interactive: params.interactive });
+    if (pickedCopilot) holdForReserve(params.caller ?? params.useCase, { interactive: params.interactive, provider: "copilot" });
+    else if (provider === backgroundProvider(config)) holdForReserve(params.caller ?? params.useCase, { interactive: params.interactive });
     if (provider === "copilot") {
         // The callers name Claude models (theirs, or a feature's setting); on Copilot one rule instead: chat and what the
-        // owner started get copilot.model, background work copilot.fastModel.
+        // owner started get copilot.model, background work copilot.fastModel — unless the setting picked a Copilot model.
         const common = {
             caller, interactive: owners, systemInstruction: params.systemInstruction, question: params.question,
             images: params.images, onTextDelta, effort, disableThinking,
@@ -388,10 +393,10 @@ export async function dispatchChat(params) {
         if (tools) {
             if (!params.toolScope) throw new Error(`${caller}: a turn with tools on Copilot needs its toolScope (assistant/toolsMcp.js)`);
             // maxTurns has no ACP equivalent: Copilot ends the turn itself.
-            const r = await askCopilotChat({ ...common, onToolCall, model: copilotModel(config), scope: params.toolScope, deep: !!deepWork && !readOnly });
+            const r = await askCopilotChat({ ...common, onToolCall, model: pickedCopilot?.model ?? copilotModel(config), scope: params.toolScope, deep: !!deepWork && !readOnly });
             return { text: r.text, toolsUsed: r.toolsUsed, stopReason: r.stopReason };
         }
-        const r = await askCopilot({ ...common, model: owners ? copilotModel(config) : copilotFastModel(config) });
+        const r = await askCopilot({ ...common, model: pickedCopilot?.model ?? (owners ? copilotModel(config) : copilotFastModel(config)) });
         return { text: r.text, toolsUsed: [], stopReason: r.stopReason };
     }
     assertClaudeAuth();

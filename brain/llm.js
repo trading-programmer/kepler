@@ -6,7 +6,7 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { recordUsage } from "../core/usage.js";
 import { SDK_HOME_DIR, claudeEnv, fastModel } from "../core/llm.js";
 import { holdForReserve, refusalOf, refusalOfError, noteRefusal, claudeReserve, ClaudeReserved, byOwner } from "../assistant/claudeReserve.js";
-import { chatProvider, backgroundProvider, copilotModel, copilotFastModel } from "../core/providers.js";
+import { chatProvider, backgroundProvider, copilotModel, copilotFastModel, modelChoice } from "../core/providers.js";
 import { askCopilot } from "../core/acpLlm.js";
 
 /**
@@ -28,14 +28,17 @@ import { askCopilot } from "../core/acpLlm.js";
  *                   durationMs: number}>}
  */
 export async function callBrainLlm({ caller, model, systemInstruction, question, maxTurns = 1, allowedTools = [], disableThinking = false, interactive = false }) {
-  // The brain is background work: it waits while Claude is in reserve (assistant/claudeReserve.js); interactive: the
-  // owner started it.
-  holdForReserve(caller, { interactive });
+  // A module's setting may name one of Copilot's own models ("copilot:<id>"): the call goes there, whatever the providers
+  // are. The brain is background work: it waits while background work is held (assistant/claudeReserve.js) — on Copilot
+  // the day's Copilot requests; interactive: the owner started it.
+  const picked = modelChoice(model);
+  const pickedCopilot = picked.provider === "copilot" ? picked : null;
+  holdForReserve(caller, { interactive, ...(pickedCopilot && { provider: "copilot" }) });
   const owners = interactive || byOwner();
-  if ((owners ? chatProvider() : backgroundProvider()) === "copilot") {
+  if (pickedCopilot || (owners ? chatProvider() : backgroundProvider()) === "copilot") {
     if (allowedTools.length) throw new Error(`${caller}: a brain call with tools (${allowedTools.join(", ")}) does not run on Copilot`);
     // The same rule as core/llm.js dispatchChat: a caller's Claude model means nothing on Copilot.
-    const r = await askCopilot({ caller, interactive, systemInstruction, question, model: owners ? copilotModel() : copilotFastModel() });
+    const r = await askCopilot({ caller, interactive, systemInstruction, question, model: pickedCopilot?.model ?? (owners ? copilotModel() : copilotFastModel()) });
     const { rec } = r;
     return {
       json: tryParseJson(r.text), text: r.text, stopReason: r.stopReason,

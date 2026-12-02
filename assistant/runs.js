@@ -18,7 +18,7 @@ import { getConfig } from "../core/config.js";
 import { guard, writesThroughMcp } from "../scripts/delegate-guard.mjs";
 import { holdForReserve, refusalOf, noteRefusal, noteSpend, noteRequests, byOwner } from "./claudeReserve.js";
 import { claudeEnv, chatModel } from "../core/llm.js";
-import { backgroundProvider, copilotModel } from "../core/providers.js";
+import { backgroundProvider, copilotModel, modelChoice } from "../core/providers.js";
 
 const activeRuns = new Set();
 const toolRepeats = new Map(); // runId -> Map<toolSignature, count> (loop breaker)
@@ -82,6 +82,10 @@ export const runsUnderWay = () => activeRuns.size;
 // checks, and each fact it read there would be recalled and queued for a check of its own.
 export function startRun({ title, input, repoPath = null, workspace = "none", model = null, effort = null, maxBudgetUsd = null, mcpServers = null, env = null, agent = null, readOnly = false, mine = true, limited = true, interactive = false, withoutNet = false }) {
   const cfg = getConfig();
+  // One of Copilot's own models ("copilot:<id>", from a setting that offers Copilot) runs there, whatever background work
+  // runs on, and waits on the day's Copilot requests as background work on Copilot does.
+  const picked = agent ? null : modelChoice(model);
+  if (picked?.provider === "copilot") { agent = "copilot"; model = picked.model; }
   // On Copilot a caller's Claude model means nothing: the run takes copilot.model, as a run on Claude the main model.
   const onBackground = !agent;
   if (onBackground && backgroundProvider(cfg) === "copilot") { agent = "copilot"; model = copilotModel(cfg); }
@@ -89,6 +93,7 @@ export function startRun({ title, input, repoPath = null, workspace = "none", mo
   // the owner started it (assistant/claudeReserve.js); then its cost does not count against the budget either.
   interactive ||= byOwner();
   if (onBackground) holdForReserve(title, { interactive });
+  else if (picked?.provider === "copilot") holdForReserve(title, { interactive, provider: "copilot" });
   const max = cfg.runs?.maxParallelRuns ?? 2;
   if (limited && activeRuns.size >= max) throw new Error(`run limit reached (${max} active) — wait or cancel one`);
   const runId = crypto.randomUUID();

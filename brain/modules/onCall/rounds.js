@@ -5,7 +5,6 @@
 import { REPO_ROOT } from "../../../core/workspace.js";
 import { languageName, assistantName } from "../../../core/identity.js";
 import { formatLocalStamp } from "../../../core/localTime.js";
-import { modelChoice } from "../../../core/providers.js";
 import { insertRound, readSignals, insertSignal, updateSignal, getSignal, dropMeasurements } from "./store.js";
 import { specProblem, readSignal } from "./signals.js";
 import { saturated } from "./watcher.js";
@@ -236,16 +235,11 @@ export async function applyPlan(plan, roundId, { session }) {
 }
 
 // A round as a fresh worker run at the workspace root, strictly read-only (the assistant/runs.js fence). Its model may be
-// one of Copilot's ("copilot:<id>"): then it runs there whatever background work runs on, and waits like it once the
-// day's Copilot requests are used.
-export async function startRound(kind, trigger, { prompt, runBudgetUsd, model }, { startRun, holdForReserve } = {}) {
-  startRun ??= (await import("../../../assistant/runs.js")).startRun;
-  holdForReserve ??= (await import("../../../assistant/claudeReserve.js")).holdForReserve;
-  const title = `Watchdog ${kind}`, choice = modelChoice(model), onCopilot = choice.provider === "copilot";
-  if (onCopilot) holdForReserve(title, { provider: "copilot" });
+// one of Copilot's ("copilot:<id>"): startRun runs it there and holds it on the day's Copilot requests.
+export async function startRound(kind, trigger, { prompt, runBudgetUsd, model }) {
+  const { startRun } = await import("../../../assistant/runs.js");
   // mine false: a round's claims are unjudged; what counts is kept as experience once the owner answered (alert.js).
-  const { runId } = startRun({ title, input: prompt, repoPath: REPO_ROOT, workspace: "none", readOnly: "strict", maxBudgetUsd: runBudgetUsd,
-    model: onCopilot ? choice.model : model, agent: onCopilot ? "copilot" : null, mine: false });
+  const { runId } = startRun({ title: `Watchdog ${kind}`, input: prompt, repoPath: REPO_ROOT, workspace: "none", readOnly: "strict", maxBudgetUsd: runBudgetUsd, model, mine: false });
   return insertRound({ kind, trigger, runId });
 }
 
