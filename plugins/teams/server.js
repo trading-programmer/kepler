@@ -26,9 +26,11 @@ export default async function activate(ctx) {
   const { default: teamsTools } = await import("../../assistant/tools/teams.js");
   for (const t of teamsTools) ctx.tool({ ...t, outward: t.name === "sendTeamsMessage" });
 
-  // The live feed (the wire plugin): the messages to the owner and, while the setting allows, the watched group chats'.
+  // The live feed (the wire plugin): the messages to the owner and, while its setting (Teams group chats) allows, the
+  // watched group chats'.
   const { teamsFeed } = await import("./feed.js");
-  ctx.feed(teamsFeed({ db: await ctx.db(), muted: mutedChatIds, groups: () => ctx.settings().feedGroups !== false }));
+  const { pluginConfig } = await import("../../core/plugins.js");
+  ctx.feed(teamsFeed({ db: await ctx.db(), muted: mutedChatIds, groups: () => pluginConfig("wire").teamsGroups !== false }));
 
   // How to answer questions about Teams on the owner's own channels (a colleague's turn has none of these tools).
   ctx.chatContext(({ owner }) => {

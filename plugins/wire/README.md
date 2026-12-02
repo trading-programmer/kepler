@@ -18,9 +18,9 @@ context.
 
 ## What you need
 
-The plugins of the tools you want in the feed, set up: Jira & Confluence (its projects, and the spaces under "Spaces in
-the live feed"), GitHub, Jenkins, Teams, Mail & calendar, Watchdog. Git needs nothing: Kepler's own sync gives the
-commits.
+The plugins of the tools you want in the feed, set up: Jira & Confluence (its projects), GitHub, Jenkins, Teams, Mail &
+calendar, Watchdog. Git needs nothing: Kepler's own sync gives the commits. Which Confluence spaces and whether Teams
+group chats count is set here, under this plugin's settings.
 
 ## Cost
 

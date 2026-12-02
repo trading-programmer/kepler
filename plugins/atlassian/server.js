@@ -79,10 +79,15 @@ export default async function activate(ctx) {
   });
 
   // The live feed (the wire plugin): the followed projects' issue changes and the followed spaces' page changes.
-  const { jiraFeed, confluenceFeed } = await import("./feed.js");
+  // The spaces it follows are the Wire plugin's setting (Confluence spaces), else this plugin's default space.
+  const { jiraFeed, confluenceFeed, followedSpaces } = await import("./feed.js");
+  const { pluginConfig } = await import("../../core/plugins.js");
   const ticketKeys = async () => (await import("../../assistant/memoryStore.js")).ticketKeysIn;
   ctx.feed(jiraFeed({ jira, isOwner: ctx.identity.isOwner, settings: atlassianSettings, network: () => atlassianSettings().requiresWorkNetwork === true }));
-  ctx.feed(confluenceFeed({ confluence, settings: atlassianSettings, ticketKeys, network: () => atlassianSettings().requiresWorkNetwork === true }));
+  ctx.feed(confluenceFeed({
+    confluence, ticketKeys, network: () => atlassianSettings().requiresWorkNetwork === true,
+    spaces: () => followedSpaces(pluginConfig("wire").confluenceSpaces, atlassianSettings().confluenceSpace),
+  }));
 
   ctx.testConnection(async () => {
     const j = await jira(), c = await confluence();

@@ -58,13 +58,18 @@ export function jiraFeed({ jira, isOwner, settings, network = () => false, now =
   };
 }
 
-// confluence() → work/confluence.js; ticketKeys() → async, the ticket-key reader (assistant/memoryStore.js).
-export function confluenceFeed({ confluence, settings, ticketKeys, network = () => false, now = () => Date.now() }) {
+// The spaces the feed follows: the Wire plugin's own list (its setting Confluence spaces), else this plugin's default
+// space, else none.
+export const followedSpaces = (wireSpaces, defaultSpace) => (list(wireSpaces).length ? list(wireSpaces) : list(defaultSpace));
+
+// confluence() → work/confluence.js; spaces() → the spaces to follow; ticketKeys() → async, the ticket-key reader
+// (assistant/memoryStore.js).
+export function confluenceFeed({ confluence, spaces: spacesOf, ticketKeys, network = () => false, now = () => Date.now() }) {
   return {
     key: "confluence", label: "Confluence", how: "the followed spaces' changed pages · one request a read", network,
     read: async (ctx) => {
       const c = await confluence();
-      const s = settings(), spaces = list(s.feedSpaces).length ? list(s.feedSpaces) : list(s.confluenceSpace);
+      const spaces = spacesOf();
       if (!c.isConfigured() || !spaces.length) return [];
       // CQL's relative dates go by the hour here: a window rounded up (the wire drops what it has already).
       const hours = Math.ceil(windowMinutes(ctx.since, now()) / 60);

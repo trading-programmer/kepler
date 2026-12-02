@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { SCHEMA, createStore, STORY_WINDOW_MS } from "../../plugins/wire/lib/store.js";
 import { collect, storyKey, backoffMs } from "../../plugins/wire/lib/collect.js";
 import { edit, parseEdits, systemPrompt } from "../../plugins/wire/lib/editor.js";
-import { jiraFeed, confluenceFeed, windowMinutes } from "../../plugins/atlassian/feed.js";
+import { jiraFeed, confluenceFeed, followedSpaces, windowMinutes } from "../../plugins/atlassian/feed.js";
 import { eventItem, githubFeed, actionsFeed } from "../../plugins/github/feed.js";
 import { jenkinsFeed } from "../../plugins/jenkins/feed.js";
 import { teamsFeed } from "../../plugins/teams/feed.js";
@@ -143,17 +143,17 @@ test("Jira: the followed projects' changes in the window, one request; new issue
   assert.equal(calls, 1); // no project: no request
 });
 
-test("Confluence: only the followed spaces — its own list, else the default space, else none (never all)", async () => {
+test("Confluence: only the followed spaces — the Wire plugin's list, else the default space, else none (never all)", async () => {
   let cql = null, calls = 0;
   const confluence = async () => ({ isConfigured: () => true, searchPages: async (q) => { cql = q; return [{ id: "7", title: "Release PROJ-5 notes", spaceKey: "TEAM", url: "https://wiki/7", lastModified: iso(-3), by: "Dana", version: 1 }]; } });
-  const read = (settings) => confluenceFeed({ confluence, settings: () => settings, ticketKeys: async () => keys, now: () => T0 }).read({ since: iso(-10), state: {}, call: () => calls++ });
-  const items = await read({ feedSpaces: ["TEAM", "OPS"], confluenceSpace: "X" });
+  const read = (wire, dflt) => confluenceFeed({ confluence, spaces: () => followedSpaces(wire, dflt), ticketKeys: async () => keys, now: () => T0 }).read({ since: iso(-10), state: {}, call: () => calls++ });
+  const items = await read(["TEAM", "OPS"], "X");
   assert.match(cql, /space in \("TEAM", "OPS"\) AND lastmodified >= now\("-1h"\)/);
   assert.deepEqual([items[0].text, items[0].actor, items[0].refs], ["Release PROJ-5 notes created", "Dana", ["PROJ-5"]]);
-  await read({ feedSpaces: [], confluenceSpace: "X" });
+  await read(undefined, "X");
   assert.match(cql, /space in \("X"\)/);
   calls = 0;
-  assert.deepEqual(await read({ feedSpaces: [], confluenceSpace: "" }), []);
+  assert.deepEqual(await read([], ""), []);
   assert.equal(calls, 0);
 });
 
