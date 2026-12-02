@@ -33,7 +33,7 @@ import { getToken, pendingLogin, ownerUserId } from '../core/auth.js';
 import { restartBackgroundTask } from '../background.js';
 import { findSimilarReplies, upsertEntry as upsertLearningEntry, compareDraftToActual } from '../assistant/learningStore.js';
 import { searchMemories, cachedFacts } from '../assistant/memoryStore.js';
-import { createInsights, rankInbox, waitsForOwner, INBOX_INSIGHTS } from '../assistant/teamsInsight.js';
+import { createInsights, rankInbox, waitsForOwner, threadLanguage, INBOX_INSIGHTS } from '../assistant/teamsInsight.js';
 import { assembleContext, createRefs, personStats, MAX_KEYS, MAX_PRS } from '../assistant/teamsContext.js';
 import { atlasOn, nodesInText, codeOf, displayOf, nodeRecord } from '../assistant/atlas/index.js';
 import { dispatchChat, fastModel } from '../core/llm.js';
@@ -92,13 +92,7 @@ const loadInsightPrompt = () => (_insightPromptCache ??= readPrompt('teams-insig
 
 // What a reply in the owner's voice is written from — the ✦ Draft button's and the station's reply chips': the
 // contact's profile, the owner's own past replies to like messages in this chat (sent drafts and their corrections: the
-// coaching), what the knowledge net knows.
-async function pastAndKnown(chatId, text) {
-  return Promise.all([
-    text ? findSimilarReplies(text, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
-    text ? searchMemories(text, 3, 0.55).catch(() => []) : [],
-  ]);
-}
+// coaching), and what Kepler knows of the thread (replyMaterial, below).
 function materialSections({ profile, similar, memory }) {
   const owner = ownerFirstName();
   const sections = [];
@@ -329,8 +323,20 @@ async function watchdogNow(now = Date.now()) {
   return alerts.length || outliers.length ? [`## The watchdog (the last 24 hours)\n${[...alerts, ...outliers].join('\n')}`] : [];
 }
 
-// The station's read of a chat: the draft's voice and material (the contact, the owner's past replies) with what the
-// context panel and the watchdog know, the fast model, the owner's call; the thread from the live read.
+// A reply's material, the chips' and the draft's alike: the contact, the owner's past replies to like messages, what the
+// context panel knows of the thread and the watchdog's last day. thread: oldest first, { sender, mine, text }.
+async function replyMaterial({ chatId, chat, thread, text, profile }) {
+  const leftOut = (what) => (e) => { console.warn(`[teams] a reply without ${what}: ${e.message}`); return null; };
+  const [similar, context, watch] = await Promise.all([
+    text ? findSimilarReplies(text, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
+    assembleContext({ chat, thread, insight: null, sources: contextSources }).catch(leftOut('the context')),
+    watchdogNow().catch(leftOut("the watchdog's view")),
+  ]);
+  return [...materialSections({ profile, similar, memory: [] }), ...contextSections(context), ...(watch ?? [])];
+}
+
+// The station's read of a chat: the reply material (replyMaterial), the fast model, the owner's call; the thread from
+// the live read.
 const insights = createInsights({
   readThread: async (chatId) => threadOf(await liveThread(chatId)),
   llm: ({ question }) => dispatchChat({
@@ -342,17 +348,10 @@ const insights = createInsights({
     useCase: 'teams-insight',
     claudeContext: { bare: true, disableThinking: true, maxTurns: 1 },
   }),
-  material: async ({ chatId, chat, thread, incoming }) => {
-    const text = (incoming?.text ?? '').slice(0, 800);
-    const profile = chat.isGroup ? null : contactProfile(chatId, chat.contactName ?? chat.title);
-    const leftOut = (what) => (e) => { console.warn(`[teams] replies without ${what}: ${e.message}`); return null; };
-    const [similar, context, watch] = await Promise.all([
-      text ? findSimilarReplies(text, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
-      assembleContext({ chat, thread, insight: null, sources: contextSources }).catch(leftOut('the context')),
-      watchdogNow().catch(leftOut("the watchdog's view")),
-    ]);
-    return [...materialSections({ profile, similar, memory: [] }), ...contextSections(context), ...(watch ?? [])];
-  },
+  material: ({ chatId, chat, thread, incoming }) => replyMaterial({
+    chatId, chat, thread, text: (incoming?.text ?? '').slice(0, 800),
+    profile: chat.isGroup ? null : contactProfile(chatId, chat.contactName ?? chat.title),
+  }),
   owner: ownerFirstName,
 });
 
@@ -766,22 +765,24 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
     const senderId = incoming.senderId ?? meta.senderId;
     const profile = (!meta.isGroup && senderId) ? getProfile(senderId) : null;
 
-    const [similar, memory] = await pastAndKnown(chatId, queryText);
-
     // Recent thread context (last 8 audited messages, oldest-first)
     const recentThread = readChatMessages({ chatId, limit: 8 });
+    const mineOf = (m) => m.sender === OWNER_SENDER || OUTGOING.has(m.action);
+    const thread = recentThread.map((m) => ({ sender: m.sender, mine: mineOf(m), text: m.message ?? '' }));
 
     // Build user prompt with structured context blocks
     const owner = ownerFirstName();
-    const sections = materialSections({ profile, similar, memory });
+    const sections = await replyMaterial({ chatId, chat: chatOf(chatId), thread, text: queryText, profile });
     if (recentThread.length) {
       const lines = recentThread.map(m => {
-        const who = (m.sender === OWNER_SENDER || OUTGOING.has(m.action)) ? owner : (m.sender ?? '?');
+        const who = mineOf(m) ? owner : (m.sender ?? '?');
         return `- ${who}: "${(m.message ?? '').slice(0, 200)}"`;
       }).join('\n');
       sections.push(`## Recent thread (chronological)\n${lines}`);
     }
-    sections.push(`## Message to draft a reply for\nFrom: ${incoming.sender ?? '?'}\nText: "${queryText}"\n\nDraft ${owner}'s reply now. Output ONLY the reply text, nothing else.`);
+    // The language set here, not by the model: the owner's profile speaks of their chat with the assistant.
+    const lang = threadLanguage([...thread, { mine: false, text: queryText }]);
+    sections.push(`## Message to draft a reply for\nFrom: ${incoming.sender ?? '?'}\nText: "${queryText}"\n\nDraft ${owner}'s reply now${lang ? ` in ${lang} — the language of this chat, whatever language the other blocks are in` : ''}. Output ONLY the reply text, nothing else.`);
 
     const userPrompt = sections.join('\n\n');
     const systemPrompt = loadTeamsPrompt();
