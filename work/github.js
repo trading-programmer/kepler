@@ -183,6 +183,27 @@ export async function dispatchWorkflow(repo, workflow, ref, inputs = {}) {
 
 // A pull request's link as { repo: "owner/name", number } when it is one on this GitHub host, else null: the token goes
 // to this host's API only, whatever a message links to.
+// A repository's recent events — pull requests opened, closed, reviewed; releases; pushes — asked with the last answer's
+// ETag: unchanged, GitHub answers 304, which counts nothing against the rate limit (the live feed asks every few
+// minutes). { notModified: true } or { events, etag }; a refusal throws with .status and, for a limit, .retryAfter (s).
+export async function repoEvents(repo, etag = null) {
+  const t = token();
+  if (!t) throw new Error("no GitHub token (GH_TOKEN or GITHUB_TOKEN)");
+  try {
+    const res = await axios({
+      method: "get", url: `${apiUrl()}/repos/${repo}/events?per_page=50`, timeout: 15_000, maxRedirects: 5,
+      validateStatus: (s) => (s >= 200 && s < 300) || s === 304,
+      headers: { Authorization: `Bearer ${t}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(etag && { "If-None-Match": etag }) },
+    });
+    return res.status === 304 ? { notModified: true } : { events: res.data ?? [], etag: res.headers?.etag ?? null };
+  } catch (e) {
+    const status = e.response?.status, h = e.response?.headers ?? {};
+    const limited = status === 429 || (status === 403 && h["x-ratelimit-remaining"] === "0");
+    const retryAfter = h["retry-after"] ? Number(h["retry-after"]) : h["x-ratelimit-reset"] ? Math.max(60, Number(h["x-ratelimit-reset"]) - Math.floor(Date.now() / 1000)) : null;
+    throw Object.assign(new Error(`GitHub ${repo}: ${status ? `HTTP ${status}` : e.message}`), { status: limited ? 429 : status, retryAfter });
+  }
+}
+
 export function pullRequestOf(url, host = webHost()) {
   const m = /^https:\/\/([^/\s]+)\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]\S*)?$/i.exec(String(url ?? "").trim());
   return m && m[1].toLowerCase() === host.toLowerCase() ? { repo: `${m[2]}/${m[3]}`, number: Number(m[4]) } : null;

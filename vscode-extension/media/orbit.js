@@ -3900,12 +3900,35 @@
     zoomIn({ key: k, station: k }, from);
     st.inst.render?.();
   }
-  // What a plugin widget's user does (its events: click, input, keydown — each (target, event)).
+  // A plugin's line in the top bar (KeplerOrbit.registerBar): each its own HTML, shown while it has some.
+  const pluginBars = new Map(); // "plugin:<plugin>:<id>" → { plugin, id, render, events, state }
+  function drawBars() {
+    const box = $("oPBar");
+    if (!box) return;
+    const parts = [];
+    for (const [k, b] of pluginBars) {
+      let html = "";
+      try { html = b.render(b.state) ?? ""; } catch (e) { console.error(`[plugin:${b.plugin}] bar ${b.id}: ${e.stack ?? e.message}`); }
+      if (html) parts.push(`<span class="o-pb" data-pb="${esc(k)}">${html}</span>`);
+    }
+    box.innerHTML = parts.join("");
+    box.hidden = !parts.length;
+  }
+  // The owner's question from a plugin, in the assistant's bar: unfolded, written in, sent.
+  function pluginAsk(text) {
+    const t = String(text ?? "").trim();
+    if (!t) return;
+    akFold(true);
+    akMsg.value = t;
+    akSend();
+  }
+  // What a plugin widget's or bar line's user does (its events: click, input, keydown — each (target, event)).
   for (const type of ["click", "input", "keydown"]) {
     document.addEventListener(type, (e) => {
-      const box = e.target.closest?.("[data-pw]"), w = box && pluginWidgets.get(box.dataset.pw), fn = w?.events?.[type];
+      const wb = e.target.closest?.("[data-pw]"), pb = !wb && e.target.closest?.("[data-pb]");
+      const it = wb ? pluginWidgets.get(wb.dataset.pw) : pb ? pluginBars.get(pb.dataset.pb) : null, fn = it?.events?.[type];
       if (!fn) return;
-      try { fn(e.target, e); } catch (err) { console.error(`[plugin:${w.plugin}] widget ${w.id} ${type}: ${err.stack ?? err.message}`); }
+      try { fn(e.target, e); } catch (err) { console.error(`[plugin:${it.plugin}] ${wb ? "widget" : "bar"} ${it.id} ${type}: ${err.stack ?? err.message}`); }
     });
   }
   window.KeplerOrbit = Object.freeze({
@@ -3924,6 +3947,26 @@
         refresh() { drawAside(); },
       };
     },
+    // { plugin, id, render(state) → html, events?, state? } → { state, set(patch), refresh() }: a line of the plugin's own in
+    // the orbit's top bar, shown while render gives some HTML.
+    registerBar({ plugin, id, render, events = {}, state = {} }) {
+      const k = keyOf(plugin, id, "registerBar");
+      if (typeof render !== "function") throw new Error("KeplerOrbit.registerBar needs render(state) → html");
+      const b = { plugin, id, render, events, state };
+      pluginBars.set(k, b);
+      drawBars();
+      return {
+        get state() { return b.state; },
+        set(patch) { Object.assign(b.state, patch); drawBars(); },
+        refresh() { drawBars(); },
+      };
+    },
+    // The owner's question, written into the assistant's bar and sent (its thread unfolds).
+    ask: (text) => pluginAsk(text),
+    // A new session — { prompt, cwd, title? } — with the owner's last picks (model, effort, mode), opened as a chat.
+    startSession: ({ prompt, cwd, title = null } = {}) => vscode.postMessage({ type: "orbit:pluginSession", prompt: String(prompt ?? ""), cwd: cwd ?? null, title }),
+    // A web address in the owner's browser (http and https only).
+    open: (url) => { if (/^https?:\/\//.test(String(url ?? ""))) vscode.postMessage({ type: "orbit:openLink", url: String(url) }); },
     // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?, escape?, close? } } → { open() }
     registerStation({ plugin, id, title, icon, wide = false, mount }) {
       const k = keyOf(plugin, id, "registerStation");

@@ -182,7 +182,7 @@ export function allPlugins() {
 }
 
 // What the active plugins contribute of one kind (routes, tasks, tools, chatContext, briefing, research, proactive,
-// testConnection, account, onStart, onStop), each tagged with its plugin's id.
+// testConnection, account, onStart, onStop, feeds), each tagged with its plugin's id.
 export function contributions(kind) {
   return activePlugins().flatMap((p) => (p.contributions[kind] ?? []).map((c) => ({ ...c, plugin: p.manifest.id })));
 }

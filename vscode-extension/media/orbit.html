@@ -42,6 +42,9 @@
   .o-chip.work { color: var(--ice); }
   .o-chip.vpn.up { color: var(--green); cursor: default; }
   .o-chip.vpn.busy { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: default; }
+  /* The plugins' lines in the bar (KeplerOrbit.registerBar): they give up their width before the rest. */
+  .o-pbar { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .o-pb { display: inline-flex; min-width: 0; max-width: 100%; }
   .o-chip.vpn.off { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); cursor: pointer; }
   .o-chip.idle { color: var(--mute); }
   /* Claude in reserve (assistant/claudeReserve.js): the background on Claude waits */
@@ -1007,6 +1010,7 @@
     <span class="o-meet" id="oMeet" hidden></span>
     <button type="button" class="o-chip mail" id="oMail" hidden></button>
     <button type="button" class="o-chip vpn" id="oVpn" hidden></button>
+    <span class="o-pbar" id="oPBar" hidden></span>
     <span class="o-off" id="oOff" hidden>The server is not reachable. Reconnecting…</span>
     <span class="o-upd" id="oUpd" title="As this device kept it: the server's answer is on its way" hidden>updating…</span>
     <span class="o-grow"></span>

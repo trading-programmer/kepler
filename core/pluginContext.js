@@ -20,7 +20,7 @@ export function createContext(plugin) {
   const id = manifest.id;
   const tag = `[plugin:${id}]`;
   const contributions = {
-    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [],
+    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [],
     testConnection: [], account: [], onStart: [], onStop: [], orbit: new Map(),
   };
 
@@ -98,6 +98,14 @@ export function createContext(plugin) {
 
     // Material for the morning edition: { key, title, read: async ({ sinceIso }) => string | null }.
     briefingSource: (s) => { needFn(s?.read, "briefingSource()"); contributions.briefing.push(s); },
+
+    // A source for the live feed (the wire plugin): { key, label, how, network?: () => bool, read: async (ctx) => items }.
+    // ctx: { since (ISO, the last read's watermark; null the first time), state (an object the source keeps between
+    // reads), call() (count one request against the source's API), free() (one that cost nothing: a 304) }. An item:
+    // { id (unique, stable), at (ISO), text (one plain line), actor?, place?, url?, refs? ([ticket keys, "pr:owner/repo#1"]),
+    // group? (a story key of its own: "chat:<id>"), mine?, level? ("high" | "normal" | "low") }. Throw with .status 429
+    // (and .retryAfter seconds) for a rate limit: the source waits. network: it needs the work network (VPN).
+    feed: (s) => { needFn(s?.read, "feed()"); if (!s.key) throw new Error(`${tag} feed() needs a key`); contributions.feeds.push(s); },
 
     // A source for the Research station: { key, label, search: async (query, terms) => [{ title, text, url? }] }.
     researchSource: (s) => { needFn(s?.search, "researchSource()"); contributions.research.push(s); },

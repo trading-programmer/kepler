@@ -107,6 +107,16 @@ export default async function activate(ctx) {
   ctx.researchSource({ key: "example", label: "Example", search: async (query) => [{ title, text, url }] });
   ctx.briefingSource({ key: "example", title: "Example", read: async ({ sinceIso }) => "what happened since" });
   ctx.proactiveSignals(async () => [{ text: "The nightly import failed", severity: "med" }]);
+  // A source for the live feed (the Wire plugin): what changed since the last read, one plain line an item.
+  ctx.feed({
+    key: "example", label: "Example", how: "its changes · one request a read",
+    network: () => false,                                     // true: it waits while the work network (VPN) is down
+    read: async ({ since, state, call, free }) => {           // since: the last read's start (ISO), null the first time
+      call();                                                 // count each request; free() one that cost nothing (a 304)
+      return [{ id: "example:42:closed", at: "2026-12-02T10:15:00Z", text: "PROJ-42 closed: Login page", actor: "Dana",
+        place: "web-app", url: "https://…", refs: ["PROJ-42"], mine: false, level: "normal" }];
+    },
+  });
   ctx.testConnection(async () => ({ ok: true, detail: "signed in as …" }));
   // An account the owner signs in to (OAuth): Settings shows whether they did and offers connectUrl. Cheap, no network.
   ctx.account(() => ({ connected: false, detail: "account not connected", connectUrl: "/api/my-plugin/connect" }));
@@ -137,6 +147,12 @@ Activation runs once at start, before the rest of Kepler is loaded: declare ther
 handlers. Import Kepler's heavier modules lazily inside them. A plugin whose `activate` throws is marked as failed and
 the others go on.
 
+A feed source (`ctx.feed`) is read by the Wire plugin every few minutes while it is on. Items that name the same
+ticket (a key of the projects Kepler knows: Settings › Knowledge › Ticket projects and the Jira plugin's), the same pull
+request (`refs: ["pr:owner/repo#12"]`) or the same `group` become one story. Keep `id` stable: an item already kept is
+skipped, so a read's window may overlap the last one. For a rate limit throw an error with `status: 429` (and
+`retryAfter` in seconds): the source waits that long; any other error waits 5, 10, 20 … minutes, at most an hour.
+
 ## ui.js
 
 The orbit page loads the plugin's scripts and styles inline. Register widgets (small sections in the orbit's column)
@@ -160,6 +176,14 @@ KeplerOrbit.registerStation({
 });
 
 KeplerOrbit.on("my-plugin", "changed", (data) => { /* a broadcast */ });
+
+// A line of its own in the orbit's top bar, shown while render gives some HTML.
+const line = KeplerOrbit.registerBar({ plugin: "my-plugin", id: "line", render: (state) => state.text ?? "", events: { click: () => {} } });
+line.set({ text: "Deploy running" });
+
+KeplerOrbit.ask("What failed in the last deploy?");                          // the assistant's bar: written in and sent
+KeplerOrbit.startSession({ cwd: "C:/code/web-app", prompt: "Look into …", title: "Deploy failure" });
+KeplerOrbit.open("https://example.com/build/42");                           // the owner's browser
 ```
 
 Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's, and give your elements class

@@ -218,6 +218,25 @@ export async function listFolders() {
 
 // The pipeline names and branch names of the watched folders, to pick the analysed pipelines from. A watched entry that
 // is itself a multibranch pipeline contributes its name and its branches.
+// The last finished build of every job under the folders — a multibranch pipeline's branches each — in one request a
+// folder (the live feed asks every few minutes): [{ job, branch, number, result, at, url }], at in ISO.
+const LAST = "lastCompletedBuild[number,result,timestamp,url]";
+export async function lastBuilds({ folders = settings().folders ?? [] } = {}) {
+  const out = [];
+  const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  const take = (job, branch, b) => { if (b?.timestamp) out.push({ job, branch, number: b.number, result: b.result ?? null, at: new Date(b.timestamp).toISOString(), url: b.url ?? null }); };
+  for (const folder of folders.length ? folders : [""]) {
+    const data = await call(`${folder ? jobPath(folder) : ""}/api/json?tree=_class,${LAST},jobs[name,_class,${LAST},jobs[name,${LAST}]]`);
+    const here = folder.split("/").filter(Boolean).pop() ?? "";
+    if (MULTIBRANCH.test(data._class ?? "")) { for (const b of data.jobs ?? []) take(here, decode(b.name), b.lastCompletedBuild); continue; }
+    for (const j of data.jobs ?? []) {
+      if (MULTIBRANCH.test(j._class ?? "")) for (const b of j.jobs ?? []) take(j.name, decode(b.name), b.lastCompletedBuild);
+      else if (!FOLDERISH.test(j._class ?? "")) take(j.name, null, j.lastCompletedBuild);
+    }
+  }
+  return out;
+}
+
 export async function listPipelinesAndBranches({ folders = settings().folders ?? [] } = {}) {
   const names = new Set(), branches = new Set(), errors = [];
   const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };

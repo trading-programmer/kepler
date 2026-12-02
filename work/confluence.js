@@ -59,7 +59,8 @@ export async function searchPages(query, { limit = 15, space = defaultSpace() } 
       results = results.slice(0, limit);
     }
   }
-  return results.map((r) => ({ id: r.id, type: r.type, title: r.title, spaceKey: r.space?.key ?? null, url: pageUrl(r._links), lastModified: r.version?.when ?? null }));
+  return results.map((r) => ({ id: r.id, type: r.type, title: r.title, spaceKey: r.space?.key ?? null, url: pageUrl(r._links), lastModified: r.version?.when ?? null,
+    by: r.version?.by?.displayName ?? r.version?.by?.publicName ?? null, version: r.version?.number ?? null }));
 }
 
 export function htmlText(html) {

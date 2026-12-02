@@ -1261,6 +1261,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // A Claude session from a chat: the popover's offer (its task, the checkouts, the likely one), then the start —
         // the brief read (where it works, its first prompt, its name), the session started as New session starts one
         // (the owner's last model, effort and mode), named, and the page into its chat. A failure is the popover's to say.
+        // A plugin's new session (KeplerOrbit.startSession): the owner's last picks, its folder, opened as a chat.
+        case "orbit:pluginSession":
+          (async () => {
+            if (!msg.cwd || !String(msg.prompt ?? "").trim()) throw new Error("a session needs a folder and a task");
+            const m = await api("/api/sessions", { method: "POST", body: Object.assign(startSettings(), { cwd: String(msg.cwd), prompt: String(msg.prompt) }), timeout: 60000 });
+            const title = msg.title ? String(msg.title).slice(0, 80) : null;
+            if (title) await api("/api/sessions/" + encodeURIComponent(m.key) + "/title", { method: "POST", body: { title } })
+              .catch((e) => console.warn(`[orbit] a plugin's session was not named: ${e.message}`));
+            post({ type: "orbit:focus", meta: { ...m, ...(title && { title }) } });
+          })().catch((e) => post({ type: "orbit:error", error: `The session did not start: ${e.message}` }));
+          break;
         case "orbit:teamsSessionDraft": {
           const q = new URLSearchParams({ chatId: String(msg.chatId ?? "") });
           if (msg.pr) q.set("pr", String(msg.pr));
