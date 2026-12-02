@@ -23,7 +23,7 @@ import {
   getMeta,
   setMeta,
 } from "../../../core/db.js";
-import { scanAllMemories, scopeAllowed } from "./scanner.js";
+import { scanAllMemories, scopeFilter } from "./scanner.js";
 
 export function buildEmbedText(rec) {
   const parts = [];
@@ -66,7 +66,8 @@ async function embedBatch(texts) {
 
 export async function runSync() {
   const startedAt = new Date().toISOString();
-  const records = await scanAllMemories();
+  const inScope = scopeFilter();
+  const records = await scanAllMemories(inScope);
 
   // First pass: figure out which records need (re-)embedding without doing it yet.
   const toEmbed = []; // { rec, idxInRecords }
@@ -162,7 +163,7 @@ export async function runSync() {
 
   // Anything of the scopes read that this pass did not touch is gone from disk → delete (claude-code source only); a
   // note of a scope not read stays.
-  const removed = deleteMemoriesNotSyncedSince("claude-code", startedAt, scopeAllowed);
+  const removed = deleteMemoriesNotSyncedSince("claude-code", startedAt, inScope);
   // touchEntities only counts up; retagged and deleted notes need a recount.
   if (tagged || updated || removed.length) recountEntityFacts();
 

@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import db, { upsertSyncedMemory, listMemoriesNeedingEval, insertFactCheck, updateFactCheck, deleteMemoriesNotSyncedSince } from "../../core/db.js";
-import { noteEntities } from "../../brain/modules/memorySync/sync.js";
+import { noteEntities, runSync } from "../../brain/modules/memorySync/sync.js";
+import { patchConfig } from "../../core/config.js";
 
 const repos = ["Kepler", "Harbor", "signal-desk"].map((name) => ({ name, path: `C:/Git/Private/${name}` }));
 const note = (sourceScope, content) => ({ sourceScope, name: "deploy", description: "How it deploys", content });
@@ -136,4 +137,15 @@ test("a sync pass deletes the untouched notes of the scopes it read, never a not
   const left = db.prepare("SELECT source_path p FROM memories WHERE source_path LIKE 'C:/notes/%-gone.md' OR source_path = 'C:/notes/global-kept.md' ORDER BY 1").all().map((r) => r.p);
   assert.deepEqual(left, ["C:/notes/global-kept.md", "C:/notes/work-gone.md"], "the work note stays: its scope was not read");
   assert.throws(() => deleteMemoriesNotSyncedSince("claude-code", pass), /needs the scopes/);
+});
+
+test("a sync pass deletes by the scopes it read, not by a list widened while it ran", async (t) => {
+  t.after(() => patchConfig({ workspace: { memoryScopes: null } }));
+  patchConfig({ workspace: { memoryScopes: ["no-such-scope"] } });
+  upsertSyncedMemory({ sourcePath: "C:/notes/global-unread.md", sourceScope: "global", content: "note unread", contentHash: "unread",
+    embedding: new Array(512).fill(0.01), lastSyncedAt: "2026-11-01T00:00:00.000Z" });
+  const pass = runSync(); // reads the scopes before its first await
+  patchConfig({ workspace: { memoryScopes: ["no-such-scope", "global"] } });
+  await pass;
+  assert.ok(db.prepare("SELECT 1 FROM memories WHERE source_path = ?").get("C:/notes/global-unread.md"), "the pass never read global");
 });

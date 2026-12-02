@@ -35,12 +35,15 @@ export function memoryScopes() {
   })];
 }
 
-export function scopeAllowed(scope) {
+// The check for one list of scopes. A sync pass takes it once: its scan and its deletes must judge by the same list,
+// or a scope added while it runs has its unread notes deleted.
+export const scopeFilter = (scopes = memoryScopes()) => (scope) => {
   const s = scope.toLowerCase();
-  return memoryScopes().some((p) => p.endsWith("*")
+  return scopes.some((p) => p.endsWith("*")
     ? s.startsWith(p.slice(0, -1).toLowerCase())
     : s === p.toLowerCase());
-}
+};
+export const scopeAllowed = (scope) => scopeFilter()(scope);
 // A registered repo (git/repoRegistry.js) is in scope when its project slug is.
 export const repoAllowed = (repo) => scopeAllowed(`project:${projectSlug(repo.path)}`);
 
@@ -117,19 +120,19 @@ export async function readMemoryDir(dir, scope) {
 }
 
 /** Resolves to an array of memory records ready for upsert. */
-export async function scanAllMemories() {
+export async function scanAllMemories(inScope) {
   const records = [];
 
-  if (scopeAllowed("global")) records.push(...await readMemoryDir(MEMORY_DIR, "global"));
+  if (inScope("global")) records.push(...await readMemoryDir(MEMORY_DIR, "global"));
   for (const entry of await safeReaddir(MEMORY_DIR)) {
-    if (!entry.isDirectory() || entry.name === "global" || !scopeAllowed(entry.name)) continue;
+    if (!entry.isDirectory() || entry.name === "global" || !inScope(entry.name)) continue;
     records.push(...await readMemoryDir(path.join(MEMORY_DIR, entry.name), entry.name));
   }
 
   for (const entry of await safeReaddir(PROJECTS_DIR)) {
     if (!entry.isDirectory()) continue;
     const slug = entry.name;
-    if (!scopeAllowed(`project:${slug}`)) continue;
+    if (!inScope(`project:${slug}`)) continue;
     const memDir = path.join(PROJECTS_DIR, slug, "memory");
     const stat = await fs.promises.lstat(memDir).catch((e) => { if (e.code === "ENOENT") return null; throw e; });
     // A worktree that shares its repo's memory through a junction: the notes are synced once, from the repo.
