@@ -66,6 +66,9 @@ const entry = (path) => data.settings.find((e) => e.path === path);
 // What a row shows: the input while it is refused or on its way, else what the server runs on.
 const current = (e) => (failed.has(e.path) ? failed.get(e.path).value : pending.has(e.path) ? pending.get(e.path) : e.value);
 const shows = (e) => advanced || !e.advanced;
+// A setting bound to a model's provider (shownFor: a budget in dollars or in Copilot's requests) is there only while the
+// model, as it stands on the page, is that provider's.
+const fits = (e) => !e.shownFor || (String(current(entry(e.shownFor.path)) ?? "").startsWith("copilot:") ? "copilot" : "claude") === e.shownFor.provider;
 const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginName(e.plugin)].some((x) => String(x ?? "").toLowerCase().includes(q));
 // A select's choices; the value the server has, when it is none of them (a hand-edited config, a model not listed),
 // too. A model left empty follows another (the review model, the main model): its first choice says so. Picked, it is
@@ -242,7 +245,7 @@ function pluginDetails(p) {
   const parts = [];
   if (p.reason) parts.push(`<div class="st-plr${p.state === "error" ? " err" : ""}">${esc(p.reason)}</div>`);
   if (p.secrets?.length) parts.push(sec("Keys", p.secrets.map((s) => secretRow(p, s)).join(""), "stored on this computer, never shown again"));
-  const own = data ? data.settings.filter((e) => e.plugin === p.id) : [];
+  const own = data ? data.settings.filter((e) => e.plugin === p.id && fits(e)) : [];
   parts.push(sections(own.filter(shows)), hiddenNote(own.filter((e) => !shows(e)).length));
   if (p.id === "teams") parts.push(mutedSection());
   if (p.id === "github") parts.push(mutedPipelinesSection());
@@ -356,7 +359,7 @@ function groupView(g) {
   return `${head}${inner || (hidden ? "" : '<div class="st-more">Nothing to set here.</div>')}${hiddenNote(hidden)}`;
 }
 function searchView() {
-  const hits = data.settings.filter(matches);
+  const hits = data.settings.filter((e) => matches(e) && fits(e));
   if (!hits.length) return `<div class="st-gh"><h2>No matches</h2><p>No setting matches “${esc(q)}”.</p></div>`;
   const name = (e) => (e.plugin ? `${pluginName(e.plugin)} › ${e.section}` : e.section);
   return `<div class="st-gh"><h2>${plural(hits.length, "match", "matches")}</h2><p>For “${esc(q)}”, in every group, the advanced ones too.</p></div>`

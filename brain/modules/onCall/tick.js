@@ -22,7 +22,7 @@ export function settings(o = {}) {
   return {
     watchEveryMs: (o.watchEveryMinutes ?? 10) * 60_000, morningAt, afterChangeMs: (o.afterChangeMinutes ?? 60) * 60_000,
     cooldownMs: (o.cooldownMinutes ?? 120) * 60_000, changeGapMs: (o.changeGapMinutes ?? 60) * 60_000,
-    runBudgetUsd: o.runBudgetUsd ?? 1, dailyBudgetUsd: o.dailyBudgetUsd ?? 2, model: o.model || fastModel(),
+    runBudgetUsd: o.runBudgetUsd ?? 1, dailyBudgetUsd: o.dailyBudgetUsd ?? 2, dailyRequests: o.dailyRequests ?? 10, model: o.model || fastModel(),
     resurveyMs: (o.resurveyDays ?? 7) * 86_400_000, brief: String(o.brief ?? "").trim(),
   };
 }
@@ -31,18 +31,24 @@ const localDay = (ms) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: ti
 const localTime = (ms) => new Date(ms).toLocaleTimeString("sv-SE", { timeZone: timezone(), hour: "2-digit", minute: "2-digit" });
 const midnight = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.toISOString(); };
 
-// A round's run cost, cached once its round moved on (it is final then): a run's row holds its whole input before its
-// cost, too much to read again on every tick.
-const runCosts = new Map();
-export function runCost(r) {
+// A round's run cost — dollars on Claude, premium requests on Copilot —, cached once its round moved on (it is final
+// then): a run's row holds its whole input before its cost, too much to read again on every tick.
+const runSpends = new Map();
+function spendOf(r) {
   if (!r.runId) return null;
-  if (runCosts.has(r.runId)) return runCosts.get(r.runId);
-  const cost = getSessionRun(r.runId)?.costUsd ?? null;
-  if (r.state !== "running") runCosts.set(r.runId, cost);
-  return cost;
+  if (runSpends.has(r.runId)) return runSpends.get(r.runId);
+  const run = getSessionRun(r.runId);
+  const spend = { usd: run?.costUsd ?? null, requests: run?.requests ?? null };
+  if (r.state !== "running") runSpends.set(r.runId, spend);
+  return spend;
 }
-// What today's rounds and surveys cost: no round starts once it reaches the daily budget; the watching goes on.
-export const spentToday = (now) => readRounds({ since: midnight(now), limit: 1000 }).reduce((sum, r) => sum + (runCost(r) ?? 0), 0);
+export const runCost = (r) => spendOf(r)?.usd ?? null;
+export const runRequests = (r) => spendOf(r)?.requests ?? null;
+// What today's rounds and surveys cost: no round starts once it reaches the daily budget in the unit the rounds' model
+// is paid in; the watching goes on.
+const roundsToday = (now) => readRounds({ since: midnight(now), limit: 1000 });
+export const spentToday = (now) => roundsToday(now).reduce((sum, r) => sum + (runCost(r) ?? 0), 0);
+export const requestsToday = (now) => roundsToday(now).reduce((sum, r) => sum + (runRequests(r) ?? 0), 0);
 
 // A round that judged nothing leaves its trigger standing: its changes open again, the morning due again.
 const release = (round) => { markEvents(round.trigger.events ?? [], null); if (round.trigger.morning) setMeta("morningDay", null); };
@@ -143,19 +149,21 @@ export async function tick(o, { now = Date.now(), sessionFactory = openSession, 
   // What holds back a new round or survey — a round running, one that could not reach its sources or failed (taken again
   // after a while, not on every tick), the watchdog's own budget for today spent, Kepler's background budget nearly
   // spent (both kept for the station). Never the watcher's pass: it costs nothing.
-  const spent = spentToday(now);
-  const budget = { spentUsd: spent, limitUsd: set.dailyBudgetUsd, spent: spent >= set.dailyBudgetUsd };
+  // On one of Copilot's models the budget is premium requests and the plan Copilot's; else dollars and background work's.
+  const onCopilot = modelChoice(set.model).provider === "copilot";
+  const spent = spentToday(now), used = onCopilot ? requestsToday(now) : 0;
+  const budget = onCopilot ? { unit: "requests", usedRequests: used, limitRequests: set.dailyRequests, spent: used >= set.dailyRequests }
+    : { spentUsd: spent, limitUsd: set.dailyBudgetUsd, spent: spent >= set.dailyBudgetUsd };
   setMeta("budget", budget);
-  // The plan the rounds run on: Copilot's when their model is one of Copilot's, else background work's.
-  const full = planFull(quota(modelChoice(set.model).provider === "copilot" ? "copilot" : backgroundAgent()));
+  const full = planFull(quota(onCopilot ? "copilot" : backgroundAgent()));
   setMeta("planFull", full);
   const [last] = readRounds({ limit: 1 });
   const held = readRounds({ state: "running", limit: 1 }).length ? "round-running"
     : ["unreached", "failed"].includes(last?.state) && now - Date.parse(last.finishedAt ?? last.createdAt) < RETRY_ROUND_MS
       ? (last.state === "failed" ? "waiting-after-failure" : "waiting-for-sources")
       : budget.spent ? "budget-spent" : full ? "plan-full" : null;
-  // A round never spends more than the day has left.
-  const runBudgetUsd = Math.min(set.runBudgetUsd, set.dailyBudgetUsd - spent);
+  // A round never spends more than the day has left (a Copilot run takes no dollar cap: it is paid per prompt).
+  const runBudgetUsd = onCopilot ? null : Math.min(set.runBudgetUsd, set.dailyBudgetUsd - spent);
 
   const plan = planForPrompt();
   // What the worker cannot reach: the watcher's pass (a survey the last one, a round the one it follows), and Kepler's

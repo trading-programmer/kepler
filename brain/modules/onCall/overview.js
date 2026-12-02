@@ -3,7 +3,7 @@
 // with its readings against its usual level, and the changes it found — a watchdog gone blind must not go unseen.
 
 import { getMeta, readSignals, readSeries, readRounds, readRecentEvents, activeIgnores, onCallRoundsVersion, onCallMeasurementsVersion } from "./store.js";
-import { settings, reachable, passUnderway, runCost, REACHABLE_FOR_MS } from "./tick.js";
+import { settings, reachable, passUnderway, runCost, runRequests, REACHABLE_FOR_MS } from "./tick.js";
 import { level } from "./watcher.js";
 import { sourceKey } from "./signals.js";
 
@@ -25,7 +25,7 @@ function roundView(r) {
   const t = r.trigger;
   return {
     id: r.id, kind: r.kind, state: r.state, createdAt: r.createdAt, finishedAt: r.finishedAt, alertedAt: r.alertedAt,
-    answer: r.answer, reason: r.reason, answeredAt: r.answeredAt, costUsd: runCost(r),
+    answer: r.answer, reason: r.reason, answeredAt: r.answeredAt, costUsd: runCost(r), requests: runRequests(r),
     trigger: {
       morning: !!t.morning,
       events: (t.events ?? []).slice(0, TRIGGER_EVENTS_SHOWN).map((e) => ({ name: e.signalName, scope: e.scope, title: e.title, at: e.at })),
@@ -68,10 +68,10 @@ function signalView(s, { now, events }) {
   };
 }
 
-// The week's rounds and what they cost.
+// The week's rounds and what they cost: dollars on Claude, premium requests on Copilot.
 function weekOf(now) {
   const rounds = readRounds({ since: iso(now - 7 * 86_400_000), limit: 10_000 });
-  return { rounds: rounds.length, costUsd: rounds.reduce((sum, r) => sum + (runCost(r) ?? 0), 0) };
+  return { rounds: rounds.length, costUsd: rounds.reduce((sum, r) => sum + (runCost(r) ?? 0), 0), requests: rounds.reduce((sum, r) => sum + (runRequests(r) ?? 0), 0) };
 }
 
 // The rounds' part — the running one, the alert waiting, today's count; for the station the last ones with their cost and

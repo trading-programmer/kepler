@@ -43,7 +43,19 @@
       "type": "number",
       "default": 2,
       "min": 0.1,
-      "max": 50
+      "max": 50,
+      "shownFor": { "model": "model", "provider": "claude" }
+    },
+    {
+      "key": "dailyRequests",
+      "label": "Requests per day (Copilot)",
+      "help": "Rounds and surveys on a Copilot model wait once today's have used this many premium requests (the model's multiplier counted); the watching itself goes on. Copilot's daily cap for all background work holds as well.",
+      "type": "number",
+      "default": 10,
+      "min": 1,
+      "max": 1000,
+      "step": 1,
+      "shownFor": { "model": "model", "provider": "copilot" }
     },
     {
       "key": "runBudgetUsd",
@@ -52,12 +64,13 @@
       "type": "number",
       "default": 1,
       "min": 0.05,
-      "max": 20
+      "max": 20,
+      "shownFor": { "model": "model", "provider": "claude" }
     },
     {
       "key": "model",
       "label": "Model for rounds",
-      "help": "The model the rounds and surveys run on. Empty: the fast model. A stronger model explains more and costs more. On a Copilot model a round costs premium requests (Copilot's daily cap), not dollars: the budgets above count Claude only.",
+      "help": "The model the rounds and surveys run on: Claude's or Copilot's. Empty: the fast model. A stronger model explains more and costs more. The budget follows the pick: dollars on Claude, premium requests on Copilot.",
       "type": "model",
       "copilot": true,
       "default": "",

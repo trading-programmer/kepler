@@ -69,6 +69,8 @@ Settings › System › Plugins (config `pluginDirs`), and every subfolder there
 | `platforms` | leave out when it runs everywhere |
 | `icon`, `readme`, `screenshots` | its page in the Marketplace: an icon (.svg or .png), a README (markdown: headings, lists, code, bold, links; its first heading is dropped, the page shows the name), up to 8 screenshots (.png, .jpg, .webp, .svg) with a caption each. Files of the plugin's own; only these are served |
 | `settings[].type` | `bool`, `number`, `text`, `textarea`, `select` (with `options`), `list` (strings) or `model` |
+| `settings[].copilot` | `true` on a `model`: Copilot's own models are offered beside Claude's, saved as `"copilot:<id>"` (`core/providers.js` `modelChoice` tells them apart; the plugin runs it there) |
+| `settings[].shownFor` | `{ "model": "<key of a model setting with copilot: true>", "provider": "claude" \| "copilot" }`: the setting shows only while that model is the provider's — a budget in dollars for Claude, in premium requests for Copilot |
 | `settings[].choices` | a `list` the owner picks from: `true` loads them on a click, `"auto"` as soon as the setting shows. `server.js` exports `choices(key)` → `[{ value, label?, group?, first? }]`, or `{ unavailable: "why", plugin: "<id>" }` when what they need is not there yet (another plugin not connected) |
 | `secrets[].env` | an environment variable name; stored in `data/secrets.env`, never shown again |
 | `setup` | what the setup wizard and Settings show: a summary, what it costs, a docs link, markdown steps; `{{origin}}` in them is this Kepler's own address (`http://127.0.0.1:<port>`), for a redirect URI |

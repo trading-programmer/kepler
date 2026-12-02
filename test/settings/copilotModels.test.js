@@ -31,6 +31,12 @@ test("Settings takes a Copilot model only where the field offers Copilot", () =>
   assert.deepEqual([field.path, field.copilot], ["plugins.watchdog.model", true]);
   assert.equal(settingError(field, "copilot:gpt-5.2"), null);
   assert.equal(settingError(field, "claude-haiku-5-5"), null);
+  // A budget bound to the model's provider: its path, and a manifest that names no model offering Copilot refused.
+  const manifest = (shownFor) => [{ id: "watchdog", settings: [{ key: "model", label: "Model", type: "model", copilot: true }, { key: "dailyRequests", label: "Requests", type: "number", shownFor }] }];
+  assert.deepEqual(pluginSettingEntries(manifest({ model: "model", provider: "copilot" }))[1].shownFor, { path: "plugins.watchdog.model", provider: "copilot" });
+  assert.equal("shownFor" in pluginSettingEntries(manifest(undefined))[1], false);
+  assert.throws(() => pluginSettingEntries(manifest({ model: "nope", provider: "copilot" })), /shownFor/);
+  assert.throws(() => pluginSettingEntries(manifest({ model: "model", provider: "gemini" })), /shownFor/);
   // The flag means something on a model field only.
   const [text] = pluginSettingEntries([{ id: "p", settings: [{ key: "t", label: "T", type: "text", copilot: true }] }]);
   assert.equal("copilot" in text, false);

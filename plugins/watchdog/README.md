@@ -15,4 +15,4 @@ A few words on what to watch (its first setting), and the tools it should look a
 
 ## Cost
 
-The watching itself costs nothing. At the default cadence, about three rounds a day and a survey a week: about $0.21 a day on the default fast model, more on a larger one. The daily budget (default $2) caps it either way.
+The watching itself costs nothing. At the default cadence, about three rounds a day and a survey a week: about $0.21 a day on the default fast model, more on a larger one. The daily budget (default $2) caps it either way. On one of Copilot's models a round costs premium requests instead, about one to three times the model's multiplier, capped at 10 a day by default.

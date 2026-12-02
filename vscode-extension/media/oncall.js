@@ -32,6 +32,11 @@ const DAY_MS = 86_400_000;
 const CHANGES_SHOWN = 12;
 const ROUNDS_SHOWN = 8;
 const money = (n) => (n == null ? "" : `$${n.toFixed(2)}`);
+// Copilot's premium requests (the model's multiplier makes them fractional).
+const reqs = (n) => (n == null ? "" : `${+n.toFixed(2)} request${n === 1 ? "" : "s"}`);
+// Today's budget in its unit (tick.js): dollars on Claude, premium requests on Copilot.
+const limitOf = (b) => (b.unit === "requests" ? `${reqs(b.limitRequests)} on Copilot` : money(b.limitUsd));
+const usedOf = (b) => (b.unit === "requests" ? `<b>${+b.usedRequests.toFixed(2)}</b> of ${reqs(b.limitRequests)}` : `<b>${money(b.spentUsd)}</b> of ${money(b.limitUsd)}`);
 const I = {
   check: icon(`<path d="M3.5 8.5l3 3 6-7"/>`, 16, 1.8),
   alert: icon(`<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v2.7M8 11.3v.1"/>`, 16, 1.5),
@@ -62,7 +67,7 @@ const oncallStatus = (o) => {
   }
   if (s.signals === 0) {
     // What holds the next survey back, or it would look stuck (tick.js: the same holds as for rounds).
-    const p = s.planFull, wait = s.budget?.spent ? ` It waits: today's budget of ${money(s.budget.limitUsd)} is spent.`
+    const p = s.planFull, wait = s.budget?.spent ? ` It waits: today's budget of ${limitOf(s.budget)} is spent.`
       : p ? ` It waits: the background budget (${p.window}) is at ${Math.round(p.percentUsed)} %${p.reset ? `, until ${when(Date.parse(p.reset))}` : ""}.` : "";
     return { cls: "blind", line: `nothing to watch${wait ? " · survey waits" : ""}`, right: "no signals", mark: "blind", head: "Nothing to watch",
       sub: `No signal is set up yet: the last survey's round below says what it lacked. The next survey runs when it is due or you ask for one.${wait}` };
@@ -80,7 +85,7 @@ const oncallStatus = (o) => {
   // Today's budget spent — the watchdog's own, or Kepler's background budget nearly (tick.js): the watcher reads on,
   // rounds wait.
   const own = s.budget?.spent ? s.budget : null, p = s.planFull, f = own || p;
-  const held = own ? ` Rounds wait: today's budget of ${money(own.limitUsd)} is spent.` : p ? ` Rounds wait: the background budget is at ${Math.round(p.percentUsed)} %.` : "";
+  const held = own ? ` Rounds wait: today's budget of ${limitOf(own)} is spent.` : p ? ` Rounds wait: the background budget is at ${Math.round(p.percentUsed)} %.` : "";
   if (s.passUnderway) return { cls: "ok", line: `watching · reading${f ? " · rounds wait" : ""}`, right: "", mark: "", head: "Watching", sub: `A pass reads its signals now.${missed}${held}` };
   return { cls: "ok", line: `watching${f ? " · rounds wait" : ""}`, right: s.watchAt ? `pass ${time(Date.parse(s.watchAt))}` : "", mark: "",
     head: "Watching", sub: `${s.watchAt ? `Last pass ${time(Date.parse(s.watchAt))}, the next about ${next}.` : "No pass yet."}${missed}${held}` };
@@ -93,7 +98,7 @@ function head(o, st) {
   const p = s.lastPass;
   const chips = [
     `<span><b>${sig.filter((x) => x.state === "active").length}</b> signals${broken ? ` · <em class="fail">${broken} broken</em>` : ""}${out ? ` · <em class="alert">${out} out</em>` : ""}</span>`,
-    `<span${s.budget?.spent || s.planFull ? ' class="alert"' : ""}>rounds today <b>${s.roundsToday}</b>${s.budget ? ` · <b>${money(s.budget.spentUsd)}</b> of ${money(s.budget.limitUsd)}` : ""}</span>`,
+    `<span${s.budget?.spent || s.planFull ? ' class="alert"' : ""}>rounds today <b>${s.roundsToday}</b>${s.budget ? ` · ${usedOf(s.budget)}` : ""}</span>`,
     p ? `<span title="${esc(`the pass at ${time(Date.parse(p.at))}: ${p.reached} sources answered, ${p.missed} could not be reached, ${p.errors.length} failed`)}">last pass <b>${p.reached}/${p.reached + p.missed}</b> reached</span>` : "",
     `<span>changes 48 h <b>${(o.events ?? []).length}</b></span>`,
   ].filter(Boolean);
@@ -151,7 +156,7 @@ function roundDetail(r) {
     ${list("Plan changes", v?.planDone)}
     ${list("Gaps", v?.gaps)}
     ${r.reason ? `<div class="oc-dk">Your answer</div><p>${esc(r.reason)}</p>` : ""}
-    <div class="oc-meta">round ${r.id} · ${esc(r.kind)}${v ? ` · ${esc(v.confidence)} confidence` : ""}${r.finishedAt ? ` · took ${took(Date.parse(r.finishedAt) - Date.parse(r.createdAt))}` : ""}${r.costUsd != null ? ` · ${money(r.costUsd)}` : ""}</div>
+    <div class="oc-meta">round ${r.id} · ${esc(r.kind)}${v ? ` · ${esc(v.confidence)} confidence` : ""}${r.finishedAt ? ` · took ${took(Date.parse(r.finishedAt) - Date.parse(r.createdAt))}` : ""}${r.costUsd != null ? ` · ${money(r.costUsd)}` : ""}${r.requests != null ? ` · ${reqs(r.requests)}` : ""}</div>
   </div>`;
 }
 
@@ -159,7 +164,7 @@ function rounds(o) {
   const rs = o.rounds ?? [];
   // The week's count and cost come whole from the module: the list holds only the latest rounds.
   const week = o.week;
-  const cost = week.costUsd;
+  const cost = [week.costUsd ? money(week.costUsd) : "", week.requests ? reqs(week.requests) : ""].filter(Boolean).join(" · ");
   const rows = (allRounds ? rs : rs.slice(0, ROUNDS_SHOWN)).map((r) => {
     const [cls, word] = ROUND[r.state] ?? ["dim", r.state];
     const ans = r.answer ? ANSWER[r.answer] : null;
@@ -171,7 +176,7 @@ function rounds(o) {
       <span class="oc-rr">${ans ? `<span class="oc-ans ${ans[0]}">${ans[1]}</span>` : ""}${I.down}</span></button>
       ${open ? roundDetail(r) : ""}</div>`;
   });
-  return `<section><div class="sec-h"><span class="k">ROUNDS</span><span class="n">${week.rounds} this week${cost ? ` · ${money(cost)}` : ""}</span></div>
+  return `<section><div class="sec-h"><span class="k">ROUNDS</span><span class="n">${week.rounds} this week${cost ? ` · ${cost}` : ""}</span></div>
     <div class="tpanel">${rows.join("") || `<div class="oc-empty">No round yet.</div>`}${rs.length > ROUNDS_SHOWN ? `<button class="oc-more" data-oc-all>${allRounds ? "Show the latest only" : `Show all ${rs.length}`}</button>` : ""}</div></section>`;
 }
 

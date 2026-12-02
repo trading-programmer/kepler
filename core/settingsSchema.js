@@ -4,7 +4,7 @@
 // other pages manage (the ACP agents; the radio's genres), and a plugin's own manifest settings (api/settings.js adds those from core/plugins.js).
 //
 // An entry: { path, group, section, label, help, type, unit?, min?, max?, step?, options?, pattern?, default, advanced,
-// restart, secret: false, via?, task?, defaultFrom?, check?, plugin?, copilot? }.
+// restart, secret: false, via?, task?, defaultFrom?, check?, plugin?, copilot?, shownFor? }.
 // - type: bool | number | text | textarea | select | list (strings) | model (a model id, KNOWN_MODELS to pick from) | days.
 // - default: what the code uses when the key is missing. null where the code has no value of its own: a model then
 //   is the CLI's default, a text or number means none (the help says what that does).
@@ -20,6 +20,7 @@
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
 // - copilot: a model that may also be one of Copilot's ("copilot:<id>", core/providers.js modelChoice) — a plugin's
 //   model field with "copilot": true whose code runs it there.
+// - shownFor: { path, provider } — Settings shows the key only while the model setting at path is that provider's.
 
 import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";

@@ -439,6 +439,38 @@ test("no count a day: its own day budget or Kepler's background budget nearly sp
   db.prepare("DELETE FROM oncall_rounds WHERE id = ?").run(spent); // the later tests' day starts unspent
 });
 
+test("on a Copilot model the day's budget is premium requests: the dollars spent hold nothing, the requests do", async () => {
+  for (const r of readRounds({ limit: 200 })) updateRound(r.id, { state: "quiet", finishedAt: new Date().toISOString() });
+  const paid = (spend) => {
+    const id = run(json({ ...verdict, alert: false, confidence: "low" }));
+    updateSessionRun(id, spend);
+    const r = insertRound({ kind: "morning", trigger: { morning: true }, runId: id });
+    updateRound(r, { state: "quiet", finishedAt: new Date().toISOString() });
+    return r;
+  };
+  const rounds = [paid({ costUsd: 2.5 }), paid({ requests: 3 })];
+  // What a tick may move on its way (a survey or round it would start), put back after: the later tests' state.
+  const KEYS = ["budget", "planFull", "surveyBrief", "surveyRequested", "watchAt", "lastPass", "reachedAt", "offline", "morningDay"];
+  const before = Object.fromEntries(KEYS.map((k) => [k, getMeta(k)]));
+  setMeta("watchAt", new Date().toISOString());
+  const deps = { start: async () => null, sessionFactory: () => stubSession({}), readingTools: async () => tools(), background: false, quota: () => null };
+  const o = { brief: getMeta("surveyBrief") ?? "", dailyBudgetUsd: 2, model: "copilot:gpt-5.2" };
+  assert.notEqual((await tick({ ...o, dailyRequests: 5 }, deps)).outcome, "budget-spent");
+  assert.deepEqual(getMeta("budget"), { unit: "requests", usedRequests: 3, limitRequests: 5, spent: false });
+  assert.equal((await tick({ ...o, dailyRequests: 3 }, deps)).outcome, "budget-spent");
+  assert.equal(getMeta("budget").spent, true);
+  // Back on Claude, the dollars count again.
+  assert.equal((await tick({ ...o, model: "claude-haiku-5-5" }, deps)).outcome, "budget-spent");
+  assert.deepEqual(getMeta("budget"), { spentUsd: 2.5, limitUsd: 2, spent: true });
+  // The station: each round and the week in their unit.
+  const ov = overview(o);
+  assert.equal(ov.week.requests, 3);
+  assert.deepEqual(rounds.map((id) => ov.rounds.find((r) => r.id === id)).map((r) => [r.costUsd, r.requests]), [[2.5, null], [null, 3]]);
+  const { default: db } = await import("../../../../core/db/connection.js");
+  for (const id of rounds) db.prepare("DELETE FROM oncall_rounds WHERE id = ?").run(id); // the later tests' day starts unspent
+  for (const k of KEYS) setMeta(k, before[k] ?? null);
+});
+
 test("changes wait an hour after the last change round and go together; an outlier round takes them along", async () => {
   for (const r of readRounds({ limit: 200 })) updateRound(r.id, { state: "quiet" });
   for (const s of readSignals()) if (s.state === "active") updateSignalState(s.id, "retired");

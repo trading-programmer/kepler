@@ -21,11 +21,21 @@ export function pluginSettingEntries(summaries) {
   return summaries.flatMap((p) => (p.settings ?? []).map((s) => {
     const options = s.options?.map((o) => (o !== null && typeof o === "object" ? o : { value: o, label: String(o) }));
     if (s.type === "select" && !options?.length) throw new Error(`plugin ${p.id}: setting "${s.key}" is a select without options`);
+    // Shown only while a model setting of the plugin's that offers Copilot is the provider's (a budget in its unit).
+    let shownFor = null;
+    if (s.shownFor) {
+      const model = (p.settings ?? []).find((m) => m.key === s.shownFor.model);
+      if (!(model?.type === "model" && model.copilot === true) || !["claude", "copilot"].includes(s.shownFor.provider)) {
+        throw new Error(`plugin ${p.id}: setting "${s.key}" is shownFor { model: <a model setting with copilot: true>, provider: "claude" | "copilot" }`);
+      }
+      shownFor = { path: `plugins.${p.id}.${model.key}`, provider: s.shownFor.provider };
+    }
     return {
       path: `plugins.${p.id}.${s.key}`, group: "plugins", section: "Settings", plugin: p.id, label: s.label, help: s.help ?? "",
       type: s.type, default: s.default ?? null, ...(options && { options }),
       ...(s.min !== undefined && { min: s.min }), ...(s.max !== undefined && { max: s.max }), ...(s.step !== undefined && { step: s.step }), ...(s.unit !== undefined && { unit: s.unit }),
       advanced: s.advanced === true, restart: false, secret: false, ...(s.type === "model" && s.copilot === true && { copilot: true }),
+      ...(shownFor && { shownFor }),
     };
   }));
 }
