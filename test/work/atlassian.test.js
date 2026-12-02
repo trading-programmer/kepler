@@ -117,7 +117,7 @@ test("Confluence Server: its own address and token, a CQL naming no space stays 
   const cql = (c) => decodeURIComponent(new URL(c.url).searchParams.get("cql"));
   assert.equal(cql(calls[0]), 'space = "ENG" AND (title ~ "Deploy") ORDER BY lastmodified DESC');
   assert.equal(calls[0].headers.Authorization, "Bearer wiki-token");
-  assert.deepEqual(page, { id: "1", type: "page", title: "T", spaceKey: "ENG", url: "https://wiki.example.com/x/1", lastModified: "2026-11-01" });
+  assert.deepEqual(page, { id: "1", type: "page", title: "T", spaceKey: "ENG", url: "https://wiki.example.com/x/1", lastModified: "2026-11-01", by: null, version: null });
   await confluence.searchPages('space = "OPS" AND text ~ "x"');
   assert.equal(cql(calls[1]), 'space = "OPS" AND text ~ "x"');
 });

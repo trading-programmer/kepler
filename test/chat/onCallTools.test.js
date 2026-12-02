@@ -76,9 +76,11 @@ test("the findings are the owner's: a colleague's turn has neither tool; the plu
   for (const t of onCallTools) assert.equal(t.ownerOnly, true, t.name);
   for (const n of ["readOnCallFindings", "answerOnCallFinding"]) assert.ok(!coreTools().some((t) => t.name === n), n);
   const tools = [], tasks = [];
-  await activateWatchdog({ tool: (t) => tools.push(t), task: (t) => tasks.push(t) });
+  const feeds = [];
+  await activateWatchdog({ tool: (t) => tools.push(t), task: (t) => tasks.push(t), feed: (f) => feeds.push(f) });
   assert.deepEqual(tools.map((t) => [t.name, t.outward]), [["readOnCallFindings", false], ["answerOnCallFinding", true]]);
   assert.deepEqual(tasks.map((t) => [t.name, t.every]), [["tick", 60]]);
+  assert.deepEqual(feeds.map((f) => f.key), ["watchdog"]); // its alerts and outliers in the live feed (the wire plugin)
 });
 
 test("the owner's channels are told a claimed action is a tool call's; a colleague's turn is not", async () => {
