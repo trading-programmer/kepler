@@ -24,6 +24,7 @@ export function teamsFeed({ db, muted, groups = () => true }) {
         out.push({
           id: `tm:${r.id}`, at: r.ts, text: `${r.sender ?? p.sender ?? "Someone"}: ${text}`, actor: r.sender ?? p.sender ?? null,
           place: p.chatTopic ?? p.topic ?? (one ? "1:1" : "group chat"), group: `chat:${r.chatId}`, mine: toOwner,
+          topic: `teams:${r.chatId}`, topicLabel: p.chatTopic ?? p.topic ?? r.sender ?? "a chat",
           level: r.action === "group-message" ? "low" : "normal",
         });
       }

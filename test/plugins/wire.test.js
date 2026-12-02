@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { SCHEMA, createStore, STORY_WINDOW_MS } from "../../plugins/wire/lib/store.js";
+import { SCHEMA, MUTES_V2, createStore, STORY_WINDOW_MS } from "../../plugins/wire/lib/store.js";
 import { collect, storyKey, backoffMs } from "../../plugins/wire/lib/collect.js";
 import { edit, parseEdits, systemPrompt } from "../../plugins/wire/lib/editor.js";
-import { jiraFeed, confluenceFeed, followedSpaces, windowMinutes } from "../../plugins/atlassian/feed.js";
+import { jiraFeed, confluenceFeed, followedSpaces, windowMinutes, JIRA_FIRST_MINUTES, JIRA_MAX_MINUTES } from "../../plugins/atlassian/feed.js";
 import { eventItem, githubFeed, actionsFeed } from "../../plugins/github/feed.js";
 import { jenkinsFeed } from "../../plugins/jenkins/feed.js";
 import { teamsFeed } from "../../plugins/teams/feed.js";
@@ -20,7 +20,7 @@ const keyOf = (it) => storyKey(it, keys);
 const quiet = { warn: () => {}, log: () => {} };
 const T0 = Date.parse("2026-12-02T10:00:00Z");
 const iso = (min) => new Date(T0 + min * 60_000).toISOString();
-const store = () => { const db = new Database(":memory:"); db.exec(SCHEMA); return createStore(db); };
+const store = () => { const db = new Database(":memory:"); db.exec(SCHEMA); db.exec(MUTES_V2); return createStore(db); };
 const item = (id, min, text, extra = {}) => ({ id, at: iso(min), text, source: "jira", ...extra });
 
 test("a story's key: its group, else a ticket of a known project, else its pull request, else itself", () => {
@@ -138,6 +138,11 @@ test("Jira: the followed projects' changes in the window, one request; new issue
   ]);
   assert.equal(items[0].url, "https://jira.example.com/browse/PROJ-5");
   assert.equal(windowMinutes(null, T0), 360);
+  // Its changelog makes a wide window slow: 15 minutes at first, never more than 30.
+  await feed.read({ since: null, state: {}, call: () => {}, free: () => {} });
+  assert.match(jql, new RegExp(`updated >= "-${JIRA_FIRST_MINUTES}m"`));
+  await feed.read({ since: iso(-600), state: {}, call: () => {}, free: () => {} });
+  assert.match(jql, new RegExp(`updated >= "-${JIRA_MAX_MINUTES}m"`));
   const none = jiraFeed({ jira: async () => ({ isConfigured: () => true, projects: () => [] }), isOwner: () => false, settings: () => ({}) });
   assert.deepEqual(await none.read({ since: null, state: {}, call: () => calls++ }), []);
   assert.equal(calls, 1); // no project: no request
@@ -243,4 +248,35 @@ test("a plugin's feed source needs a key and a read", () => {
   assert.throws(() => ctx.feed({ read: async () => [] }), /needs a key/);
   ctx.feed({ key: "x", read: async () => [] });
   assert.equal(ctx.contributions.feeds.length, 1);
+});
+
+test("a mute: only when it fails keeps the failures, completely keeps nothing; what was kept goes, later items stay out until unmuted", async () => {
+  const s = store();
+  const build = (id, min, ok) => ({ ...item(id, min, `Health check #${id} ${ok ? "passed" : "failed"}`), source: "jenkins", topic: "jenkins:health", topicLabel: "Health check", ok, level: ok ? "low" : "normal" });
+  s.addItems([build("1", 0, true), build("2", 5, false), { ...item("3", 6, "Other job passed"), source: "jenkins", topic: "jenkins:other", ok: true }], keyOf);
+  assert.equal(s.stories({ since: iso(-60) }).length, 3);
+  assert.equal(s.mute("jenkins:health", "Health check", "routine"), 1);
+  assert.deepEqual(s.stories({ since: iso(-60) }).map((x) => x.items[0].text).sort(), ["Health check #2 failed", "Other job passed"]);
+  s.addItems([build("4", 10, true), build("5", 15, false)], keyOf);
+  assert.deepEqual(s.stories({ since: iso(-60) }).map((x) => x.items[0].text).sort(), ["Health check #2 failed", "Health check #5 failed", "Other job passed"]);
+  s.mute("jenkins:health", "Health check", "all");
+  assert.deepEqual(s.stories({ since: iso(-60) }).map((x) => x.items[0].text), ["Other job passed"]);
+  assert.deepEqual(s.mutes().map((m) => [m.topic, m.label, m.mode]), [["jenkins:health", "Health check", "all"]]);
+  assert.equal(s.unmute("jenkins:health"), 1);
+  s.addItems([build("6", 20, true)], keyOf);
+  assert.equal(s.stories({ since: iso(-60) }).length, 2);
+  assert.throws(() => s.mute("jenkins:health", "x", "sometimes"), /one of all, routine/);
+  // A story that loses some of its items keeps the rest and its time moves to the newest left.
+  s.addItems([{ ...item("7", 30, "PROJ-9 build passed"), topic: "jenkins:ci", ok: true }, { ...item("8", 40, "PROJ-9 → Done"), topic: "jira:PROJ-9" }], keyOf);
+  s.addItems([{ ...item("9", 50, "PROJ-9 build passed"), topic: "jenkins:ci", ok: true }], keyOf);
+  s.mute("jenkins:ci", "CI", "routine");
+  const [p9] = s.stories({ since: iso(-60) }).filter((x) => x.key === "ticket:PROJ-9");
+  assert.deepEqual([p9.count, p9.at, p9.items.map((i) => i.id)], [1, iso(40), ["8"]]);
+});
+
+test("an item without a topic of its own gets its source's and place's", async () => {
+  const s = store();
+  await collect({ sources: [{ key: "git", label: "Git", read: async () => [{ id: "c1", at: iso(0), text: "web: fix", place: "web" }] }], store: s, keyOf, now: T0, log: quiet });
+  const [it] = s.stories({ since: iso(-60) })[0].items;
+  assert.deepEqual([it.topic, it.topicLabel, it.ok], ["git:web", "web", null]);
 });

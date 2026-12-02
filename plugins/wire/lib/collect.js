@@ -50,7 +50,11 @@ export async function collect({ sources, store, keyOf, networkUp = async () => t
     const ctx = { since: row.watermark ?? null, state, call: (n = 1) => { counts.calls += n; }, free: (n = 1) => { counts.free += n; } };
     try {
       const items = (await src.read(ctx)) ?? [];
-      const good = items.filter(validItem).map((it) => ({ ...it, source: src.key, at: new Date(it.at).toISOString() }));
+      // An item's topic — the recurring thing it is about, what a mute names — its source's own, else the source and place.
+      const good = items.filter(validItem).map((it) => ({
+        ...it, source: src.key, at: new Date(it.at).toISOString(),
+        topic: it.topic ?? `${src.key}:${it.place ?? "?"}`, topicLabel: it.topicLabel ?? it.place ?? src.label ?? src.key,
+      }));
       if (good.length < items.length) log.warn(`[wire] ${src.key}: ${items.length - good.length} item(s) without id, time or text left out`);
       const fresh = store.addItems(good, keyOf, startedAt);
       counts.items += fresh.length;

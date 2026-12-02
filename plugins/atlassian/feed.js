@@ -6,6 +6,11 @@
 // Minutes from the last read to now, a minute over (the windows overlap; the wire drops what it has); the first read
 // the last six hours, never more than a week.
 export const windowMinutes = (since, now) => Math.min(7 * 1440, since ? Math.ceil((now - Date.parse(since)) / 60_000) + 1 : 360);
+// Jira's search with each issue's changelog takes long on a busy project (measured 2026-12-02 on one with ~75 changes a
+// day: 10 minutes 0.4 s, an hour 26 s, six hours 39 s): its window is 15 minutes at first and never more than 30 —
+// what lies before is the morning edition's.
+export const JIRA_FIRST_MINUTES = 15, JIRA_MAX_MINUTES = 30;
+const jiraMinutes = (since, now) => (since ? Math.min(JIRA_MAX_MINUTES, windowMinutes(since, now)) : JIRA_FIRST_MINUTES);
 const quote = (s) => `"${String(s).replace(/["\\]/g, "")}"`;
 const list = (v) => (Array.isArray(v) ? v : String(v ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
 
@@ -27,18 +32,19 @@ export function jiraFeed({ jira, isOwner, settings, network = () => false, now =
     read: async (ctx) => {
       const j = await jira();
       if (!j.isConfigured() || !j.projects().length) return [];
-      const t = now(), mins = windowMinutes(ctx.since, t), from = t - mins * 60_000;
+      const t = now(), mins = jiraMinutes(ctx.since, t), from = t - mins * 60_000;
       const extra = String(settings().jql ?? "").trim();
       const jql = `project in (${j.projects().map(quote).join(", ")})${extra ? ` AND (${extra})` : ""} AND updated >= "-${mins}m" ORDER BY updated DESC`;
       ctx.call();
-      const { issues } = await j.searchPage(jql, { fields: ["summary", "status", "assignee", "reporter", "priority", "created", "updated", "issuetype"], expand: ["changelog"], maxResults: 50 });
+      const { issues } = await j.searchPage(jql, { fields: ["summary", "status", "assignee", "reporter", "priority", "created", "updated", "issuetype"], expand: ["changelog"], maxResults: 50, timeoutMs: 60_000 });
       const items = [];
       for (const is of issues) {
         const f = is.fields ?? {}, key = is.key, summary = f.summary ?? "", url = `${j.baseUrl()}/browse/${key}`;
         const assignee = f.assignee?.displayName ?? null, mine = !!assignee && isOwner(assignee);
         const level = urgent(f.priority?.name) ? "high" : "normal";
+        const topic = { topic: `jira:${key}`, topicLabel: `${key} ${summary}`.slice(0, 120) };
         if (f.created && Date.parse(f.created) >= from) {
-          items.push({ id: `jira:${key}:created`, at: f.created, text: `${key} created: ${summary}`, actor: f.reporter?.displayName ?? null, place: f.issuetype?.name ?? null, url, refs: [key], mine, level });
+          items.push({ id: `jira:${key}:created`, at: f.created, text: `${key} created: ${summary}`, actor: f.reporter?.displayName ?? null, place: f.issuetype?.name ?? null, url, refs: [key], mine, level, ...topic });
         }
         for (const h of is.changelog?.histories ?? []) {
           if (Date.parse(h.created) < from) continue;
@@ -46,7 +52,7 @@ export function jiraFeed({ jira, isOwner, settings, network = () => false, now =
             const text = CHANGES[String(c.field ?? "").toLowerCase()]?.(key, c, summary);
             if (!text) continue;
             items.push({
-              id: `jira:${key}:${h.id}:${c.field}`, at: h.created, text, actor: h.author?.displayName ?? null, place: f.issuetype?.name ?? null, url, refs: [key],
+              id: `jira:${key}:${h.id}:${c.field}`, at: h.created, text, actor: h.author?.displayName ?? null, place: f.issuetype?.name ?? null, url, refs: [key], ...topic,
               mine: mine || (c.field?.toLowerCase() === "assignee" && !!c.toString && isOwner(c.toString)),
               level: /block/i.test(c.toString ?? "") || (c.field?.toLowerCase() === "priority" && urgent(c.toString)) ? "high" : String(c.field).toLowerCase() === "sprint" ? "low" : level,
             });
@@ -78,7 +84,7 @@ export function confluenceFeed({ confluence, spaces: spacesOf, ticketKeys, netwo
       const keys = await ticketKeys();
       return pages.filter((p) => p.lastModified).map((p) => ({
         id: `cf:${p.id}:${p.version ?? p.lastModified}`, at: p.lastModified, text: `${p.title} ${p.version === 1 ? "created" : "updated"}`,
-        actor: p.by ?? null, place: p.spaceKey ?? null, url: p.url, refs: keys(p.title ?? ""), level: "low",
+        actor: p.by ?? null, place: p.spaceKey ?? null, url: p.url, refs: keys(p.title ?? ""), level: "low", topic: `confluence:${p.id}`, topicLabel: p.title,
       }));
     },
   };

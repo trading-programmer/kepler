@@ -25,6 +25,18 @@ CREATE TABLE IF NOT EXISTS wire_sources (
 );
 CREATE TABLE IF NOT EXISTS wire_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
+// Version 2: muting. An item names the recurring thing it is about (topic: a Jenkins job, a workflow, a page, a chat)
+// and whether it is routine (ok: a build that passed); a mute leaves out a topic's items, all or only the routine ones.
+export const MUTES_V2 = `
+ALTER TABLE wire_items ADD COLUMN topic TEXT;
+ALTER TABLE wire_items ADD COLUMN topic_label TEXT;
+ALTER TABLE wire_items ADD COLUMN ok INTEGER;
+CREATE INDEX IF NOT EXISTS idx_wire_items_topic ON wire_items(topic);
+CREATE TABLE IF NOT EXISTS wire_mutes (topic TEXT PRIMARY KEY, label TEXT, mode TEXT NOT NULL, at TEXT NOT NULL);
+UPDATE wire_items SET topic = source || ':' || COALESCE(place, '?'), topic_label = COALESCE(place, source),
+  ok = CASE WHEN source IN ('jenkins', 'actions') THEN (text LIKE '% passed%') END WHERE topic IS NULL;
+`;
+export const MUTE_MODES = ["all", "routine"];
 
 const RANK = { low: 0, normal: 1, high: 2 };
 export const higher = (a, b) => (RANK[b] > RANK[a] ? b : a);
@@ -36,8 +48,16 @@ const json = (s, dflt) => { try { return JSON.parse(s); } catch { return dflt; }
 export function createStore(db) {
   const q = {
     item: db.prepare("SELECT 1 FROM wire_items WHERE id = ?"),
-    addItem: db.prepare(`INSERT INTO wire_items (id, source, at, text, actor, place, url, refs, mine, level, story, collected_at)
-      VALUES (@id, @source, @at, @text, @actor, @place, @url, @refs, @mine, @level, @story, @collected)`),
+    addItem: db.prepare(`INSERT INTO wire_items (id, source, at, text, actor, place, url, refs, mine, level, story, collected_at, topic, topic_label, ok)
+      VALUES (@id, @source, @at, @text, @actor, @place, @url, @refs, @mine, @level, @story, @collected, @topic, @topicLabel, @ok)`),
+    mutes: db.prepare("SELECT topic, label, mode, at FROM wire_mutes ORDER BY at DESC"),
+    mute: db.prepare("INSERT INTO wire_mutes (topic, label, mode, at) VALUES (?, ?, ?, ?) ON CONFLICT(topic) DO UPDATE SET label = excluded.label, mode = excluded.mode, at = excluded.at"),
+    unmute: db.prepare("DELETE FROM wire_mutes WHERE topic = ?"),
+    mutedStories: db.prepare("SELECT DISTINCT story FROM wire_items WHERE topic = ? AND (? = 'all' OR ok = 1)"),
+    dropMuted: db.prepare("DELETE FROM wire_items WHERE topic = ? AND (? = 'all' OR ok = 1)"),
+    recount: db.prepare(`UPDATE wire_stories SET items = (SELECT COUNT(*) FROM wire_items WHERE story = wire_stories.id),
+      at = COALESCE((SELECT MAX(at) FROM wire_items WHERE story = wire_stories.id), at) WHERE id = ?`),
+    dropEmpty: db.prepare("DELETE FROM wire_stories WHERE id = ? AND items = 0"),
     storyOf: db.prepare("SELECT * FROM wire_stories WHERE key = ? AND at >= ? ORDER BY at DESC LIMIT 1"),
     newStory: db.prepare(`INSERT INTO wire_stories (key, first_at, at, sources, items, level, mine, url, place)
       VALUES (@key, @at, @at, @sources, 1, @level, @mine, @url, @place)`),
@@ -66,15 +86,18 @@ export function createStore(db) {
     id: s.id, key: s.key, at: s.at, firstAt: s.first_at, sources: json(s.sources, []), count: s.items,
     level: s.edited_level ?? s.level, mine: !!s.mine, headline: s.headline, context: s.context, edited: !!s.edited_at,
     seen: !!s.seen, url: s.url, place: s.place,
-    items: q.itemsOf.all(s.id).map((i) => ({ id: i.id, source: i.source, at: i.at, text: i.text, actor: i.actor, place: i.place, url: i.url, refs: json(i.refs, []), mine: !!i.mine, level: i.level })),
+    items: q.itemsOf.all(s.id).map((i) => ({ id: i.id, source: i.source, at: i.at, text: i.text, actor: i.actor, place: i.place, url: i.url, refs: json(i.refs, []), mine: !!i.mine, level: i.level,
+      topic: i.topic ?? null, topicLabel: i.topic_label ?? null, ok: i.ok == null ? null : !!i.ok })),
   };
+  // Whether a mute leaves an item out: all of its topic, or its routine ones.
+  const mutedBy = (mutes, it) => { const m = mutes.get(it.topic); return m === "all" || (m === "routine" && it.ok === true); };
 
   // New items into their stories; an item already kept is skipped (a source's windows overlap). Returns the new ones.
   // keyOf(item) → the story key (stories.js).
   const addItems = db.transaction((items, keyOf, now = new Date().toISOString()) => {
-    const added = [];
+    const added = [], mutes = new Map(q.mutes.all().map((m) => [m.topic, m.mode]));
     for (const it of items) {
-      if (q.item.get(it.id)) continue;
+      if (q.item.get(it.id) || mutedBy(mutes, it)) continue;
       const key = keyOf(it), level = LEVELS.includes(it.level) ? it.level : "normal";
       const open = q.storyOf.get(key, new Date(Date.parse(it.at) - STORY_WINDOW_MS).toISOString());
       let story;
@@ -86,7 +109,8 @@ export function createStore(db) {
         story = Number(q.newStory.run({ key, at: it.at, sources: JSON.stringify([it.source]), level, mine: it.mine ? 1 : 0, url: it.url ?? null, place: it.place ?? null }).lastInsertRowid);
       }
       q.addItem.run({ id: it.id, source: it.source, at: it.at, text: it.text, actor: it.actor ?? null, place: it.place ?? null, url: it.url ?? null,
-        refs: JSON.stringify(it.refs ?? []), mine: it.mine ? 1 : 0, level, story, collected: now });
+        refs: JSON.stringify(it.refs ?? []), mine: it.mine ? 1 : 0, level, story, collected: now,
+        topic: it.topic ?? null, topicLabel: it.topicLabel ?? null, ok: it.ok == null ? null : it.ok ? 1 : 0 });
       added.push({ ...it, story });
     }
     return added;
@@ -120,6 +144,18 @@ export function createStore(db) {
       const vals = cols.map((c) => (c === "state" ? JSON.stringify(patch[c] ?? {}) : patch[c]));
       db.prepare(`UPDATE wire_sources SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE key = ?`).run(...vals, key);
     },
+    // A topic muted — all its items or its routine ones —, what is kept of it gone too: its stories counted again, an
+    // empty one dropped. Returns how many stories it touched.
+    mute: db.transaction((topic, label, mode, at = new Date().toISOString()) => {
+      if (!topic || !MUTE_MODES.includes(mode)) throw new Error(`a mute needs a topic and one of ${MUTE_MODES.join(", ")}`);
+      q.mute.run(topic, label ?? null, mode, at);
+      const stories = q.mutedStories.all(topic, mode).map((r) => r.story);
+      q.dropMuted.run(topic, mode);
+      for (const id of stories) { q.recount.run(id); q.dropEmpty.run(id); }
+      return stories.length;
+    }),
+    unmute: (topic) => q.unmute.run(topic).changes,
+    mutes: () => q.mutes.all(),
     meta: (key) => { const r = q.getMeta.get(key); return r ? json(r.value, null) : null; },
     setMeta: (key, value) => q.setMeta.run(key, JSON.stringify(value)),
     prune: (before) => ({ items: q.pruneItems.run(before).changes, stories: q.pruneStories.run(before).changes }),

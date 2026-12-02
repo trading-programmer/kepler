@@ -86,6 +86,7 @@ export function actionsFeed({ db, ticketKeys }) {
         return {
           id: `run:${r.repo}:${r.run_id}:${r.attempt ?? 1}`, at: r.updated_at, text: `${r.repo} · ${r.name} ${failed ? "failed" : r.conclusion === "success" ? "passed" : r.conclusion} on ${r.branch}`,
           actor: r.actor ?? null, place: r.repo, url: r.url ?? null, refs: keys(r.branch ?? ""), mine: r.relevant === 1,
+          topic: `actions:${r.repo}:${r.name}`, topicLabel: `${r.repo} · ${r.name}`, ok: r.conclusion === "success",
           level: failed ? (r.relevant === 1 ? "high" : "normal") : "low",
         };
       });

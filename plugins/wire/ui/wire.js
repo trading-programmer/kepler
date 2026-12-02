@@ -20,13 +20,19 @@
   const glyph = (s) => `<span class="wr-g${failed(s) ? " bad" : s.level === "high" ? " hot" : ""}" title="${esc(name(s.items.at(-1)?.source))}">${esc(code(s.items.at(-1)?.source))}</span>`;
   const dot = (i) => (/\b(failed|failure|cancelled)\b/i.test(i.text) ? "bad" : /\b(passed|merged|approved|resolved|done)\b/i.test(i.text) ? "ok" : i.level === "high" ? "hot" : "");
 
-  // One story as a list item; open: its items and actions shown; flash: it just arrived.
-  function storyHTML(s, { open = false, flash = false, actions = true } = {}) {
+  // What a story's mute names: the topic of its latest item, and whether that thing has routine (a build that passed).
+  const muteOf = (s) => { const i = [...s.items].reverse().find((x) => x.topic) ?? s.items.at(-1); return { label: i?.topicLabel ?? i?.place ?? name(i?.source), routine: i?.ok != null }; };
+  function muteHTML(s) {
+    const m = muteOf(s);
+    return `<div class="wr-mute"><span>Mute <b>${esc(m.label)}</b>:</span>${m.routine ? '<button type="button" data-wr-mute="routine">Only when it fails</button>' : ""}<button type="button" data-wr-mute="all">Completely</button><button type="button" data-wr-mute="cancel">Cancel</button></div>`;
+  }
+  // One story as a list item; open: its items and actions shown; flash: it just arrived; muting: its mute's choices.
+  function storyHTML(s, { open = false, flash = false, actions = true, muting = false } = {}) {
     const tag = label(s);
     const meta = [tag ? `<span class="wr-key"><b>${esc(tag)}</b>${s.count > 1 ? ` · ${s.count} updates` : ""}</span>` : s.count > 1 ? `<span>${s.count} updates</span>` : `<span>${esc(s.items.at(-1)?.actor ?? "")}</span>`,
       s.place ? `<span>${esc(s.place)}</span>` : "", s.mine ? '<span class="wr-you">YOU</span>' : ""].filter(Boolean).join("");
     const items = open ? `<ul class="wr-parts">${s.items.map((i) => `<li class="${dot(i)}"><span class="t">${hhmm(i.at)}</span><span class="s">${esc(code(i.source))}</span><span class="x">${esc(i.text)}${i.actor ? ` <em>· ${esc(i.actor)}</em>` : ""}</span></li>`).join("")}</ul>
-      ${actions ? `<div class="wr-acts">${s.url || s.items.some((i) => i.url) ? '<button type="button" class="pri" data-wr-act="open">Open</button>' : ""}<button type="button" data-wr-act="ask">Ask about it</button><button type="button" data-wr-act="session">Start a session</button></div>` : ""}` : "";
+      ${actions ? `<div class="wr-acts">${s.url || s.items.some((i) => i.url) ? '<button type="button" class="pri" data-wr-act="open">Open</button>' : ""}<button type="button" data-wr-act="ask">Ask about it</button><button type="button" data-wr-act="session">Start a session</button><button type="button" data-wr-act="mute">Mute…</button></div>${muting ? muteHTML(s) : ""}` : ""}` : "";
     return `<li class="wr-it ${s.level}${s.seen ? "" : " unseen"}${flash ? ` flash${s.level === "high" ? "" : " calm"}` : ""}${open ? " open" : ""}" data-wr="${s.id}" tabindex="0" aria-expanded="${open}">
       ${glyph(s)}<div class="wr-b"><h3>${esc(head(s))}</h3>${s.context ? `<p class="wr-ctx">${esc(s.context)}</p>` : ""}
       <div class="wr-m">${meta}<span class="wr-when">${hhmm(s.at)}</span></div>${items}</div></li>`;
@@ -47,12 +53,12 @@
     else if (what === "ask") K.ask((await K.send(PLUGIN, "ask", { id: s.id })).text);
     else if (what === "session") K.startSession(await K.send(PLUGIN, "session", { id: s.id }));
   }
-  window.KeplerWireUI = Object.freeze({ esc, code, name, hhmm, dayOf, head, storyHTML, pulseHTML, chipsHTML, filterOf, act });
+  window.KeplerWireUI = Object.freeze({ esc, code, name, hhmm, dayOf, head, storyHTML, muteHTML, pulseHTML, chipsHTML, filterOf, act });
 
   // ── the widget ──
   const WIDGET_STORIES = 12;
   const seenAt = new Map(); // story id → when it first came in this page's life (for its one flash)
-  let data = null, filter = "all", open = null, first = true;
+  let data = null, filter = "all", open = null, first = true, muting = null;
   const flashing = (s) => (Date.now() - (seenAt.get(s.id) ?? 0) < 2400);
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "wire", title: "Wire",
@@ -63,7 +69,7 @@
       return `<div class="wr">
         <div class="wr-top">${pulseHTML(data.pulse)}<span class="wr-meta">${data.unread ? `<b>${data.unread} new</b> · ` : ""}${hhmm(data.now)}</span></div>
         ${chipsHTML(data.stories, filter)}
-        <ul class="wr-list">${shown.map((s) => storyHTML(s, { open: s.id === open, flash: flashing(s) })).join("") || '<li class="wr-none">Nothing new here in the last day.</li>'}</ul></div>`;
+        <ul class="wr-list">${shown.map((s) => storyHTML(s, { open: s.id === open, flash: flashing(s), muting: s.id === muting })).join("") || '<li class="wr-none">Nothing new here in the last day.</li>'}</ul></div>`;
     },
     events: {
       click: async (t) => {
@@ -71,7 +77,15 @@
         if (f) { filter = f.dataset.wrF; widget.refresh(); return; }
         const story = t.closest("[data-wr]"), s = story && data?.stories.find((x) => x.id === Number(story.dataset.wr));
         if (!s) return;
+        const mute = t.closest("[data-wr-mute]");
+        if (mute) {
+          muting = null;
+          if (mute.dataset.wrMute !== "cancel") { try { await K.send(PLUGIN, "mute", { id: s.id, mode: mute.dataset.wrMute }); await read(); } catch (e) { console.warn(`[wire] ${e.message}`); } }
+          widget.refresh();
+          return;
+        }
         const a = t.closest("[data-wr-act]");
+        if (a?.dataset.wrAct === "mute") { muting = muting === s.id ? null : s.id; widget.refresh(); return; }
         if (a) { try { await act(a.dataset.wrAct, s); } catch (e) { console.warn(`[wire] ${e.message}`); } return; }
         open = open === s.id ? null : s.id;
         if (!s.seen) { s.seen = true; data.unread = Math.max(0, data.unread - 1); K.send(PLUGIN, "seen", { ids: [s.id] }).catch(() => {}); }

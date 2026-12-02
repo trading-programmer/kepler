@@ -19,12 +19,12 @@ export function calendarFeed({ db, when, now = () => Date.now() }) {
       const at = new Date(t).toISOString(), out = [];
       for (const [id, e] of Object.entries(snap)) {
         const was = seen[id], soon = Date.parse(e.s) - t < 86_400_000;
-        if (was && was.s !== e.s) out.push({ id: `cal:${id}:${e.s}`, at, text: `${clip(e.n, 100)} moved from ${when(was.s)} to ${when(e.s)}`, place: "Calendar", group: `cal:${id}`, mine: true, level: soon ? "normal" : "low" });
-        else if (!was && Date.parse(e.s) - t < NEAR_MS) out.push({ id: `cal:${id}:new`, at, text: `${clip(e.n, 100)} added: ${when(e.s)}`, place: "Calendar", group: `cal:${id}`, mine: true, level: soon ? "normal" : "low" });
+        if (was && was.s !== e.s) out.push({ id: `cal:${id}:${e.s}`, at, text: `${clip(e.n, 100)} moved from ${when(was.s)} to ${when(e.s)}`, place: "Calendar", group: `cal:${id}`, topic: `calendar:${id}`, topicLabel: clip(e.n, 80), mine: true, level: soon ? "normal" : "low" });
+        else if (!was && Date.parse(e.s) - t < NEAR_MS) out.push({ id: `cal:${id}:new`, at, text: `${clip(e.n, 100)} added: ${when(e.s)}`, place: "Calendar", group: `cal:${id}`, topic: `calendar:${id}`, topicLabel: clip(e.n, 80), mine: true, level: soon ? "normal" : "low" });
       }
       for (const [id, was] of Object.entries(seen)) {
         if (snap[id] || Date.parse(was.s) <= t) continue;
-        out.push({ id: `cal:${id}:gone`, at, text: `${clip(was.n, 100)} cancelled (${when(was.s)})`, place: "Calendar", group: `cal:${id}`, mine: true, level: Date.parse(was.s) - t < 86_400_000 ? "normal" : "low" });
+        out.push({ id: `cal:${id}:gone`, at, text: `${clip(was.n, 100)} cancelled (${when(was.s)})`, place: "Calendar", group: `cal:${id}`, topic: `calendar:${id}`, topicLabel: clip(was.n, 80), mine: true, level: Date.parse(was.s) - t < 86_400_000 ? "normal" : "low" });
       }
       return out;
     },
@@ -38,6 +38,7 @@ export function mailFeed({ db }) {
     read: async (ctx) => needs.all(ctx.since ?? new Date(Date.now() - 6 * 3_600_000).toISOString()).map((m) => ({
       id: `mail:${m.id}`, at: m.triagedAt, text: `${clip(String(m.fromAddr ?? "").replace(/\s*<[^>]*>/, ""), 40)}: ${clip(m.summary || m.subject, 160)}`,
       actor: String(m.fromAddr ?? "").replace(/\s*<[^>]*>/, "") || null, place: "Mail", mine: true, level: "normal",
+      topic: `mail:${String(m.fromAddr ?? "").replace(/^.*<|>.*$/g, "").toLowerCase()}`, topicLabel: String(m.fromAddr ?? "").replace(/\s*<[^>]*>/, "") || "this sender",
     })),
   };
 }

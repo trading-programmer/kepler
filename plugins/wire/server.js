@@ -5,7 +5,7 @@
 // headline, an importance and a line of context for what changed (lib/editor.js, one call, a model the owner picks —
 // Copilot's too), and keeps a week. The widget (ui/wire.js) and the orbit bar's line show the stream; the station
 // (ui/station.js) the sources, the stream and a story's items.
-import { SCHEMA, createStore } from "./lib/store.js";
+import { SCHEMA, MUTES_V2, createStore } from "./lib/store.js";
 import { collect, storyKey } from "./lib/collect.js";
 import { edit } from "./lib/editor.js";
 
@@ -16,6 +16,7 @@ export default async function activate(ctx) {
   const { contributions } = await ctx.import("core/plugins.js");
   const { isOwner, ownerFirstName, assistantName, languageName } = ctx.identity;
   await ctx.migrate(1, SCHEMA);
+  await ctx.migrate(2, MUTES_V2);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
@@ -103,7 +104,18 @@ export default async function activate(ctx) {
     });
   };
   ctx.orbit.on("feed", () => view(40, DAY_MS));
-  ctx.orbit.on("station", () => ({ ...view(200, Math.max(1, settings().keepDays ?? 7) * DAY_MS), sources: sourcesView() }));
+  ctx.orbit.on("station", () => ({ ...view(200, Math.max(1, settings().keepDays ?? 7) * DAY_MS), sources: sourcesView(), mutes: store.mutes() }));
+  // A story's thing muted — the topic of its latest item: all of it, or its routine (a build that passed) — and taken back.
+  ctx.orbit.on("mute", (d) => {
+    const s = store.story(Number(d?.id));
+    if (!s) throw new Error("that story is gone from the wire");
+    const it = [...s.items].reverse().find((i) => i.topic) ?? s.items.at(-1);
+    const topic = it?.topic ?? `${it?.source}:${it?.place ?? "?"}`, label = it?.topicLabel ?? it?.place ?? sourceLabel(it?.source);
+    const stories = store.mute(topic, label, d?.mode === "routine" ? "routine" : "all");
+    ctx.log.info(`[wire] muted ${d?.mode === "routine" ? "the routine of" : "all of"} ${label}`);
+    return { topic, label, stories };
+  });
+  ctx.orbit.on("unmute", (d) => ({ unmuted: store.unmute(String(d?.topic ?? "")) }));
   ctx.orbit.on("seen", (d) => {
     if (d?.all) return { seen: store.markAllSeen() };
     const ids = (d?.ids ?? []).map(Number).filter(Number.isInteger);

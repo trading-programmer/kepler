@@ -16,7 +16,7 @@ export function jenkinsFeed({ jenkins, folders, ticketKeys, network = () => fals
         const name = `${b.job}${b.branch ? ` (${b.branch})` : ""}`, result = String(b.result).toLowerCase();
         return {
           id: `jk:${b.job}:${b.branch ?? ""}:${b.number}`, at: b.at, text: `${name} #${b.number} ${result === "success" ? "passed" : result}`,
-          place: b.job, url: b.url, refs: keys(b.branch ?? ""),
+          place: b.job, url: b.url, refs: keys(b.branch ?? ""), topic: `jenkins:${b.job}${b.branch ? `/${b.branch}` : ""}`, topicLabel: name, ok: result === "success",
           level: result === "failure" ? "normal" : result === "unstable" ? "normal" : "low",
         };
       });
