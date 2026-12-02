@@ -10,6 +10,13 @@ export default async function activate(ctx) {
   });
 
   ctx.task({ name: "calendar-sync", every: 60, delay: 90, run: async () => (await import("../../assistant/calendarSync.js")).syncCalendarIfDue() });
+  // The live feed (the wire plugin): meetings moved, added or cancelled, and the mail that needs the owner.
+  const { calendarFeed, mailFeed } = await import("./feed.js");
+  const db = await ctx.db();
+  const { timezone } = ctx.identity;
+  const when = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: timezone() });
+  ctx.feed(calendarFeed({ db, when }));
+  ctx.feed(mailFeed({ db }));
   ctx.task({ name: "calendar-reminders", every: 60, delay: 120, run: async () => (await import("../../assistant/calendarReminders.js")).runCalendarReminders() });
   ctx.task({
     name: "mail-sync",

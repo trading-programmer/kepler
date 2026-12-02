@@ -1,0 +1,58 @@
+{
+  "id": "wire",
+  "name": "Wire",
+  "version": "0.1.0",
+  "description": "A live feed of what changes in your work tools — tickets, pages, commits, pull requests, pipelines, chats, the watchdog, your calendar — bundled into stories with a headline and a line of context.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.4.0",
+  "category": "work",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/wire.js", "ui/station.js"], "styles": ["ui/wire.css"] },
+  "settings": [
+    {
+      "key": "intervalMinutes",
+      "label": "Look every",
+      "help": "How often the sources are read. Each reads only what changed since its last read; Jira and Confluence take one request each, GitHub asks with ETags (an unchanged answer costs nothing against its limit).",
+      "type": "number",
+      "unit": "min",
+      "default": 5,
+      "min": 2,
+      "max": 60,
+      "step": 1
+    },
+    {
+      "key": "model",
+      "label": "Model for the headlines",
+      "help": "The model that writes each story's headline, importance and context — one call for what changed, only when something did. Claude's or Copilot's. Empty: the fast model.",
+      "type": "model",
+      "copilot": true,
+      "default": ""
+    },
+    {
+      "key": "editorCallsPerDay",
+      "label": "Headline calls per day",
+      "help": "The most model calls a day for the headlines (ten stories each). Past it, or while the model waits for its budget, the feed shows the tools' own lines. 0: never a model.",
+      "type": "number",
+      "default": 150,
+      "min": 0,
+      "max": 2000,
+      "step": 1
+    },
+    {
+      "key": "keepDays",
+      "label": "Keep for",
+      "help": "How long the stories stay in the station.",
+      "type": "number",
+      "unit": "days",
+      "default": 7,
+      "min": 1,
+      "max": 30,
+      "step": 1,
+      "advanced": true
+    }
+  ]
+}

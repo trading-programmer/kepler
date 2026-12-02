@@ -78,6 +78,12 @@ export default async function activate(ctx) {
     },
   });
 
+  // The live feed (the wire plugin): the followed projects' issue changes and the followed spaces' page changes.
+  const { jiraFeed, confluenceFeed } = await import("./feed.js");
+  const ticketKeys = async () => (await import("../../assistant/memoryStore.js")).ticketKeysIn;
+  ctx.feed(jiraFeed({ jira, isOwner: ctx.identity.isOwner, settings: atlassianSettings, network: () => atlassianSettings().requiresWorkNetwork === true }));
+  ctx.feed(confluenceFeed({ confluence, settings: atlassianSettings, ticketKeys, network: () => atlassianSettings().requiresWorkNetwork === true }));
+
   ctx.testConnection(async () => {
     const j = await jira(), c = await confluence();
     if (!j.isConfigured()) return { ok: false, detail: "Set the Jira address, JIRA_TOKEN and, on Jira Cloud, the account e-mail." };

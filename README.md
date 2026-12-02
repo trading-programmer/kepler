@@ -37,9 +37,9 @@ https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
   sources (Jira, Confluence, …) and writes an answer with references.
 - **Voice.** Push-to-talk on the PC, spoken answers (OpenAI or ElevenLabs), dictation into any chat.
 - **The Android app.** The same orbit on your phone or tablet, push-to-talk, notifications for what needs you.
-- **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a watchdog that
-  learns what to watch from your tools, the Holodeck (3D holograms of systems), the live Earth, and the integrations
-  below. Anyone can write one — see [docs/plugins.md](docs/plugins.md).
+- **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a live wire of
+  what changes in your tools, a watchdog that learns what to watch from your tools, the Holodeck (3D holograms of
+  systems), the live Earth, and the integrations below. Anyone can write one — see [docs/plugins.md](docs/plugins.md).
 
 | | |
 |---|---|
@@ -96,6 +96,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Mail & Calendar | meetings on the orbit's horizon, mail triage, reminders | Google account, or Microsoft via an ICS feed |
 | Spotify | music and podcasts, the assistant's radio | a Spotify developer app; Premium for playback |
 | Morning edition | a newspaper about your work every morning | — |
+| Wire | a live feed of what changes in Jira, Confluence, git, pull requests, pipelines, Teams, your calendar and the watchdog, bundled into stories | the plugins of the tools you want in it |
 | Watchdog | learns what to watch from your tools, alerts when something is off | the tools you connect |
 | Swarm | Keplers share what they learn over Nostr; a team circle on its own relay | — (a relay of your own: [setup](plugins/swarm/relay/README.md)) |
 | Holodeck | 3D holograms of systems and things | — |

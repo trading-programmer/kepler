@@ -22,6 +22,13 @@ export default async function activate(ctx) {
     requiresWorkNetwork: ctx.settings().requiresWorkNetwork === true,
     run: async () => (await import("../../work/githubSync.js")).runGithubSync(),
   });
+  // The live feed (the wire plugin): pull requests, reviews and releases of the watched repositories, and the runs the
+  // sync above keeps.
+  const { githubFeed, actionsFeed } = await import("./feed.js");
+  const ticketKeys = async () => (await import("../../assistant/memoryStore.js")).ticketKeysIn;
+  ctx.feed(githubFeed({ github: async () => github, ticketKeys, network: () => ctx.settings().requiresWorkNetwork === true, log: ctx.log }));
+  ctx.feed(actionsFeed({ db: await ctx.db(), ticketKeys }));
+
   // Offers expire unanswered (assistant/colleague.js).
   ctx.task({
     name: "colleague",

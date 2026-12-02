@@ -33,6 +33,14 @@ export default async function activate(ctx) {
     },
   });
 
+  // The live feed (the wire plugin): the builds finished since its last read.
+  const { jenkinsFeed } = await import("./feed.js");
+  ctx.feed(jenkinsFeed({
+    jenkins: async () => jenkins, folders: () => ctx.settings().folders ?? [],
+    ticketKeys: async () => (await import("../../assistant/memoryStore.js")).ticketKeysIn,
+    network: () => ctx.settings().requiresWorkNetwork === true,
+  }));
+
   // The red pipelines with the cause the analysis found, for the morning edition.
   ctx.briefingSource({
     key: "jenkins",

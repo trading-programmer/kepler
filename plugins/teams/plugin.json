@@ -18,6 +18,14 @@
       "help": "Off by default. When on, the assistant answers colleagues in Teams on its own — from YOUR Microsoft account, signed with its name — for the people whose reply mode is auto (while Absence mode is on) and, if Answer when mentioned is on, anyone who @-mentions it. Everything it writes goes out under your account without you seeing it first: try Settings › Teams › Dry run before you switch this on.",
       "type": "bool",
       "default": false
+    },
+    {
+      "key": "feedGroups",
+      "label": "Group chats in the live feed",
+      "help": "The Wire plugin shows the messages to you in 1:1s and the ones naming you. On: the watched group chats' other messages too, quieter.",
+      "type": "bool",
+      "default": true,
+      "advanced": true
     }
   ],
   "secrets": [

@@ -26,6 +26,7 @@
     { "key": "acceptanceField", "label": "Acceptance criteria field", "help": "Empty: a field named Acceptance Criteria, when there is one.", "type": "text", "default": "", "advanced": true },
     { "key": "confluenceUrl", "label": "Confluence address", "help": "Empty on Atlassian Cloud: your Jira site's /wiki. Server / Data Center: e.g. https://confluence.example.com.", "type": "text", "default": "" },
     { "key": "confluenceSpace", "label": "Confluence space", "help": "The space searches and new pages use unless they name one. Empty: all spaces.", "type": "text", "default": "" },
+    { "key": "feedSpaces", "label": "Spaces in the live feed", "help": "The spaces whose changed pages the Wire plugin shows. Empty: the space above; that empty too, none — never all.", "type": "list", "default": [] },
     { "key": "requiresWorkNetwork", "label": "Only on the work network", "help": "The syncs wait while the work network (VPN) is out of reach.", "type": "bool", "default": false, "advanced": true },
     { "key": "claudeTools", "label": "Tools for Claude sessions", "help": "Jira and Confluence in your Claude sessions: Kepler runs a shared MCP server and registers it in Claude Code by itself. Takes effect after a restart.", "type": "bool", "default": true }
   ],
