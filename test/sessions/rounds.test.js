@@ -253,3 +253,20 @@ test("a session in a repo of its own: another repo its commands name is kept bef
   assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]), [["other", "README.md", "M"]]);
   assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["home", "other"]);
 });
+
+test("a repo whose folder is gone in the round is said, the others' changes still shown", async () => {
+  const { folder, snap } = fleet(["kept", "temp"]);
+  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} } });
+  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "clone, look, clean up" });
+  await r.ready;
+  await rounds.before(s, "Bash", { command: `git -C kept status && git -C temp log` }, folder);
+  fs.writeFileSync(path.join(folder, "kept", "README.md"), "# kept\nedited\n");
+  fs.rmSync(path.join(folder, "temp"), { recursive: true, force: true }); // the temporary clone removed
+  const live = await rounds.changes(s, 1, 1);
+  assert.deepEqual(live.files.map((f) => [f.repo, f.path, f.status]), [["kept", "README.md", "M"]]);
+  assert.equal(live.errors.length, 1);
+  assert.match(live.errors[0], /^temp: git status: the folder is gone/);
+  rounds.end(s);
+  await r.closing;
+});

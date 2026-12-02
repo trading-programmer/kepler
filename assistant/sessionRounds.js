@@ -225,12 +225,19 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
       y.a ??= x.a;
       if (x.b) y.b = x.b;
     }
+    // Each repo on its own: one that cannot be read now (its folder deleted in the round — a temporary clone) is said,
+    // the others still shown (2026-12-02: one such folder failed the whole round's diff with "git status: ").
     for (const y of roots.values()) {
       if (!y.a) continue;
-      if (!y.b || live) y.b = await snap.state(y.root, { live: true });
       const name = path.basename(y.root);
-      for (const f of await snap.diff(y.root, y.a.tree, y.b.tree)) files.push({ ...f, root: y.root, repo: name, file: path.join(y.root, f.path) });
-      for (const c of await snap.commits(y.root, y.a.head, y.b.head)) commits.push({ ...c, repo: name });
+      try {
+        if (!y.b || live) y.b = await snap.state(y.root, { live: true });
+        const found = [];
+        for (const f of await snap.diff(y.root, y.a.tree, y.b.tree)) found.push({ ...f, root: y.root, repo: name, file: path.join(y.root, f.path) });
+        const made = (await snap.commits(y.root, y.a.head, y.b.head)).map((c) => ({ ...c, repo: name }));
+        files.push(...found);
+        commits.push(...made);
+      } catch (e) { errors.push(`${name}: ${String(e.message ?? e).slice(0, 300)}`); }
     }
     // Outside a repo: each file from its first touch in these rounds to its last kept state (now, while one runs).
     const la = {}, lb = {};
