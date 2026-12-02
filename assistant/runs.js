@@ -291,8 +291,8 @@ async function agentRun(runId, run, text, workspace, { effort, mcpServers, env, 
   const blocked = [];
   try {
     const spec = agent(key), mcp = mcpFor(mcpServers);
-    // Copilot as Kepler's own calls are (core/acpLlm.js): its own home and no instruction files; a reading run sees only
-    // Copilot's reading built-ins and its MCP servers, so no shell reaches the fence at all.
+    // Copilot as Kepler's own calls are (core/acpLlm.js): its own home and no instruction files; a reading run sees
+    // Copilot's reading built-ins, its shell and its MCP servers — every shell command asked for and judged below.
     const iso = key === "copilot" ? copilotRunIsolation({ readOnly: !!readOnly, mcpNames: mcp.names }) : null;
     a = new AcpAgent(iso ? { ...spec, args: [...spec.args, ...iso.args] } : spec, {
       cwd: workspace.cwd, model: run.model, effort, env: iso ? { ...(env ?? {}), ...iso.env } : env, mcp,

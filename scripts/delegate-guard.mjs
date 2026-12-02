@@ -60,6 +60,33 @@ export const MCP_WRITE_TOOLS = [
 const WRITE_NAMES = MCP_WRITE_TOOLS.map((t) => t.split("__").pop());
 export const writesThroughMcp = (name) => WRITE_NAMES.some((n) => String(name ?? "").includes(n));
 
+// A strictly reading run's shell (fact checks, watchdog rounds, deep research — on the owner's own checkouts; on Claude
+// and on Copilot alike): nothing that writes a file, changes a repo or writes elsewhere. Judged per command of a list or
+// pipeline. A quoted word is a search term or a message, not a command: the commands are looked for outside quotes.
+const FILE_WRITES = /(^|[\s(])(rm|del|erase|rmdir|mv|move|copy|cp|xcopy|robocopy|mkdir|touch|tee|Tee-Object|Remove-Item|Move-Item|Copy-Item|New-Item|Set-Content|Add-Content|Out-File|Clear-Content|Rename-Item|Set-Item|New-ItemProperty|Set-ItemProperty|Remove-ItemProperty|Export-Csv|Export-Clixml|Expand-Archive|Compress-Archive)(?=[\s)]|$)/i;
+// PowerShell's short names, and what runs code of its own — a nested shell, an interpreter, Invoke-Expression, a
+// process started — only as the command itself: as a word in a search ("sc", "md") they are none.
+const OWN_CODE_OR_ALIAS = /^[({&\s]*(?:(?:do|then|else|xargs)\s+)?(ni|ri|mi|cpi|rni|ren|sc|ac|clc|md|rd|si|powershell|pwsh|cmd|bash|sh|zsh|wsl|node|python3?|py|ruby|perl|iex|Invoke-Expression|Start-Process|saps|start)(\.exe)?(?=\s|$)/i;
+// Writes that are no command of their own: .NET's file API, a download into a file, an HTTP call that is no read, an
+// install or a build in the checkout, sed in place, an output redirected into a file.
+const OTHER_WRITES = [
+  /\[(System\.)?IO\.(File|Directory)\]::\s*(Write|Append|Create|Delete|Move|Copy|Replace|Encrypt|Decrypt|SetAttributes|OpenWrite)/i,
+  /\s-OutFile\b/i,
+  /\bwget(\.exe)?\b/i,
+  /\bcurl(\.exe)?\b.*\s(-[a-zA-Z]*[oOTdDF]\b|--output\b|--remote-name\b|--data\b|--form\b|--upload-file\b|--dump-header\b)/,
+  /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Method\s+['"]?(post|put|patch|delete|merge)\b/i,
+  /\b(npm|pnpm|yarn)(\.cmd)?\s+(install|i|ci|add|update|up|remove|rm|uninstall|link|run|exec|dlx)\b|\bnpx\b/i,
+  /\b(pip3?|pipx|uv)\s+(install|uninstall|sync|add)\b/i,
+  /\bdotnet(\.exe)?\s+(build|restore|publish|run|test|new|add|remove|tool|pack|clean)\b/i,
+  /\bsed\b[^|]*\s(-[a-zA-Z]*i|--in-place)\b/,
+  /(^|[^<>=!2-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i,
+];
+export function strictWrites(segment) {
+  const bare = segment.replace(/"[^"]*"|'[^']*'/g, '""');
+  return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(segment));
+}
+
 export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
   const cmd = String(command ?? "");
   if (mainCheckout) {
@@ -84,9 +111,7 @@ export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
       || (!prComment && /\bgh(?:\.exe)?\s+(pr|issue)\s+(create|comment|review|edit|close|merge|ready)\b/i.test(s)))) {
       return "this run only reads: no commits, pushes or PR and issue writes — report in your final message";
     }
-    if (readOnly === "strict" && (git.some(changesRepo)
-      || /(^|\s)(rm|del|erase|rmdir|mv|move|copy|cp|mkdir|touch|Remove-Item|Move-Item|Copy-Item|New-Item|Set-Content|Add-Content|Out-File|Clear-Content|Rename-Item)(\s|$)/i.test(s)
-      || /(^|[^<>=!2-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i.test(s))) {
+    if (readOnly === "strict" && (git.some(changesRepo) || strictWrites(s))) {
       return "this run reads the owner's own checkouts: nothing that changes a repo or a file — read with git show, git log, git grep";
     }
     if (GIT_PUSH.test(s)) {

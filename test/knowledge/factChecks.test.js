@@ -385,6 +385,20 @@ test("the strict fence: a run on Alex's checkouts reads, and nothing else", () =
     "git stash pop", "git worktree add ../wt", "echo $(git checkout -b x)", "git -C x -c core.x=1 checkout main"]) {
     assert.ok(strict(bad), bad);
   }
+  // What a strict run's shell must not slip past (2026-12-02, before Copilot's runs got a shell): PowerShell's short
+  // names, a nested shell or interpreter, a cmdlet in brackets, .NET's file API, a download or an HTTP write, installs and
+  // builds, sed in place — and the reads the fact checks run every day, quoted search words included.
+  for (const bad of ["ni x.txt", "sc x.txt hi", "ri x.txt", "md newdir", "(Remove-Item x)", "powershell -c \"Remove-Item x\"", "bash -c 'rm x'",
+    "node -e \"require('fs').writeFileSync('x','')\"", "echo hi | tee x.txt", "[IO.File]::WriteAllText(\"x\",\"y\")", "Invoke-WebRequest https://a -OutFile x",
+    "Invoke-RestMethod -Uri $u -Method Post -Body $b", "curl -X POST https://x", "curl -o out https://x", "wget https://x", "npm install", "npx x",
+    "dotnet build", "sed -i s/a/b/ f", "for f in a; do rm $f; done", "iex $code"]) {
+    assert.ok(strict(bad), bad);
+  }
+  for (const ok of ["git grep -n \"Remove-Item\"", "rg -n \"copy\" src", "Select-String -Pattern \"md\"", "sed -n \"1,20p\" f", "curl -sf https://x | head",
+    "curl -X GET https://x", "Invoke-RestMethod -Uri $u -Headers $h", "for f in a b; do git log -1 -- $f; done", "[IO.File]::ReadAllText(\"a\")",
+    "Get-ChildItem -Recurse | Select-Object Name", "$r='C:/Git/Work/ACME/billing'; git -C $r log -3"]) {
+    assert.equal(strict(ok), null, ok);
+  }
   assert.match(guard("git merge origin/master", null, { readOnly: true }), /only reads/);
   assert.equal(guard("git merge-base origin/master HEAD", null, { readOnly: true }), null);
 });

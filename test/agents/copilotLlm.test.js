@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCopilotLlm, useCopilotLlmForTests, useCopilotLoginForTests, promptText, usageOf } from "../../core/acpLlm.js";
+import { createCopilotLlm, useCopilotLlmForTests, useCopilotLoginForTests, promptText, usageOf, SHELL_TOOLS } from "../../core/acpLlm.js";
 import { dispatchChat } from "../../core/llm.js";
 import { callBrainLlm } from "../../brain/llm.js";
 import { startRun } from "../../assistant/runs.js";
@@ -185,12 +185,13 @@ test("a run with background work on Copilot goes over ACP on copilot.model, isol
   assert.equal(run.model, "cheap");
   assert.equal(run.requests, 0.33);
   assert.equal(requestsToday(), 0.33);
-  // Its own home, no instruction files; a reading run sees Copilot's reading built-ins and its MCP servers only.
+  // Its own home, no instruction files; a reading run sees Copilot's reading built-ins, its shell and its MCP servers.
   // The run's result is all it said this turn (Copilot's notice and the draft before the stand-in's JSON).
   const said = readLatestRunEvent(runId, "result").summary;
   const s = JSON.parse(said.slice(said.indexOf("{")));
   assert.deepEqual(s.args.slice(0, 2), ["--no-custom-instructions", "--disable-builtin-mcps"]);
-  assert.match(s.args[2], /^--available-tools=view,glob,grep,rg,web_fetch(,|$)/);
-  assert.doesNotMatch(s.args[2], /powershell|shell|bash|edit|create/);
+  // Its shell too (every command asked for and judged by the fence), never a tool that edits or types into a shell.
+  assert.match(s.args[2], new RegExp(`^--available-tools=view,glob,grep,rg,web_fetch,${SHELL_TOOLS.join(",")}(,|$)`));
+  assert.doesNotMatch(s.args[2], /edit|create|write_/);
   assert.match(s.home.replace(/\\/g, "/"), /\/home$/);
 });

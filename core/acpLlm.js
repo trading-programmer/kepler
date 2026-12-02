@@ -235,13 +235,18 @@ export async function warmCopilotChat() {
 }
 
 // A run on Copilot (assistant/runs.js agentRun): the isolated home, no instruction files or built-in MCP servers, and
-// for a reading run only Copilot's reading built-ins plus the run's MCP servers — no shell, nothing that writes.
+// for a reading run Copilot's reading built-ins, its shell and the run's MCP servers — nothing that edits a file.
 const READING_TOOLS = ["view", "glob", "grep", "rg", "web_fetch"];
+// The shell, as a Claude run has it (git log, git show, git grep …: 31 of 32 fact checks used it): Copilot asks for
+// every command it runs, and the fence judges it with the same guard (assistant/agents/fence.js → delegate-guard.mjs),
+// a reading run's read-only rules included. Its names are Copilot's own: PowerShell on Windows, bash elsewhere. Never
+// write_<shell>: what is typed into a shell already running is not asked for.
+export const SHELL_TOOLS = process.platform === "win32" ? ["powershell", "read_powershell", "list_powershell", "stop_powershell"] : ["bash", "read_bash", "list_bash", "stop_bash"];
 let runLogin = copilotLogin;
 // Tests only: the login an isolated run's home names.
 export function useCopilotLoginForTests(fn) { runLogin = fn ?? copilotLogin; }
 export function copilotRunIsolation({ readOnly, mcpNames = [] }) {
   const { state } = prepareCopilotHome(HOME, runLogin);
-  const args = [...ISOLATION, ...(readOnly ? [`--available-tools=${[...READING_TOOLS, ...mcpNames].join(",")}`] : [])];
+  const args = [...ISOLATION, ...(readOnly ? [`--available-tools=${[...READING_TOOLS, ...SHELL_TOOLS, ...mcpNames].join(",")}`] : [])];
   return { env: { COPILOT_HOME: state }, args };
 }

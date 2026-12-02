@@ -74,9 +74,11 @@ Kepler runs its own Copilot processes with their own home (`data/copilot/`): no 
 Copilot plugins or MCP servers. Background work gets no tools. A chat gets none of Copilot's built-ins, only Kepler's
 tools over MCP on Kepler's own port (`/mcp/tools`, loopback, a token per kind of turn made at each start) and the
 shared hub servers; a colleague's turn reaches the same read-only set as on Claude. Deep mode works in the workspace
-root with Copilot's built-ins and the repos' instruction files. Runs on Copilot see only its reading tools (view, grep,
-glob, web fetch) and their MCP servers: Kepler's knowledge server always, plus your own from Claude Code
-(`~/.claude.json`); those do not reach chats. The setup's VS Code step registers the knowledge server with the Copilot
+root with Copilot's built-ins and the repos' instruction files. Reading runs on Copilot (fact checks, watchdog rounds,
+deep research) see its reading tools (view, grep, glob, web fetch), its shell and their MCP servers: Kepler's knowledge
+server always, plus your own from Claude Code (`~/.claude.json`); those do not reach chats. Copilot asks before every
+shell command, and Kepler answers with the same read-only fence as on Claude (`scripts/delegate-guard.mjs`): git log,
+git show, rg and the like go through, anything that writes a file or changes a repo is refused. The setup's VS Code step registers the knowledge server with the Copilot
 CLI too (`copilot mcp add kepler-knowledge`), so the orbit's Copilot sessions have it. A new session starts on the
 chat's provider; with both choices on Copilot, Kepler needs no Claude at all.
 

@@ -34,6 +34,11 @@ test("the fence: shell calls through the delegate guard, writes only inside the 
   assert.equal(judge({ kind: "edit", locations: [{ path: `${cwd}/src/app.ts` }] }, { cwd, main }), null);
   assert.match(judge({ kind: "edit", rawInput: { path: "../web-app/src/app.ts" } }, { cwd, main }), /inside the run's folder/);
   assert.match(judge({ kind: "edit", rawInput: { path: "src/app.ts" } }, { cwd, main, readOnly: true }), /only reads/);
+  // A strictly reading run's shell (a fact check on Copilot): its reads go, a write in any spelling does not.
+  assert.equal(judge({ kind: "execute", rawInput: { command: "git log --oneline -1" } }, { cwd, readOnly: "strict" }), null);
+  for (const command of ["New-Item -ItemType File -Path x.txt", "ni x.txt", "powershell -c \"Remove-Item x\""]) {
+    assert.match(judge({ kind: "execute", rawInput: { command } }, { cwd, readOnly: "strict" }), /reads the owner's own checkouts/, command);
+  }
   assert.match(judge({ kind: "execute", rawInput: { command: "gh pr comment 3 -b x" } }, { cwd, main, readOnly: true }), /only reads/);
   assert.equal(judge({ kind: "read", rawInput: { path: "C:/anywhere" } }, { cwd, main, readOnly: true }), null);
   // An MCP tool that writes, as ACP names it (2026-10-25: kind "other" passed whatever it was).
