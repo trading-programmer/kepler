@@ -2,7 +2,7 @@
 // message; the model's answer checked; the thread handed over as data; the "For you" inbox ranked. Made-up chats.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createInsights, parseInsight, threadBlock, rankInbox, waitsForOwner } from "../../assistant/teamsInsight.js";
+import { createInsights, parseInsight, threadBlock, rankInbox, waitsForOwner, threadLanguage } from "../../assistant/teamsInsight.js";
 
 const msg = (id, sender, text, extra = {}) => ({ id, ts: `2026-11-30T10:${String(id).padStart(2, "0")}:00Z`, sender, mine: sender === "me", text, mentionsMe: false, ...extra });
 const ANSWER = JSON.stringify({ topic: "Queue upgrade", needsReply: true, why: "blocks PROJ-150", replies: ["On it", "Done by 4 pm", "Can you take it?"] });
@@ -136,4 +136,32 @@ test("the inbox: mentions first, then questions in a 1:1, then questions to a gr
   const t = items.at(-1);
   assert.equal(t.low, true);
   assert.deepEqual(t.reasons, [{ text: "no reply needed", hot: false }]);
+});
+
+test("the replies' language is the others' — set in the request, not left to the model or the owner's profile", async () => {
+  assert.equal(threadLanguage([msg(1, "Kim", "Its not possible to create case on QA due to billing timeout. Does anyone know sth about this issue?"), msg(2, "Sam", "nope")]), "English");
+  assert.equal(threadLanguage([msg(1, "Lena", "Hast du schon gesehen, dass der Build auf QA rot ist?")]), "German");
+  // Too little to tell (an ok, an emoji) or the owner's own words: none named, the prompt's rule decides.
+  assert.equal(threadLanguage([msg(1, "Tom", "ok")]), null);
+  assert.equal(threadLanguage([msg(1, "me", "Kannst du bitte mal schauen, ob das geht?")]), null);
+  const { insights, threads, calls } = fixture();
+  threads.set("en", [msg(1, "Kim", "Its not possible to create case on QA due to billing timeout. Does anyone know sth about this issue?")]);
+  threads.set("short", [msg(1, "Tom", "ok?")]);
+  await insights.insightFor("en", { chat: { isGroup: true, title: "Dev" } });
+  await insights.insightFor("short", { chat: { isGroup: true, title: "Dev" } });
+  assert.match(calls[0], /Reply language: English — the topic and every reply in English/);
+  assert.doesNotMatch(calls[1], /Reply language/);
+});
+
+test("the replies' material: the context panel's facts with their trust, the code with who changes it, the issues and PRs", async () => {
+  const { contextSections } = await import("../../api/teamsTab.js");
+  assert.deepEqual(contextSections(null), []);
+  const s = contextSections({
+    facts: [{ text: "Billing on QA times out above 30 s since the gateway change", source: "session", said: "unchecked" }],
+    code: [{ key: "code:billing-api/src/Cases", name: "Cases", where: "billing-api/src/Cases", summary: "creates cases" }],
+    mentioned: { jira: [{ key: "PROJ-7", title: "Case timeout", status: "In Progress", assignee: "Dana" }], prs: [{ title: "Raise the timeout", state: "open" }] },
+  }).join("\n\n");
+  assert.match(s, /## What the knowledge net knows about it\n- Billing on QA times out above 30 s since the gateway change \(session, unchecked\)/);
+  assert.match(s, /## The code it is about \(the atlas\)\n- Cases \(billing-api\/src\/Cases\): creates cases/); // no atlas here: no people, no throw
+  assert.match(s, /- PROJ-7: Case timeout — In Progress, Dana\n- Raise the timeout — open/);
 });

@@ -24,7 +24,7 @@ import {
 } from '../core/db.js';
 import { getProfile, listProfiles, clearAutoReplyState } from '../assistant/profiles.js';
 import { readPrompt, repoRoots } from '../core/workspace.js';
-import { ownerFirstName, timezone } from '../core/identity.js';
+import { ownerFirstName, ownerName, timezone } from '../core/identity.js';
 import { listRepos } from '../git/repoRegistry.js';
 import { sessionRepos, sessionDraft, sessionBrief, pullRequestIn, pullRequestInText, TASK_MAX } from '../assistant/teamsSession.js';
 import { getConfig } from '../core/config.js';
@@ -35,7 +35,7 @@ import { findSimilarReplies, upsertEntry as upsertLearningEntry, compareDraftToA
 import { searchMemories, cachedFacts } from '../assistant/memoryStore.js';
 import { createInsights, rankInbox, waitsForOwner, INBOX_INSIGHTS } from '../assistant/teamsInsight.js';
 import { assembleContext, createRefs, personStats, MAX_KEYS, MAX_PRS } from '../assistant/teamsContext.js';
-import { atlasOn, nodesInText, codeOf, displayOf } from '../assistant/atlas/index.js';
+import { atlasOn, nodesInText, codeOf, displayOf, nodeRecord } from '../assistant/atlas/index.js';
 import { dispatchChat, fastModel } from '../core/llm.js';
 import { askKepler } from '../assistant/chatAgent.js';
 import { appendChatMemory } from '../assistant/memory.js';
@@ -289,8 +289,48 @@ const refs = createRefs({
   },
 });
 
-// The station's read of a chat: the draft's voice and material (the contact, the owner's past replies, memory hits),
-// the fast model, the owner's call; the thread from the live read.
+// The replies' material beyond the draft's: what the station's context panel knows of the thread (assistant/teamsContext.js:
+// the knowledge net's facts with their trust, the code it names, the issues and pull requests mentioned) with who changes
+// that code, and the watchdog's last day. 2026-12-02: from the contact and three memory hits alone, the replies guessed
+// ("the service is mine, I'll check") where the watchdog or the atlas knew more.
+const clipTo = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+function changedBy(key) {
+  const owner = ownerName().toLowerCase();
+  let people;
+  try { people = (nodeRecord(key)?.people ?? []).map((p) => p.key.slice('person:'.length)).filter((n) => n.toLowerCase() !== owner); }
+  catch { return ''; } // a unit the atlas no longer has: the line without its people
+  return people.length ? ` — changed most by ${people.slice(0, 3).join(', ')}` : '';
+}
+export function contextSections(c) {
+  if (!c) return [];
+  const out = [];
+  if (c.facts.length) out.push(`## What the knowledge net knows about it\n${c.facts.map((f) => `- ${f.text} (${[f.source, f.said].filter(Boolean).join(', ')})`).join('\n')}`);
+  if (c.code.length) out.push(`## The code it is about (the atlas)\n${c.code.map((u) => `- ${u.name} (${u.where})${u.summary ? `: ${clipTo(u.summary, 160)}` : ''}${changedBy(u.key)}`).join('\n')}`);
+  const { jira, prs } = c.mentioned;
+  if (jira.length || prs.length) {
+    out.push(`## Issues and pull requests mentioned\n${[
+      ...jira.map((r) => `- ${r.key}: ${r.title ?? '?'} — ${r.status ?? 'status unknown'}${r.assignee ? `, ${r.assignee}` : ''}`),
+      ...prs.map((p) => `- ${p.title ?? p.url ?? 'a pull request'}${p.state ? ` — ${p.state}` : ''}`),
+    ].join('\n')}`);
+  }
+  return out;
+}
+const hhmm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone() });
+async function watchdogNow(now = Date.now()) {
+  if (!isPluginActive('watchdog')) return [];
+  const { readRounds, getMeta } = await import('../brain/modules/onCall/store.js');
+  const alerts = readRounds({ since: new Date(now - 86_400_000).toISOString(), limit: 100 })
+    .filter((r) => r.verdict?.alert && r.verdict.title).slice(0, 5)
+    .map((r) => `- alert at ${hhmm(r.alertedAt ?? r.createdAt)}: ${r.verdict.title}${r.verdict.scope ? ` (${r.verdict.scope})` : ''} — ${clipTo(r.verdict.message, 200)}`);
+  const pass = getMeta('lastPass');
+  const outliers = pass && now - Date.parse(pass.at) < 3_600_000
+    ? (pass.outliers ?? []).slice(0, 5).map((o) => `- out of its usual range now: ${o.name}${o.scope ? ` (${o.scope})` : ''} — ${o.value}, usually ${o.usual}`)
+    : [];
+  return alerts.length || outliers.length ? [`## The watchdog (the last 24 hours)\n${[...alerts, ...outliers].join('\n')}`] : [];
+}
+
+// The station's read of a chat: the draft's voice and material (the contact, the owner's past replies) with what the
+// context panel and the watchdog know, the fast model, the owner's call; the thread from the live read.
 const insights = createInsights({
   readThread: async (chatId) => threadOf(await liveThread(chatId)),
   llm: ({ question }) => dispatchChat({
@@ -302,11 +342,16 @@ const insights = createInsights({
     useCase: 'teams-insight',
     claudeContext: { bare: true, disableThinking: true, maxTurns: 1 },
   }),
-  material: async ({ chatId, chat, incoming }) => {
+  material: async ({ chatId, chat, thread, incoming }) => {
     const text = (incoming?.text ?? '').slice(0, 800);
     const profile = chat.isGroup ? null : contactProfile(chatId, chat.contactName ?? chat.title);
-    const [similar, memory] = await pastAndKnown(chatId, text);
-    return materialSections({ profile, similar, memory });
+    const leftOut = (what) => (e) => { console.warn(`[teams] replies without ${what}: ${e.message}`); return null; };
+    const [similar, context, watch] = await Promise.all([
+      text ? findSimilarReplies(text, { chatId, threshold: 0.45, topK: 4 }).catch(() => []) : [],
+      assembleContext({ chat, thread, insight: null, sources: contextSources }).catch(leftOut('the context')),
+      watchdogNow().catch(leftOut("the watchdog's view")),
+    ]);
+    return [...materialSections({ profile, similar, memory: [] }), ...contextSections(context), ...(watch ?? [])];
   },
   owner: ownerFirstName,
 });
