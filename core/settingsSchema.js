@@ -393,7 +393,9 @@ export function settingError(entry, value) {
       return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim()) ? null : "must be a list of non-empty texts";
     case "model":
       if (!(typeof value === "string" && value.trim())) return "must name a model";
-      return value.startsWith(COPILOT_MODEL) && !entry.copilot ? "runs on Claude only: a Copilot model is not offered here" : null;
+      if (!value.startsWith(COPILOT_MODEL)) return null;
+      if (!entry.copilot) return "runs on Claude only: a Copilot model is not offered here";
+      return value.length > COPILOT_MODEL.length ? null : "must name one of Copilot's models after copilot:";
     case "days":
       return Array.isArray(value) && value.length && value.every((d) => WEEKDAYS.includes(d)) && new Set(value).size === value.length
         ? null : `must be one or more of ${WEEKDAYS.join(", ")}`;

@@ -7,8 +7,7 @@ import { timezone } from "../../../core/identity.js";
 import { isPluginActive } from "../../../core/plugins.js";
 import { fastModel } from "../../../core/llm.js";
 import { openCards } from "../../../assistant/deck.js";
-import { agentQuota, planFull, backgroundAgent } from "../../../assistant/agents/quota.js";
-import { modelChoice } from "../../../core/providers.js";
+import { agentQuota, planFull, agentFor } from "../../../assistant/agents/quota.js";
 import { getMeta, setMeta, readSignals, getSignal, updateSignal, readOpenEvents, markEvents, readRounds, getRound, updateRound, activeIgnores, pruneOld } from "./store.js";
 import { watch } from "./watcher.js";
 import { openSession, readingToolsOnThisMachine } from "./mcp.js";
@@ -149,13 +148,14 @@ export async function tick(o, { now = Date.now(), sessionFactory = openSession, 
   // What holds back a new round or survey — a round running, one that could not reach its sources or failed (taken again
   // after a while, not on every tick), the watchdog's own budget for today spent, Kepler's background budget nearly
   // spent (both kept for the station). Never the watcher's pass: it costs nothing.
-  // On one of Copilot's models the budget is premium requests and the plan Copilot's; else dollars and background work's.
-  const onCopilot = modelChoice(set.model).provider === "copilot";
+  // On Copilot — one of its models, or a Claude model while background work runs there (assistant/runs.js) — the budget
+  // is premium requests and the plan Copilot's; else dollars and Claude's.
+  const onCopilot = agentFor(set.model) === "copilot";
   const spent = spentToday(now), used = onCopilot ? requestsToday(now) : 0;
   const budget = onCopilot ? { unit: "requests", usedRequests: used, limitRequests: set.dailyRequests, spent: used >= set.dailyRequests }
     : { spentUsd: spent, limitUsd: set.dailyBudgetUsd, spent: spent >= set.dailyBudgetUsd };
   setMeta("budget", budget);
-  const full = planFull(quota(onCopilot ? "copilot" : backgroundAgent()));
+  const full = planFull(quota(onCopilot ? "copilot" : "claude"));
   setMeta("planFull", full);
   const [last] = readRounds({ limit: 1 });
   const held = readRounds({ state: "running", limit: 1 }).length ? "round-running"

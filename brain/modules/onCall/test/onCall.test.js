@@ -808,12 +808,17 @@ test("the module belongs to the watchdog plugin: the brain cycle leaves it out, 
   await assert.rejects(runPluginModule("reflection"), /no plugin's brain module/);
 });
 
-test("on one of Copilot's models the plan the rounds wait on is Copilot's", async () => {
+test("where the rounds run — one of Copilot's models, or a Claude model while background work is on Copilot — sets the plan and the budget's unit", async () => {
   const asked = [];
   const quota = (agent) => { asked.push(agent); return null; };
   const tickDeps = { start: async () => null, sessionFactory: () => stubSession({}), readingTools: async () => tools(), background: false, quota };
   await tick({ model: "copilot:gpt-5.2" }, tickDeps);
   await tick({ model: "claude-sonnet-5-5" }, tickDeps);
-  assert.deepEqual(asked, ["copilot", "claude"]);
+  assert.equal(getMeta("budget").unit, undefined); // dollars
+  const cfg = getConfig(), llm = cfg.llm;
+  cfg.llm = { ...llm, backgroundProvider: "copilot" };
+  try { await tick({ model: "claude-sonnet-5-5" }, tickDeps); } finally { cfg.llm = llm; }
+  assert.equal(getMeta("budget").unit, "requests");
+  assert.deepEqual(asked, ["copilot", "claude", "copilot"]);
   for (const r of readRounds({ limit: 100 })) updateRound(r.id, { state: "quiet" });
 });

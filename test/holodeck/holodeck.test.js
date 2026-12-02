@@ -152,6 +152,11 @@ test("Copilot's models in the pickers: every thinking level (Copilot takes the e
   assert.match(settingsError("copilot:gpt-5.2", "max"), /thinking is one of/);
   assert.match(settingsError("copilot:", "off"), /no model/);
   assert.equal(holodeckSettings().models.length, MODELS.length); // Copilot's list not read here
+  // A saved Copilot model stays offered while the list is not read: the picker shows it, not a blank.
+  const cfg = getConfig(), before = cfg.holodeck;
+  cfg.holodeck = { model: "copilot:gpt-5.2", thinking: "low" };
+  try { assert.deepEqual(holodeckSettings().models.at(-1), { id: "copilot:gpt-5.2", label: "Copilot · gpt-5.2", thinking: THINKING }); }
+  finally { cfg.holodeck = before; }
   assert.deepEqual(designContext("copilot:gpt-5.2", "off"), { model: "copilot:gpt-5.2", disableThinking: true });
 });
 

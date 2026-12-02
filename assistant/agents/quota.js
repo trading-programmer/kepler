@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { agents } from "./index.js";
 import { budgetQuota } from "../claudeReserve.js";
-import { backgroundProvider } from "../../core/providers.js";
+import { backgroundProvider, modelChoice } from "../../core/providers.js";
 
 // The quota readers an agent's `quota` field may name.
 const READERS = { budget: budgetQuota };
@@ -48,6 +48,9 @@ export function afterRead(last, { value, error }, at = Date.now()) {
 export const PLAN_LIMITS = { session: 80, week: 90 };
 // The agent background work runs on (llm.backgroundProvider): whose quota such runs wait on.
 export const backgroundAgent = () => (backgroundProvider() === "copilot" ? "copilot" : "claude");
+// The agent a background caller's model runs on: Copilot for one of Copilot's own models ("copilot:<id>"), else
+// background work's.
+export const agentFor = (model) => (modelChoice(model).provider === "copilot" ? "copilot" : backgroundAgent());
 export function planFull(q) {
   if (!q || q.error) return null;
   if (q.session?.percentUsed >= PLAN_LIMITS.session) return { window: "5h", percentUsed: q.session.percentUsed, reset: q.session.reset ?? null };

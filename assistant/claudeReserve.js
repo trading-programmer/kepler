@@ -20,7 +20,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { getMeta, setMeta, insertAudit } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { timezone, locale } from "../core/identity.js";
-import { backgroundProvider } from "../core/providers.js";
+import { backgroundProvider, modelChoice } from "../core/providers.js";
 
 const SPEND_KEY = "budget:spend";  // { day, usd }: background spend of the local day
 const PAUSE_KEY = "budget:pause";  // { kind, reset, since, cause } | null: the API's refusal
@@ -103,6 +103,10 @@ export function claudeReserve(now = Date.now(), provider = backgroundProvider())
   if (spentUsd < limitUsd) return null;
   return { kind: "budget", spentUsd, limitUsd, reset: nextLocalMidnight(now), since: spend?.reachedAt ?? null, cause: "daily budget" };
 }
+
+// The hold for a caller whose model a setting names: Copilot's day for one of Copilot's own models ("copilot:<id>"),
+// else background work's — a Claude model runs where background work runs.
+export const reserveFor = (model, now = Date.now()) => claudeReserve(now, modelChoice(model).provider === "copilot" ? "copilot" : undefined);
 
 // A background call's cost (USD) adds to the day's spend; crossing the budget is said once.
 export function noteSpend(costUsd, now = Date.now()) {

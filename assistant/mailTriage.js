@@ -11,7 +11,7 @@ import { readUntriagedMail, setMailTriage, bumpTriageAttempt, markMailNotified }
 import { addMemory } from "./memoryStore.js";
 import { canonicalPersonKey } from "./people.js";
 import { callBrainLlm } from "../brain/llm.js";
-import { claudeReserve } from "./claudeReserve.js";
+import { reserveFor } from "./claudeReserve.js";
 import { ownerName, ownerFirstName, languageName, renderTemplate } from "../core/identity.js";
 import { pluginConfig } from "../core/plugins.js";
 import { fastModel } from "../core/llm.js";
@@ -89,7 +89,9 @@ const requestCheck = async (opts) => (await import("./proactiveTriggers.js")).re
  *  the number of mails triaged. llm, remember, check: the model call, the fact
  *  store and the proactive trigger (stubs in the tests). */
 export async function triageMail({ llm = callBrainLlm, remember = addMemory, check = requestCheck } = {}) {
-  if (claudeReserve()) return 0; // Claude in reserve: the mails wait for the reset, untriaged (assistant/claudeReserve.js)
+  // The model held (Claude's budget or pause, or Copilot's day for one of its models): the mails wait, untriaged
+  // (assistant/claudeReserve.js).
+  if (reserveFor(getConfig().mail?.triageModel ?? fastModel(getConfig()))) return 0;
   const batch = readUntriagedMail(BATCH);
   if (!batch.length) return 0;
 

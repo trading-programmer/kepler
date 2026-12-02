@@ -46,3 +46,20 @@ test("a mail whose facts cannot be stored waits for a later batch; the mails aro
   assert.deepEqual([!!get("mt-early").triagedAt, !!get("mt-late").triagedAt, get("mt-block").triagedAt, get("mt-block").triageAttempts], [true, true, null, 0]);
   assert.deepEqual(checks, [{ source: "mail" }]);
 });
+
+test("the triage waits on its own model's hold: Claude's budget spent holds a Claude model, not one of Copilot's", async () => {
+  const { getConfig } = await import("../../core/config.js");
+  const cfg = getConfig(), saved = { mail: cfg.mail, budget: cfg.budget, llm: cfg.llm };
+  cfg.llm = { backgroundProvider: "claude" };
+  cfg.budget = { ...cfg.budget, dailyUsd: 0 }; // Claude's day spent
+  upsertMail({ id: "mt-held", account: "a@x", fromAddr: "Boss <boss@x>", toAddrs: "owner@x", conversationId: null, preview: "p", subject: "held", receivedAt: new Date().toISOString(), importance: "normal", hasAttachments: false, bodyText: "b" });
+  const models = [];
+  const llm = async ({ model, question }) => { models.push(model); return { text: JSON.stringify({ mails: [...question.matchAll(/<mail id="(m\d+)">/g)].map(([, id]) => ({ id, relevance: "info", summary: "s", facts: [] })) }) }; };
+  try {
+    cfg.mail = { ...cfg.mail, triageModel: "claude-haiku-5-5" };
+    assert.equal(await triageMail({ llm, remember: async () => {}, check: async () => {} }), 0);
+    cfg.mail = { ...cfg.mail, triageModel: "copilot:cheap" };
+    assert.ok((await triageMail({ llm, remember: async () => {}, check: async () => {} })) >= 1);
+    assert.deepEqual(models, ["copilot:cheap"]);
+  } finally { Object.assign(cfg, saved); }
+});

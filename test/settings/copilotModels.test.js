@@ -9,12 +9,13 @@ import { modelChoice } from "../../core/providers.js";
 import { SETTINGS, settingError } from "../../core/settingsSchema.js";
 import createSettingsRouter, { pluginSettingEntries } from "../../api/settings.js";
 import { copilotModelsHere } from "../../assistant/agents/copilotModels.js";
-import { claudeReserve, holdForReserve, noteRequests, isReserved } from "../../assistant/claudeReserve.js";
+import { claudeReserve, holdForReserve, noteRequests, isReserved, reserveFor } from "../../assistant/claudeReserve.js";
+import { agentFor } from "../../assistant/agents/quota.js";
 
 mock.method(console, "log", () => {});
 const cfg = getConfig();
-const saved = { llm: structuredClone(cfg.llm), copilot: structuredClone(cfg.copilot) };
-after(() => { cfg.llm = saved.llm; cfg.copilot = saved.copilot; });
+const saved = { llm: structuredClone(cfg.llm), copilot: structuredClone(cfg.copilot), budget: structuredClone(cfg.budget) };
+after(() => { cfg.llm = saved.llm; cfg.copilot = saved.copilot; cfg.budget = saved.budget; });
 
 test("a model value: copilot:<id> is Copilot's, anything else Claude's", () => {
   assert.deepEqual(modelChoice("copilot:gpt-5.2"), { provider: "copilot", model: "gpt-5.2" });
@@ -32,6 +33,7 @@ test("Settings takes a Copilot model only where the field offers Copilot", () =>
   assert.deepEqual([field.path, field.copilot], ["plugins.watchdog.model", true]);
   assert.equal(settingError(field, "copilot:gpt-5.2"), null);
   assert.equal(settingError(field, "claude-haiku-5-5"), null);
+  assert.match(settingError(field, "copilot:"), /one of Copilot's models/);
   // A budget bound to the model's provider: its path, and a manifest that names no model offering Copilot refused.
   const manifest = (shownFor) => [{ id: "watchdog", settings: [{ key: "model", label: "Model", type: "model", copilot: true }, { key: "dailyRequests", label: "Requests", type: "number", shownFor }] }];
   assert.deepEqual(pluginSettingEntries(manifest({ model: "model", provider: "copilot" }))[1].shownFor, { path: "plugins.watchdog.model", provider: "copilot" });
@@ -74,4 +76,16 @@ test("the day's Copilot requests used hold a caller on Copilot, while background
   assert.doesNotThrow(() => holdForReserve("Watchdog outlier"));
   assert.throws(() => holdForReserve("Watchdog outlier", { provider: "copilot" }), (e) => isReserved(e) && /Copilot is held/.test(e.message));
   assert.doesNotThrow(() => holdForReserve("Watchdog outlier", { provider: "copilot", interactive: true }));
+});
+
+test("a caller's hold and agent follow its model: Copilot's for one of Copilot's, else background work's", () => {
+  cfg.llm = { ...cfg.llm, backgroundProvider: "claude" };
+  cfg.budget = { ...cfg.budget, dailyUsd: 0 }; // Claude's day spent
+  try {
+    assert.equal(reserveFor("claude-haiku-5-5").kind, "budget");
+    assert.equal(reserveFor(null).kind, "budget");
+    assert.deepEqual([agentFor("copilot:gpt-5.2"), agentFor("claude-haiku-5-5"), agentFor(null)], ["copilot", "claude", "claude"]);
+    cfg.llm = { ...cfg.llm, backgroundProvider: "copilot" };
+    assert.deepEqual([agentFor("claude-haiku-5-5"), agentFor(null)], ["copilot", "copilot"]); // runs.js sends them to Copilot
+  } finally { cfg.budget = saved.budget; cfg.llm = { ...cfg.llm, backgroundProvider: "claude" }; }
 });

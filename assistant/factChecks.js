@@ -20,7 +20,7 @@ import {
 } from "../core/db.js";
 import { createCard, bindCard, openCards, setCardHandler, setCardHelper, setCardHelp, dropSession } from "./deck.js";
 import { approvePending, appendToNote } from "./curation.js";
-import { agentQuota, planFull, backgroundAgent } from "./agents/quota.js";
+import { agentQuota, planFull, agentFor } from "./agents/quota.js";
 import { agent } from "./agents/index.js";
 import { isReserved } from "./claudeReserve.js";
 
@@ -345,13 +345,14 @@ export async function followRuns({ store = storeCorrection } = {}) {
 const today = () => formatLocalIsoDate();
 
 // One fact at a time, only when no other run is under way (a research or a watchdog round comes first) and while
-// the quota of the agent background work is on has room: the evaluator's doubts first, then the most recalled.
+// the quota of the agent the checks run on has room (Copilot's for one of its models, else background work's): the
+// evaluator's doubts first, then the most recalled.
 // What the queue waited for at the last tick that left it standing — the Knowledge station says it beside the count,
 // so a waiting check is not read as waiting for the owner. null: it moved.
 let waitsFor = null, heldSaid = null;
-export async function startResearch(c = conf(), { quota = () => agentQuota(backgroundAgent()), start = null } = {}) {
+export async function startResearch(c = conf(), { quota = () => agentQuota(agentFor(c.model)), start = null } = {}) {
   if (readFactChecks("checking", { limit: 1 }).length) { waitsFor = "the check under way"; return; }
-  if (planFull(quota())) { waitsFor = `room in ${agent(backgroundAgent()).label}'s quota`; return; }
+  if (planFull(quota())) { waitsFor = `room in ${agent(agentFor(c.model)).label}'s quota`; return; }
   const runs = await import("./runs.js");
   if (runs.runsUnderWay() > 0) { waitsFor = "another run to end"; return; }
   waitsFor = null;
@@ -783,7 +784,7 @@ export async function factCheckTick({ online = true } = {}) {
       // Claude held for the background is a wait, said once while it lasts (2026-12-02: the same WARN line every
       // minute all morning); anything else is said each time.
       if (!isReserved(e)) console.warn(`[factChecks] research deferred: ${e.message}`);
-      else { waitsFor = "Claude (background work is held)"; if (heldSaid !== e.message) { heldSaid = e.message; console.log(`[factChecks] research waits: ${e.message}`); } }
+      else { waitsFor = `${e.reserve?.kind === "requests" ? "Copilot" : "Claude"} (background work is held)`; if (heldSaid !== e.message) { heldSaid = e.message; console.log(`[factChecks] research waits: ${e.message}`); } }
     }
     followHelp(); // after a restart: what its run left, before the card comes back with it
     await askIfDue(c);

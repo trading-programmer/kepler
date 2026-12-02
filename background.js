@@ -13,7 +13,7 @@ import { runAtlas, describeAtlas, atlasCatchUpDue } from './assistant/atlas/inde
 import { linkMemoriesToPeople } from './assistant/people.js';
 import { maybeRunMorningKickoff } from './assistant/proactiveTriggers.js';
 import { brainConfig } from './core/settingsSchema.js';
-import { claudeReserve, isReserved } from './assistant/claudeReserve.js';
+import { claudeReserve, reserveFor, isReserved } from './assistant/claudeReserve.js';
 import { contributions } from './core/plugins.js';
 import { parseWorkNetworkTarget, probeWorkNetwork } from './core/workNetwork.js';
 
@@ -84,7 +84,9 @@ function wakeDelay(now) {
 // re-read from the (live) config on every restart. `after` is the previous
 // chain's in-flight run on a restart; the first run waits for it to settle.
 // requiresClaude: the task calls the model — it waits while background work is held on whichever provider runs it
-// (llm.backgroundProvider: Claude, or Copilot; assistant/claudeReserve.js), and runs there.
+// (llm.backgroundProvider: Claude, or Copilot; assistant/claudeReserve.js), and runs there. A function instead of true
+// gives the model the task's calls run on (a setting that may name one of Copilot's, "copilot:<id>"): the task waits
+// on that model's provider.
 export function runBackgroundTask(name, taskFn, interval, initialDelaySeconds = 0, options = {}, after = null) {
   const { requiresWorkNetwork = false, requiresClaude = false } = options;
   const intervalSeconds = typeof interval === "function" ? interval() : interval;
@@ -123,7 +125,7 @@ export function runBackgroundTask(name, taskFn, interval, initialDelaySeconds = 
         // after a few hours off-VPN).
         return;
       }
-      if (requiresClaude && claudeReserve()) {
+      if (typeof requiresClaude === "function" ? reserveFor(requiresClaude()) : requiresClaude && claudeReserve()) {
         if (bgHealth[name].lastError !== WAITS_RESERVE) console.log(`[bg] ${name} ${WAITS_RESERVE}`);
         bgHealth[name].lastError = WAITS_RESERVE;
         skipped = true;
@@ -416,7 +418,7 @@ export function startBackgroundTasks({ cfg }) {
 
     // Every active plugin's tasks (core/pluginContext.js task()), with the same gates as Kepler's own.
     for (const t of contributions("tasks")) {
-        runBackgroundTask(t.name, t.run, t.every, t.delay ?? 0, { requiresWorkNetwork: t.requiresWorkNetwork === true, requiresClaude: t.requiresClaude === true });
+        runBackgroundTask(t.name, t.run, t.every, t.delay ?? 0, { requiresWorkNetwork: t.requiresWorkNetwork === true, requiresClaude: typeof t.requiresClaude === "function" ? t.requiresClaude : t.requiresClaude === true });
     }
 }
 

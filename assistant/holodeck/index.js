@@ -72,7 +72,14 @@ async function streamLines(write, question, how, take, onText) {
 // assistant by.
 export function holodeckSettings() {
   const c = getConfig().holodeck ?? {};
-  return { model: c.model ?? DEFAULT_MODEL, thinking: c.thinking ?? DEFAULT_THINKING, models: [...MODELS, ...copilotModels(copilotModelsNow())], thinkingLabels: THINKING_LABELS, assistantName: assistantName() };
+  const model = c.model ?? DEFAULT_MODEL, models = [...MODELS, ...copilotModels(copilotModelsNow())];
+  // A saved Copilot model stays offered while Copilot's list is not read (signed out, slow, failed): the picker would
+  // show it blank.
+  if (model.startsWith("copilot:") && !models.some((m) => m.id === model)) {
+    const id = model.slice("copilot:".length);
+    models.push(...copilotModels([{ id, label: id }]));
+  }
+  return { model, thinking: c.thinking ?? DEFAULT_THINKING, models, thinkingLabels: THINKING_LABELS, assistantName: assistantName() };
 }
 
 // The station's pickers: both saved at once, a pair that does not go refused (400).

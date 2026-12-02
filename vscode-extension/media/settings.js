@@ -67,8 +67,10 @@ const entry = (path) => data.settings.find((e) => e.path === path);
 const current = (e) => (failed.has(e.path) ? failed.get(e.path).value : pending.has(e.path) ? pending.get(e.path) : e.value);
 const shows = (e) => advanced || !e.advanced;
 // A setting bound to a model's provider (shownFor: a budget in dollars or in Copilot's requests) is there only while the
-// model, as it stands on the page, is that provider's.
-const fits = (e) => !e.shownFor || (String(current(entry(e.shownFor.path)) ?? "").startsWith("copilot:") ? "copilot" : "claude") === e.shownFor.provider;
+// model, as it stands on the page, runs there: one of Copilot's, or a Claude model while background work runs on Copilot
+// (assistant/runs.js — a plugin's rounds are background work).
+const runsOn = (v) => (String(v ?? "").startsWith("copilot:") || current(entry("llm.backgroundProvider")) === "copilot" ? "copilot" : "claude");
+const fits = (e) => !e.shownFor || runsOn(current(entry(e.shownFor.path))) === e.shownFor.provider;
 const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginName(e.plugin)].some((x) => String(x ?? "").toLowerCase().includes(q));
 // A select's choices; the value the server has, when it is none of them (a hand-edited config, a model not listed),
 // too. A model left empty follows another (the review model, the main model): its first choice says so. Picked, it is

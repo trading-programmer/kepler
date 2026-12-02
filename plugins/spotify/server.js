@@ -40,11 +40,13 @@ export default async function activate(ctx) {
       await (await import("../../integrations/spotify/discover.js")).settleRecs();
     },
   });
+  // The curators run on spotify.model (empty: the fast model): they wait on that model's provider's hold.
+  const curatorModel = () => getConfig().spotify?.model || null;
   ctx.task({
     name: "music-radio",
     every: 60,
     delay: 30,
-    requiresClaude: true,
+    requiresClaude: curatorModel,
     run: async () => {
       if (getConfig().spotify?.radio === false || !(await connected())) return;
       await (await import("../../integrations/spotify/radio.js")).radioTick();
@@ -60,7 +62,7 @@ export default async function activate(ctx) {
     name: "podcast-suggest",
     every: 6 * 3600,
     delay: 15 * 60,
-    requiresClaude: true,
+    requiresClaude: curatorModel,
     run: async () => {
       if (!(await connected())) return;
       const { roundDue, roundRunning, startRound } = await import("../../integrations/spotify/podcastSuggest.js");

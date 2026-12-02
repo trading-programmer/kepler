@@ -76,7 +76,8 @@ export function createContext(plugin) {
     },
 
     // A background task: { name, every: seconds | () => seconds, delay?: seconds, run: async () => {}, requiresWorkNetwork?,
-    // requiresClaude? }. Its name is prefixed with the plugin id unless it already starts with it.
+    // requiresClaude?: true | () => the model its calls run on }. Its name is prefixed with the plugin id unless it already
+    // starts with it.
     task: (t) => {
       needFn(t?.run, "task()");
       if (!t.name) throw new Error(`${tag} task() needs a name`);

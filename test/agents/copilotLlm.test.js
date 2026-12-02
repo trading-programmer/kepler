@@ -159,6 +159,9 @@ test("a setting's own Copilot model (copilot:<id>) goes to Copilot on that model
     const miner = await callBrainLlm({ caller: "session-miner", model: "copilot:cheap", systemInstruction: "x", question: "y" });
     assert.equal(miner.json.model, "cheap");
     assert.equal(requestsToday(), 0.33); // the research was the owner's: not counted
+    const triage = await dispatchChat({ caller: "mail-triage", question: "y", systemInstruction: "x", claudeContext: { model: "copilot:cheap" } });
+    assert.equal(seen(triage).model, "cheap"); // background, while Claude's day is spent
+    assert.equal(requestsToday(), 0.66);
     const { runId } = startRun({ title: "Fact check: #3", input: "check it", readOnly: "strict", model: "copilot:cheap" });
     let run;
     for (let i = 0; i < 100 && !["done", "failed"].includes((run = getSessionRun(runId))?.status); i++) await new Promise((r) => setTimeout(r, 50));
