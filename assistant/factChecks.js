@@ -22,6 +22,7 @@ import { createCard, bindCard, openCards, setCardHandler, setCardHelper, setCard
 import { approvePending, appendToNote } from "./curation.js";
 import { agentQuota, planFull, backgroundAgent } from "./agents/quota.js";
 import { agent } from "./agents/index.js";
+import { isReserved } from "./claudeReserve.js";
 
 export const FACT_SESSION = "fact-check";   // the deck entry the card sits on
 const OPEN = new Set(["ask", "asked"]);       // a question waiting, or on the deck
@@ -347,7 +348,7 @@ const today = () => formatLocalIsoDate();
 // the quota of the agent background work is on has room: the evaluator's doubts first, then the most recalled.
 // What the queue waited for at the last tick that left it standing — the Knowledge station says it beside the count,
 // so a waiting check is not read as waiting for the owner. null: it moved.
-let waitsFor = null;
+let waitsFor = null, heldSaid = null;
 export async function startResearch(c = conf(), { quota = () => agentQuota(backgroundAgent()), start = null } = {}) {
   if (readFactChecks("checking", { limit: 1 }).length) { waitsFor = "the check under way"; return; }
   if (planFull(quota())) { waitsFor = `room in ${agent(backgroundAgent()).label}'s quota`; return; }
@@ -778,7 +779,12 @@ export async function factCheckTick({ online = true } = {}) {
     enqueueWhenChanged();
     await followRuns();
     if (!online) waitsFor = "the work network";
-    else try { await startResearch(c); } catch (e) { console.warn(`[factChecks] research deferred: ${e.message}`); }
+    else try { await startResearch(c); heldSaid = null; } catch (e) {
+      // Claude held for the background is a wait, said once while it lasts (2026-12-02: the same WARN line every
+      // minute all morning); anything else is said each time.
+      if (!isReserved(e)) console.warn(`[factChecks] research deferred: ${e.message}`);
+      else { waitsFor = "Claude (background work is held)"; if (heldSaid !== e.message) { heldSaid = e.message; console.log(`[factChecks] research waits: ${e.message}`); } }
+    }
     followHelp(); // after a restart: what its run left, before the card comes back with it
     await askIfDue(c);
     try { await prepareTraining(); } catch (e) { console.warn(`[factChecks] training not prepared: ${e.message}`); }
