@@ -73,6 +73,9 @@ const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginNa
 const follows = (e) => e.type === "model" && e.default == null;
 function choices(e) {
   let xs = e.type === "model" ? data.models.map((m) => ({ value: m, label: m })) : e.options;
+  // A model field that offers Copilot too: its models after Claude's, saved as "copilot:<id>" (core/providers.js).
+  const copilot = e.type === "model" && e.copilot ? data.copilotModels ?? [] : [];
+  if (copilot.length) xs = [...xs.map((o) => ({ ...o, group: "Claude" })), ...copilot.map((m) => ({ value: `copilot:${m.id}`, label: m.label, group: "GitHub Copilot" }))];
   if (follows(e)) {
     const base = e.defaultFrom ? `Same as ${entry(e.defaultFrom).label.toLowerCase()}` : "Default";
     xs = [{ value: "", label: `${base}${e.isDefault && e.value ? ` · ${e.value}` : ""}` }, ...xs];
@@ -82,6 +85,16 @@ function choices(e) {
 }
 // The choice a select shows: the "follows" one while the setting is unset.
 const chosen = (e) => (follows(e) && e.isDefault && !pending.has(e.path) && !failed.has(e.path) ? "" : String(current(e) ?? ""));
+// A select's options, in their groups where they have one (Claude's and Copilot's models); the rest stand alone.
+function optionsOf(e) {
+  let out = "", open = null;
+  for (const o of choices(e)) {
+    const g = o.group ?? null;
+    if (g !== open) { out += `${open ? "</optgroup>" : ""}${g ? `<optgroup label="${esc(g)}">` : ""}`; open = g; }
+    out += `<option value="${esc(o.value)}"${String(o.value) === chosen(e) ? " selected" : ""}>${esc(o.label)}</option>`;
+  }
+  return open ? `${out}</optgroup>` : out;
+}
 
 // ── a row: its label and help, its control, how its save went ──
 function control(e) {
@@ -93,7 +106,7 @@ function control(e) {
     case "text": return `<input type="text" class="st-text" data-path="${p}" value="${esc(v)}" aria-label="${label}" autocomplete="off" spellcheck="false">`;
     case "textarea": return `<textarea data-path="${p}" rows="4" aria-label="${label}" spellcheck="false">${esc(v)}</textarea>`;
     case "select": case "model":
-      return `<select data-path="${p}" aria-label="${label}">${choices(e).map((o) => `<option value="${esc(o.value)}"${String(o.value) === chosen(e) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
+      return `<select data-path="${p}" aria-label="${label}">${optionsOf(e)}</select>`;
     case "days": // the weekdays, each on or off (Monday first)
       return `<span class="st-days" role="group" aria-label="${label}">${WEEK.map(([d, l]) => `<button type="button" data-day="${p}" data-d="${d}" aria-pressed="${(v ?? []).includes(d)}">${l}</button>`).join("")}</span>`;
     case "list":

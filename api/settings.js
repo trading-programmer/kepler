@@ -5,6 +5,7 @@
 // whether it has it, never a value.
 
 import express from "express";
+import os from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
 import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, lookup, effective } from "../core/settingsSchema.js";
@@ -12,6 +13,7 @@ import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet } from "../core/secrets.js";
 import { bgHealth } from "../background.js";
 import { setFeature, setSilentMode } from "./system.js";
+import { copilotUser } from "../core/setup.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
 // fresh by the plugin (ctx.settings()), so none waits for a restart.
@@ -23,7 +25,7 @@ export function pluginSettingEntries(summaries) {
       path: `plugins.${p.id}.${s.key}`, group: "plugins", section: "Settings", plugin: p.id, label: s.label, help: s.help ?? "",
       type: s.type, default: s.default ?? null, ...(options && { options }),
       ...(s.min !== undefined && { min: s.min }), ...(s.max !== undefined && { max: s.max }), ...(s.step !== undefined && { step: s.step }), ...(s.unit !== undefined && { unit: s.unit }),
-      advanced: s.advanced === true, restart: false, secret: false,
+      advanced: s.advanced === true, restart: false, secret: false, ...(s.type === "model" && s.copilot === true && { copilot: true }),
     };
   }));
 }
@@ -60,7 +62,25 @@ function trackRestart(entry, before, now) {
   else if (restartBase.has(entry.path) || entry.restart || (entry.task && now === true && !bgHealth[entry.task])) restartBase.set(entry.path, base);
 }
 
-function settingsState() {
+// Copilot's models for the model fields that offer them: its own live list (assistant/agents/acp.js agentModels, kept
+// for the process once read), while someone is signed in to Copilot here. The first read starts Copilot, a few seconds:
+// Settings waits for it at most COPILOT_WAIT_MS, and a read that failed is tried again after COPILOT_RETRY_MS.
+const COPILOT_WAIT_MS = 8000, COPILOT_RETRY_MS = 10 * 60_000;
+let copilotRead = null, copilotFailedAt = 0;
+export async function copilotModelsHere({ signedIn = copilotUser, now = Date.now() } = {}) {
+  try { if (!signedIn()) return []; } catch { return []; } // its config unreadable: no one to run Copilot as
+  const { agent } = await import("../assistant/agents/index.js");
+  const { agentModels, cachedAgentModels } = await import("../assistant/agents/acp.js");
+  const cached = cachedAgentModels("copilot");
+  if (cached) return cached;
+  if (now - copilotFailedAt < COPILOT_RETRY_MS) return [];
+  copilotRead ??= agentModels(agent("copilot"), os.homedir())
+    .catch((e) => { copilotFailedAt = Date.now(); console.warn(`[settings] Copilot's models not read: ${String(e.message).split("\n")[0]}`); return []; })
+    .finally(() => { copilotRead = null; });
+  return Promise.race([copilotRead, new Promise((r) => setTimeout(() => r([]), COPILOT_WAIT_MS).unref())]);
+}
+
+function settingsState(copilotModels = []) {
   const cfg = getConfig();
   const entries = allEntries(), byPath = byPathOf(entries);
   return {
@@ -69,6 +89,8 @@ function settingsState() {
     settings: entries.map(({ check, ...entry }) => ({ ...entry, value: effective(cfg, entry, byPath), isDefault: !lookup(cfg, entry.path).found })),
     restartPending: [...restartBase.keys()],
     models: KNOWN_MODELS,
+    // [{ id, label, usage }] for the fields with copilot: true; empty without Copilot here.
+    copilotModels,
   };
 }
 
@@ -177,14 +199,15 @@ export function connections(summaries = pluginSummaries()) {
   return rows;
 }
 
-export default function createSettingsRouter() {
+export default function createSettingsRouter({ copilotModels = copilotModelsHere } = {}) {
   const router = express.Router();
+  const copilotFor = (entries) => (entries.some((e) => e.copilot) ? copilotModels() : []);
 
-  router.get("/settings", (req, res) => {
-    try { res.json(settingsState()); } catch (e) { res.status(500).json({ error: e.message }); }
+  router.get("/settings", async (req, res) => {
+    try { res.json(settingsState(await copilotFor(allEntries()))); } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
-  router.patch("/settings", (req, res) => {
+  router.patch("/settings", async (req, res) => {
     const changes = req.body?.changes;
     if (changes === null || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length) {
       return res.status(400).json({ error: "INVALID", errors: { changes: "send { changes: { path: value } } with at least one change" } });
@@ -194,7 +217,7 @@ export default function createSettingsRouter() {
       const errors = changeErrors(changes, byPath);
       if (Object.keys(errors).length) return res.status(400).json({ error: "INVALID", errors });
       applyChanges(changes, byPath);
-      res.json(settingsState());
+      res.json(settingsState(await copilotFor([...byPath.values()])));
     } catch (e) {
       res.status(500).json({ error: e.message });
     }

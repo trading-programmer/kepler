@@ -52,8 +52,10 @@ It uses only Kepler's public pieces:
 
 `brief` (What should I watch? — the owner's words; they go into every prompt and win over what a worker infers;
 changing them starts a new survey), `watchEveryMinutes` (10), `morningAt` ("07:00", empty: none), `dailyBudgetUsd` (2),
-`runBudgetUsd` (1), `model` (empty: the fast model), `afterChangeMinutes` (60), `changeGapMinutes` (60),
-`cooldownMinutes` (120), `resurveyDays` (7).
+`runBudgetUsd` (1), `model` (empty: the fast model; `copilot:<id>` one of Copilot's models — the rounds run on Copilot
+then, whatever background work runs on, wait once the day's Copilot requests are used and read Copilot's plan, and the
+dollar budgets count nothing for them), `afterChangeMinutes` (60), `changeGapMinutes` (60), `cooldownMinutes` (120),
+`resurveyDays` (7).
 
 ## Eval (`eval/`)
 

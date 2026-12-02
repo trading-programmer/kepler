@@ -93,9 +93,10 @@ export function reserveLine(r) {
 }
 
 // The hold as it stands now: null when background work may call its model, else { kind: "budget" | "rate-limit" |
-// "billing" | "requests", reset, since, cause, spentUsd?, limitUsd?, usedRequests?, limitRequests? }.
-export function claudeReserve(now = Date.now()) {
-  if (backgroundProvider() === "copilot") return copilotHold(now);
+// "billing" | "requests", reset, since, cause, spentUsd?, limitUsd?, usedRequests?, limitRequests? }. A caller that runs
+// on a provider of its own (a plugin's model set to Copilot) names it.
+export function claudeReserve(now = Date.now(), provider = backgroundProvider()) {
+  if (provider === "copilot") return copilotHold(now);
   if (pause && Date.parse(pause.reset) <= now) endPause("its time passed", now);
   if (pause) return pause;
   const limitUsd = dailyBudgetUsd(), spentUsd = spentToday(now);
@@ -181,9 +182,9 @@ export function noteRefusal(r, caller, now = Date.now()) {
 const owner = new AsyncLocalStorage();
 export const forOwner = (fn) => owner.run(true, fn);
 export const byOwner = () => owner.getStore() === true;
-export function holdForReserve(what, { interactive = false } = {}) {
+export function holdForReserve(what, { interactive = false, provider } = {}) {
   if (interactive || byOwner()) return;
-  const r = claudeReserve();
+  const r = claudeReserve(Date.now(), provider);
   if (r) throw new ClaudeReserved(r, what);
 }
 

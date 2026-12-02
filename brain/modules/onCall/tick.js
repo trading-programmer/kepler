@@ -8,6 +8,7 @@ import { isPluginActive } from "../../../core/plugins.js";
 import { fastModel } from "../../../core/llm.js";
 import { openCards } from "../../../assistant/deck.js";
 import { agentQuota, planFull, backgroundAgent } from "../../../assistant/agents/quota.js";
+import { modelChoice } from "../../../core/providers.js";
 import { getMeta, setMeta, readSignals, getSignal, updateSignal, readOpenEvents, markEvents, readRounds, getRound, updateRound, activeIgnores, pruneOld } from "./store.js";
 import { watch } from "./watcher.js";
 import { openSession, readingToolsOnThisMachine } from "./mcp.js";
@@ -130,7 +131,7 @@ export const surveyDue = (plan, now, set) => {
 // The feeds Kepler keeps that a signal can read: the GitHub plugin's workflow runs while it is active.
 const activeFeeds = () => (isPluginActive("github") ? ["github_runs"] : []);
 
-export async function tick(o, { now = Date.now(), sessionFactory = openSession, start = startRound, readingTools = readingToolsOnThisMachine, feeds = activeFeeds, background = true, quota = () => agentQuota(backgroundAgent(), { now }) } = {}) {
+export async function tick(o, { now = Date.now(), sessionFactory = openSession, start = startRound, readingTools = readingToolsOnThisMachine, feeds = activeFeeds, background = true, quota = (agent) => agentQuota(agent, { now }) } = {}) {
   const set = settings(o);
   if (getMeta("prunedDay") !== localDay(now)) { pruneOld(now); setMeta("prunedDay", localDay(now)); }
   await keepAnswers(now); // answers whose fact could not be stored (the embedding service down) — again until it holds
@@ -145,7 +146,8 @@ export async function tick(o, { now = Date.now(), sessionFactory = openSession, 
   const spent = spentToday(now);
   const budget = { spentUsd: spent, limitUsd: set.dailyBudgetUsd, spent: spent >= set.dailyBudgetUsd };
   setMeta("budget", budget);
-  const full = planFull(quota());
+  // The plan the rounds run on: Copilot's when their model is one of Copilot's, else background work's.
+  const full = planFull(quota(modelChoice(set.model).provider === "copilot" ? "copilot" : backgroundAgent()));
   setMeta("planFull", full);
   const [last] = readRounds({ limit: 1 });
   const held = readRounds({ state: "running", limit: 1 }).length ? "round-running"

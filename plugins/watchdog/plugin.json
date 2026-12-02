@@ -57,8 +57,9 @@
     {
       "key": "model",
       "label": "Model for rounds",
-      "help": "The model the rounds and surveys run on. Empty: the fast model. A stronger model explains more and costs more.",
+      "help": "The model the rounds and surveys run on. Empty: the fast model. A stronger model explains more and costs more. On a Copilot model a round costs premium requests (Copilot's daily cap), not dollars: the budgets above count Claude only.",
       "type": "model",
+      "copilot": true,
       "default": "",
       "advanced": true
     },

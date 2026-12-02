@@ -17,3 +17,11 @@ export const backgroundProvider = (cfg = getConfig()) => providerOf("backgroundP
 // picks itself.
 export const copilotModel = (cfg = getConfig()) => cfg.copilot?.model || null;
 export const copilotFastModel = (cfg = getConfig()) => cfg.copilot?.fastModel || null;
+
+// A model setting that offers Copilot too (a plugin's model field with "copilot": true) holds "copilot:<id>" for one of
+// Copilot's models; any other value is a Claude model, run on background work's provider as before.
+export const COPILOT_MODEL = "copilot:";
+export function modelChoice(value) {
+  const v = String(value ?? "");
+  return v.startsWith(COPILOT_MODEL) ? { provider: "copilot", model: v.slice(COPILOT_MODEL.length) || null } : { provider: "claude", model: v || null };
+}

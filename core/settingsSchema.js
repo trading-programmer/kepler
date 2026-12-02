@@ -4,7 +4,7 @@
 // other pages manage (the ACP agents; the radio's genres), and a plugin's own manifest settings (api/settings.js adds those from core/plugins.js).
 //
 // An entry: { path, group, section, label, help, type, unit?, min?, max?, step?, options?, pattern?, default, advanced,
-// restart, secret: false, via?, task?, defaultFrom?, check?, plugin? }.
+// restart, secret: false, via?, task?, defaultFrom?, check?, plugin?, copilot? }.
 // - type: bool | number | text | textarea | select | list (strings) | model (a model id, KNOWN_MODELS to pick from) | days.
 // - default: what the code uses when the key is missing. null where the code has no value of its own: a model then
 //   is the CLI's default, a text or number means none (the help says what that does).
@@ -18,8 +18,11 @@
 // - check(value, next): why the value does not go with the others it must fit — next(path) is what a setting would
 //   be after the save (the Holodeck's model and thinking are a pair).
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
+// - copilot: a model that may also be one of Copilot's ("copilot:<id>", core/providers.js modelChoice) — a plugin's
+//   model field with "copilot": true whose code runs it there.
 
 import { getConfig } from "./config.js";
+import { COPILOT_MODEL } from "./providers.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -387,7 +390,8 @@ export function settingError(entry, value) {
     case "list":
       return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim()) ? null : "must be a list of non-empty texts";
     case "model":
-      return typeof value === "string" && value.trim() ? null : "must name a model";
+      if (!(typeof value === "string" && value.trim())) return "must name a model";
+      return value.startsWith(COPILOT_MODEL) && !entry.copilot ? "runs on Claude only: a Copilot model is not offered here" : null;
     case "days":
       return Array.isArray(value) && value.length && value.every((d) => WEEKDAYS.includes(d)) && new Set(value).size === value.length
         ? null : `must be one or more of ${WEEKDAYS.join(", ")}`;

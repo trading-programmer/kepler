@@ -1,0 +1,65 @@
+// A model field that offers Copilot too (a plugin's "copilot": true): the "copilot:<id>" value, where Settings takes
+// it and where not, the flag carried from the manifest, Copilot's list served with the settings, and the day's Copilot
+// requests holding a caller that runs on Copilot while background work runs on Claude.
+import { test, after, mock } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { getConfig } from "../../core/config.js";
+import { modelChoice } from "../../core/providers.js";
+import { SETTINGS, settingError } from "../../core/settingsSchema.js";
+import createSettingsRouter, { pluginSettingEntries, copilotModelsHere } from "../../api/settings.js";
+import { claudeReserve, holdForReserve, noteRequests, isReserved } from "../../assistant/claudeReserve.js";
+
+mock.method(console, "log", () => {});
+const cfg = getConfig();
+const saved = { llm: structuredClone(cfg.llm), copilot: structuredClone(cfg.copilot) };
+after(() => { cfg.llm = saved.llm; cfg.copilot = saved.copilot; });
+
+test("a model value: copilot:<id> is Copilot's, anything else Claude's", () => {
+  assert.deepEqual(modelChoice("copilot:gpt-5.2"), { provider: "copilot", model: "gpt-5.2" });
+  assert.deepEqual(modelChoice("copilot:"), { provider: "copilot", model: null });
+  assert.deepEqual(modelChoice("claude-sonnet-5-5"), { provider: "claude", model: "claude-sonnet-5-5" });
+  assert.deepEqual(modelChoice(""), { provider: "claude", model: null });
+  assert.deepEqual(modelChoice(null), { provider: "claude", model: null });
+});
+
+test("Settings takes a Copilot model only where the field offers Copilot", () => {
+  const core = SETTINGS.find((e) => e.path === "model");
+  assert.match(settingError(core, "copilot:gpt-5.2"), /Claude only/);
+  assert.equal(settingError(core, "claude-opus-5-5"), null);
+  const [field] = pluginSettingEntries([{ id: "watchdog", settings: [{ key: "model", label: "Model", type: "model", default: "", copilot: true }] }]);
+  assert.deepEqual([field.path, field.copilot], ["plugins.watchdog.model", true]);
+  assert.equal(settingError(field, "copilot:gpt-5.2"), null);
+  assert.equal(settingError(field, "claude-haiku-5-5"), null);
+  // The flag means something on a model field only.
+  const [text] = pluginSettingEntries([{ id: "p", settings: [{ key: "t", label: "T", type: "text", copilot: true }] }]);
+  assert.equal("copilot" in text, false);
+});
+
+test("Copilot's models come with the settings only for a field that offers them, and only with someone signed in", async () => {
+  const calls = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createSettingsRouter({ copilotModels: async () => { calls.push(1); return [{ id: "gpt-5.2", label: "GPT-5.2 (1x)", usage: "1x" }]; } }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  try {
+    const s = await (await fetch(`http://127.0.0.1:${server.address().port}/api/settings`)).json();
+    // No plugin with such a field is on here: Copilot is not started for nothing.
+    assert.equal(s.settings.some((e) => e.copilot), false);
+    assert.deepEqual([s.copilotModels, calls.length], [[], 0]);
+  } finally { server.close(); }
+  assert.deepEqual(await copilotModelsHere({ signedIn: () => null }), []);
+  assert.deepEqual(await copilotModelsHere({ signedIn: () => { throw new Error("config.json: unexpected token"); } }), []);
+});
+
+test("the day's Copilot requests used hold a caller on Copilot, while background work on Claude goes on", () => {
+  cfg.llm = { ...cfg.llm, backgroundProvider: "claude" };
+  cfg.copilot = { ...cfg.copilot, dailyRequests: 3 };
+  assert.equal(claudeReserve(Date.now(), "copilot"), null);
+  noteRequests(3);
+  assert.deepEqual([claudeReserve(Date.now(), "copilot").kind, claudeReserve(Date.now(), "copilot").limitRequests], ["requests", 3]);
+  assert.equal(claudeReserve(), null);
+  assert.doesNotThrow(() => holdForReserve("Watchdog outlier"));
+  assert.throws(() => holdForReserve("Watchdog outlier", { provider: "copilot" }), (e) => isReserved(e) && /Copilot is held/.test(e.message));
+  assert.doesNotThrow(() => holdForReserve("Watchdog outlier", { provider: "copilot", interactive: true }));
+});
