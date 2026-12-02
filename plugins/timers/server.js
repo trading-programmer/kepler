@@ -108,6 +108,8 @@ export default async function activate(ctx, deps = {}) {
         for (const t of all()) {
           const now = Date.now();
           if (t.dueAt > now) break;
+          // The list was read before the rings: one cancelled while an earlier timer's turn ran is gone.
+          if (!db.prepare("SELECT 1 FROM timers_entries WHERE id = ?").get(t.id)) continue;
           if (missedTooLong(t, now)) {
             ctx.log.warn(`timer ${t.id} rang ${Math.round((now - t.dueAt) / 60_000)} min ago while Kepler was down: skipped`);
             const next = nextOf(t, now);

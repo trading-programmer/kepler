@@ -79,3 +79,31 @@ test("a timer set, listed, rung — its answer told unless NOTHING — and cance
   assert.equal(await tools.get("timerCancel").handler({ id: other }), `Timer ${other} cancelled.`);
   await assert.rejects(tools.get("timerCancel").handler({ id: other }), /no timer/);
 });
+
+test("a timer cancelled while an earlier one rings does not ring", async () => {
+  db.exec("DROP TABLE IF EXISTS timers_entries");
+  const tools = new Map(), tasks = new Map(), asked = [];
+  let second = null;
+  await activate({
+    migrate: (v, sql) => migrate("timers-test-cancel", v, sql),
+    db: async () => db,
+    identity: { timezone: () => "UTC", ownerName: () => "Alex Morgan", ownerFirstName: () => "Alex", assistantName: () => "Kepler" },
+    tool: (t) => tools.set(t.name, t),
+    task: (t) => tasks.set(t.name, t),
+    chatContext: () => {},
+    notify: async () => {},
+    log: { warn: () => {}, error: () => {}, info: () => {} },
+  }, {
+    // the first ring's turn cancels the second timer, as the owner might in a turn queued meanwhile
+    ask: async (prompt) => { asked.push(prompt); if (asked.length === 1) await tools.get("timerCancel").handler({ id: second }); return { text: "NOTHING" }; },
+    remember: () => {},
+  });
+  const idOf = async (task) => (await tools.get("timerSet").handler({ inMinutes: 1, task })).match(/Timer set: (t\w+)/)[1];
+  const first = await idOf("look at the build");
+  second = await idOf("look at the deploy");
+  db.prepare("UPDATE timers_entries SET due_at = ? WHERE id = ?").run(Date.now() - 2000, first);
+  db.prepare("UPDATE timers_entries SET due_at = ? WHERE id = ?").run(Date.now() - 1000, second);
+  await tasks.get("clock").run();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /look at the build/);
+});
