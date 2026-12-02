@@ -22,6 +22,8 @@ test("a timer rings at a time, in minutes, or every some minutes with an end", (
   assert.throws(() => timerOf({ at: iso(NOW), inMinutes: 5, task: "both" }, NOW), /not both/);
   assert.throws(() => timerOf({ at: iso(NOW + 10_000), task: "too soon" }, NOW), /half a minute/);
   assert.throws(() => timerOf({ inMinutes: 8 * 24 * 60, task: "too far" }, NOW), /within a week/);
+  assert.equal(timerOf({ every: 24 * 60, times: 7, task: "every night this week" }, NOW).runsLeft, 7);
+  assert.throws(() => timerOf({ every: 24 * 60, times: 30, task: "every night for a month" }, NOW), /within a week/);
   assert.throws(() => timerOf({ every: 2, times: 3, task: "too often" }, NOW), /every 5 minutes/);
   assert.throws(() => timerOf({ every: 60, task: "forever" }, NOW), /ends: give until/);
   assert.throws(() => timerOf({ inMinutes: 5, times: 3, task: "once" }, NOW), /for a repeating timer/);

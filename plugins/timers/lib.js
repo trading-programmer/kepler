@@ -38,6 +38,8 @@ export function timerOf({ at = null, inMinutes = null, every = null, until = nul
     }
     if (times !== null) {
       if (!Number.isInteger(times) || times < 1 || times > MAX_TIMES) throw new Error(`a repeating timer rings 1 to ${MAX_TIMES} times`);
+      // The week holds the repetitions too: the last ring, not only the first, lies within it.
+      if (dueAt + (times - 1) * everyMs > now + MAX_SPAN_MS) throw new Error('a repeating timer ends within a week');
       runsLeft = times;
     }
   } else if (until !== null || times !== null) throw new Error('until and times are for a repeating timer (every)');
