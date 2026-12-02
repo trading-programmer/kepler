@@ -76,8 +76,9 @@ const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginNa
 const follows = (e) => e.type === "model" && e.default == null;
 function choices(e) {
   let xs = e.type === "model" ? data.models.map((m) => ({ value: m, label: m })) : e.options;
-  // A model field that offers Copilot too: its models after Claude's, saved as "copilot:<id>" (core/providers.js).
-  const copilot = e.type === "model" && e.copilot ? data.copilotModels ?? [] : [];
+  // A model field (or a select of models) that offers Copilot too: its models after Claude's, saved as "copilot:<id>"
+  // (core/providers.js).
+  const copilot = e.copilot ? data.copilotModels ?? [] : [];
   if (copilot.length) xs = [...xs.map((o) => ({ ...o, group: "Claude" })), ...copilot.map((m) => ({ value: `copilot:${m.id}`, label: m.label, group: "GitHub Copilot" }))];
   if (follows(e)) {
     const base = e.defaultFrom ? `Same as ${entry(e.defaultFrom).label.toLowerCase()}` : "Default";

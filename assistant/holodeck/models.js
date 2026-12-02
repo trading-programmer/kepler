@@ -20,8 +20,16 @@ export const MODELS = [
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_THINKING = "off";
 
+// One of Copilot's own models ("copilot:<id>"): the designer's call goes there (core/llm.js dispatchChat). Copilot says
+// per model what effort it takes; thinking asks for it, and a model without one runs as it is (core/acpLlm.js effortValue).
+const COPILOT = "copilot:";
+export const copilotModels = (list) => list.map((m) => ({ id: `${COPILOT}${m.id}`, label: `Copilot · ${m.label}`, thinking: THINKING }));
+
 // Why this pair does not go, or null.
 export function settingsError(model, thinking) {
+  if (typeof model === "string" && model.startsWith(COPILOT) && model.length > COPILOT.length) {
+    return THINKING.includes(thinking) ? null : `thinking is one of ${THINKING.join(", ")}, not "${thinking}"`;
+  }
   const m = MODELS.find((x) => x.id === model);
   if (!m) return `no model "${model}" for the Holodeck (${MODELS.map((x) => x.id).join(", ")})`;
   if (!THINKING.includes(thinking)) return `thinking is one of ${THINKING.join(", ")}, not "${thinking}"`;

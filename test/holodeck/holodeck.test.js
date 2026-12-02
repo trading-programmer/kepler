@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createLineParser, standingLines } from "../../assistant/holodeck/schema.js";
 import { startHologram, getHologram, recentHolograms, onHologramStarted, holodeckSettings, saveHolodeckSettings, removeHologram, changeHologram, markShown, shownHologramId, removeFromHologram } from "../../assistant/holodeck/index.js";
 import { questionFor, holodeckPrompt } from "../../assistant/holodeck/prompt.js";
-import { MODELS, THINKING, designContext } from "../../assistant/holodeck/models.js";
+import { MODELS, THINKING, designContext, settingsError, copilotModels } from "../../assistant/holodeck/models.js";
 import { getConfig } from "../../core/config.js";
 
 const HEADER = '{"t":"obj","lens":"system","title":"Redis","size":[11,4.4,3.6]}';
@@ -144,6 +144,15 @@ test("off turns thinking off; a level is the effort adaptive thinking goes to; e
   assert.deepEqual(designContext("claude-sonnet-5", "off"), { model: "claude-sonnet-5", disableThinking: true });
   assert.deepEqual(designContext("claude-opus-5-5", "low"), { model: "claude-opus-5-5", effort: "low" });
   for (const m of MODELS) assert.ok(m.thinking.length && m.thinking.every((t) => THINKING.includes(t)), m.id);
+});
+
+test("Copilot's models in the pickers: every thinking level (Copilot takes the effort its model has), saved as copilot:<id>", () => {
+  assert.deepEqual(copilotModels([{ id: "gpt-5.2", label: "GPT-5.2 (1x)", usage: "1x" }]), [{ id: "copilot:gpt-5.2", label: "Copilot · GPT-5.2 (1x)", thinking: THINKING }]);
+  for (const t of THINKING) assert.equal(settingsError("copilot:gpt-5.2", t), null);
+  assert.match(settingsError("copilot:gpt-5.2", "max"), /thinking is one of/);
+  assert.match(settingsError("copilot:", "off"), /no model/);
+  assert.equal(holodeckSettings().models.length, MODELS.length); // Copilot's list not read here
+  assert.deepEqual(designContext("copilot:gpt-5.2", "off"), { model: "copilot:gpt-5.2", disableThinking: true });
 });
 
 test("a hologram is deleted, not while it is being built; an unknown one is a 404", async () => {

@@ -18,8 +18,8 @@
 // - check(value, next): why the value does not go with the others it must fit — next(path) is what a setting would
 //   be after the save (the Holodeck's model and thinking are a pair).
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
-// - copilot: a model that may also be one of Copilot's ("copilot:<id>", core/providers.js modelChoice) — a plugin's
-//   model field with "copilot": true whose code runs it there.
+// - copilot: a model (or a select of models) that may also be one of Copilot's ("copilot:<id>", core/providers.js
+//   modelChoice), its code calling it through dispatchChat, callBrainLlm or startRun, which run it there.
 // - shownFor: { path, provider } — Settings shows the key only while the model setting at path is that provider's.
 
 import { getConfig } from "./config.js";
@@ -307,7 +307,7 @@ export const SETTINGS = [
   ...pluginSection("mail-calendar", "Mail", [
     // integrations/google/gmail.js DEFAULT_QUERY (the schema test holds them equal); an empty filter takes it too.
     { path: "mail.gmailQuery", label: "Gmail filter", help: "The Gmail search that picks the mail the assistant reads.", type: "text", default: "in:inbox -category:promotions -category:social" },
-    { path: "mail.triageModel", label: "Triage model", help: "The model that reads new mail and flags what needs you; empty, the memory check's model.", type: "model", default: SONNET, defaultFrom: "brainMemorySync.evalModel", advanced: true },
+    { path: "mail.triageModel", label: "Triage model", help: "The model that reads new mail and flags what needs you; empty, the fast model.", type: "model", copilot: true, default: null, defaultFrom: "fastModel", advanced: true },
     { path: "mail.dropDirs", label: "Outlook drop folders", help: "Folders the Outlook rule saves mail into; empty, the mail folder in your OneDrive.", type: "list", default: [], advanced: true },
   ]),
   ...pluginSection("mail-calendar", "Calendar", [
@@ -318,7 +318,7 @@ export const SETTINGS = [
   ...pluginSection("spotify", "Spotify", [
     { path: "spotify.radio", label: "Radio", help: "While the assistant's radio plays, it picks the next songs ahead.", type: "bool", default: true },
     { path: "spotify.syncIntervalMinutes", label: "Sync every", help: "How often your recent plays are fetched from Spotify.", type: "number", unit: "min", min: 5, max: 1440, step: 1, default: 60, advanced: true },
-    { path: "spotify.model", label: "Curator model", help: "The model that picks songs, playlists and podcasts and says why; empty, the fast model.", type: "model", default: null, defaultFrom: "fastModel", advanced: true },
+    { path: "spotify.model", label: "Curator model", help: "The model that picks songs, playlists and podcasts and says why; empty, the fast model.", type: "model", copilot: true, default: null, defaultFrom: "fastModel", advanced: true },
   ]),
 
 
@@ -338,14 +338,14 @@ export const SETTINGS = [
     { path: "morningBriefing.hour", label: "Hour", help: "The hour the edition is prepared.", ...hour, default: 8 },
     { path: "morningBriefing.minute", label: "Minute", help: "The minute the edition is prepared.", type: "number", min: 0, max: 59, step: 1, default: 30 },
     { path: "morningBriefing.days", label: "Days", help: "The weekdays an edition comes out; what happens on a day without one is in the next (Monday's covers the weekend).", type: "days", default: ["mon", "tue", "wed", "thu", "fri"] },
-    { path: "morningBriefing.model", label: "Model", help: "The model that writes the edition: its front page, the desk pages and the translation.", type: "model", default: "claude-sonnet-5-5", advanced: true },
+    { path: "morningBriefing.model", label: "Model", help: "The model that writes the edition: its front page, the desk pages and the translation.", type: "model", copilot: true, default: "claude-sonnet-5-5", advanced: true },
     { path: "morningBriefing.requiresWorkNetwork", label: "Wait for the work network", help: "The edition waits for the work network instead of going out without work data; the paper says it waits meanwhile.", type: "bool", default: true, advanced: true },
   ]),
 
   ...pluginSection("holodeck", "Holodeck", [
     {
       path: "holodeck.model", label: "Holodeck model", help: "The model that designs holograms; the Holodeck's own picker sets it too.", type: "select", default: HOLODECK_DEFAULT_MODEL,
-      options: HOLODECK_MODELS.map((m) => ({ value: m.id, label: m.label })),
+      options: HOLODECK_MODELS.map((m) => ({ value: m.id, label: m.label })), copilot: true,
       check: (model, next) => holodeckPairError(model, next("holodeck.thinking")),
     },
     {
@@ -387,6 +387,7 @@ export function settingError(entry, value) {
       if (entry.pattern && !new RegExp(entry.pattern).test(value)) return `must look like ${entry.default}`;
       return null;
     case "select":
+      if (entry.copilot && typeof value === "string" && value.startsWith(COPILOT_MODEL) && value.length > COPILOT_MODEL.length) return null;
       return entry.options.some((o) => o.value === value) ? null : `must be one of ${entry.options.map((o) => o.value).join(", ")}`;
     case "list":
       return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim()) ? null : "must be a list of non-empty texts";

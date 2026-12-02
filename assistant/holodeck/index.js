@@ -13,7 +13,8 @@ import { saveHologram, readHologram, listHolograms, deleteHologram } from "../..
 import { createLineParser, standingLines } from "./schema.js";
 import { holodeckPrompt, LENSES, questionFor, changeQuestionFor } from "./prompt.js";
 import { gatherContext } from "./context.js";
-import { MODELS, THINKING_LABELS, DEFAULT_MODEL, DEFAULT_THINKING, settingsError, designContext } from "./models.js";
+import { MODELS, THINKING_LABELS, DEFAULT_MODEL, DEFAULT_THINKING, settingsError, designContext, copilotModels } from "./models.js";
+import { copilotModelsNow } from "../agents/copilotModels.js";
 
 const REJECTED_KEPT = 40;
 const KNOWN_KEPT = 12_000;
@@ -66,11 +67,12 @@ async function streamLines(write, question, how, take, onText) {
   if (buf.trim()) take(buf);
 }
 
-// The model and thinking a build takes when it names none (models.js), with what the station's pickers offer and the
-// name the station calls the assistant by.
+// The model and thinking a build takes when it names none (models.js), with what the station's pickers offer — Claude's,
+// then Copilot's as far as they are known (api/holodeck.js reads them first) — and the name the station calls the
+// assistant by.
 export function holodeckSettings() {
   const c = getConfig().holodeck ?? {};
-  return { model: c.model ?? DEFAULT_MODEL, thinking: c.thinking ?? DEFAULT_THINKING, models: MODELS, thinkingLabels: THINKING_LABELS, assistantName: assistantName() };
+  return { model: c.model ?? DEFAULT_MODEL, thinking: c.thinking ?? DEFAULT_THINKING, models: [...MODELS, ...copilotModels(copilotModelsNow())], thinkingLabels: THINKING_LABELS, assistantName: assistantName() };
 }
 
 // The station's pickers: both saved at once, a pair that does not go refused (400).

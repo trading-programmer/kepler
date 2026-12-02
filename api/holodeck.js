@@ -2,6 +2,7 @@
 // the recent ones; and the builds as they start anywhere (the station, a voice or chat turn), so a shown orbit opens
 // its station for them. The model and thinking its pickers set: read and saved here.
 import express from "express";
+import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
 import { startHologram, getHologram, recentHolograms, onHologramStarted, holodeckSettings, saveHolodeckSettings, removeHologram, changeHologram, markShown, shownHologramId, removeFromHologram } from "../assistant/holodeck/index.js";
 
 export default function createHolodeckRouter() {
@@ -15,7 +16,8 @@ export default function createHolodeckRouter() {
     }).id,
   })));
   router.get("/holodeck", handle(() => ({ items: recentHolograms() })));
-  router.get("/holodeck/settings", handle(() => holodeckSettings()));
+  // Copilot's models read first (a few seconds the first time; within the host's 8 s), so the pickers offer them too.
+  router.get("/holodeck/settings", handle(async () => { await copilotModelsHere({ waitMs: 5000 }); return holodeckSettings(); }));
   router.put("/holodeck/settings", handle((req) => saveHolodeckSettings({ model: req.body?.model, thinking: req.body?.thinking })));
   router.get("/holodeck/events", (req, res) => {
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });

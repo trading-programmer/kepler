@@ -67,8 +67,8 @@ The model ids are Copilot's own (like `claude-haiku-4.5`); on Copilot the Claude
 bills each call as one premium request times the model's multiplier, so a cheap model (0.33x) stretches the budget.
 
 One feature on Copilot while the rest stays on Claude: the knowledge net's models (the memory check, the session miner,
-fact checks, research) and the watchdog's offer Copilot's own models beside Claude's in Settings, saved as
-`copilot:<id>`. That feature's calls go to Copilot on that model whatever the two providers are, and wait with background
+fact checks, research), the plugins' (mail triage, the Spotify curator, the morning edition, the Holodeck) and the
+watchdog's offer Copilot's own models beside Claude's in Settings, saved as `copilot:<id>`. That feature's calls go to Copilot on that model whatever the two providers are, and wait with background
 work on Copilot once `copilot.dailyRequests` are used; the watchdog keeps its own day's budget in requests as well.
 Kepler runs its own Copilot processes with their own home (`data/copilot/`): no custom instructions, none of your
 Copilot plugins or MCP servers. Background work gets no tools. A chat gets none of Copilot's built-ins, only Kepler's

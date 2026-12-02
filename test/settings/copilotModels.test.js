@@ -7,7 +7,8 @@ import express from "express";
 import { getConfig } from "../../core/config.js";
 import { modelChoice } from "../../core/providers.js";
 import { SETTINGS, settingError } from "../../core/settingsSchema.js";
-import createSettingsRouter, { pluginSettingEntries, copilotModelsHere } from "../../api/settings.js";
+import createSettingsRouter, { pluginSettingEntries } from "../../api/settings.js";
+import { copilotModelsHere } from "../../assistant/agents/copilotModels.js";
 import { claudeReserve, holdForReserve, noteRequests, isReserved } from "../../assistant/claudeReserve.js";
 
 mock.method(console, "log", () => {});
@@ -37,12 +38,17 @@ test("Settings takes a Copilot model only where the field offers Copilot", () =>
   assert.equal("shownFor" in pluginSettingEntries(manifest(undefined))[1], false);
   assert.throws(() => pluginSettingEntries(manifest({ model: "nope", provider: "copilot" })), /shownFor/);
   assert.throws(() => pluginSettingEntries(manifest({ model: "model", provider: "gemini" })), /shownFor/);
+  // A select of models (the Holodeck's) takes a Copilot model too; another select does not.
+  const holo = SETTINGS.find((e) => e.path === "holodeck.model"), lens = { path: "x", type: "select", options: [{ value: "a" }] };
+  assert.equal(settingError(holo, "copilot:gpt-5.2"), null);
+  assert.match(settingError(holo, "copilot:"), /must be one of/);
+  assert.match(settingError(lens, "copilot:gpt-5.2"), /must be one of/);
   // The flag means something on a model field only.
   const [text] = pluginSettingEntries([{ id: "p", settings: [{ key: "t", label: "T", type: "text", copilot: true }] }]);
   assert.equal("copilot" in text, false);
 });
 
-test("the knowledge models offer Copilot, the core ones Claude only; Copilot's list comes with the settings, with someone signed in", async () => {
+test("the knowledge net's and the plugins' models offer Copilot, the core ones Claude only; Copilot's list comes with the settings", async () => {
   const calls = [];
   const app = express();
   app.use(express.json());
@@ -50,8 +56,8 @@ test("the knowledge models offer Copilot, the core ones Claude only; Copilot's l
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   try {
     const s = await (await fetch(`http://127.0.0.1:${server.address().port}/api/settings`)).json();
-    assert.deepEqual(s.settings.filter((e) => e.copilot).map((e) => e.path),
-      ["brainMemorySync.evalModel", "brainSessionMiner.model", "factChecks.model", "research.model", "research.deepModel"]);
+    assert.deepEqual(s.settings.filter((e) => e.copilot).map((e) => e.path), ["brainMemorySync.evalModel", "brainSessionMiner.model", "factChecks.model",
+      "research.model", "research.deepModel", "mail.triageModel", "spotify.model", "morningBriefing.model", "holodeck.model"]);
     assert.deepEqual([s.copilotModels, calls.length], [[{ id: "gpt-5.2", label: "GPT-5.2 (1x)", usage: "1x" }], 1]);
   } finally { server.close(); }
   assert.deepEqual(await copilotModelsHere({ signedIn: () => null }), []);

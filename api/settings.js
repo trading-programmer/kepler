@@ -5,7 +5,6 @@
 // whether it has it, never a value.
 
 import express from "express";
-import os from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
 import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, lookup, effective } from "../core/settingsSchema.js";
@@ -13,7 +12,7 @@ import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet } from "../core/secrets.js";
 import { bgHealth } from "../background.js";
 import { setFeature, setSilentMode } from "./system.js";
-import { copilotUser } from "../core/setup.js";
+import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
 // fresh by the plugin (ctx.settings()), so none waits for a restart.
@@ -70,24 +69,6 @@ function trackRestart(entry, before, now) {
   const base = restartBase.has(entry.path) ? restartBase.get(entry.path) : before;
   if (isDeepStrictEqual(now, base)) restartBase.delete(entry.path);
   else if (restartBase.has(entry.path) || entry.restart || (entry.task && now === true && !bgHealth[entry.task])) restartBase.set(entry.path, base);
-}
-
-// Copilot's models for the model fields that offer them: its own live list (assistant/agents/acp.js agentModels, kept
-// for the process once read), while someone is signed in to Copilot here. The first read starts Copilot, a few seconds:
-// Settings waits for it at most COPILOT_WAIT_MS, and a read that failed is tried again after COPILOT_RETRY_MS.
-const COPILOT_WAIT_MS = 8000, COPILOT_RETRY_MS = 10 * 60_000;
-let copilotRead = null, copilotFailedAt = 0;
-export async function copilotModelsHere({ signedIn = copilotUser, now = Date.now() } = {}) {
-  try { if (!signedIn()) return []; } catch { return []; } // its config unreadable: no one to run Copilot as
-  const { agent } = await import("../assistant/agents/index.js");
-  const { agentModels, cachedAgentModels } = await import("../assistant/agents/acp.js");
-  const cached = cachedAgentModels("copilot");
-  if (cached) return cached;
-  if (now - copilotFailedAt < COPILOT_RETRY_MS) return [];
-  copilotRead ??= agentModels(agent("copilot"), os.homedir())
-    .catch((e) => { copilotFailedAt = Date.now(); console.warn(`[settings] Copilot's models not read: ${String(e.message).split("\n")[0]}`); return []; })
-    .finally(() => { copilotRead = null; });
-  return Promise.race([copilotRead, new Promise((r) => setTimeout(() => r([]), COPILOT_WAIT_MS).unref())]);
 }
 
 function settingsState(copilotModels = []) {
