@@ -5,7 +5,7 @@
 import express from "express";
 import {
   readCalendarEvents, readRecentGithubFailures, readPendingOffer,
-  acknowledgeGithubRun, dismissMail,
+  acknowledgeGithubRun, dismissMail, setPipelineMuted, mutedPipelines,
 } from "../core/db.js";
 import { isPluginActive } from "../core/plugins.js";
 import { getKeplerState } from "../core/keplerState.js";
@@ -60,6 +60,8 @@ export default function createCockpitRouter() {
         cause: g.failure_summary ? String(g.failure_summary).split("\n")[0].slice(0, 200) : null,
         updatedAt: g.updated_at,
       })) : null,
+      // the pipelines muted from their card (Settings lists them to hear one again)
+      githubMuted: github ? mutedPipelines() : null,
       offer: pending ? { id: pending.id, message: pending.message, action: pending.offer.action, expiresAt: pending.expiresAt } : null,
       // null = no mail provider connected (the view hides the section)
       mail: calendar && mailConnected()
@@ -89,6 +91,16 @@ export default function createCockpitRouter() {
     const { repo, runId } = req.body ?? {};
     if (!REPO_RE.test(String(repo ?? "")) || !Number.isInteger(runId)) return res.status(400).json({ error: "repo and integer runId required" });
     res.json({ acknowledged: acknowledgeGithubRun(repo, runId) });
+  });
+
+  // A pipeline muted from its card, or heard again: repo and the run's name (workflow) as the cockpit gives them.
+  router.post("/github/mute", (req, res) => {
+    const { repo, workflow, muted } = req.body ?? {};
+    if (!REPO_RE.test(String(repo ?? "")) || typeof workflow !== "string" || !workflow.trim() || workflow.length > 300 || typeof muted !== "boolean") {
+      return res.status(400).json({ error: "repo, workflow (string) and muted (boolean) required" });
+    }
+    setPipelineMuted(repo, workflow, muted);
+    res.json({ ok: true, repo, workflow, muted });
   });
 
   // "Done" for a mail card: drops it from the cockpit, including a pinned deadline.

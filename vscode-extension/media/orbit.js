@@ -902,9 +902,10 @@
       case "orbit:cockpit": {
         // What it adds to "need you" (the owner's offer, a red pipeline) changed: the count and the cards drawn again.
         const needs = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => g.runId)]);
-        const was = needs(cockpit);
+        const was = needs(cockpit), mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
         cockpit = m.data;
         if (needs(cockpit) !== was) { if (visible) show(); else missed = true; }
+        if (JSON.stringify(cockpit?.githubMuted ?? []) !== mutedWas) settingsStation.render(); // its muted pipelines
         drawDay();
         drawComets();
         drawAside();
@@ -1504,7 +1505,7 @@
     const red = cockpit?.github ?? [];
     return red.length ? `<div class="k">Pipelines<span class="n">${red.length} red</span></div>${red.map((g) => `<div class="j-card red">
         <div class="lb">CI · ${esc(g.repo)}</div><div class="q">${esc(g.name || "workflow")} is red</div><div class="ctx">${esc([g.branch, g.cause || "cause not parsed yet"].filter(Boolean).join(" · "))}</div>
-        <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button></div></div>`).join("")}` : "";
+        <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button>${g.name ? `<button type="button" class="quiet" data-mute-repo="${esc(g.repo)}" data-mute-wf="${esc(g.name)}" title="Mute this pipeline — it never pops up again (Settings › GitHub hears it again)">Mute</button>` : ""}</div></div>`).join("")}` : "";
   }
   const asideHTML = (pre, overOrbit = false) => asideParts(pre, overOrbit).map(([, h]) => `<section class="o-as">${h}</section>`).join("");
   // The knowledge questions (assistant/factChecks.js): Kepler researches each itself and settles it; only an important one
@@ -1597,6 +1598,7 @@
     if (b.dataset.newsPage) { zoomNews(); newsStation.open(b.dataset.newsPage); return true; }
     if (b.dataset.ciOpen) { vscode.postMessage({ type: "orbit:openLink", url: b.dataset.ciOpen }); return true; }
     if (b.dataset.ack) { off(); vscode.postMessage({ type: "orbit:ack", repo: b.dataset.ack, runId: Number(b.dataset.run) }); return true; } // the run id a number, as the cockpit has it
+    if (b.dataset.muteRepo) { off(); vscode.postMessage({ type: "orbit:pipelineMute", repo: b.dataset.muteRepo, workflow: b.dataset.muteWf, muted: true }); return true; }
     if (b.dataset.ans !== undefined && card) { answerAsk(card, b.dataset.ans); return true; }
     if (b.hasAttribute("data-help") && card) { b.disabled = true; vscode.postMessage({ type: "orbit:help", id: card.dataset.ask }); return true; }
     if (b.hasAttribute("data-later")) { off(); vscode.postMessage({ type: "orbit:later" }); return true; }
@@ -1862,6 +1864,8 @@
     inVsCode,
     mutedChats: () => teamsChats.filter((c) => c.muted).map((c) => ({ id: c.chatId, name: chatName(c) })),
     unmute: (id) => teamsMute(chatOf(id)),
+    mutedPipelines: () => cockpit?.githubMuted ?? [],
+    unmutePipeline: (repo, workflow) => vscode.postMessage({ type: "orbit:pipelineMute", repo, workflow, muted: false }),
     openMarket: (id) => { zoomMarket(); if (id) marketStation.show(id); },
     themes: () => themeChoice(),
   });

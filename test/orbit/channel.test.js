@@ -90,6 +90,14 @@ app.get("/api/knowledge/overview", (req, res) => res.json({ net: { live: 42 } })
 const muted = new Set();
 app.get("/api/teams/all-chats", (req, res) => res.json({ chats: [{ chatId: "19:g@thread.v2", isGroup: true, title: "Support rota", lastTs: "2026-11-02T08:51:00Z", lastAction: "group-message", ...(muted.has("19:g@thread.v2") && { muted: true }) }] }));
 app.post("/api/teams/mute", (req, res) => { if (req.body.muted) muted.add(req.body.chatId); else muted.delete(req.body.chatId); res.json({ ok: true }); });
+// The cockpit: one red pipeline until it is muted, then listed among the muted.
+const mutedPipes = new Set();
+app.get("/api/cockpit", (req, res) => {
+  const pipe = { repo: "demo-app", runId: 7, name: ".github/workflows/nightly.yml", branch: "main", url: "https://example.test/runs/7", cause: null };
+  const off = mutedPipes.has(`${pipe.repo}|${pipe.name}`);
+  res.json({ github: off ? [] : [pipe], githubMuted: off ? [{ repo: pipe.repo, workflow: pipe.name, mutedAt: "2026-12-02T08:00:00Z" }] : [], offer: null });
+});
+app.post("/api/github/mute", (req, res) => { const k = `${req.body.repo}|${req.body.workflow}`; if (req.body.muted) mutedPipes.add(k); else mutedPipes.delete(k); res.json({ ok: true }); });
 // Spotify: connected, a track playing, liked; a button's call, one refused for want of a device.
 const spotifyPosts = [];
 let spotifySignedIn = true; // false: the owner has not signed in to Spotify yet
@@ -323,6 +331,21 @@ test("a chat muted from the page is muted in Kepler, and the chats read again sa
   await c.post({ type: "orbit:teamsMute", chatId: "19:g@thread.v2", muted: false });
   await c.next((g) => c.got.indexOf(g) >= before && g.type === "orbit:teams" && !g.chats[0]?.muted);
   assert.ok(!muted.has("19:g@thread.v2"));
+  await c.post({ type: "host:bye" });
+  c.close();
+});
+
+test("a pipeline muted from its red card is muted in Kepler, and the cockpit read again leaves it out", async () => {
+  const c = await client("orbit");
+  await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" });
+  assert.equal((await c.next((g) => g.type === "orbit:cockpit")).data.github.length, 1);
+  await c.post({ type: "orbit:pipelineMute", repo: "demo-app", workflow: ".github/workflows/nightly.yml", muted: true });
+  const after = await c.next((g) => g.type === "orbit:cockpit" && !g.data.github.length);
+  assert.deepEqual(after.data.githubMuted.map((p) => [p.repo, p.workflow]), [["demo-app", ".github/workflows/nightly.yml"]]);
+  const before = c.got.length;
+  await c.post({ type: "orbit:pipelineMute", repo: "demo-app", workflow: ".github/workflows/nightly.yml", muted: false });
+  await c.next((g) => c.got.indexOf(g) >= before && g.type === "orbit:cockpit" && g.data.github.length === 1);
+  assert.equal(mutedPipes.size, 0);
   await c.post({ type: "host:bye" });
   c.close();
 });

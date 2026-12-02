@@ -484,9 +484,13 @@
   .o-sat.alert::after { content: ""; position: absolute; inset: -4px; border-radius: 99px; border: 1px solid var(--amber); animation: pulse 1.6s ease-out infinite; }
   .o-sat[hidden] { display: none; }
   /* Red pipelines over the Earth (its centre, as .o-core): above the desk's widgets, where they cannot be missed */
-  .o-alarm { position: absolute; left: 50%; top: calc(50% - var(--horizon) / 2); translate: -50% -50%; z-index: 30; width: min(440px, 90%);
-    display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255,107,107,.45); background: rgba(12,17,27,.92);
+  .o-alarm { position: absolute; left: 50%; top: calc(50% - var(--horizon) / 2); translate: -50% -50%; z-index: 30; width: min(440px, calc(100% - 24px));
+    box-sizing: border-box; max-height: calc(100% - var(--horizon) - 24px); overflow-y: auto;
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255,107,107,.45); background: rgba(12,17,27,.92);
     box-shadow: 0 18px 48px rgba(0,0,0,.55), 0 0 0 4px rgba(255,107,107,.08); }
+  /* A workflow's path or a branch has no place to break: the card keeps the popup's width and the words wrap anywhere */
+  .o-alarm .j-card { min-width: 0; }
+  .o-alarm .j-card :is(.q, .ctx) { overflow-wrap: anywhere; }
   .stage:is(.cockpit, .desktop) .o-alarm { z-index: 8000; }
   .o-alarm[hidden], .stage:is(.zoomed, .list) .o-alarm { display: none; }
   .stage.zoomed .o-sat { display: none; } /* on-call is the column's then */

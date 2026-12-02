@@ -8,14 +8,15 @@
 // phone, and the background tasks. The orbit's host reads all of it while the station shows (assistant/orbitHost.js).
 // Its style: media/settings.css.
 //
-// mountSettings({ root, post, state, keep, active, inVsCode, mutedChats, unmute }): root the station's element (an
+// mountSettings({ root, post, state, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline }): root the station's element (an
 // .st); post(m) to the host; state, keep(patch) what it keeps over reloads (the group picked, "Show advanced", the
 // plugins tab and the plugins unfolded); active() whether it shows; inVsCode whether the extension is there to run the
-// service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; themes() the orbit's themes
+// service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; mutedPipelines() the muted
+// GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
 // as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), bgHealth(map), service(m),
 // plugins(list), pluginResult(m), showPlugin(id), pair(m), identity(m) }.
-function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, intro, openMarket, themes }) {
+function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const when = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -188,6 +189,13 @@ function mutedSection() {
       <div class="st-c"><button type="button" class="btn sm" data-unmute="${esc(c.id)}">Unmute</button></div></div>`).join("")
     : '<div class="st-empty">No muted chats.</div>', xs.length ? "they never wait for you and wake nothing" : "");
 }
+// ── GitHub's panel: the pipelines muted from their red card (orbit.js pipelinesHTML) ──
+function mutedPipelinesSection() {
+  const xs = mutedPipelines();
+  return sec("Muted pipelines", xs.length ? xs.map((p) => `<div class="st-row"><div class="st-l"><div class="st-lt">${esc(p.repo)}</div><div class="st-help">${esc(p.workflow)}</div></div>
+      <div class="st-c"><button type="button" class="btn sm" data-unmute-repo="${esc(p.repo)}" data-unmute-wf="${esc(p.workflow)}">Unmute</button></div></div>`).join("")
+    : '<div class="st-empty">No muted pipelines.</div>', xs.length ? "they never pop up red and wake nothing" : "");
+}
 
 // ── Plugins: each one's switch, state, keys, settings and test; the marketplace ──
 const pluginName = (id) => plugs?.find((p) => p.id === id)?.name ?? id;
@@ -224,6 +232,7 @@ function pluginDetails(p) {
   const own = data ? data.settings.filter((e) => e.plugin === p.id) : [];
   parts.push(sections(own.filter(shows)), hiddenNote(own.filter((e) => !shows(e)).length));
   if (p.id === "teams") parts.push(mutedSection());
+  if (p.id === "github") parts.push(mutedPipelinesSection());
   const busy = plBusy.get(p.id);
   const test = p.hasTest ? `<button type="button" class="btn sm" data-pl-test="${esc(p.id)}"${busy ? " disabled" : ""}>${busy === "test" ? "Testing…" : "Test connection"}</button>` : "";
   const page = `<button type="button" class="btn sm" data-market-page="${esc(p.id)}">Its page in the Marketplace</button>`;
@@ -443,6 +452,7 @@ root.addEventListener("click", (ev) => {
   }
   if (d.svc) { post({ type: "ext:service", action: d.svc }); return; } // the extension asks first, then says it is busy
   if (d.unmute) { unmute(d.unmute); return; }
+  if (d.unmuteRepo) { unmutePipeline(d.unmuteRepo, d.unmuteWf); return; }
   if (d.open) { ev.preventDefault(); post({ type: "orbit:openLink", url: d.open }); return; }
   if (d.bg) { bgBusy.add(d.bg); post({ type: "orbit:bgTask", name: d.bg, action: d.act }); render(); return; }
   if (d.plOpen) {

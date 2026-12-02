@@ -655,6 +655,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS github_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_github_runs_updated ON github_runs(updated_at);
 CREATE INDEX IF NOT EXISTS idx_github_runs_line ON github_runs(repo, name, branch, conclusion);`);
+// A pipeline the owner muted (the orbit's red-pipelines popup): repo as github_runs keeps it, workflow the run's name.
+// Its runs stay in github_runs as they are; it pops up no more, counts nowhere, wakes nothing.
+db.exec(`CREATE TABLE IF NOT EXISTS github_mute (
+  repo TEXT NOT NULL,
+  workflow TEXT NOT NULL,
+  mutedAt TEXT NOT NULL,
+  PRIMARY KEY (repo, workflow)
+);`);
 
 // ── Colleague offers ─────────────────────────────────────
 // A proactive message may carry ONE concrete action Kepler offers to take.

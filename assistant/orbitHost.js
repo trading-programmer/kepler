@@ -1547,6 +1547,11 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           api("/api/cockpit/github/ack", { method: "POST", body: { repo: msg.repo, runId: msg.runId } })
             .catch((e) => post({ type: "orbit:error", error: "Pipeline not dismissed — " + e.message })).finally(() => cockpit());
           break;
+        // A pipeline muted from its card, or heard again from Settings (POST /api/github/mute): the cockpit read again.
+        case "orbit:pipelineMute":
+          api("/api/github/mute", { method: "POST", body: { repo: msg.repo, workflow: msg.workflow, muted: !!msg.muted } })
+            .catch((e) => post({ type: "orbit:error", error: "Pipeline not muted — " + e.message })).finally(() => cockpit());
+          break;
         // A link: the web's, or the server's own ("/api/…": the client resolves it against the server's address).
         case "orbit:openLink": if (/^(https?:\/\/|\/(?!\/))/.test(String(msg.url))) ui.tell("open", { url: msg.url }); break;
         // A mail done from its comet: off the cockpit, the comet with it.
