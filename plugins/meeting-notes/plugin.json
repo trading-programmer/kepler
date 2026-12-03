@@ -1,0 +1,116 @@
+{
+  "id": "meeting-notes",
+  "name": "Meeting notes",
+  "version": "0.1.0",
+  "description": "Records a meeting on your click — your microphone and the call's sound — transcribes it on this PC with whisper.cpp, and writes the notes: summary, decisions, action items, open questions, and the lasting facts into the knowledge net.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.4.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "platforms": ["win32"],
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/meetings.js"], "styles": ["ui/meetings.css"] },
+  "settings": [
+    {
+      "key": "watchApps",
+      "label": "Offer notes for",
+      "help": "While one of these apps uses the microphone, the orbit asks whether to take notes (a part of the app's name, e.g. Teams, Zoom). A recording it offered stops a minute after the app lets go of the microphone. Empty: never asked — the Take notes button only.",
+      "type": "list",
+      "default": ["Teams"]
+    },
+    {
+      "key": "language",
+      "label": "Meeting language",
+      "help": "Automatic recognizes it from the first half minute; mixed meetings mostly stay as spoken. Set it when the automatic one guesses wrong.",
+      "type": "select",
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": "Automatic" },
+        { "value": "en", "label": "English" },
+        { "value": "de", "label": "German" },
+        { "value": "fr", "label": "French" },
+        { "value": "es", "label": "Spanish" },
+        { "value": "it", "label": "Italian" },
+        { "value": "nl", "label": "Dutch" },
+        { "value": "pl", "label": "Polish" }
+      ]
+    },
+    {
+      "key": "words",
+      "label": "Words to know",
+      "help": "Names and terms the transcription should spell right — projects, systems, colleagues. The meeting's title and the invited people (from the calendar) are added on their own.",
+      "type": "list",
+      "default": []
+    },
+    {
+      "key": "model",
+      "label": "Model for the notes",
+      "help": "The model that writes the notes from the transcript — one call a meeting. Claude's or Copilot's. Empty: the chat model.",
+      "type": "model",
+      "copilot": true,
+      "default": ""
+    },
+    {
+      "key": "speechModel",
+      "label": "Speech model",
+      "help": "whisper.cpp's model, downloaded once. Small: good and about four times faster than the meeting ran (an hour in ~15 minutes, ~750 MB of memory). Base: faster, more mistakes. Large v3 turbo: fewest mistakes, several times slower.",
+      "type": "select",
+      "default": "small",
+      "options": [
+        { "value": "small", "label": "Small (488 MB)" },
+        { "value": "base", "label": "Base (148 MB)" },
+        { "value": "large-v3-turbo-q5_0", "label": "Large v3 turbo (574 MB)" }
+      ],
+      "advanced": true
+    },
+    {
+      "key": "device",
+      "label": "Devices",
+      "help": "Which microphone and speakers are recorded: the communications devices (the headset a call uses) or the default ones.",
+      "type": "select",
+      "default": "communications",
+      "options": [
+        { "value": "communications", "label": "Communications devices" },
+        { "value": "default", "label": "Default devices" }
+      ],
+      "advanced": true
+    },
+    {
+      "key": "keepTranscriptDays",
+      "label": "Keep transcripts for",
+      "help": "The transcript is deleted after this many days; the notes stay. The audio is deleted as soon as it is transcribed.",
+      "type": "number",
+      "unit": "days",
+      "default": 30,
+      "min": 1,
+      "max": 365,
+      "step": 1,
+      "advanced": true
+    },
+    {
+      "key": "maxHours",
+      "label": "Stop a recording after",
+      "help": "A recording nobody stopped ends after this long.",
+      "type": "number",
+      "unit": "h",
+      "default": 4,
+      "min": 0.5,
+      "max": 12,
+      "step": 0.5,
+      "advanced": true
+    }
+  ],
+  "setup": {
+    "summary": "Records a meeting's sound on this PC — your microphone and what the call plays, as two tracks — once you click Take notes or say yes when Teams uses the microphone. After the meeting whisper.cpp transcribes it here, the model you pick writes the notes, and the lasting facts go into the knowledge net.",
+    "cost": "Free: the transcription runs on this PC (a one-time download of about 510 MB). The notes take one call of your model a meeting.",
+    "docsUrl": "https://github.com/ggml-org/whisper.cpp",
+    "steps": [
+      "Switch the plugin on and restart.",
+      "Open the Meeting notes station and press **Set up**: it downloads whisper.cpp and its model, checked against pinned checksums.",
+      "Tell the others in the meeting that you take notes — recording a conversation without their consent is not allowed in many places."
+    ]
+  }
+}
