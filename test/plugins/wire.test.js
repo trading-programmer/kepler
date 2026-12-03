@@ -251,6 +251,16 @@ test("the watchdog: its alerts, a signal leaving its range and coming back, by n
   assert.deepEqual((await feed.read(ctx)).at(-1).text, "Login errors (prod) back in its usual range");
 });
 
+test("the watchdog: a round made before the last read that alerted after it still comes; an alert from before it never", async () => {
+  // as store.js readRounds: by when a round was made
+  const all = [
+    { id: 7, createdAt: iso(-3), alertedAt: iso(2), verdict: { alert: true, kind: "incident", title: "Billing 5xx" } },
+    { id: 6, createdAt: iso(-40), alertedAt: iso(-30), verdict: { alert: true, kind: "incident", title: "Old alert" } },
+  ];
+  const feed = watchdogFeed({ rounds: ({ since }) => all.filter((r) => r.createdAt >= since), lastPass: () => null });
+  assert.deepEqual((await feed.read({ since: iso(0), state: {} })).map((i) => i.id), ["wd:7"]);
+});
+
 test("a plugin's feed source needs a key and a read", () => {
   const ctx = createContext({ manifest: { id: "demo" }, dir: ".", builtin: true });
   assert.throws(() => ctx.feed({ key: "x" }), /feed\(\) needs a function/);

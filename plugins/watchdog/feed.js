@@ -7,7 +7,10 @@ export function watchdogFeed({ rounds, lastPass }) {
     key: "watchdog", label: "Watchdog", how: "its alerts and passes · no extra call",
     read: async (ctx) => {
       const since = ctx.since ?? new Date(Date.now() - 6 * 3_600_000).toISOString();
-      const out = rounds({ since }).filter((r) => r.alertedAt && r.verdict?.alert && r.verdict.title).map((r) => ({
+      // Rounds are read by when they were made, an alert goes out later (after its session, or held while muted): the
+      // rounds of a day before, those that alerted since the last read.
+      const made = new Date(Date.parse(since) - 24 * 3_600_000).toISOString();
+      const out = rounds({ since: made }).filter((r) => r.alertedAt && r.alertedAt >= since && r.verdict?.alert && r.verdict.title).map((r) => ({
         id: `wd:${r.id}`, at: r.alertedAt, text: `${r.verdict.title}${r.verdict.scope ? ` (${r.verdict.scope})` : ""}${r.verdict.message ? `: ${r.verdict.message}` : ""}`,
         place: r.verdict.scope ?? "Watchdog", refs: [], mine: true, level: r.verdict.kind === "notice" ? "normal" : "high",
       }));
