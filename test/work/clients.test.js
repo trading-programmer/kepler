@@ -157,3 +157,12 @@ test("GitHub: a bare name is one of the watched repositories; Enterprise's API U
   plugins.github = { apiUrl: "https://api.github.com" };
   assert.equal(github.apiUrl(), "https://api.github.com");
 });
+
+test("Jenkins: a job's last finished build is dated by its end, as the feed reads what finished since its last read", async (t) => {
+  const started = Date.parse("2026-12-02T10:01:00Z");
+  const calls = stubFetch(t, () => [200, { _class: "com.cloudbees.hudson.plugins.folder.Folder", jobs: [
+    { name: "deploy", _class: "org.jenkinsci.plugins.workflow.job.WorkflowJob", lastCompletedBuild: { number: 7, result: "FAILURE", timestamp: started, duration: 7 * 60_000, url: "https://ci.example.com/job/A/job/deploy/7/" } },
+  ] }], { folders: ["A"] });
+  assert.deepEqual(await jenkins.lastBuilds(), [{ job: "deploy", branch: null, number: 7, result: "FAILURE", at: "2026-12-02T10:08:00.000Z", url: "https://ci.example.com/job/A/job/deploy/7/" }]);
+  assert.match(calls[0].url, /lastCompletedBuild\[[^\]]*duration/);
+});
