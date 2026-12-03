@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getConfig } from "../../core/config.js";
-import { insertRound, updateRound, getRound, activeIgnores } from "../../brain/modules/onCall/store.js";
+import { insertRound, updateRound, getRound, activeIgnores, raisedAlerts } from "../../brain/modules/onCall/store.js";
 import { answerRound } from "../../brain/modules/onCall/alert.js";
 import onCallTools from "../../assistant/tools/oncall.js";
 import { coreTools } from "../../assistant/tools/index.js";
@@ -89,4 +89,15 @@ test("the owner's channels are told a claimed action is a tool call's; a colleag
   const teams = await buildContext("Hi", { chatId: "19:abc@unq.gbl.spaces", senderName: "Sam Rivera", skipMemory: true });
   for (const p of [dash.staticPrompt, dash.fullPrompt, voice.staticPrompt]) assert.match(p, /no tool call, no such claim/);
   assert.doesNotMatch(teams.fullPrompt, /no tool call, no such claim/);
+});
+
+test("the alerts the watchdog raised: sent or held to be sent, never a quiet round's verdict or one answered as a false alarm", () => {
+  alerted("Billing API 5xx");
+  const quiet = insertRound({ kind: "outlier", trigger: { outliers: [] }, runId: null });
+  updateRound(quiet, { state: "quiet", verdictJson: JSON.stringify({ alert: true, confidence: "low", title: "Queue backlog" }) });
+  const wrong = alerted("Login fails");
+  updateRound(wrong, { answer: "wrong", answeredAt: new Date().toISOString() });
+  const titles = raisedAlerts({ since: new Date(Date.now() - 60_000).toISOString() }).map((r) => r.verdict.title);
+  assert.ok(titles.includes("Billing API 5xx"), titles.join(", "));
+  assert.ok(!titles.includes("Queue backlog") && !titles.includes("Login fails"), titles.join(", "));
 });

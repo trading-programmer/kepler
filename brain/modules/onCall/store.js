@@ -148,6 +148,10 @@ export const readRounds = ({ state = null, kind = null, since = null, unanswered
   if (!roundReads.has(sql)) roundReads.set(sql, db.prepare(sql));
   return roundReads.get(sql).all({ limit, ...(state !== null && { state }), ...(kind !== null && { kind }), ...(since !== null && { since }) }).map(parseRound);
 };
+// The alerts the watchdog raised: sent, or held in the mute window to be sent — not a round whose verdict said alert but
+// was kept quiet as too unsure, and not one the owner answered as a false alarm. What may be cited to others as an alert.
+export const raisedAlerts = ({ since, limit = 100 }) => readRounds({ since, limit })
+  .filter((r) => (r.state === "alerted" || r.state === "held") && r.answer !== "wrong" && r.verdict?.alert && r.verdict.title);
 // Answered before `answeredBefore` and not kept yet: their store failed.
 export const readUnkeptAnswers = (answeredBefore) => db.prepare(`SELECT * FROM oncall_rounds WHERE answer IS NOT NULL AND keptAt IS NULL AND answeredAt < ? ORDER BY id`)
   .all(answeredBefore).map(parseRound);

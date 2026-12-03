@@ -312,9 +312,8 @@ export function contextSections(c) {
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone() });
 async function watchdogNow(now = Date.now()) {
   if (!isPluginActive('watchdog')) return [];
-  const { readRounds, getMeta } = await import('../brain/modules/onCall/store.js');
-  const alerts = readRounds({ since: new Date(now - 86_400_000).toISOString(), limit: 100 })
-    .filter((r) => r.verdict?.alert && r.verdict.title).slice(0, 5)
+  const { raisedAlerts, getMeta } = await import('../brain/modules/onCall/store.js');
+  const alerts = raisedAlerts({ since: new Date(now - 86_400_000).toISOString() }).slice(0, 5)
     .map((r) => `- alert at ${hhmm(r.alertedAt ?? r.createdAt)}: ${r.verdict.title}${r.verdict.scope ? ` (${r.verdict.scope})` : ''} — ${clipTo(r.verdict.message, 200)}`);
   const pass = getMeta('lastPass');
   const outliers = pass && now - Date.parse(pass.at) < 3_600_000
