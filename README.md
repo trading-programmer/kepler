@@ -10,12 +10,19 @@ knowledge net remembers what you and your code know, Keplers share what they lea
 tools you work with: Jira, GitHub, Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS
 Code, in a browser, by voice, or from your phone.
 
+![The orbit: your Claude sessions around the live Earth; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
+
+```bash
+git clone https://github.com/trading-programmer/kepler && cd kepler
+npm install && npm start   # the setup wizard opens in your browser
+```
+
+Needs Node.js 22+ and Claude (an API key) or GitHub Copilot. The details are under [Quick start](#quick-start).
+
 > Status: **0.4 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
 
 https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
-
-![The orbit: your Claude sessions around the live Earth; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
 
 ## What it does
 
