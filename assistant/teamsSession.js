@@ -82,8 +82,12 @@ function lineText(m) {
   const pics = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map(([, src]) => (/giphy\.com/i.test(src) ? "[GIF]" : /\/api\/teams\/attachment\/|^data:image\//.test(src) ? "[picture]" : null)).filter(Boolean);
   return [...pics, text].filter(Boolean).join(" ") || "[no text]";
 }
-// What no message may write: the block's own tags.
-const unTag = (s) => String(s).replace(/<\/?\s*(teams_chat|pull_request)\b[^>]*>/gi, "");
+// What no message may write: the block's own tags — taken out until none is left, as one pass rebuilds a nested one.
+const unTag = (s) => {
+  let t = String(s), prev;
+  do { prev = t; t = t.replace(/<\/?\s*(teams_chat|pull_request)\b[^>]*>/gi, ""); } while (t !== prev);
+  return t;
+};
 
 // The session's first prompt and its name. thread: the live messages oldest first; owner: their first name; time(iso)
 // → "HH:MM" in their zone, day(iso) → the day's label; pr: the pull request's brief (or its address alone).

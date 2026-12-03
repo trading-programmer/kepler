@@ -51,7 +51,10 @@ export function threadLanguage(thread) {
 // The thread as the prompt shows it: one line a message, the newest last, between tags no message can close.
 export function threadBlock(thread, owner, { max = 30, each = 600 } = {}) {
   const lines = thread.slice(-max).map((m) => `[${String(m.ts ?? "").slice(0, 16).replace("T", " ")}] ${m.mine ? owner : m.sender || "Unknown"}: ${clip(m.text, each)}`);
-  return `<thread>\n${lines.join("\n").replace(/<\/?\s*thread\s*>/gi, "")}\n</thread>`;
+  // Taken out until none is left: one pass rebuilds a tag nested in a tag ("</thr</thread>ead>").
+  let text = lines.join("\n"), prev;
+  do { prev = text; text = text.replace(/<\/?\s*thread\s*>/gi, ""); } while (text !== prev);
+  return `<thread>\n${text}\n</thread>`;
 }
 
 // One read per chat state. readThread(chatId) → the chat's messages, oldest first ({ id, ts, sender, mine, text,
