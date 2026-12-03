@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { createSessionHost, countRepos, compactionIn, commandOutputsIn, sinceCompaction } from "../../assistant/sessionHost.js";
+import { createSessionHost, countRepos, compactionIn, commandOutputsIn, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
 
 // Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
@@ -1617,4 +1617,124 @@ test("a plan approved as the owner edited it goes on as the plan, and its card s
   const items = tab.items();
   assert.equal(items.find((i) => i.id === "a1").edited, true);
   assert.equal(items.find((i) => i.id === "tp").input.plan, "1. Rename\n2. Move\n3. Test");
+});
+
+// ── the official panel's newer parts (CLI 2.1.323–2.1.335): an API retry said, a call shown while Claude writes it, one
+// task stopped, a running command's output as it comes ──
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const streamed = (event) => ({ type: "stream_event", parent_tool_use_id: null, event });
+
+test("an API retry is told to the tab until the next response starts; the working status says since when", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Explain the build");
+  await tick();
+  const q = queries[0];
+  q.emit({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 8000, error_status: 529, error: "overloaded", uuid: "r1", session_id: "s1" });
+  await tick();
+  assert.deepEqual(pick(tab.meta().retry, "attempt", "max", "delayMs", "status", "error"), { attempt: 2, max: 10, delayMs: 8000, status: 529, error: "overloaded" });
+  assert.equal(tab.meta().status, "working");
+  assert.ok(Date.parse(tab.meta().since) <= Date.now());
+  q.emit(streamed({ type: "message_start", message: { id: "m1" } }));
+  await tick();
+  assert.equal(tab.meta().retry, null);
+});
+
+test("a call's input while Claude writes it: the fields a row names, as far as they go", () => {
+  assert.deepEqual(partialInput('{"file_path": "C:\\\\code\\\\app.js", "content": "const a'), { file_path: "C:\\code\\app.js" });
+  assert.deepEqual(partialInput('{"command": "npm run te'), { command: "npm run te" });
+  assert.deepEqual(partialInput('{"command": "echo \\'), { command: "echo " }); // cut inside an escape
+  assert.deepEqual(partialInput('{"description": "Build", "command": "npm'), { description: "Build", command: "npm" });
+  assert.deepEqual(partialInput(""), {});
+});
+
+test("a tool call shows while Claude still writes it; the whole call replaces it, one the turn ended in is cut off", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Write the app");
+  await tick();
+  const q = queries[0];
+  q.emit(
+    streamed({ type: "message_start", message: { id: "m1" } }),
+    streamed({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "w1", name: "Write", input: {} } }),
+    streamed({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"file_path": "C:\\\\code\\\\app.js", "content": "con' } }),
+  );
+  await tick();
+  let row = tab.items().find((i) => i.id === "w1");
+  assert.deepEqual(pick(row, "kind", "name", "state"), { kind: "tool", name: "Write", state: "composing" });
+  assert.equal(row.input.file_path, "C:\\code\\app.js");
+  assert.ok(row.chars > 30);
+  q.emit(
+    streamed({ type: "content_block_stop", index: 0 }),
+    { type: "assistant", uuid: "u1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "w1", name: "Write", input: { file_path: "C:\\code\\app.js", content: "const a = 1;" } }] } },
+  );
+  await tick();
+  row = tab.items().find((i) => i.id === "w1");
+  assert.deepEqual([row.state, row.input.content, row.chars, row.unwritten], ["running", "const a = 1;", undefined, undefined]);
+
+  q.emit(
+    streamed({ type: "message_start", message: { id: "m2" } }),
+    streamed({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "b2", name: "Bash", input: {} } }),
+    streamed({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"command": "npm te' } }),
+    { type: "result", uuid: "res1", subtype: "error_during_execution", is_error: true, duration_ms: 5, total_cost_usd: 0, errors: ["interrupted"] },
+  );
+  await tick();
+  assert.deepEqual(pick(tab.items().find((i) => i.id === "b2"), "state", "unwritten"), { state: "stopped", unwritten: true });
+});
+
+test("one running task stops on the owner's word, the turn going on: a command or a sub-agent; one not running is refused", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  watch(t, host, meta.key);
+  host.send(meta.key, "Build, and look around");
+  await tick();
+  const q = queries[0];
+  q.stopCalls = [];
+  q.stopTask = async (id) => { q.stopCalls.push(id); };
+  q.emit(
+    { type: "assistant", uuid: "u1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm run build" } }, { type: "tool_use", id: "ag1", name: "Agent", input: { description: "Map the seats" } }] } },
+    { type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "t1", description: "Build", is_backgrounded: false, task_type: "local_bash" },
+    { type: "system", subtype: "task_started", task_id: "k1", tool_use_id: "ag1", description: "Map the seats", subagent_type: "general-purpose" },
+  );
+  await tick();
+  await host.stopTask(meta.key, "b1");
+  await host.stopTask(meta.key, "k1");
+  assert.deepEqual(q.stopCalls, ["b1", "k1"]);
+  await assert.rejects(host.stopTask(meta.key, "nope"), (e) => e.status === 409 && /does not run/.test(e.message));
+  q.stopTask = async () => { throw new Error("no such task"); };
+  await assert.rejects(host.stopTask(meta.key, "b1"), (e) => e.status === 409 && /did not stop it: no such task/.test(e.message));
+});
+
+test("a running command's output shows as it comes while a tab follows, its last characters; its end drops it", async (t) => {
+  const { host, queries } = fakeSdk([], undefined, undefined, { park: { liveEveryMs: 10 } });
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Run the tests");
+  await tick();
+  const q = queries[0], asked = [];
+  let out = "step 1\n";
+  q.getTaskOutput = async (id) => { asked.push(id); return { output: out, total_bytes: out.length, truncated: false }; };
+  q.emit(
+    { type: "assistant", uuid: "u1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm test" } }] } },
+    { type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "t1", description: "Tests", is_backgrounded: false, task_type: "local_bash" },
+  );
+  await sleep(60);
+  let live = tab.items().find((i) => i.id === "t1").task.live;
+  assert.equal(live.tail, "step 1\n");
+  assert.ok(asked.length >= 1 && asked.every((id) => id === "b1"));
+  out = "x".repeat(5000) + "done";
+  await sleep(60);
+  live = tab.items().find((i) => i.id === "t1").task.live;
+  assert.equal(live.tail.length, 4000);
+  assert.ok(live.tail.endsWith("done"));
+  assert.equal(live.bytes, 5004);
+  q.emit({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "all green" }] } });
+  await sleep(40);
+  const row = tab.items().find((i) => i.id === "t1");
+  assert.deepEqual([row.task.state, row.task.live], ["done", undefined]);
+  const n = asked.length;
+  await sleep(50);
+  assert.equal(asked.length, n, "no more asks once nothing runs");
 });

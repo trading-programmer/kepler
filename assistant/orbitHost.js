@@ -408,6 +408,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // A running command or sub-agent to the background (its row's button; Ctrl+B: every one) — a refusal is said
         // in the chat as its error.
         case "background": call("/api/sessions/" + key() + "/background", { method: "POST", body: { toolUseId: msg.toolUseId || null } }); break;
+        case "stopTask": call("/api/sessions/" + key() + "/tasks/" + encodeURIComponent(String(msg.taskId ?? "")) + "/stop", { method: "POST" }); break;
         // A pick applies to this session and is what the next new one on this provider starts on.
         case "mode":
           call("/api/sessions/" + key() + "/mode", { method: "POST", body: { mode: msg.mode } });

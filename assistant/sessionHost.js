@@ -109,6 +109,21 @@ function callFile(cwd, name, i = {}) {
 }
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+// A tool call's input while Claude still writes it: the partial JSON so far, of which the fields a row names (the file,
+// the command, the pattern) are read as far as they go — a string cut mid-way is shown as it stands.
+const COMPOSING_EVERY_MS = 400;
+const NAMED_FIELDS = /"(file_path|notebook_path|command|description|pattern|path|url|query|prompt)"\s*:\s*"((?:[^"\\]|\\.)*)/g;
+export function partialInput(json) {
+  const out = {};
+  for (const [, key, raw] of String(json).matchAll(NAMED_FIELDS)) {
+    if (key in out) continue;
+    let v;
+    try { v = JSON.parse(`"${raw.replace(/\\$/, "")}"`); } catch { v = raw; }
+    out[key] = v;
+  }
+  return out;
+}
 const ORIGINALS_KEPT = 30;
 // What the Messages API takes as an image, and how large; a thumbnail is a small data URL the tab drew itself.
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -243,7 +258,7 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // scoring (recordRoundHint — none under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
 export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
   hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints, recordHint = process.env.NODE_TEST_CONTEXT ? async () => {} : recordRoundHint,
-  parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000 } = {}) {
+  parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000, liveEveryMs = 2000 } = {}) {
   const sessions = new Map(); // key → session
   // The rounds whose map's hints were recorded ("<session id>:<n>"): the viewer reads a round's map again and again.
   const hinted = new Set();
@@ -280,7 +295,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     key: s.key, rev: s.rev, provider: s.provider, providers: providers(), sessionId: s.sessionId, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.model,
     modelChoice: s.modelChoice, models: s.models, permissionMode: s.permissionMode, modeChoices: s.driver ? ACP_MODES : null,
     effort: s.effort, chrome: !!s.chrome, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
-    context: s.context ?? null,
+    context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null,
   });
   // How full the context window is (the owner; the official extension's context indicator — they want the
   // tokens in sight): asked of the CLI at its init (a resumed session's transcript) and after every turn (a compaction
@@ -476,8 +491,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const end = (state, summary, outputFile) => {
       if (t.state !== "running") return;
       Object.assign(t, { state, endedAt: new Date().toISOString(), summary: summary ? String(summary).slice(0, 2000) : t.summary, outputFile: outputFile || t.outputFile });
+      delete t.live; // its end has its result or its output file
     };
-    if (m.subtype === "task_started") { if (m.is_backgrounded) t.background = true; }
+    if (m.subtype === "task_started") { if (m.is_backgrounded) t.background = true; watchOutput(s); }
     else if (m.subtype === "task_updated") {
       if (m.patch?.is_backgrounded) t.background = true;
       if (TASK_END[m.patch?.status]) end(TASK_END[m.patch.status], m.patch.error);
@@ -487,6 +503,38 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     else return;
     upsert(s, { ...tool });
   }
+  // A running command's output as it comes (the official extension's live output, VSCode 2.1.323): a long build
+  // otherwise showed nothing until it ended. Asked of the CLI (getTaskOutput: { output, total_bytes, truncated }) every
+  // liveEveryMs (2 s) while a command task runs and a tab follows the session, its last LIVE_TAIL characters on the item
+  // (task.live), sent only when they changed; dropped at the task's end. One ask at a time per session.
+  const LIVE_TAIL = 4000;
+  function watchOutput(s) {
+    if (s.outputTimer || !s.q?.getTaskOutput) return;
+    s.outputTimer = setInterval(() => readOutputs(s), liveEveryMs);
+    s.outputTimer.unref?.();
+  }
+  async function readOutputs(s) {
+    const running = s.items.filter((i) => i.kind === "tool" && i.task?.state === "running" && i.task.id && !i.task.noLive);
+    if (!running.length || s.ended) { clearInterval(s.outputTimer); s.outputTimer = null; return; }
+    if (!s.clients.size || s.readingOutput) return;
+    s.readingOutput = true;
+    try {
+      for (const tool of running) {
+        const t = tool.task;
+        let r;
+        try { r = await s.q.getTaskOutput(t.id); } catch (e) {
+          t.noLive = true; // gone, or a task the CLI keeps no output of: not asked again
+          console.warn(`[sessions] no live output of ${t.id} in ${s.key}: ${String(e.message ?? e).slice(0, 200)}`);
+          continue;
+        }
+        const tail = String(r?.output ?? "").slice(-LIVE_TAIL);
+        if (t.state !== "running" || tail === (t.live?.tail ?? "")) continue;
+        t.live = { tail, bytes: r?.total_bytes ?? tail.length, at: new Date().toISOString() };
+        upsert(s, { ...tool });
+      }
+    } finally { s.readingOutput = false; }
+  }
+
   // What runs in the foreground as a task — what background() can move: a sub-agent the CLI registered, a command once
   // it is a task.
   const foreground = (i) => (i.agent ? i.agent.state === "running" && !i.agent.background && !!i.agent.taskId : i.task?.state === "running" && !i.task.background);
@@ -544,6 +592,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       emit(s, "commands", { key: s.key, commands: list });
       return;
     }
+    // The API refused a request and the CLI tries again (overloaded, a 5xx, a rate limit): the turn looked hung. The
+    // attempt and the wait go to the tab's status until the next response starts (or the turn ends).
+    if (m.type === "system" && m.subtype === "api_retry") {
+      s.retry = { attempt: m.attempt, max: m.max_retries, delayMs: m.retry_delay_ms, status: m.error_status ?? null, error: m.error ?? null, at: new Date().toISOString() };
+      emit(s, "meta", meta(s));
+      return;
+    }
     if (m.type === "system" && m.subtype === "init") {
       s.sessionId = m.session_id;
       // A name given before the first message: its transcript exists now.
@@ -557,21 +612,38 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       readContext(s);
     } else if (m.type === "stream_event") {
       const e = m.event;
-      if (e.type === "message_start") s.message = e.message.id;
-      else if (e.type === "content_block_start") {
+      if (e.type === "message_start") {
+        s.message = e.message.id;
+        if (s.retry) { s.retry = null; emit(s, "meta", meta(s)); }
+      } else if (e.type === "content_block_start") {
         const b = e.content_block, id = `${s.message}:${e.index}`;
         if (b.type === "text" || b.type === "thinking") {
           s.blocks.set(id, { kind: b.type, text: "" });
           s.streamed.add(s.message);
           upsert(s, { id, kind: b.type, text: "", streaming: true });
+        } else if (b.type === "tool_use") {
+          // A tool call while Claude still writes it (a long Write or Edit took minutes with nothing to see): its row at
+          // once, "composing", with what its input names so far; the whole call replaces it under the same id.
+          s.composing.set(id, { toolId: b.id, json: "", shownAt: 0 });
+          upsert(s, { id: b.id, kind: "tool", name: b.name, input: {}, state: "composing", chars: 0 });
         }
       } else if (e.type === "content_block_delta") {
         const id = `${s.message}:${e.index}`, b = s.blocks.get(id);
         const piece = e.delta.type === "text_delta" ? e.delta.text : e.delta.type === "thinking_delta" ? e.delta.thinking : null;
         if (b && piece) { b.text += piece; emit(s, "delta", { id, text: piece }); }
+        const c = e.delta.type === "input_json_delta" ? s.composing.get(id) : null;
+        if (c) {
+          c.json += e.delta.partial_json ?? "";
+          const tool = itemOf(s, c.toolId);
+          if (tool?.state === "composing" && Date.now() - c.shownAt >= COMPOSING_EVERY_MS) {
+            c.shownAt = Date.now();
+            upsert(s, { ...tool, input: partialInput(c.json), chars: c.json.length });
+          }
+        }
       } else if (e.type === "content_block_stop") {
         const id = `${s.message}:${e.index}`, b = s.blocks.get(id);
         if (b) { s.blocks.delete(id); upsert(s, { id, kind: b.kind, text: b.text }); }
+        s.composing.delete(id);
       }
     } else if (m.type === "assistant") {
       // timestamp: a transcript entry's (loadHistory); live, the item is stamped as it comes.
@@ -597,7 +669,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // background (backgroundTaskId: Ctrl+B, its timeout), whose end its task's own word brings (onToolTask).
         if (tool?.task?.state === "running" && !tool.task.background) {
           if (m.tool_use_result?.backgroundTaskId) tool.task.background = true;
-          else Object.assign(tool.task, { state: b.is_error ? "failed" : "done", endedAt: new Date().toISOString() });
+          else { Object.assign(tool.task, { state: b.is_error ? "failed" : "done", endedAt: new Date().toISOString() }); delete tool.task.live; }
         }
         const shot = tool && CHROME_TOOL.test(tool.name) ? shotOf(b.content) : null;
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
@@ -605,6 +677,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       }
     } else if (m.type === "result") {
       s.busy = false;
+      s.retry = null;
+      // A call the turn ended while Claude still wrote it (interrupted): never made.
+      for (const c of s.composing.values()) { const tool = itemOf(s, c.toolId); if (tool?.state === "composing") upsert(s, { ...tool, state: "stopped", unwritten: true }); }
+      s.composing.clear();
       endRound(s);
       s.costUsd = m.total_cost_usd ?? s.costUsd;
       // A compaction the turn ended without (an interrupted /compact) did not happen; a summary never comes after it.
@@ -675,7 +751,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       s.busy = false;
       endRound(s);
       for (const item of s.items) if (item.agent?.state === "running") { endAgent(item.agent, "stopped"); upsert(s, { ...item }); }
-      for (const item of s.items) if (item.task?.state === "running") { Object.assign(item.task, { state: "stopped", endedAt: new Date().toISOString() }); upsert(s, { ...item }); }
+      for (const item of s.items) if (item.task?.state === "running") { Object.assign(item.task, { state: "stopped", endedAt: new Date().toISOString() }); delete item.task.live; upsert(s, { ...item }); }
+      clearInterval(s.outputTimer);
+      s.outputTimer = null;
       if (s.compaction && !s.compaction.boundary) upsert(s, { ...itemOf(s, s.compaction.id), state: "failed", error: "the session ended" });
       for (const a of s.asks.values()) a.cancel("The session ended.");
       s.asks.clear();
@@ -742,7 +820,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), originals: new Map(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume, primed: null, waiting: null,
@@ -939,6 +1017,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (!moved) throw fail(409, "That call does not run in the foreground as a task (any more): it ended, or Claude Code has not made it one yet");
   }
 
+  // One running task stopped — a command or a sub-agent, in the foreground or the background — the turn going on (the
+  // official extension's Stop on a task, Query.stopTask). Before, only the whole turn could be interrupted.
+  async function stopTask(key, taskId) {
+    const s = get(key);
+    if (s.driver) throw fail(400, `${agentDef(s.provider).label} runs no tasks to stop`);
+    if (s.ended) throw fail(409, "the session has ended");
+    const runs = s.items.some((i) => (i.agent?.taskId === taskId && i.agent.state === "running") || (i.task?.id === taskId && i.task.state === "running"));
+    if (!runs) throw fail(409, "That task does not run (any more)");
+    try { await s.q.stopTask(taskId); }
+    catch (e) { throw fail(409, `Claude Code did not stop it: ${String(e.message ?? e).slice(0, 300)}`); }
+  }
+
   async function setMode(key, mode) {
     const s = get(key);
     if (s.driver) {
@@ -990,6 +1080,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (!keep && s.sessionId && kept.delete(s.sessionId)) store.save([...kept.values()]);
     if (s.driver) s.driver.close();
     else { s.inbox.close(); s.q.close?.(); }
+    clearInterval(s.outputTimer);
     sessions.delete(key);
     for (const res of s.clients) res.end();
   }
@@ -1393,11 +1484,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile };
+  return { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

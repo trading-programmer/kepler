@@ -294,7 +294,7 @@ function mountChat(root, pane) {
   // file — the call itself answered at once.
   const taskEnd = (t) => (t?.background && t.state !== "running" ? io("END", t.summary) + (t.outputFile ? `<div class="io"><span>LOG</span><pre>${fileLink(t.outputFile)}</pre></div>` : "") : "");
   // A tool's input and output (up to 200 lines): a closed tool gets it when it is first opened (toggle).
-  const toolBody = (it) => inputView(it.name, it.input ?? {}) + (it.result != null ? io(it.state === "error" ? "ERR" : "OUT", clipLines(it.result, 200), it.state === "error") : "") + taskEnd(it.task);
+  const toolBody = (it) => inputView(it.name, it.input ?? {}) + (it.result != null ? io(it.state === "error" ? "ERR" : "OUT", clipLines(it.result, 200), it.state === "error") : "") + liveOut(it.task) + taskEnd(it.task);
 
   // ── to the background mid-turn (the terminal's Ctrl+B): a command or sub-agent that runs
   // in the foreground as a task gets a button; the host moves it (POST …/background) and the row turns into a background
@@ -304,10 +304,26 @@ function mountChat(root, pane) {
   const liveClaude = () => !offline && !onAcp() && !["ended", "gone"].includes(meta?.status);
   const moving = new Set(); // ids sent to the background, until their item changes or the host says no
   const bgButton = (it, cls) => (liveClaude() && fgTask(it) ? `<button type="button" class="${cls}" data-bg="${esc(it.id)}"${moving.has(it.id) ? " disabled" : ""} title="Run in background (Ctrl+B): the turn goes on, it keeps running">${moving.has(it.id) ? "Moving…" : "Run in background"}</button>` : "");
+  // ── one running task stopped, the turn going on (assistant/sessionHost.js stopTask): a command once it is a task, a
+  // sub-agent the CLI registered — in the foreground or the background. ──
+  const taskIdOf = (i) => (i.agent ? (i.agent.state === "running" ? i.agent.taskId : null) : i.task?.state === "running" ? i.task.id : null);
+  const stopping = new Set(); // item ids whose task was asked to stop, until their item changes or the host says no
+  const stopButton = (it, cls) => (liveClaude() && taskIdOf(it) ? `<button type="button" class="${cls}" data-stop="${esc(it.id)}"${stopping.has(it.id) ? " disabled" : ""} title="Stop this ${it.agent ? "sub-agent" : "command"} — the turn goes on">${stopping.has(it.id) ? "Stopping…" : "Stop"}</button>` : "");
+  // A running command's output as it comes (task.live, read by the host every few seconds): its last lines.
+  const liveOut = (t) => (t?.state === "running" && t.live?.tail ? `<div class="io live"><span>LIVE</span><pre>${esc(t.live.tail.split("\n").slice(-40).join("\n"))}</pre></div>` : "");
+  // A call Claude still writes (its input so far; assistant/sessionHost.js) — or one a stop cut off while it wrote:
+  // one line with what it names, no body (the input is not whole).
+  function composingNode(it) {
+    const i = it.input ?? {}, named = i.file_path || i.notebook_path ? esc(rel(i.file_path || i.notebook_path)) : esc(firstLine(i.description || i.command || i.pattern || i.url || i.query || i.prompt || ""));
+    const st = it.unwritten ? '<em class="st bad">cut off while writing</em>' : `<em class="st">writing…${it.chars ? ` ${kilo(it.chars)} chars` : ""}</em>`;
+    return `<div class="e tool composing" data-id="${esc(it.id)}"><i class="tl"></i><div class="t-head"><b>${esc(toolName(it.name))}</b><span class="sum">${named}</span>${st}</div></div>`;
+  }
   function toolNode(it) {
     if (it.agent) return agentNode(it);
-    // Touch (the phone, the tablet): every step one line until a tap opens it, an error's too open.
-    const open = opened.has(it.id) ? opened.get(it.id) : it.state === "error" || (!touch && (it.state === "running" || OPEN_BY_DEFAULT.has(it.name)));
+    if (it.state === "composing" || it.unwritten) return composingNode(it);
+    // Touch (the phone, the tablet): every step one line until a tap opens it, an error's too open. A command running
+    // in the background shows open on the desk too (its live output).
+    const open = opened.has(it.id) ? opened.get(it.id) : it.state === "error" || (!touch && (it.state === "running" || it.task?.state === "running" || OPEN_BY_DEFAULT.has(it.name)));
     // In the background its call is done, the command not: it shows running till its task ends.
     const t = it.task, bg = !!t?.background, state = bg && t.state === "running" ? "running" : it.state;
     const st = bg ? `<em class="st bg${t.state === "done" ? " ok" : t.state === "running" ? "" : " bad"}">background · ${esc(t.state)}</em>`
@@ -319,7 +335,7 @@ function mountChat(root, pane) {
       : it.shot ? `<img class="pv shot" src="${esc(it.shot)}" alt="Screenshot" title="Screenshot">`
       : it.shotGone ? '<span class="t-shotgone">Screenshot dropped — only the newest few stay</span>' : "";
     return `<div class="e tool ${esc(state)}${open ? " open" : ""}" data-id="${esc(it.id)}"><i class="tl"></i>
-      <div class="t-head" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(toolName(it.name))}</b><span class="sum">${summary(it)}</span>${bgButton(it, "t-bg")}${st}${it.state === "done" && EDITS.has(it.name) ? diffButton('class="t-diff" data-diff') : ""}</div>
+      <div class="t-head" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(toolName(it.name))}</b><span class="sum">${summary(it)}</span>${bgButton(it, "t-bg")}${stopButton(it, "t-stop")}${st}${it.state === "done" && EDITS.has(it.name) ? diffButton('class="t-diff" data-diff') : ""}</div>
       ${pic ? `<div class="t-pics">${pic}</div>` : ""}${!open ? '<div class="t-body" data-lazy></div>' : body ? `<div class="t-body">${body}</div>` : ""}</div>`;
   }
 
@@ -361,7 +377,7 @@ function mountChat(root, pane) {
     const stats = `${live ? "" : `${AGENT_END[a.state] ?? a.state} in <b>${mins(agentMs(a))}</b> · `}<b>${a.count}</b> tool call${a.count === 1 ? "" : "s"}${a.tokens ? ` · <b>${kilo(a.tokens)}</b> tokens` : ""}`;
     return `<div class="e tool ${live ? "running" : a.state === "done" ? "done" : "error"}" data-id="${esc(it.id)}"><i class="tl"></i>
       <div class="ag ${esc(a.state)}${shownAgent === it.id ? " sel" : ""}" data-agent="${esc(it.id)}" role="button" tabindex="0" aria-label="Details of this agent">
-        <div class="ag-top">${live ? '<span class="ag-pulse"></span>' : ""}<span class="ag-kind">Agent${a.type ? ` · ${esc(a.type)}` : ""}${a.background ? " · background" : ""}</span>${bgButton(it, "ag-bg")}<span class="ag-time">${clock(agentMs(a))}</span><span class="ag-go">Details ›</span></div>
+        <div class="ag-top">${live ? '<span class="ag-pulse"></span>' : ""}<span class="ag-kind">Agent${a.type ? ` · ${esc(a.type)}` : ""}${a.background ? " · background" : ""}</span>${bgButton(it, "ag-bg")}${stopButton(it, "ag-stop")}<span class="ag-time">${clock(agentMs(a))}</span><span class="ag-go">Details ›</span></div>
         <div class="ag-title">${esc(it.input?.description || "Sub-agent")}</div>
         <div class="ag-now">${agentLine(a)}</div>
         <div class="ag-foot"><span class="ag-strip">${dots}</span><span class="ag-stats">${stats}</span></div>
@@ -678,6 +694,7 @@ function mountChat(root, pane) {
       dirty.delete(it.id);
       tails.delete(it.id);
       moving.delete(it.id);
+      stopping.delete(it.id);
       const node = nodeOf(it), old = nodes.get(it.id), at = nodes.get(ahead.get(it.id));
       if (!node) { old?.remove(); nodes.delete(it.id); continue; }
       if (old) old.replaceWith(node); else if (at) at.before(node); else fresh.append(node);
@@ -1043,13 +1060,19 @@ function mountChat(root, pane) {
 
   // The head's pill: the session's state — drawn from the page's cache (restore) or catching up (its bar shows), quietly
   // "Updating…", and "Not live" once a catch-up got no answer, whatever state the chat had.
+  // While it works: for how long (the official extension's working line), and an API retry the CLI waits out
+  // (assistant/sessionHost.js meta.retry) — a retrying turn looked hung.
   function drawPill() {
     const status = offline ? "offline" : meta?.status ?? "idle", updating = stale || !bar.hidden, pill = $("status");
-    pill.className = `pill ${!offline && (notLive || updating) ? "stale" : status}`;
-    pill.textContent = offline ? "Offline" : notLive ? "Not live" : updating ? "Updating…" : STATUS[status] ?? status;
+    const working = !offline && !notLive && !updating && status === "working", r = working ? meta?.retry : null;
+    pill.className = `pill ${!offline && (notLive || updating) ? "stale" : r ? "retry" : status}`;
+    pill.textContent = offline ? "Offline" : notLive ? "Not live" : updating ? "Updating…" : r ? `Retry ${r.attempt}/${r.max}`
+      : working && meta?.since ? `${STATUS.working} · ${clock(Date.now() - Date.parse(meta.since))}` : STATUS[status] ?? status;
     pill.title = offline ? "" : notLive ? "The server has not answered: this may be behind until the session's next word"
-      : stale ? "As this device kept it: the server's answer is on its way" : updating ? "Catching up: what changed meanwhile is on its way" : "";
+      : stale ? "As this device kept it: the server's answer is on its way" : updating ? "Catching up: what changed meanwhile is on its way"
+      : r ? `The API answered ${r.status ?? "nothing"}${r.error ? ` (${r.error})` : ""}: Claude Code tries again${r.delayMs ? ` in ${Math.round(r.delayMs / 1000)} s` : ""}` : "";
   }
+  setInterval(() => { if (!document.hidden && meta?.status === "working") drawPill(); }, 1000);
 
   // Whether Escape stops a running turn (kepler.escapeStopsClaude, the extension says it: prefs): off unless it says so —
   // the phone and a browser have no such setting. Off, Escape only closes what is open; the Stop button stops.
@@ -1133,6 +1156,7 @@ function mountChat(root, pane) {
       case "item":
         diffs.onItem(m.data);
         moving.delete(m.data.id);
+        stopping.delete(m.data.id);
         if (m.data.rev === rev + 1) rev = m.data.rev;
         else if (m.data.rev > rev) lacks();
         items.set(m.data.id, m.data); dirty.delete(m.data.id); place(m.data);
@@ -1158,6 +1182,7 @@ function mountChat(root, pane) {
         showError(m.error);
         if (chromeWant !== null) { chromeWant = null; if (!pop.hidden) drawPop(); }
         for (const id of moving) { moving.delete(id); if (items.get(id)) place(items.get(id)); }
+        for (const id of stopping) { stopping.delete(id); if (items.get(id)) place(items.get(id)); }
         break;
       case "image":
         pics.set(m.path, m.data ?? null);
@@ -1512,6 +1537,15 @@ function mountChat(root, pane) {
     drawGhost();
   }
   const answer = (id, body) => post({ type: "answer", id, body });
+  // One running task stopped (its button): the host asks Claude Code (POST …/tasks/:id/stop); the item's next change, or
+  // the host's refusal, takes "Stopping…" back.
+  function stopTask(id) {
+    const it = items.get(id), taskId = it && taskIdOf(it);
+    if (!taskId) return;
+    stopping.add(id);
+    place(it);
+    post({ type: "stopTask", taskId });
+  }
   // One call to the background (its button), or every foreground one (Ctrl+B).
   function toBackground(id) {
     for (const x of id ? [id] : [...items.values()].filter(fgTask).map((i) => i.id)) { moving.add(x); if (items.get(x)) place(items.get(x)); }
@@ -1625,6 +1659,8 @@ function mountChat(root, pane) {
     if (file) { e.preventDefault(); post({ type: "openFile", path: file.dataset.file, line: Number(file.dataset.line) || null }); return; }
     const bg = e.target.closest("[data-bg]");
     if (bg) { toBackground(bg.dataset.bg); return; }
+    const stop = e.target.closest("[data-stop]");
+    if (stop) { stopTask(stop.dataset.stop); return; }
     const agentCard = e.target.closest(".ag[data-agent]");
     if (agentCard) { openAgent(agentCard.dataset.agent); return; }
     const diffAt = e.target.closest("[data-diff]");
@@ -1752,6 +1788,7 @@ function mountChat(root, pane) {
     items.clear();
     opened.clear();
     moving.clear();
+    stopping.clear();
     nodes.clear();
     tails.clear();
     dirty.clear();

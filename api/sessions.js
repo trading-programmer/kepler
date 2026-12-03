@@ -1,5 +1,5 @@
 import express from "express";
-import { start, send, answer, interrupt, background, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile } from "../assistant/sessionHost.js";
 import { readout } from "../assistant/sessionReadout.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
 import { deckState, onDeckChange } from "../assistant/deck.js";
@@ -219,6 +219,8 @@ export default function createSessionsRouter() {
   // A running Bash command or sub-agent to the background, the turn going on (assistant/sessionHost.js background()):
   // { toolUseId } that call, none every foreground task; a refusal (none such, background tasks off) is a 409 the tab says.
   router.post("/sessions/:key/background", handle(async (req) => { await background(req.params.key, req.body?.toolUseId ? String(req.body.toolUseId) : undefined); return { ok: true }; }));
+  // One running command or sub-agent stopped, the turn going on (stopTask); a task no longer running is a 409.
+  router.post("/sessions/:key/tasks/:taskId/stop", handle(async (req) => { await stopTask(req.params.key, String(req.params.taskId)); return { ok: true }; }));
   router.post("/sessions/:key/mode", handle(async (req) => { await setMode(req.params.key, String(req.body?.mode ?? "")); return { ok: true }; }));
   router.post("/sessions/:key/effort", handle(async (req) => { await setEffort(req.params.key, String(req.body?.effort ?? "")); return { ok: true }; }));
   router.post("/sessions/:key/model", handle(async (req) => { await setModel(req.params.key, String(req.body?.model ?? "")); return { ok: true }; }));

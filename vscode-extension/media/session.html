@@ -49,6 +49,7 @@
   .pill { font: 600 9.5px var(--mono); text-transform: uppercase; letter-spacing: .09em; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--edge); color: var(--mute); white-space: nowrap; }
   .pill.working { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
   .pill.waiting { color: var(--on-amber); background: var(--amber); border-color: var(--amber); }
+  .pill.retry { color: var(--amber); border-color: var(--amber); background: transparent; }
   .pill.ended, .pill.gone { color: var(--red); border-color: rgba(255,107,107,.4); }
   /* drawn from the page's cache, the host's answer still on its way (session.js stale), catching up, not live */
   .pill.stale { border-style: dashed; }
@@ -235,6 +236,16 @@
   .t-bg { margin-left: auto; }
   .t-bg + .st { margin-left: 0; }
   .t-bg:hover, .ag-bg:hover { color: var(--ice-hi); border-color: var(--ice); }
+  /* Stop one running task (a command, a sub-agent); the turn goes on. */
+  .t-stop, .ag-stop { flex: none; font: 600 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 2px 9px; border-radius: 99px; color: var(--soft); border-color: var(--edge); background: transparent; }
+  .t-stop { margin-left: auto; }
+  .t-bg + .t-stop { margin-left: 6px; }
+  .t-stop + .st { margin-left: 0; }
+  .t-stop:hover, .ag-stop:hover { color: var(--red); border-color: var(--red); }
+  /* A call Claude still writes: one quiet line. Live output of a running command: its last lines. */
+  .e.tool.composing .t-head { cursor: default; }
+  .e.tool.composing .st { font-style: italic; }
+  .io.live > span { color: var(--ice); }
   .t-head::after { content: "▸"; color: var(--dim); font-size: 10px; flex: none; }
   /* Open diff (VS Code's diff editor, assistant/ide.js): a small ghost button at the head's end. */
   .t-head .t-diff { margin-left: auto; flex: none; align-self: center; font: 500 10.5px var(--mono); padding: 1px 8px; border-radius: 6px; color: var(--ice); background: transparent; border-color: var(--ice-edge); }
