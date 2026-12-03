@@ -87,6 +87,137 @@ export function strictWrites(segment) {
   return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(segment));
 }
 
+// A strict run's shell as an allowlist (2026-12-03): the writes listed above missed what a read can be made to do —
+// git's -c alias.x='!rm …', git grep -O, --output, find -delete, a command held in a variable, $(…), a cmdlet in a
+// script block, a .Delete() on what Get-ChildItem returns. Every command of it — after ; && || | ( { and a newline, a
+// loop's or condition's keyword taken off — must be one that reads. strictOutside(command) → the first piece that is
+// none, or null.
+const READ_COMMANDS = new Set([
+  "rg", "grep", "egrep", "fgrep", "findstr", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "nl", "tac", "comm", "column",
+  "ls", "dir", "pwd", "cd", "pushd", "popd", "echo", "printf", "file", "stat", "du", "which", "where", "jq", "diff", "cmp", "basename",
+  "dirname", "realpath", "test", "[", "true", "false", "tree", "curl", "find", "sed", "xargs", "terraform", "terragrunt", "git", "gh",
+  "get-content", "gc", "type", "select-string", "sls", "get-childitem", "gci", "get-item", "gi", "get-itemproperty", "gp", "test-path",
+  "resolve-path", "split-path", "join-path", "get-location", "gl", "set-location", "sl", "select-object", "select", "where-object", "?",
+  "foreach-object", "%", "sort-object", "group-object", "group", "measure-object", "measure", "format-table", "ft", "format-list", "fl",
+  "out-string", "out-null", "out-host", "convertfrom-json", "convertto-json", "convertfrom-csv", "get-date", "write-output", "write",
+  "write-host", "get-filehash", "compare-object", "get-command", "gcm", "get-member", "gm", "get-unique", "select-xml",
+  "invoke-restmethod", "irm", "invoke-webrequest", "iwr",
+]);
+const GIT_READS = new Set(["log", "show", "grep", "diff", "blame", "status", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file",
+  "shortlog", "describe", "merge-base", "name-rev", "for-each-ref", "show-ref", "fetch", "whatchanged", "diff-tree", "range-diff",
+  "cherry", "check-ignore", "check-attr", "count-objects", "version"]);
+// A loop's or condition's keyword before a command, and the ones that stand alone (a block or a condition follows).
+const KEYWORD_BEFORE = /^(if|elif|elseif|while|until|then|do|else|!)\s+/i;
+const KEYWORD_ALONE = /^(if|elseif|else|fi|for|foreach|while|until|do|done|try|catch|finally|break|continue|@)$/i;
+// After a value ($x, 'text', 42): PowerShell's operators only — `$c -rf src` runs $c in bash. -f is left out: `"rm" -f x`.
+const PS_OP = /^(-[ci]?(eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|replace|split|join|and|or|xor|not|is|isnot|as|band|bor|bxor|shl|shr)|[-+*/%!]|\.\.)$/i;
+// A value: a variable or its member, a member of what a bracket returned (`(Get-Content x).Count`), a quoted text, a
+// number, a type or a static member — or a list of them ('a','b').
+const VALUE = /^(\$[\w:]+(\.\w+|\[[^\]]*\])*(\+\+|--)?|(\.\w+|\[[^\]]*\])+|(['"])_*\5|\d[\w.]*|\[[\w.]+\](::\w+)?)$/;
+const isValue = (w) => w.split(",").filter(Boolean).every((v) => VALUE.test(v));
+// gh only where it reads (its writes the guard refuses for every run; these change a checkout or the owner's gh).
+const GH_READS = /^(pr\s+(view|list|diff|checks|status)|issue\s+(view|list|status)|run\s+(view|list)|repo\s+view|release\s+(view|list)|workflow\s+(view|list)|search|api|status|browse\s+--no-browser)\b/i;
+const ASSIGN = /^\$[\w:]+(\.\w+|\[[^\]]*\])*\s*[-+*/%]?=(?!=)\s*(.*)$/;
+// .NET types a read may use, and the members that write, delete, start or download, whatever they are called on.
+const SAFE_TYPE = /^(System\.)?(IO\.(File|Directory|Path)|Math|String|Regex|Text\.RegularExpressions\.Regex|DateTime|TimeSpan|Convert|Text\.Encoding|Environment|int|long|string|bool|datetime|regex|array|hashtable|pscustomobject)$/i;
+const WRITE_MEMBER = /\.(Delete|MoveTo|CopyTo|Create\w*|AppendText|Open\w*|Write\w*|Append\w*|Kill|Start|Download\w*|Upload\w*|Invoke\w*|Encrypt|Decrypt|Set\w*|Remove\w*)\s*\(/i;
+
+// The command with every quoted text blanked to "_" at the same length (a separator in a search term is none); null
+// when a quote is left open. No escapes are read: a doubt makes a piece more to judge, never less.
+function blankQuotes(cmd) {
+  let out = "", q = null;
+  for (const ch of cmd) {
+    if (q) { out += ch === q ? ch : "_"; if (ch === q) q = null; }
+    else { out += ch; if (ch === '"' || ch === "'") q = ch; }
+  }
+  return q ? null : out;
+}
+
+function valueOnly(words) {
+  let operand = false;
+  for (const w of words) {
+    if (PS_OP.test(w)) operand = true;
+    else if (operand) operand = false;
+    else return false;
+  }
+  return true;
+}
+
+// A variable first in a command is PowerShell's value, but bash runs what it holds: bash's own ($_ is the last argument,
+// BASH_REMATCH a match, REPLY a read) and a for loop's are refused there — unless in a script block bash cannot parse
+// (a `{ … }` without ; or a newline in it, as `% { $_.FullName }`).
+const BASH_SET = /^(_|BASH\w*|REPLY|OPTARG|MAPFILE|COPROC\w*|READLINE\w*)$/;
+
+// One command (blanked) and the same piece as written (for sed's script): the word it is refused by, or null.
+// at: { loopVars, psBlock } — the for loops' variables of the whole command, and whether this piece is in such a block.
+function commandOutside(seg, raw, at = {}) {
+  let s = seg.trim(), r = raw.trim();
+  for (let m; (m = KEYWORD_BEFORE.exec(s));) { s = s.slice(m[0].length); r = r.slice(m[0].length); }
+  if (!s) return null;
+  if (/^for\s+\w+\s+in\b/i.test(s)) return /['"]/.test(s) ? "for … in with a quoted word" : null; // its words are data
+  const held = /^\$(\w+)/.exec(s)?.[1];
+  if (held && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
+  const assign = ASSIGN.exec(s);
+  if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), at) : null;
+  const words = s.split(/\s+/), first = words[0], name = first.toLowerCase().replace(/\.exe$/, "");
+  if (KEYWORD_ALONE.test(first) && (words.length === 1 || /^\d?</.test(words[1]))) return null; // `done < list` reads it
+  if (isValue(first)) return valueOnly(words.slice(1)) ? null : first;
+  if (!READ_COMMANDS.has(name)) return first;
+  const args = words.slice(1);
+  switch (name) {
+    case "git": {
+      let i = 0;
+      while (i < args.length && args[i].startsWith("-")) {
+        if (/^(-c|--config-env|--exec-path)/.test(args[i])) return `git ${args[i]}`;
+        i += /^(-C|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1;
+      }
+      const sub = (args[i] ?? "").toLowerCase(), rest = args.slice(i + 1);
+      if (!GIT_READS.has(sub) && !LISTS[sub]?.(rest)) return `git ${sub}`;
+      const runs = rest.find((a) => /^(--output|--ext-diff|--upload-pack|--exec)(=|$)/.test(a) || (sub === "grep" && /^(-O|--open-files-in-pager)/.test(a)) || (sub === "fetch" && a === "-u"));
+      return runs ? `git ${sub} ${runs}` : null;
+    }
+    case "gh": return GH_READS.test(args.join(" ")) ? null : `gh ${args.slice(0, 2).join(" ")}`;
+    case "find": return args.find((a) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(a)) ?? null;
+    case "sed": return /^sed\s+-n\s+(['"])([\d$]+(,[\d$]+)?p|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
+    case "sort": return args.find((a) => /^(-o|--output)/.test(a)) ?? null;
+    case "printf": return args.includes("-v") ? "printf -v" : null; // bash: into a variable
+    case "select": return args[1]?.toLowerCase() === "in" ? "select … in" : null; // bash's loop, not Select-Object
+    case "uniq": return args.filter((a) => !a.startsWith("-")).length > 1 ? "uniq <in> <out>" : null;
+    case "terraform": case "terragrunt": return /^\S+\s+(-chdir=\S+\s+)?(version|-version|validate)\b/i.test(s) ? null : name;
+    case "foreach-object": case "%": return args.find((a) => !/^-(Process|Begin|End)$/i.test(a)) ?? null; // a block, never -MemberName
+    case "xargs": { const i = args.findIndex((a) => !a.startsWith("-")); return i < 0 ? null : commandOutside(args.slice(i).join(" "), args.slice(i).join(" "), at); }
+    default: return null;
+  }
+}
+
+export function strictOutside(command) {
+  const cmd = String(command ?? "");
+  if (cmd.includes("$(") || cmd.includes("`")) return cmd.includes("$(") ? "$(…)" : "`…`";
+  let s = blankQuotes(cmd);
+  if (s === null) return "an open quote";
+  if (/&/.test(s.replace(/&&|>&|&>/g, ""))) return "&";
+  for (const [, type] of s.matchAll(/\[([\w.]+)\]::/g)) if (!SAFE_TYPE.test(type)) return `[${type}]`;
+  const member = WRITE_MEMBER.exec(s);
+  if (member) return member[0].slice(0, -1);
+  if (/\$\{[^}]*=/.test(s)) return "${…=…}"; // bash assigns in it
+  // ${name} is a variable, not a block; foreach's own variable is no command
+  s = s.replace(/\$\{([^}]*)\}/g, (_, v) => `$${v}  `).replace(/(\bforeach\s*\(\s*)(\$\w+\s+in)(?=\s)/gi, (_, a, b) => a + " ".repeat(b.length));
+  const loopVars = new Set([...s.matchAll(/\bfor\s+(\w+)\s+in\b/gi)].map((m) => m[1]));
+  const close = new Map(), open = [];
+  for (const m of s.matchAll(/[{}]/g)) if (m[0] === "{") open.push(m.index); else if (open.length) close.set(open.pop(), m.index);
+  const blocks = [];
+  let at = 0;
+  for (const m of [...s.matchAll(/&&|\|\||[;\n|(){}]/g), { index: s.length, 0: "" }]) {
+    const top = blocks.at(-1);
+    const psBlock = top !== undefined && close.has(top) && !/;|\n|&&|\|\|/.test(s.slice(top + 1, close.get(top)));
+    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock });
+    if (off) return off;
+    if (m[0] === "{") blocks.push(m.index); else if (m[0] === "}") blocks.pop();
+    at = m.index + m[0].length;
+  }
+  return null;
+}
+
 export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
   const cmd = String(command ?? "");
   if (mainCheckout) {
@@ -102,6 +233,10 @@ export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
   // The whole command: a heredoc message puts the trailer on a line of its own.
   if (/\bgit(?:\.exe)?\b[^\n]*\bcommit\b/i.test(cmd) && /co-authored-by|--trailer\b|generated with/i.test(cmd)) {
     return "no AI attribution in commits: no Co-authored-by or other trailers";
+  }
+  if (readOnly === "strict") {
+    const off = strictOutside(cmd);
+    if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
   }
   for (const part of cmd.split(/&&|\|\||;|\r?\n|\|/)) {
     const s = part.trim();

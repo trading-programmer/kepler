@@ -403,6 +403,30 @@ test("the strict fence: a run on Alex's checkouts reads, and nothing else", () =
   assert.equal(guard("git merge-base origin/master HEAD", null, { readOnly: true }), null);
 });
 
+test("the strict fence is an allowlist: what reads goes, a write hidden in a read, a variable, a block or a substitution does not", () => {
+  const strict = (c) => guard(c, null, { readOnly: "strict" });
+  // What slipped past the list of writes (2026-12-03): git's own options that run or write, a command in a variable or a
+  // script block, PowerShell's call operator, a member that deletes, find's own actions, awk, an interpreter behind env.
+  for (const bad of ["git grep -Orm TODO", "git -c alias.x=\"!rm -rf src\" x", "git -c core.fsmonitor=x status", "git diff --output=README.md",
+    "git log --output=f", "git revert --no-edit HEAD", "git add -A", "git fetch --upload-pack='rm x' origin", "gci -r *.js | % { ri $_ }",
+    "$c='Remove-Item'; & $c src -Recurse", "Write-Output (iex 'Remove-Item -Recurse src')", "(New-Object Net.WebClient).DownloadFile(u,'a.ps1')",
+    "Set-Alias g ri", "gci | % Delete", "gci | % { $_.Delete() }", "[Diagnostics.Process]::Start('rm')", "find . -name '*.ts' -delete",
+    "find . -exec rm {} ;", "c=rm; $c -rf src", "for c in rm; do $c in x; done", "\"rm\" -f x", "echo $(node -e \"x\")", "echo `rm x`",
+    "awk 'BEGIN{system(\"rm -rf src\")}'", "env node -e x", "sed -n '1e rm x' f", "git log & rm x", "sort -o out.txt in.txt", "terraform fmt",
+    // bash runs what a variable first in a command holds: its last argument, a match, a loop's word
+    "echo \"rm -rf src\"; $_", "[[ \"rm -rf src\" =~ (.*) ]] && $BASH_REMATCH", "for x in rm; do :; done; $x = src",
+    "for c in \"rm -rf src\"; do $c; done", "echo ${c:=rm}; $c src", "$x = Remove-Item y", "gh pr checkout 12", "gh alias set x \"!rm -rf src\""]) {
+    assert.match(strict(bad) ?? "", /reads the owner's own checkouts/, bad);
+  }
+  for (const ok of ["git diff -u HEAD~1 -- a.cs", "git --no-pager log -5", "rg \"a|b\" src", "[ -f x ] && cat x", "git ls-files | xargs grep -n port",
+    "find . -name '*.md' -type f", "Get-ChildItem | Where-Object { $_.Length -gt 1kb } | ForEach-Object { $_.FullName }",
+    "foreach ($f in $files) { git log -1 -- $f }", "if (Test-Path x) { Get-Content x -TotalCount 20 }", "git show HEAD:a.json | jq .name",
+    "Get-Content a.md | Select-String -Pattern \"port\" | Select-Object -First 5", "cd C:/Git/Work/ACME/billing && git status --short",
+    "$j = Get-Content a.json | ConvertFrom-Json", "(Get-Content a.md).Count", "gh pr view 12 --json title,body"]) {
+    assert.equal(strict(ok), null, ok);
+  }
+});
+
 test("a run that failed after its answer still gives its decision; one a restart cut off costs its fact no attempt", async () => {
   db.prepare(`DELETE FROM fact_checks`).run();
   const a = fact("The EMEA gateway pins TLS 1.2", { recall_count: 2 }), b = fact("Nobody knows who owns the router", { recall_count: 2 });
