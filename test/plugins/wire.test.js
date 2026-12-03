@@ -189,7 +189,7 @@ test("Actions: a failure or a run that concerns the owner, never a muted workflo
     INSERT INTO github_mute VALUES ('acme/web', 'Nightly', '${iso(0)}');`);
   const run = (id, name, conclusion, relevant, branch = "main") => db.prepare("INSERT INTO github_runs (repo, run_id, name, status, conclusion, branch, relevant, attempt, updated_at) VALUES ('acme/web', ?, ?, 'completed', ?, ?, ?, 1, ?)").run(id, name, conclusion, branch, relevant, iso(id));
   run(1, "CI", "failure", 1, "fix/PROJ-5"); run(2, "CI", "success", 1); run(3, "CI", "success", 0); run(4, "Nightly", "failure", 0);
-  const items = await actionsFeed({ db, ticketKeys: async () => keys }).read({ since: iso(0) });
+  const items = await actionsFeed({ db, ticketKeys: async () => keys, syncMinutes: () => 5 }).read({ since: iso(0) });
   assert.deepEqual(items.map((i) => [i.text, i.level, i.refs]), [["acme/web · CI failed on fix/PROJ-5", "high", ["PROJ-5"]], ["acme/web · CI passed on main", "low", []]]);
   let calls = 0;
   const jenkins = async () => ({ isConfigured: () => true, lastBuilds: async () => [
@@ -200,6 +200,15 @@ test("Actions: a failure or a run that concerns the owner, never a muted workflo
   const builds = await jenkinsFeed({ jenkins, folders: () => ["A", "B"], ticketKeys: async () => keys }).read({ since: iso(0), call: (n) => { calls += n; } });
   assert.deepEqual(builds.map((b) => [b.text, b.level, b.refs]), [["deploy #7 failure", "normal", []], ["app (PROJ-5-login) #3 passed", "low", ["PROJ-5"]]]);
   assert.equal(calls, 2);
+});
+
+test("Actions: a run the sync wrote after the last read but dated before it still comes, one from before the sync's lag never", async () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE github_runs (repo TEXT, run_id INTEGER, name TEXT, status TEXT, conclusion TEXT, branch TEXT, actor TEXT, url TEXT, attempt INTEGER, relevant INTEGER, updated_at TEXT); CREATE TABLE github_mute (repo TEXT, workflow TEXT, mutedAt TEXT)");
+  const run = (id, min) => db.prepare("INSERT INTO github_runs (repo, run_id, name, status, conclusion, branch, relevant, attempt, updated_at) VALUES ('acme/web', ?, 'CI', 'completed', 'failure', 'main', 1, 1, ?)").run(id, iso(min));
+  run(1, -3); run(2, -9); // finished 3 min before the read, written by the sync after it; one long before
+  const items = await actionsFeed({ db, ticketKeys: async () => keys, syncMinutes: () => 5 }).read({ since: iso(0) });
+  assert.deepEqual(items.map((i) => i.id), ["run:acme/web:1:1"]);
 });
 
 test("Teams: the messages to the owner and the watched groups', each chat a story; a muted chat never", async () => {

@@ -72,8 +72,9 @@ export function githubFeed({ github, ticketKeys, network = () => false, log = co
 }
 
 // db: Kepler's database (github_runs, github_mute). Runs completed since the last read: a failure, or one that concerns
-// the owner (their own, or on a shared branch: the github-sync's relevant).
-export function actionsFeed({ db, ticketKeys }) {
+// the owner (their own, or on a shared branch: the github-sync's relevant). syncMinutes() → the sync's interval: a run
+// is dated by GitHub but written up to one interval later, so the read looks back that far (the wire skips known ids).
+export function actionsFeed({ db, ticketKeys, syncMinutes }) {
   const runs = db.prepare(`SELECT * FROM github_runs r WHERE r.status = 'completed' AND r.updated_at > ?
     AND (r.conclusion = 'failure' OR r.relevant = 1)
     AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = r.repo AND m.workflow = r.name) ORDER BY r.updated_at LIMIT 300`);
@@ -81,7 +82,8 @@ export function actionsFeed({ db, ticketKeys }) {
     key: "actions", label: "GitHub Actions", how: "the github plugin's own sync · no extra call",
     read: async (ctx) => {
       const keys = await ticketKeys();
-      return runs.all(ctx.since ?? new Date(Date.now() - 6 * 3_600_000).toISOString()).map((r) => {
+      const from = ctx.since ? new Date(Date.parse(ctx.since) - (Math.max(1, syncMinutes()) + 1) * 60_000) : new Date(Date.now() - 6 * 3_600_000);
+      return runs.all(from.toISOString()).map((r) => {
         const failed = r.conclusion === "failure";
         return {
           id: `run:${r.repo}:${r.run_id}:${r.attempt ?? 1}`, at: r.updated_at, text: `${r.repo} · ${r.name} ${failed ? "failed" : r.conclusion === "success" ? "passed" : r.conclusion} on ${r.branch}`,

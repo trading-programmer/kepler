@@ -27,7 +27,7 @@ export default async function activate(ctx) {
   const { githubFeed, actionsFeed } = await import("./feed.js");
   const ticketKeys = async () => (await import("../../assistant/memoryStore.js")).ticketKeysIn;
   ctx.feed(githubFeed({ github: async () => github, ticketKeys, network: () => ctx.settings().requiresWorkNetwork === true, log: ctx.log }));
-  ctx.feed(actionsFeed({ db: await ctx.db(), ticketKeys }));
+  ctx.feed(actionsFeed({ db: await ctx.db(), ticketKeys, syncMinutes: () => ctx.settings().syncIntervalMinutes }));
 
   // Offers expire unanswered (assistant/colleague.js).
   ctx.task({
