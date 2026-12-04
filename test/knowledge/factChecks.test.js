@@ -415,14 +415,22 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     "awk 'BEGIN{system(\"rm -rf src\")}'", "env node -e x", "sed -n '1e rm x' f", "git log & rm x", "sort -o out.txt in.txt", "terraform fmt",
     // bash runs what a variable first in a command holds: its last argument, a match, a loop's word
     "echo \"rm -rf src\"; $_", "[[ \"rm -rf src\" =~ (.*) ]] && $BASH_REMATCH", "for x in rm; do :; done; $x = src",
-    "for c in \"rm -rf src\"; do $c; done", "echo ${c:=rm}; $c src", "$x = Remove-Item y", "gh pr checkout 12", "gh alias set x \"!rm -rf src\""]) {
+    "for c in \"rm -rf src\"; do $c; done", "echo ${c:=rm}; $c src", "$x = Remove-Item y", "gh pr checkout 12", "gh alias set x \"!rm -rf src\"",
+    // a bash variable is data, never the command; one a program reads (a pager, a diff driver, the path) is not set at all
+    "c=\"rm -rf src\"; $c", "GIT_PAGER=\"rm -rf src\" git log", "GIT_EXTERNAL_DIFF=rm git diff", "PATH=. ls", "git config user.email x@y.z",
+    // a read's own option that runs a program on each file
+    "rg --pre \"rm -f\" port src", "rg --pre=sh port", "sort --compress-program=rm a.txt", "RIPGREP_CONFIG_PATH=x rg port"]) {
     assert.match(strict(bad) ?? "", /reads the owner's own checkouts/, bad);
   }
   for (const ok of ["git diff -u HEAD~1 -- a.cs", "git --no-pager log -5", "rg \"a|b\" src", "[ -f x ] && cat x", "git ls-files | xargs grep -n port",
     "find . -name '*.md' -type f", "Get-ChildItem | Where-Object { $_.Length -gt 1kb } | ForEach-Object { $_.FullName }",
     "foreach ($f in $files) { git log -1 -- $f }", "if (Test-Path x) { Get-Content x -TotalCount 20 }", "git show HEAD:a.json | jq .name",
     "Get-Content a.md | Select-String -Pattern \"port\" | Select-Object -First 5", "cd C:/Git/Work/ACME/billing && git status --short",
-    "$j = Get-Content a.json | ConvertFrom-Json", "(Get-Content a.md).Count", "gh pr view 12 --json title,body"]) {
+    "$j = Get-Content a.json | ConvertFrom-Json", "(Get-Content a.md).Count", "gh pr view 12 --json title,body",
+    // what the fact checks ran and were refused on 2026-12-03: an unquoted sed range, ls-remote, a config key read, a
+    // bash variable for a repo's path
+    "git show HEAD:assistant/runs.js | sed -n 215,276p", "git ls-remote --heads origin 2>&1 | head -3", "git config remote.origin.push",
+    "R=billing-api; B=web; git -C $R fetch; git -C $R grep -n port origin/HEAD"]) {
     assert.equal(strict(ok), null, ok);
   }
 });

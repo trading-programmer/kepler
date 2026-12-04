@@ -2,8 +2,6 @@
 // ACP): a push goes only to an agent/ branch, nothing merges, releases or deploys, and the main checkout (when one is
 // passed) stays untouched. The owner's user settings allow `git *`, so this guard is the real limit.
 
-const GIT_PUSH = /\bgit(?:\.exe)?\b.*\bpush\b/i;
-
 // A gh api call that changes something: a GraphQL mutation (GraphQL always POSTs, a query only reads), a method
 // other than GET (-X POST, -XPUT, --method=PATCH), or fields (-f/-F/--field/--raw-field/--input) without one,
 // which make gh POST. `--method=PUT …/pulls/1/merge` and a mergePullRequest mutation count as writes too.
@@ -39,7 +37,9 @@ const LISTS = {
     && (!a.some((w) => !w.startsWith("-")) || a.some((w) => /^(-l|--list|-r|--remotes|-a|--all|--contains|--no-contains|--merged|--no-merged|--points-at)$/.test(w))),
   tag: (a) => !a.some((w) => !w.startsWith("-")) || a.some((w) => /^(-l|--list|--contains|--no-contains|--points-at|--merged|--no-merged)$/.test(w)),
   remote: (a) => !a.length || /^(-v|--verbose|show|get-url)$/.test(a[0]),
-  config: (a) => a.some((w) => /^(--get|--get-all|--get-regexp|--list|-l)$/.test(w)) && !a.some((w) => /^(--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(w)),
+  // a key alone is read (`git config remote.origin.push`); a key and a value is written
+  config: (a) => (a.some((w) => /^(--get|--get-all|--get-regexp|--list|-l)$/.test(w)) || a.filter((w) => !w.startsWith("-")).length === 1)
+    && !a.some((w) => /^(--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(w)),
   stash: (a) => /^(list|show)$/.test(a[0] ?? ""),
   worktree: (a) => a[0] === "list",
   notes: (a) => /^(list|show)$/.test(a[0] ?? ""),
@@ -103,7 +103,7 @@ const READ_COMMANDS = new Set([
   "write-host", "get-filehash", "compare-object", "get-command", "gcm", "get-member", "gm", "get-unique", "select-xml",
   "invoke-restmethod", "irm", "invoke-webrequest", "iwr",
 ]);
-const GIT_READS = new Set(["log", "show", "grep", "diff", "blame", "status", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file",
+const GIT_READS = new Set(["log", "show", "grep", "diff", "blame", "status", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file", "ls-remote",
   "shortlog", "describe", "merge-base", "name-rev", "for-each-ref", "show-ref", "fetch", "whatchanged", "diff-tree", "range-diff",
   "cherry", "check-ignore", "check-attr", "count-objects", "version"]);
 // A loop's or condition's keyword before a command, and the ones that stand alone (a block or a condition follows).
@@ -147,6 +147,12 @@ function valueOnly(words) {
 // BASH_REMATCH a match, REPLY a read) and a for loop's are refused there — unless in a script block bash cannot parse
 // (a `{ … }` without ; or a newline in it, as `% { $_.FullName }`).
 const BASH_SET = /^(_|BASH\w*|REPLY|OPTARG|MAPFILE|COPROC\w*|READLINE\w*)$/;
+// A bash variable set in the command (`R=billing-api; git -C $R log`): data, never the command (it joins the loop
+// variables). Only a name no program reads: none of the environment's, and none a program looks for though unset — a
+// pager, a diff driver, git's own, a loader's, the path.
+const PROGRAM_READS = /^(GIT_|LD_|DYLD_|NODE_|SSH_|BASH|LESS|PYTHON|PERL|RUBY|JAVA_|DOTNET_|CURL_|RIPGREP_|XDG_|(HTTPS?|ALL|NO)_PROXY$|(MAN)?PAGER$|EDITOR$|VISUAL$|ENV$|IFS$|PS4$|PROMPT_COMMAND$|CDPATH$|PATH$|HOME$|SHELL$|TMPDIR$|TEMP$|TMP$)/i;
+const inert = (name) => !PROGRAM_READS.test(name) && !Object.keys(process.env).some((k) => k.toUpperCase() === name.toUpperCase());
+const BASH_ASSIGN = /^([A-Za-z_]\w*)=\S*(\s+|$)/;
 
 // One command (blanked) and the same piece as written (for sed's script): the word it is refused by, or null.
 // at: { loopVars, psBlock } — the for loops' variables of the whole command, and whether this piece is in such a block.
@@ -155,6 +161,11 @@ function commandOutside(seg, raw, at = {}) {
   for (let m; (m = KEYWORD_BEFORE.exec(s));) { s = s.slice(m[0].length); r = r.slice(m[0].length); }
   if (!s) return null;
   if (/^for\s+\w+\s+in\b/i.test(s)) return /['"]/.test(s) ? "for … in with a quoted word" : null; // its words are data
+  for (let m; (m = BASH_ASSIGN.exec(s));) {
+    if (!inert(m[1])) return `${m[1]}=`;
+    s = s.slice(m[0].length); r = r.slice(m[0].length);
+  }
+  if (!s) return null;
   const held = /^\$(\w+)/.exec(s)?.[1];
   if (held && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
   const assign = ASSIGN.exec(s);
@@ -178,8 +189,9 @@ function commandOutside(seg, raw, at = {}) {
     }
     case "gh": return GH_READS.test(args.join(" ")) ? null : `gh ${args.slice(0, 2).join(" ")}`;
     case "find": return args.find((a) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(a)) ?? null;
-    case "sed": return /^sed\s+-n\s+(['"])([\d$]+(,[\d$]+)?p|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
-    case "sort": return args.find((a) => /^(-o|--output)/.test(a)) ?? null;
+    case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
+    case "sort": return args.find((a) => /^(-o|--output|--compress-program)/.test(a)) ?? null; // the last runs a program
+    case "rg": return args.find((a) => /^--pre(=|$)/.test(a)) ?? null; // runs a program on every file
     case "printf": return args.includes("-v") ? "printf -v" : null; // bash: into a variable
     case "select": return args[1]?.toLowerCase() === "in" ? "select … in" : null; // bash's loop, not Select-Object
     case "uniq": return args.filter((a) => !a.startsWith("-")).length > 1 ? "uniq <in> <out>" : null;
@@ -202,7 +214,7 @@ export function strictOutside(command) {
   if (/\$\{[^}]*=/.test(s)) return "${…=…}"; // bash assigns in it
   // ${name} is a variable, not a block; foreach's own variable is no command
   s = s.replace(/\$\{([^}]*)\}/g, (_, v) => `$${v}  `).replace(/(\bforeach\s*\(\s*)(\$\w+\s+in)(?=\s)/gi, (_, a, b) => a + " ".repeat(b.length));
-  const loopVars = new Set([...s.matchAll(/\bfor\s+(\w+)\s+in\b/gi)].map((m) => m[1]));
+  const loopVars = new Set([...s.matchAll(/\bfor\s+(\w+)\s+in\b|(?:^|[;&|\n({]\s*|\s)([A-Za-z_]\w*)=/gi)].map((m) => m[1] ?? m[2]));
   const close = new Map(), open = [];
   for (const m of s.matchAll(/[{}]/g)) if (m[0] === "{") open.push(m.index); else if (open.length) close.set(open.pop(), m.index);
   const blocks = [];
@@ -249,7 +261,7 @@ export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
     if (readOnly === "strict" && (git.some(changesRepo) || strictWrites(s))) {
       return "this run reads the owner's own checkouts: nothing that changes a repo or a file — read with git show, git log, git grep";
     }
-    if (GIT_PUSH.test(s)) {
+    if (git.some((g) => g.sub === "push")) { // the subcommand, not the word: `git config remote.origin.push` reads
       // Its output redirected (2>&1, *>&1, >push.log) is still the same push: the redirect is no ref.
       const words = s.replace(/\s[*\d]?>.*$/, "").split(/\s+/);
       const after = words.slice(words.findIndex((w) => /^push$/i.test(w)) + 1);
