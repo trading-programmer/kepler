@@ -204,7 +204,7 @@ async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServe
               return deny(`Blocked by Kepler's delegate guard: ${fenced}.`);
             }
             if (toolName === "Bash" || toolName === "PowerShell") {
-              const why = guard(String(toolInput?.command ?? ""), null, { readOnly });
+              const why = guard(String(toolInput?.command ?? ""), null, { readOnly, shell: toolName === "PowerShell" ? "powershell" : "bash" });
               if (why) {
                 addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${why}` });
                 return deny(`Blocked by Kepler's delegate guard: ${why}.`);

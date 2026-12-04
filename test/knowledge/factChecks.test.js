@@ -435,6 +435,24 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
   }
 });
 
+test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
+  const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
+  // a watchdog round on Copilot, 2026-12-04: counting the rows of a query's answer by the minute
+  const round = "$t=Get-Content 'C:/Temp/copilot-tool-output-1.txt' -Raw | ConvertFrom-Json; $t.rows | % { $_.timeGenerated.Substring(0,16) } | group | % { \"$($_.Name) $($_.Count)\" }; $t.rows[0].fields.Exception_s.Substring(0,1500)";
+  for (const ok of [round, "Get-ChildItem | ForEach-Object { \"$($_.Name): $($_.Length)\" }", "Write-Output \"head $(git rev-parse HEAD)\"",
+    "Get-ChildItem | ForEach-Object -Process { $_.Name; $_.Length }"]) {
+    assert.equal(ps(ok), null, ok);
+  }
+  for (const bad of ["Write-Output \"$(Remove-Item x)\"", "\"$([Diagnostics.Process]::Start('rm'))\"", "\"$(& $c)\"", "\"$(gci | % { $_.Delete() })\"",
+    "Write-Output \"$(git -c alias.x=!rm x)\""]) {
+    assert.match(ps(bad) ?? "", /reads the owner's own checkouts/, bad);
+  }
+  for (const shell of ["bash", undefined]) {
+    assert.match(guard(round, null, { readOnly: "strict", shell }) ?? "", /\$\(…\) is no read/, String(shell));
+    assert.match(guard("echo \"rm -rf src\"; $_", null, { readOnly: "strict", shell }) ?? "", /\$_ is no read/, String(shell));
+  }
+});
+
 test("a run that failed after its answer still gives its decision; one a restart cut off costs its fact no attempt", async () => {
   db.prepare(`DELETE FROM fact_checks`).run();
   const a = fact("The EMEA gateway pins TLS 1.2", { recall_count: 2 }), b = fact("Nobody knows who owns the router", { recall_count: 2 });

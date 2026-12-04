@@ -114,7 +114,8 @@ const PS_OP = /^(-[ci]?(eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|n
 // A value: a variable or its member, a member of what a bracket returned (`(Get-Content x).Count`), a quoted text, a
 // number, a type or a static member — or a list of them ('a','b').
 const VALUE = /^(\$[\w:]+(\.\w+|\[[^\]]*\])*(\+\+|--)?|(\.\w+|\[[^\]]*\])+|(['"])_*\5|\d[\w.]*|\[[\w.]+\](::\w+)?)$/;
-const isValue = (w) => w.split(",").filter(Boolean).every((v) => VALUE.test(v));
+// …or a piece of a string a PowerShell $(…) cut in two (`"_` before it, `__"` after).
+const isValue = (w) => /^['"]?_*['"]?$/.test(w) || w.split(",").filter(Boolean).every((v) => VALUE.test(v));
 // gh only where it reads (its writes the guard refuses for every run; these change a checkout or the owner's gh).
 const GH_READS = /^(pr\s+(view|list|diff|checks|status)|issue\s+(view|list|status)|run\s+(view|list)|repo\s+view|release\s+(view|list)|workflow\s+(view|list)|search|api|status|browse\s+--no-browser)\b/i;
 const ASSIGN = /^\$[\w:]+(\.\w+|\[[^\]]*\])*\s*[-+*/%]?=(?!=)\s*(.*)$/;
@@ -123,14 +124,26 @@ const SAFE_TYPE = /^(System\.)?(IO\.(File|Directory|Path)|Math|String|Regex|Text
 const WRITE_MEMBER = /\.(Delete|MoveTo|CopyTo|Create\w*|AppendText|Open\w*|Write\w*|Append\w*|Kill|Start|Download\w*|Upload\w*|Invoke\w*|Encrypt|Decrypt|Set\w*|Remove\w*)\s*\(/i;
 
 // The command with every quoted text blanked to "_" at the same length (a separator in a search term is none); null
-// when a quote is left open. No escapes are read: a doubt makes a piece more to judge, never less.
-function blankQuotes(cmd) {
-  let out = "", q = null;
-  for (const ch of cmd) {
-    if (q) { out += ch === q ? ch : "_"; if (ch === q) q = null; }
-    else { out += ch; if (ch === '"' || ch === "'") q = ch; }
+// when a quote is left open. No escapes are read: a doubt makes a piece more to judge, never less. In PowerShell (ps) a
+// $(…) in double quotes is code: kept as it is, its "$(" as "_(", so its commands are judged like any other.
+function blankQuotes(cmd, ps = false) {
+  let out = "", q = null, depth = 0;
+  const subs = []; // the depths at which a $( in double quotes opened
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (q === "'") { out += ch === "'" ? ch : "_"; if (ch === "'") q = null; continue; }
+    if (q === '"') {
+      if (ps && ch === "$" && cmd[i + 1] === "(") { out += "_("; i++; subs.push(depth++); q = null; continue; }
+      out += ch === '"' ? ch : "_";
+      if (ch === '"') q = null;
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth === subs.at(-1)) { subs.pop(); out += ch; q = '"'; continue; }
+    out += ch;
+    if (ch === '"' || ch === "'") q = ch;
   }
-  return q ? null : out;
+  return q || subs.length ? null : out;
 }
 
 function valueOnly(words) {
@@ -155,7 +168,8 @@ const inert = (name) => !PROGRAM_READS.test(name) && !Object.keys(process.env).s
 const BASH_ASSIGN = /^([A-Za-z_]\w*)=\S*(\s+|$)/;
 
 // One command (blanked) and the same piece as written (for sed's script): the word it is refused by, or null.
-// at: { loopVars, psBlock } — the for loops' variables of the whole command, and whether this piece is in such a block.
+// at: { loopVars, psBlock, ps } — the for loops' and assignments' variables of the whole command, whether this piece is
+// in such a block, and whether the shell is PowerShell (where a variable first in a statement is a value, never run).
 function commandOutside(seg, raw, at = {}) {
   let s = seg.trim(), r = raw.trim();
   for (let m; (m = KEYWORD_BEFORE.exec(s));) { s = s.slice(m[0].length); r = r.slice(m[0].length); }
@@ -167,7 +181,7 @@ function commandOutside(seg, raw, at = {}) {
   }
   if (!s) return null;
   const held = /^\$(\w+)/.exec(s)?.[1];
-  if (held && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
+  if (held && !at.ps && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
   const assign = ASSIGN.exec(s);
   if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), at) : null;
   const words = s.split(/\s+/), first = words[0], name = first.toLowerCase().replace(/\.exe$/, "");
@@ -202,10 +216,13 @@ function commandOutside(seg, raw, at = {}) {
   }
 }
 
-export function strictOutside(command) {
-  const cmd = String(command ?? "");
-  if (cmd.includes("$(") || cmd.includes("`")) return cmd.includes("$(") ? "$(…)" : "`…`";
-  let s = blankQuotes(cmd);
+// shell: "powershell", "bash", or null when unknown (judged as bash, the stricter): bash runs a $(…) wherever it stands,
+// an argument's included, so there it is refused; PowerShell's in a string is judged as code.
+export function strictOutside(command, { shell = null } = {}) {
+  const cmd = String(command ?? ""), ps = shell === "powershell";
+  if (cmd.includes("`")) return "`…`";
+  if (!ps && cmd.includes("$(")) return "$(…)";
+  let s = blankQuotes(cmd, ps);
   if (s === null) return "an open quote";
   if (/&/.test(s.replace(/&&|>&|&>/g, ""))) return "&";
   for (const [, type] of s.matchAll(/\[([\w.]+)\]::/g)) if (!SAFE_TYPE.test(type)) return `[${type}]`;
@@ -222,7 +239,7 @@ export function strictOutside(command) {
   for (const m of [...s.matchAll(/&&|\|\||[;\n|(){}]/g), { index: s.length, 0: "" }]) {
     const top = blocks.at(-1);
     const psBlock = top !== undefined && close.has(top) && !/;|\n|&&|\|\|/.test(s.slice(top + 1, close.get(top)));
-    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock });
+    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock, ps });
     if (off) return off;
     if (m[0] === "{") blocks.push(m.index); else if (m[0] === "}") blocks.pop();
     at = m.index + m[0].length;
@@ -230,7 +247,8 @@ export function strictOutside(command) {
   return null;
 }
 
-export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
+// shell: the shell the command runs in ("powershell" or "bash"), for a strict run's allowlist; null judges it as bash.
+export function guard(command, mainCheckout = null, { readOnly = false, shell = null } = {}) {
   const cmd = String(command ?? "");
   if (mainCheckout) {
     const main = mainCheckout.replace(/[\\/]+$/, "").replace(/[\\/]/g, "[\\\\/]").replace(/[.*+?^${}()|]/g, "\\$&");
@@ -247,7 +265,7 @@ export function guard(command, mainCheckout = null, { readOnly = false } = {}) {
     return "no AI attribution in commits: no Co-authored-by or other trailers";
   }
   if (readOnly === "strict") {
-    const off = strictOutside(cmd);
+    const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
   }
   for (const part of cmd.split(/&&|\|\||;|\r?\n|\|/)) {

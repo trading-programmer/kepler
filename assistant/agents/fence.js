@@ -8,14 +8,17 @@ import { guard, writesThroughMcp } from "../../scripts/delegate-guard.mjs";
 const norm = (p) => path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const inside = (p, dir) => { const f = norm(path.resolve(dir, p)), d = norm(dir); return f === d || f.startsWith(`${d}/`); };
 
+// The agent's shell: PowerShell on Windows, bash elsewhere (core/acpLlm.js SHELL_TOOLS).
+const SHELL = process.platform === "win32" ? "powershell" : "bash";
+
 // null: allowed; else why not. A tool call as ACP sends it: { kind, title, rawInput, locations }.
-export function judge(toolCall, { cwd, main = null, readOnly = false }) {
+export function judge(toolCall, { cwd, main = null, readOnly = false, shell = SHELL }) {
   const kind = toolCall?.kind ?? "other";
   const raw = toolCall?.rawInput ?? {};
   if (kind === "execute") {
     const cmd = raw.command ?? (Array.isArray(raw.commands) ? raw.commands.join("\n") : "");
     if (!String(cmd).trim()) return "a shell call without its command";
-    return guard(cmd, main, { readOnly });
+    return guard(cmd, main, { readOnly, shell });
   }
   if (kind === "edit" || kind === "delete" || kind === "move") {
     if (readOnly) return "this run only reads: no file changes";
