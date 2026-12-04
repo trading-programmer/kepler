@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { parseMicUse, holderOf } from "../../plugins/meeting-notes/lib/micWatch.js";
-import { startRecorder } from "../../plugins/meeting-notes/lib/recorder.js";
+import { startRecorder, sealWav } from "../../plugins/meeting-notes/lib/recorder.js";
 import { readTranscript, installState, setup, MODELS, VAD, PROGRAM, modelPath } from "../../plugins/meeting-notes/lib/whisper.js";
 import { timeline, transcriptText, glossary, parseNotes, notesMarkdown, systemPrompt } from "../../plugins/meeting-notes/lib/notes.js";
 import { SCHEMA, createStore } from "../../plugins/meeting-notes/lib/store.js";
@@ -78,6 +78,27 @@ test("a recorder that ends before its devices open fails the start with its reas
   child.say({ done: { error: "Add-Type failed" } });
   child.emit("close", 1);
   await assert.rejects(p, /Add-Type failed/);
+});
+
+test("a WAV whose recorder died with Kepler gets its sizes from its length, whole samples; a finished one stays as it is", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-wav-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const head = (data) => {
+    const h = Buffer.alloc(44);
+    h.write("RIFF", 0, "ascii"); h.writeUInt32LE(36 + data, 4); h.write("WAVEfmt ", 8, "ascii"); h.writeUInt32LE(16, 16);
+    h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16_000, 24); h.writeUInt32LE(32_000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+    h.write("data", 36, "ascii"); h.writeUInt32LE(data, 40);
+    return h;
+  };
+  const cut = path.join(dir, "mic.wav"), done = path.join(dir, "system.wav");
+  fs.writeFileSync(cut, Buffer.concat([head(0), Buffer.alloc(3201)])); // killed mid-sample: the header still says nothing
+  fs.writeFileSync(done, Buffer.concat([head(3200), Buffer.alloc(3200)]));
+  assert.equal(sealWav(cut), true);
+  const h = fs.readFileSync(cut).subarray(0, 44);
+  assert.deepEqual([h.readUInt32LE(4), h.readUInt32LE(40)], [36 + 3200, 3200]);
+  assert.equal(sealWav(done), false);
+  fs.writeFileSync(path.join(dir, "x.wav"), "not a wav at all, longer than forty-four bytes of header");
+  assert.throws(() => sealWav(path.join(dir, "x.wav")), /no WAV of the recorder's/);
 });
 
 test("whisper's transcript: no-speech words and a segment repeated right after itself are left out", () => {

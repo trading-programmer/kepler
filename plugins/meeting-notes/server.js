@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { SCHEMA, createStore } from "./lib/store.js";
-import { startRecorder } from "./lib/recorder.js";
+import { startRecorder, sealWav } from "./lib/recorder.js";
 import { readMicUse, holderOf } from "./lib/micWatch.js";
 import { installState, setup, transcribe, MODELS } from "./lib/whisper.js";
 import { timeline, transcriptText, glossary, systemPrompt, question, parseNotes, notesMarkdown } from "./lib/notes.js";
@@ -126,6 +126,7 @@ export default async function activate(ctx) {
     if (!m.transcript) {
       const files = ["mic", "system"].map((t) => path.join(m.audioDir ?? "", `${t}.wav`)).filter((f) => m.audioDir && fs.existsSync(f) && fs.statSync(f).size > 44);
       if (!files.length) throw new Error("its audio is gone");
+      for (const f of files) if (sealWav(f)) ctx.log.warn(`[meeting-notes] meeting ${id}: ${path.basename(f)} was not finished by its recorder, sealed`);
       store.update(id, { state: "transcribing", error: null });
       changed();
       const seconds = Math.max(...files.map((f) => (fs.statSync(f).size - 44) / 32_000));
@@ -217,7 +218,7 @@ export default async function activate(ctx) {
     },
   });
 
-  // A recording Kepler's last run left: its recorder finished the files when Kepler went (its stdin closed).
+  // A recording Kepler's last run left: its recorder died with Kepler, its files unfinished — processMeeting seals them.
   ctx.onStart(() => {
     for (const m of store.inStates(["recording"])) {
       const files = ["mic", "system"].map((t) => path.join(m.audioDir ?? "", `${t}.wav`)).filter((f) => m.audioDir && fs.existsSync(f));

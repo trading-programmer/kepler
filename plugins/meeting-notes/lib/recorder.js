@@ -1,13 +1,35 @@
 // One recording: lib/record.ps1 as a child process — the system's sound and the microphone into two WAVs in a folder.
 // It answers once both devices are open (or failed), reports levels every 5 s, and stops on a line on its stdin; when
-// Kepler goes down its stdin closes and it finishes the files all the same.
+// Kepler goes down it goes with it and leaves its files unfinished (sealWav).
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RECORD_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "record.ps1");
 const START_TIMEOUT_MS = 90_000; // Add-Type compiles the recorder first: seconds on a PC that pages
 const STOP_TIMEOUT_MS = 30_000;
+
+// A WAV its recorder could not finish (Kepler restarted or crashed mid-call — the recorder dies with it —, a device
+// gone): its header still says no data, and whisper refuses the file. Its sizes from the file's length, whole samples.
+// → whether it had to be sealed.
+export function sealWav(file) {
+  const fd = fs.openSync(file, "r+");
+  try {
+    const head = Buffer.alloc(44);
+    if (fs.readSync(fd, head, 0, 44, 0) < 44 || head.toString("ascii", 0, 4) !== "RIFF" || head.toString("ascii", 36, 40) !== "data") {
+      throw new Error(`${path.basename(file)} is no WAV of the recorder's`);
+    }
+    const bytes = fs.fstatSync(fd).size - 44, data = bytes - (bytes % 2);
+    if (head.readUInt32LE(40) === data && head.readUInt32LE(4) === 36 + data) return false;
+    head.writeUInt32LE(36 + data, 4);
+    head.writeUInt32LE(data, 40);
+    fs.writeSync(fd, head, 0, 44, 0);
+    return true;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 // dir: where the WAVs go; role: 2 the communications devices (a headset in a call), 0 the default ones.
 // onLevel({ system, mic }) in dBFS; onExit(done) once it ended, stopped or not. Resolves to { started, stop, pid }.
