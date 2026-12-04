@@ -45,6 +45,13 @@ function requireOwnerUserId() {
   return id;
 }
 
+// What a Graph message's mentions of the owner read as ("Alex"), or undefined: the poll keeps them with each message,
+// so what reads its rows (the wire, a chat's thread) knows a group message names the owner.
+export function ownerMentions(msg, me = ownerUserId()) {
+  const texts = (msg?.mentions ?? []).filter((x) => me && x.mentioned?.user?.id === me).map((x) => x.mentionText).filter(Boolean);
+  return texts.length ? texts : undefined;
+}
+
 // Auto-replies to colleagues: only when the owner switched them on (plugin setting autoReply).
 export const autoReplyOn = () => pluginConfig("teams").autoReply === true;
 
@@ -893,6 +900,7 @@ async function pollGroupChatMessages(since, { cfg, auditLog, seenIds, chatRetryS
           inlineImageIds: b.rich.inlineImageIds.length ? b.rich.inlineImageIds : undefined,
           senderId: b.senderId,
           sender: b.senderName,
+          mentionsMe: ownerMentions(b.msg),
         })),
       };
 

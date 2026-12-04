@@ -18,17 +18,20 @@ export function teamsFeed({ db, muted, groups = () => true }) {
       // looks back a quarter of an hour (the wire skips the ids it has).
       const from = ctx.since ? new Date(Date.parse(ctx.since) - 15 * 60_000) : new Date(Date.now() - 6 * 3_600_000);
       for (const r of rows.all(from.toISOString())) {
-        if (quiet.has(r.chatId) || (r.action === "group-message" && !withGroups)) continue;
+        if (quiet.has(r.chatId)) continue;
         let p = {};
         try { p = JSON.parse(r.payload ?? "{}"); } catch { /* a row without its payload: its sender and time only */ }
-        const toOwner = TO_OWNER.has(r.action), one = r.action === "skipped-manual" || r.action === "dry-run";
+        // the poll logs a watched group's batch as group-message, its messages with the owner's mentions in them
+        const named = r.action === "group-message" && (p.messages ?? []).some((m) => m.mentionsMe?.length);
+        if (r.action === "group-message" && !named && !withGroups) continue;
+        const toOwner = TO_OWNER.has(r.action) || named, one = r.action === "skipped-manual" || r.action === "dry-run";
         const text = clip(p.message, 180);
         if (!text) continue;
         out.push({
           id: `tm:${r.id}`, at: r.ts, text: `${r.sender ?? p.sender ?? "Someone"}: ${text}`, actor: r.sender ?? p.sender ?? null,
           place: p.chatTopic ?? p.topic ?? (one ? "1:1" : "group chat"), group: `chat:${r.chatId}`, mine: toOwner,
           topic: `teams:${r.chatId}`, topicLabel: p.chatTopic ?? p.topic ?? r.sender ?? "a chat",
-          level: r.action === "group-message" ? "low" : "normal",
+          level: r.action === "group-message" && !named ? "low" : "normal",
         });
       }
       return out;

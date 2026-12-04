@@ -59,3 +59,12 @@ test("a spoken question ending in its mark still meets its fast path", async () 
   const asked = await matchIntent("Wie spät ist es?");
   assert.equal(asked.matched, true);
 });
+
+test("the owner's mentions in a Graph message: the texts naming the owner's id, none for another's or without a known owner", async () => {
+  const { ownerMentions } = await import("../../teams/teams.js");
+  const msg = { mentions: [{ mentionText: "Alex", mentioned: { user: { id: "me-1" } } }, { mentionText: "Dana", mentioned: { user: { id: "dana-2" } } }] };
+  assert.deepEqual(ownerMentions(msg, "me-1"), ["Alex"]);
+  assert.equal(ownerMentions(msg, "someone-else"), undefined);
+  assert.equal(ownerMentions(msg, null), undefined);
+  assert.equal(ownerMentions({}, "me-1"), undefined);
+});

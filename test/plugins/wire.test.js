@@ -227,6 +227,18 @@ test("Teams: the messages to the owner and the watched groups', each chat a stor
   assert.equal((await read(false)).length, 2);
 });
 
+test("Teams: a watched group's message naming the owner is theirs and comes even with the groups' messages off", async () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts TEXT, action TEXT, chatId TEXT, sender TEXT, payload TEXT)");
+  // as the poll logs a batch: its messages, each with the owner's mentions in it (teams.js ownerMentions)
+  const add = (ts, message, mentionsMe) => db.prepare("INSERT INTO audit_log (ts, action, chatId, sender, payload) VALUES (?, 'group-message', 'g1', 'Lena', ?)")
+    .run(ts, JSON.stringify({ message, messages: [{ text: message, ...(mentionsMe && { mentionsMe }) }] }));
+  add(iso(1), "Alex is QA free?", ["Alex"]); add(iso(2), "deploy done");
+  const read = (groups) => teamsFeed({ db, muted: () => [], groups: () => groups }).read({ since: iso(0) });
+  assert.deepEqual((await read(true)).map((i) => [i.text, i.mine, i.level]), [["Lena: Alex is QA free?", true, "normal"], ["Lena: deploy done", false, "low"]]);
+  assert.deepEqual((await read(false)).map((i) => i.text), ["Lena: Alex is QA free?"]);
+});
+
 test("Teams: a message the poll logged after the last read but dated before it still comes; one long before never", async () => {
   const db = new Database(":memory:");
   db.exec("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts TEXT, action TEXT, chatId TEXT, sender TEXT, payload TEXT)");
