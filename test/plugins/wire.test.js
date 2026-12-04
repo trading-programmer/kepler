@@ -184,6 +184,11 @@ test("GitHub: pull requests and reviews from the events, asked with the ETag; an
   assert.deepEqual([ctx.n, ctx.f, tags["acme/a"], ctx.state.etags["acme/b"]], [2, 1, '"e1"', '"e2"']);
   const limited = { ...g, repoEvents: async () => { throw Object.assign(new Error("HTTP 429"), { status: 429, retryAfter: 60 }); } };
   await assert.rejects(githubFeed({ github: async () => limited, ticketKeys: async () => keys, log: quiet }).read({ ...ctx, state: {} }), (e) => e.status === 429);
+  // GitHub lists an event minutes, at times hours, after it happened: one from before the last read still comes
+  const late = { ...g, watchedRepos: async () => ["acme/b"], repoEvents: async () => ({ etag: '"e3"', events: [
+    { id: "10", type: "ReleaseEvent", created_at: iso(-30), actor: { login: "ci" }, payload: { action: "published", release: { tag_name: "v3", html_url: "https://gh/r3" } } },
+    { id: "11", type: "ReleaseEvent", created_at: iso(-600), actor: { login: "ci" }, payload: { action: "published", release: { tag_name: "v1", html_url: "https://gh/r1" } } }] }) };
+  assert.deepEqual((await githubFeed({ github: async () => late, ticketKeys: async () => keys, log: quiet }).read({ ...ctx, since: iso(0), state: {} })).map((i) => i.text), ["acme/b released v3"]);
 });
 
 test("Actions: a failure or a run that concerns the owner, never a muted workflow; Jenkins: the builds since the last read", async () => {

@@ -48,7 +48,9 @@ export function githubFeed({ github, ticketKeys, network = () => false, log = co
       if (!g.isConfigured()) return [];
       const [repos, login, keys] = await Promise.all([g.watchedRepos(), g.getMyLogin().catch(() => null), ticketKeys()]);
       ctx.state.etags ??= {};
-      const from = ctx.since ? Date.parse(ctx.since) - 60_000 : Date.now() - 6 * 3_600_000;
+      // GitHub lists an event 30 s to hours after it happened: an event of the last six hours still comes after the last
+      // read (the wire skips the ids it has, and keeps them at least a day)
+      const from = (ctx.since ? Date.parse(ctx.since) : Date.now()) - 6 * 3_600_000;
       const items = [];
       let limited = null;
       await eachLimited(repos, AT_ONCE, async (repo) => {
