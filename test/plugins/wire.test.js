@@ -3,6 +3,7 @@
 // contribute (ctx.feed) — Jira, Confluence, GitHub, Actions, Jenkins, Teams, the calendar, the mail, the watchdog.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import Database from "better-sqlite3";
 import { SCHEMA, MUTES_V2, createStore, STORY_WINDOW_MS } from "../../plugins/wire/lib/store.js";
 import { collect, storyKey, backoffMs } from "../../plugins/wire/lib/collect.js";
@@ -143,6 +144,9 @@ test("Jira: the followed projects' changes in the window, one request; new issue
   assert.match(jql, new RegExp(`updated >= "-${JIRA_FIRST_MINUTES}m"`));
   await feed.read({ since: iso(-600), state: {}, call: () => {}, free: () => {} });
   assert.match(jql, new RegExp(`updated >= "-${JIRA_MAX_MINUTES}m"`));
+  // so the wire looks at least that often: a longer interval would leave the minutes before Jira's window unread
+  const interval = JSON.parse(fs.readFileSync(new URL("../../plugins/wire/plugin.json", import.meta.url))).settings.find((s) => s.key === "intervalMinutes");
+  assert.ok(interval.max <= JIRA_MAX_MINUTES, `the wire's interval goes up to ${interval.max} min, Jira's window to ${JIRA_MAX_MINUTES}`);
   const none = jiraFeed({ jira: async () => ({ isConfigured: () => true, projects: () => [] }), isOwner: () => false, settings: () => ({}) });
   assert.deepEqual(await none.read({ since: null, state: {}, call: () => calls++ }), []);
   assert.equal(calls, 1); // no project: no request

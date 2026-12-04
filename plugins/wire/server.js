@@ -61,7 +61,8 @@ export default async function activate(ctx) {
 
   ctx.task({
     name: "collect",
-    every: () => Math.max(2, settings().intervalMinutes ?? 5) * 60,
+    // at most every 30 minutes, Jira's window (plugins/atlassian/feed.js) — a value saved before that was the limit too
+    every: () => Math.min(30, Math.max(2, settings().intervalMinutes ?? 5)) * 60,
     delay: 60,
     run: async () => {
       const now = Date.now();

@@ -21,7 +21,7 @@
       "unit": "min",
       "default": 5,
       "min": 2,
-      "max": 60,
+      "max": 30,
       "step": 1
     },
     {
