@@ -223,6 +223,15 @@ test("Teams: the messages to the owner and the watched groups', each chat a stor
   assert.equal((await read(false)).length, 2);
 });
 
+test("Teams: a message the poll logged after the last read but dated before it still comes; one long before never", async () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts TEXT, action TEXT, chatId TEXT, sender TEXT, payload TEXT)");
+  const add = (ts, message) => db.prepare("INSERT INTO audit_log (ts, action, chatId, sender, payload) VALUES (?, 'group-message', 'g1', 'Tom', ?)").run(ts, JSON.stringify({ message }));
+  add(iso(-1), "sent 10:59, logged by the 11:00:30 poll"); add(iso(-60), "an hour old");
+  const items = await teamsFeed({ db, muted: () => [], groups: () => true }).read({ since: iso(0) });
+  assert.deepEqual(items.map((i) => i.text), ["Tom: sent 10:59, logged by the 11:00:30 poll"]);
+});
+
 test("the calendar: the first read remembers; then a meeting moved, added, cancelled; the mail that needs the owner", async () => {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE calendar_events (id TEXT, subject TEXT, startAt TEXT, endAt TEXT, isAllDay INTEGER);

@@ -14,7 +14,10 @@ export function teamsFeed({ db, muted, groups = () => true }) {
     read: async (ctx) => {
       const quiet = new Set(muted()), withGroups = groups();
       const out = [];
-      for (const r of rows.all(ctx.since ?? new Date(Date.now() - 6 * 3_600_000).toISOString())) {
+      // A row's ts is when the message was sent (Graph's), logged by a poll that may come later or retry a chat: the read
+      // looks back a quarter of an hour (the wire skips the ids it has).
+      const from = ctx.since ? new Date(Date.parse(ctx.since) - 15 * 60_000) : new Date(Date.now() - 6 * 3_600_000);
+      for (const r of rows.all(from.toISOString())) {
         if (quiet.has(r.chatId) || (r.action === "group-message" && !withGroups)) continue;
         let p = {};
         try { p = JSON.parse(r.payload ?? "{}"); } catch { /* a row without its payload: its sender and time only */ }
