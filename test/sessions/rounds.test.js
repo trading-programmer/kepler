@@ -270,3 +270,19 @@ test("a repo whose folder is gone in the round is said, the others' changes stil
   rounds.end(s);
   await r.closing;
 });
+
+test("a file of a repo whose folder went after its round is gone (410), no server fault", async () => {
+  const { folder, snap } = fleet(["temp"]);
+  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} } });
+  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "clone and edit" });
+  await r.ready;
+  await rounds.before(s, "Bash", { command: "git -C temp status" }, folder);
+  const readme = path.join(folder, "temp", "README.md");
+  fs.writeFileSync(readme, "# temp\nedited\n");
+  rounds.end(s);
+  await r.closing;
+  assert.deepEqual((await rounds.changes(s, 1, 1)).files.map((f) => f.path), ["README.md"]); // listed while it was there
+  fs.rmSync(path.join(folder, "temp"), { recursive: true, force: true });
+  await assert.rejects(rounds.file(s, 1, 1, readme), (e) => e.status === 410 && /the folder is gone/.test(e.message));
+});

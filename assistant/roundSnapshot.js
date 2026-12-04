@@ -31,8 +31,10 @@ function git(cwd, args, { input = null, env = null, max = 256 << 20 } = {}) {
     const p = execFile("git", args, { cwd, env: env ? { ...process.env, ...env } : process.env, maxBuffer: max, encoding: "buffer", windowsHide: true }, (e, out, err) => {
       if (e) {
         // git's own words, else why it did not run: a folder that is gone starts no git at all (ENOENT, nothing on stderr).
-        const why = err?.length ? String(err).trim().split("\n").pop() : e.code === "ENOENT" && !fs.existsSync(cwd) ? `the folder is gone (${cwd})` : e.message;
+        const gone = !err?.length && e.code === "ENOENT" && !fs.existsSync(cwd);
+        const why = err?.length ? String(err).trim().split("\n").pop() : gone ? `the folder is gone (${cwd})` : e.message;
         e.message = `git ${args[0] === "--no-optional-locks" ? args[1] : args[0]}: ${why}`;
+        if (gone) e.status = 410; // what it held cannot be read any more: Gone, not a server fault
         reject(e);
       }
       else resolve(out);
