@@ -37,6 +37,20 @@ test("a pin is kept per session in its file and read again by the next Kepler; p
   assert.deepEqual(createBookmarks({ file: null }).of("s-1"), []); // in memory only: nothing read
 });
 
+test("a pin is kept though Windows holds the fresh temp file for a moment (a scanner: EPERM); another failure still throws", (t) => {
+  const file = path.join(dir, "held-bookmarks.json"), rename = fs.renameSync;
+  let held = 2;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (held-- > 0) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), { code: "EPERM" });
+    return rename(from, to);
+  });
+  const marks = createBookmarks({ file });
+  marks.pin("s-1", { id: "u1", kind: "user", text: "Keep this", at: null });
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), ["s-1"]);
+  t.mock.method(fs, "renameSync", () => { throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); });
+  assert.throws(() => marks.pin("s-1", { id: "u2", kind: "user", text: "No room", at: null }), /ENOSPC/);
+});
+
 test("the words a pin keeps: the first line with words, without a heading's, list's or quote's marks, cut at 160", () => {
   assert.equal(firstLine("\n\n### Two ways out\n1. Save"), "Two ways out");
   assert.equal(firstLine("- **Fixed** the seats"), "**Fixed** the seats");
