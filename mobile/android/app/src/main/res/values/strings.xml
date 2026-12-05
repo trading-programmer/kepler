@@ -30,6 +30,8 @@
     <string name="back_to_now">Back to now</string>
     <string name="listening_placeholder">Listening… tap send when you are done</string>
     <string name="steps_more">%1$d more steps</string>
+    <string name="direct_on">Straight to the session: every message gets the full assistant</string>
+    <string name="direct_off">Quick replies first: simple things are answered at once</string>
     <string name="attach">Attach</string>
     <string name="attach_camera">Take a photo</string>
     <string name="attach_photos">Photos</string>

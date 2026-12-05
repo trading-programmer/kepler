@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -99,6 +101,15 @@ object KeplerSession {
     private val _visible = MutableStateFlow(false)
     val visible: StateFlow<Boolean> = _visible.asStateFlow()
 
+    private val _direct = MutableStateFlow(true)
+    /** The header's switch: the owner's messages go straight to the server's assistant session, past its front desk. */
+    val direct: StateFlow<Boolean> = _direct.asStateFlow()
+
+    fun setDirect(on: Boolean) {
+        _direct.value = on
+        scope.launch(Dispatchers.IO) { Settings.setDirect(app, on) }
+    }
+
     /** Debug builds only (DebugReceiver): forces the avatar mode. */
     val debugMode = MutableStateFlow<String?>(null)
 
@@ -123,6 +134,7 @@ object KeplerSession {
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
+        _direct.value = runBlocking { Settings.direct(app).first() }
         watchConnectivity()
     }
 

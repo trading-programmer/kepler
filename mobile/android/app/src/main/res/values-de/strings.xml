@@ -29,6 +29,8 @@
     <string name="back_to_now">Zurück zum Jetzt</string>
     <string name="listening_placeholder">Hört zu … zum Senden tippen</string>
     <string name="steps_more">%1$d weitere Schritte</string>
+    <string name="direct_on">Direkt zur Session: jede Nachricht bekommt den vollen Assistenten</string>
+    <string name="direct_off">Erst schnell: Einfaches wird sofort beantwortet</string>
     <string name="attach">Anhängen</string>
     <string name="attach_camera">Foto aufnehmen</string>
     <string name="attach_photos">Fotos</string>

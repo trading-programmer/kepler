@@ -63,6 +63,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewKanban
@@ -399,6 +400,7 @@ fun AppScreen(
     val online by KeplerSession.online.collectAsState()
     val debugMode by KeplerSession.debugMode.collectAsState()
     val phoneDnd by PhoneDnd.on.collectAsState()
+    val direct by KeplerSession.direct.collectAsState()
     val realStatus by StatusStore.status.collectAsState()
     val debugStatus by StatusStore.debugStatus.collectAsState()
     val status = debugStatus ?: realStatus
@@ -523,6 +525,16 @@ fun AppScreen(
                     figure = { FigureBox(phase, onAvatarBox = { avatarBox = it }) },
                     state = stateLine(phase, online, wakeState, wakeActive),
                 ) {
+                    // Straight to the server's assistant session, or its quick front desk first.
+                    val directLabel = stringResource(if (direct) R.string.direct_on else R.string.direct_off)
+                    IconAction(
+                        Icons.Outlined.Psychology, directLabel,
+                        onClick = {
+                            KeplerSession.setDirect(!direct)
+                            Toast.makeText(ctx, if (direct) R.string.direct_off else R.string.direct_on, Toast.LENGTH_SHORT).show()
+                        },
+                        tint = if (direct) JColors.Ice else JColors.Mute,
+                    )
                     // The wake word only with imported models (Settings → Wake word); a running one can always be stopped.
                     if (wakeReady || wakeActive) IconAction(
                         Icons.Outlined.Hearing,

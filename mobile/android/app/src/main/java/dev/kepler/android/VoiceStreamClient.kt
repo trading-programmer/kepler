@@ -53,6 +53,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 audioFile.asRequestBody(mediaType.toMediaType()),
             )
             .addFormDataPart("chatId", chatId)
+            .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
             .attach(attachments)
             .build()
         emitAll(execute(body))
@@ -64,17 +65,22 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
             buildJsonObject {
                 put("text", text)
                 put("chatId", chatId)
+                if (direct(chatId)) put("direct", true)
             }.toString().toRequestBody("application/json".toMediaType())
         } else {
             MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("text", text)
                 .addFormDataPart("chatId", chatId)
+                .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
                 .attach(attachments)
                 .build()
         }
         emitAll(execute(body))
     }.flowOn(Dispatchers.IO)
+
+    // The header's switch, for the owner's conversation (a call has its own way on the server).
+    private fun direct(chatId: String) = chatId == CHAT_ID && KeplerSession.direct.value
 
     private fun MultipartBody.Builder.attach(list: List<Attachment>) = apply {
         for (a in list) addFormDataPart(if (a.isImage) "images" else "files", a.name, a.bytes.toRequestBody(a.mime.toMediaType()))

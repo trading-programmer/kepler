@@ -15,6 +15,7 @@ object Settings {
     private val SERVER_URL = stringPreferencesKey("server_url")
     private val SERVER_TOKEN = stringPreferencesKey("server_token")
     private val PHONE_DND = booleanPreferencesKey("phone_dnd")
+    private val DIRECT = booleanPreferencesKey("direct")
     private val SERVER_STATUS = stringPreferencesKey("server_status")
     private val LAST_TAB = stringPreferencesKey("last_tab")
     private val PROACTIVE_SINCE = stringPreferencesKey("proactive_since")
@@ -54,6 +55,14 @@ object Settings {
 
     suspend fun setPhoneDnd(ctx: Context, on: Boolean) {
         ctx.dataStore.edit { it[PHONE_DND] = on }
+    }
+
+    // The owner's messages straight to the server's assistant session, past its quick front desk: on unless turned off.
+    fun direct(ctx: Context): Flow<Boolean> =
+        ctx.dataStore.data.map { it[DIRECT] ?: true }
+
+    suspend fun setDirect(ctx: Context, on: Boolean) {
+        ctx.dataStore.edit { it[DIRECT] = on }
     }
 
     // Last status read from the server (raw JSON) — survives restarts, feeds the widget.
