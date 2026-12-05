@@ -23,6 +23,7 @@ export function mailCalendarTools() {
   return [
     {
       name: "getCalendar",
+      fastLane: true,
       description: `${source.calendar} — covers the last 7 + next 14 days. Two modes: (1) schedule — "what's on today", "am I free tomorrow" → omit query; (2) topic lookup — when the owner asks about a person, company or topic, pass query to search meeting subjects, organizers and attendees ACROSS THE WHOLE WINDOW including past days. Meetings are knowledge — check here when memory and chats come up empty on a name.`,
       schema: {
         days: z.number().optional().describe("Schedule mode: days ahead (default 2, max 14)"),
@@ -46,6 +47,7 @@ export function mailCalendarTools() {
     },
     {
       name: "getMail",
+      fastLane: true,
       description: `${source.mail}, already read by you: each mail carries [NEEDS YOU] / info / noise, a one-line gist and — if it needs the owner — what to do and by when. Use for "any important mail?", "what came in today", "what do I still have to answer", "mail from X?", "what did X write about Y?" (pass query — up to 3 hits come with the mail text). Noise (newsletters, automated mail) is hidden unless includeNoise. No attachments.`,
       schema: {
         hours: z.number().optional().describe("Lookback in hours (default 24, max 720)"),
@@ -101,6 +103,7 @@ export function mailCalendarTools() {
     },
     {
       name: "createCalendarEvent",
+      fastLane: true,
       outward: true,
       description: `Create an event in the owner's Google Calendar (primary unless calendarId). Times are local wall-clock in ${tz} as "YYYY-MM-DDTHH:mm" without an offset; allDay takes "YYYY-MM-DD". Without end: durationMinutes, else one hour. Attendees get Google's invitation mail. A series: recurrence as an RRULE from start (weekly on Tuesdays "FREQ=WEEKLY;BYDAY=TU", last weekday of the month "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1"). Your own reminder ("remind me …"): ${REMIND_FORMAT} — spoken at the PC or pushed to the phone; askAttendance=true makes each one ask whether the owner goes (for things they decide week by week); phoneBackup (default true) adds Google's own phone popup at the same moments for when the computer is off. CONFIRMATION GATE: first call WITHOUT confirmed, tell the owner what will be created (and who gets invited), call again with confirmed=true only after their explicit yes.`,
       schema: {
@@ -148,6 +151,7 @@ export function mailCalendarTools() {
     },
     {
       name: "setEventReminders",
+      fastLane: true,
       outward: true,
       description: `Give an event in the owner's Google Calendar your own reminder, change it, or take it off (remind "" = off). eventId = the [id:…] from getCalendar; wholeSeries=true sets it for every occurrence of a series. ${REMIND_FORMAT}; askAttendance=true makes each one ask whether the owner goes; phoneBackup (default true) adds Google's own phone popup at the same moments. Only the owner's reminders change — nobody is notified.`,
       schema: {
@@ -179,6 +183,7 @@ export function mailCalendarTools() {
     },
     {
       name: "answerEventQuestion",
+      fastLane: true,
       outward: true,
       description: `The owner answered your reminder's question whether they go to an event (see the OPEN QUESTION block): going=false ends that occurrence's reminders ("no", "not today", "skip it"), going=true keeps the rest as plain reminders. Only for an event in that block.`,
       schema: {
@@ -196,6 +201,7 @@ export function mailCalendarTools() {
     },
     {
       name: "respondToCalendarEvent",
+      fastLane: true,
       outward: true,
       description: `Answer an invitation in the owner's Google Calendar: accepted, declined or tentative (eventId = the [id:…] from getCalendar; the organizer is notified). CONFIRMATION GATE: first call WITHOUT confirmed, tell the owner which event gets which answer, call again with confirmed=true only after their explicit yes.`,
       schema: {

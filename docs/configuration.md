@@ -50,6 +50,26 @@ CLAUDE_CODE_USE_FOUNDRY=1                     # plus the Foundry resource variab
 
 See Claude Code's documentation on third-party integrations for the full list and the model names each platform uses.
 
+### The assistant as one session
+
+With `assistant.session.enabled` your own chat with the assistant — the orbit's chat bar and the phone's typed messages
+(voice follows) — is one Claude Code session that never ends: every tool Claude Code has (files, shell, the web,
+sub-agents) plus Kepler's own, the persona added to Claude Code's prompt, one conversation across days that Claude Code
+compacts when it fills. It is a hosted session like the orbit's (parked when idle, woken by the next message) and shows
+among them.
+
+In front of it a **front desk** on the fast model answers first: a quick fact, the calendar, a timer, the music — the
+tools marked `fastLane` (a plugin marks its own). Anything more it hands over with the `handOver` tool and one bridge
+sentence you see at once ("One moment, I'll look at that"); the session answers with the turn's context (the time, the
+weather, what plugins add), the front desk's brief, and what the front desk answered since its last turn. Pictures and
+`/deep …` go straight to the session.
+
+| Key | Default | |
+|---|---|---|
+| `assistant.session.enabled` | `false` | the owner's chat runs as the session |
+| `assistant.session.model` | `claude-opus-5-5` | the session's model (Claude Code's names like `opus[1m]` work too) |
+| `assistant.session.effort` | `medium` | low, medium, high, xhigh, max |
+
 ## GitHub Copilot
 
 Kepler's own model calls can run on GitHub Copilot instead, through the Copilot CLI in ACP mode (`copilot --acp`,

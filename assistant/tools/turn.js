@@ -7,4 +7,18 @@
 //             a shared tool may hand out, not only for which tools exist.
 //   scope, tools: which of Kepler's tool endpoints the turn uses ("owner", "ownerRead", "core") and the names it may
 //             call — what a call over HTTP MCP (assistant/toolsMcp.js) is checked against; null between turns.
-export const turn = { question: null, forOwner: false, scope: null, tools: null };
+// A call made outside askKepler's mutex — the owner's assistant session (assistant/ownerSession.js), whose tool calls
+// come while a colleague's turn may run — runs inside withTurn(state, fn): its own turn for that call and whatever it
+// awaits (AsyncLocalStorage), the shared one untouched.
+
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const shared = { question: null, forOwner: false, scope: null, tools: null };
+const own = new AsyncLocalStorage();
+
+export const turn = new Proxy(shared, {
+  get: (target, key) => (own.getStore() ?? target)[key],
+  set: (target, key, value) => { (own.getStore() ?? target)[key] = value; return true; },
+});
+
+export const withTurn = (state, fn) => own.run({ ...shared, question: null, forOwner: false, scope: null, tools: null, ...state }, fn);

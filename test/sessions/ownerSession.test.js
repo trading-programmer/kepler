@@ -1,0 +1,83 @@
+// The owner's assistant session (assistant/ownerSession.js) against a stand-in for the session host: started or woken
+// once, a turn's reply collected from its items until its result, the deltas and tools handed on, an earlier turn's result
+// not taken for this one's, and the transcript's id kept in its own file.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ownerTurn, lastSessionTurnAt } from "../../assistant/ownerSession.js";
+
+function fakeHost({ status = "idle", dormant = [] } = {}) {
+  const watchers = new Set();
+  const meta = { key: "k1", owner: true, status, sessionId: null };
+  const host = {
+    started: [], sent: [],
+    list: () => (host.started.length || status !== "idle" ? [meta] : []),
+    dormant: () => dormant,
+    start: async (opts) => { host.started.push(opts); return meta; },
+    onChange: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
+    emit: (event, data) => { for (const fn of watchers) fn("k1", event, data); },
+    send: (key, text, opts) => { host.sent.push({ key, text, opts }); return "u1"; },
+    meta,
+  };
+  return host;
+}
+const tmpState = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kepler-owner-")), "owner-session.json");
+
+test("a turn's reply, deltas and tools, from the message to its result; the transcript's id kept", async () => {
+  const host = fakeHost();
+  const stateFile = tmpState();
+  const deltas = [], tools = [];
+  const done = ownerTurn({ text: "Is the build green?", context: "Current date/time: now", images: [{ contentType: "image/png", base64: "AAAA" }],
+    onDelta: (t) => deltas.push(t), onTool: (n) => tools.push(n) }, { host, stateFile });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(host.started[0].owner, true);
+  assert.equal(host.started[0].resume, undefined, "nothing to wake: a new session");
+  assert.deepEqual(host.sent[0].opts, { images: [{ mediaType: "image/png", data: "AAAA" }], context: "<context>\nCurrent date/time: now\n</context>" });
+  host.emit("item", { id: "t1", kind: "thinking", text: "" });
+  host.emit("item", { id: "a:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "a:0", text: "Green" });
+  host.emit("delta", { id: "t1", text: "pondering" });
+  host.emit("item", { id: "c1", kind: "tool", name: "Bash", input: { command: "npm test" }, state: "running" });
+  host.emit("item", { id: "c1", kind: "tool", name: "Bash", input: { command: "npm test" }, state: "done" });
+  host.emit("item", { id: "a:0", kind: "text", text: "Green, 1048 tests." });
+  host.meta.sessionId = "s-123";
+  host.emit("item", { id: "r1", kind: "result", ok: true });
+  const r = await done;
+  assert.deepEqual([r.text, r.tools.map((t) => t.name), r.sessionId], ["Green, 1048 tests.", ["Bash"], "s-123"]);
+  assert.deepEqual(deltas, ["Green"]);
+  assert.deepEqual(tools, ["Bash"]);
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).sessionId, "s-123");
+  assert.ok(lastSessionTurnAt(stateFile));
+});
+
+test("a message sent while an earlier turn runs waits for that turn's result; a kept session is woken", async () => {
+  const stateFile = tmpState();
+  fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-old" }));
+  const woken = fakeHost({ dormant: [{ sessionId: "s-old" }] });
+  const wake = ownerTurn({ text: "hi" }, { host: woken, stateFile });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(woken.started[0].resume, "s-old");
+  woken.emit("item", { id: "x:0", kind: "text", text: "Hello." });
+  woken.emit("item", { id: "r", kind: "result", ok: true });
+  assert.equal((await wake).text, "Hello.");
+
+  const busy = fakeHost({ status: "working" });
+  const queued = ownerTurn({ text: "and now?" }, { host: busy, stateFile });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(busy.started.length, 0, "the running session takes it");
+  busy.emit("item", { id: "e:0", kind: "text", text: "the timer's answer" });
+  busy.emit("item", { id: "r0", kind: "result", ok: true });
+  busy.emit("item", { id: "m:0", kind: "text", text: "Now: all quiet." });
+  busy.emit("item", { id: "r1", kind: "result", ok: true });
+  assert.equal((await queued).text, "Now: all quiet.");
+});
+
+test("a session that ends mid-turn says so", async () => {
+  const host = fakeHost();
+  const t = ownerTurn({ text: "hi" }, { host, stateFile: tmpState() });
+  await new Promise((r) => setImmediate(r));
+  host.emit("meta", { status: "ended", error: "the process died" });
+  await assert.rejects(t, /the process died/);
+});

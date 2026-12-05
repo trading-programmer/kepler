@@ -210,6 +210,10 @@ function summaryOf(text) {
 // hands in its own store.
 const KEPT_FILE = path.resolve("data", "hosted-sessions.json");
 const KEEP_MS = 3 * 86_400_000;
+// The owner's assistant session (assistant/ownerSession.js) is a hosted session like the others, with what it adds at
+// every start and wake: Kepler's own tools as an MCP server and its persona appended to the prompt. It is kept for good.
+let ownerExtras = () => ({});
+export function setOwnerExtras(fn) { ownerExtras = fn; }
 function fileStore(file) {
   if (process.env.NODE_TEST_CONTEXT) return { load: () => [], save() {} };
   return {
@@ -265,7 +269,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // The models each provider offers, as the last session on it listed them (the picker of a session on the other one).
   const modelCache = new Map();
   // sessionId → what it ran on, kept with every change of its meta; End forgets it.
-  const kept = new Map(store.load().filter((k) => Date.now() - Date.parse(k.lastAt) < KEEP_MS).map((k) => [k.sessionId, k]));
+  const kept = new Map(store.load().filter((k) => k.owner || Date.now() - Date.parse(k.lastAt) < KEEP_MS).map((k) => [k.sessionId, k]));
   // Each Claude session hosted here is the owner's for the session miner, the ones kept from before too.
   for (const k of kept.values()) if (k.provider === "claude") markHostedSession(k.sessionId);
   // A Claude session's name and folder are the ones Claude Code keeps (a takeover once kept its first prompt as the
@@ -282,7 +286,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.provider === "claude") markHostedSession(s.sessionId);
     const k = {
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
-      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
+      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
     if (JSON.stringify(kept.get(s.sessionId)) === JSON.stringify(k)) return;
     kept.set(s.sessionId, k);
@@ -294,7 +298,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   const meta = (s) => ({
     key: s.key, rev: s.rev, provider: s.provider, providers: providers(), sessionId: s.sessionId, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.model,
     modelChoice: s.modelChoice, models: s.models, permissionMode: s.permissionMode, modeChoices: s.driver ? ACP_MODES : null,
-    effort: s.effort, chrome: !!s.chrome, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
+    effort: s.effort, chrome: !!s.chrome, owner: !!s.owner, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
     context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null,
   });
   // How full the context window is (the owner; the official extension's context indicator — they want the
@@ -316,7 +320,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // gets it in its snapshot, the deltas after it append. Gone once the item is upserted whole.
     if (event === "delta") s.live.set(data.id, (s.live.get(data.id) ?? "") + data.text);
     for (const res of s.clients) sse(res, event, data);
-    for (const fn of watchers) fn(s.key, event);
+    for (const fn of watchers) fn(s.key, event, data);
   };
   const get = (key) => { const s = sessions.get(key); if (!s) throw fail(404, `no session ${key}`); return s; };
 
@@ -810,11 +814,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // transcript lives under that project). provider: claude, or an ACP agent (assistant/sessionAcp.js). model /
   // permissionMode / effort left out: the owner's settings decide (Claude's; an ACP agent its own defaults). chrome: Claude
   // with the owner's Chrome as its browser (CHROME_TOOL).
-  async function start({ cwd, provider = defaultProvider(), model, permissionMode, effort, resume, title, chrome = false } = {}) {
+  // owner: the owner's assistant session (setOwnerExtras): its tools and prompt added, kept for good, Claude only.
+  async function start({ cwd, provider = defaultProvider(), model, permissionMode, effort, resume, title, chrome = false, owner = false } = {}) {
     if (!cwd || !fs.existsSync(cwd)) throw fail(400, `no such folder: ${cwd}`);
     const def = provider === "claude" ? null : agentDef(provider);
     if (def && !isAcp(def)) throw fail(400, `${provider} is not an ACP agent`);
     if (def && chrome) throw fail(400, "only a Claude session drives Chrome");
+    if (def && owner) throw fail(400, "the owner's assistant session runs on Claude");
     if (effort && !(def ? def.efforts : EFFORTS).includes(effort)) throw fail(400, `no such effort: ${effort}`);
     if (resume && [...sessions.values()].some((x) => !x.ended && x.sessionId === resume)) throw fail(409, "this session already runs here");
     const settings = def ? {} : userSettings();
@@ -823,7 +829,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
-      commands: null, unprimed: !def && !resume, primed: null, waiting: null,
+      commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
     };
     if (def) {
       try { s.driver = await startAcp(s, hands, def, { model, effort, resume, Agent }); }
@@ -844,13 +850,15 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (!title) s.title = info?.customTitle || null;
       await loadHistory(s);
     }
+    const extra = owner ? ownerExtras() : {};
+    const append = [promptAppend(s), extra.append].filter(Boolean).join("\n\n");
     s.q = query({
       prompt: s.inbox,
       options: {
         cwd: s.cwd, model: model || undefined, resume: resume || undefined, effort: effort || undefined,
         // Only allows Bypass when the owner picks it (the panel offers it too).
         allowDangerouslySkipPermissions: true,
-        systemPrompt: { type: "preset", preset: "claude_code", ...(promptAppend(s) && { append: promptAppend(s) }) },
+        systemPrompt: { type: "preset", preset: "claude_code", ...(append && { append }) },
         settingSources: ["user", "project", "local"],
         includePartialMessages: true,
         // A sub-agent's one-line "what I do now", forked every ~30 s on its own prompt cache (the agent card's line).
@@ -863,8 +871,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // once (an SDK server's tools are granted by allowedTools or canUseTool, not by a policy of their own — as a bare
         // allowedTools entry the SDK warned on every session start that canUseTool was shadowed for it),
         // and its readOnlyHint tells the CLI it changes nothing.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd) },
-        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
+        // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either.
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), ...(extra.mcpServers ?? {}) },
+        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
+          ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
         // edit's repo or file, a command after the session's repo. No opinion on the call itself; a failure lets it run.
         hooks: {
@@ -1200,7 +1210,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const k = kept.get(sessionId);
     if (!k) throw fail(404, `Kepler keeps no session ${sessionId}`);
     // A Claude session takes its name from Claude Code again (start); an ACP agent keeps none, Kepler does.
-    return start({ cwd: k.cwd, provider: k.provider, model: k.model ?? undefined, permissionMode: k.permissionMode ?? undefined, effort: k.effort ?? undefined, resume: sessionId, title: k.provider === "claude" ? undefined : k.title ?? undefined, chrome: !!k.chrome });
+    return start({ cwd: k.cwd, provider: k.provider, model: k.model ?? undefined, permissionMode: k.permissionMode ?? undefined, effort: k.effort ?? undefined, resume: sessionId, title: k.provider === "claude" ? undefined : k.title ?? undefined, chrome: !!k.chrome, owner: !!k.owner });
   }
   // An ACP agent's own sessions for Open Session… (Copilot's there too — CLAUDE.md had it under "not
   // built yet"): one short look, initialize and session/list — no session opened, no premium request; ~3 s for Copilot,

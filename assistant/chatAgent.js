@@ -19,7 +19,7 @@ import { turn } from "./tools/turn.js";
 import { contributions } from "../core/plugins.js";
 import { homeLocation, ownerFirstName, assistantName, languageName, timezone } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
-import { MCP_FACTORIES, OUTWARD_TOOLS, toolRegistry, coreMcpServer, coreTools, dashMcpServer, dashTools, executeAgentTool, getToolDetails, resetToolDetails } from "./tools/index.js";
+import { MCP_FACTORIES, OUTWARD_TOOLS, toolRegistry, coreMcpServer, coreTools, dashMcpServer, dashTools, executeAgentTool, getToolDetails, resetToolDetails, frontDeskTools, frontDeskMcpServer } from "./tools/index.js";
 import { hubMcpServers } from "./mcpHub.js";
 import { toolScopeOf } from "./toolsMcp.js";
 import { chatProvider } from "../core/providers.js";
@@ -296,7 +296,7 @@ export async function buildContext(question, ctx = {}) {
   }
 
   // Repo map + working rules: every dashboard turn, and voice turns about work.
-  const workBlock = !ctx.systemPromptOverride && ((isDashboard && !ctx.voice) || ctx.workRepo) ? workReposBlock() + atlasDigest() : "";
+  const workBlock = !ctx.systemPromptOverride && !ctx.frontDesk && ((isDashboard && !ctx.voice) || ctx.workRepo) ? workReposBlock() + atlasDigest() : "";
 
   const fullPrompt = (ctx.systemPromptOverride
     ? ctx.systemPromptOverride
@@ -309,6 +309,9 @@ export async function buildContext(question, ctx = {}) {
   const staticPrompt = ctx.systemPromptOverride ? null
     : SYSTEM_PROMPT + dashboardOverrideBlock + voiceBlock + workBlock + profileBlock + styleBlock + turnContextNote();
   const dynamicContext = (memoryBlock + templateBlock + nowStamp + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
+  // The same per-turn blocks without the conversation: what the owner's assistant session gets with each message
+  // (assistant/ownerSession.js) — it keeps the conversation itself.
+  const turnBlocks = (nowStamp + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
 
   // The owner's channels — the dashboard and voice — have every tool (tools/index.js buildSdkTools).
 
@@ -340,6 +343,7 @@ export async function buildContext(question, ctx = {}) {
     fullPrompt,
     staticPrompt,
     dynamicContext,
+    turnBlocks,
     totalTokens,
     toolCount: activeTools.length,
     toolNames: activeTools.map(t => t.name),
@@ -487,6 +491,19 @@ function buildDeepAddendum(task, ctx = {}) {
   return parts.join("\n\n");
 }
 
+// The front desk's rules (assistant/assistantConversation.js): the fast model answers first and hands over what it
+// should not answer itself, saying a bridge the owner hears while the deep session works.
+const FRONT_DESK_TURNS = 6;
+function frontDeskAddendum() {
+  const owner = ownerFirstName();
+  return `=== FRONT DESK ===
+You answer ${owner} first, fast — the same ${assistantName()} as your deep session, which has the strongest model, every tool (files, shell, the web, sub-agents, ${owner}'s repos) and the whole conversation of the last days; the conversation above is the one you share.
+- Answer yourself only when a short answer is enough from what you know here and your quick tools (a fact above, the calendar, mail, a timer, the music, a quick look into memory).
+- Otherwise call handOver at once, before any other tool, then write only one short natural bridge sentence in ${owner}'s language that fits what comes next ("Moment, I'll look at that.", "One second, I'm pulling up your calendar."). No answer, no promise you cannot keep.
+- Always hand over: anything with several steps, research or the web, code or the repos, documents, planning, a judgement or advice that needs care, anything you would have to guess at, and whenever ${owner} asks you to think properly or wants the deep session.
+- Never say you did something you handed over.`;
+}
+
 // Thin wrapper: the HUD state ("thinking") brackets every answer path.
 export async function askKepler(question, ctx = {}) {
   const state = await import("../core/keplerState.js").catch(() => null);
@@ -516,27 +533,30 @@ async function askKeplerInner(question, ctx = {}) {
   const forced = /^\/deep\s+/i.test(safeQuestion);
   const suppressed = /^\/quick\s+/i.test(safeQuestion);
   safeQuestion = safeQuestion.replace(/^\/(deep|quick)\s+/i, "");
-  const deep = isDashboard && !ctx.voice && !suppressed && (
+  // The front desk (assistant/assistantConversation.js) answers fast or hands over: never deep.
+  const deep = !ctx.frontDesk && isDashboard && !ctx.voice && !suppressed && (
     ctx.deep === true || forced ||
     (config.deep?.mode ?? "auto") === "always" ||
     ((config.deep?.mode ?? "auto") === "auto" && shouldAutoDeep(safeQuestion, ctx))
   );
   let deepInstruction = systemInstruction;
   if (deep) deepInstruction += "\n\n" + buildDeepAddendum(safeQuestion, ctx);
+  if (ctx.frontDesk) deepInstruction += "\n\n" + frontDeskAddendum();
 
   // Voice and plain dashboard turns run on a pre-warmed CLI subprocess
   // (saves the ~4-5s spawn). Deep mode, images and overrides stay cold.
   // Voice turns about work skip the voice warm process (its model and prompt
   // don't match).
   // Read-only turns stay cold too: a warm process has the full tool set.
-  const warmKey = !deep && staticPrompt && !ctx.model && !ctx.maxTurns && !ctx.workRepo && !ctx.readOnly
+  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && !ctx.workRepo && !ctx.readOnly
     ? (ctx.voice ? "voice" : (isDashboard ? "dashboard" : null))
     : null;
   if (warmKey) deepInstruction = staticPrompt;
   const dispatchQuestion = warmKey ? `<context>\n${dynamicContext}\n</context>\n\n${safeQuestion}` : safeQuestion;
 
   // Outward tools only on the owner's own channels, never a read-only turn's (the core server has none either).
-  const activeTools = toolRegistry().filter(t => toolNames.includes(t.name) && !((ctx.readOnly || !(isDashboard || ctx.voice)) && OUTWARD_TOOLS.has(t.name)));
+  const activeTools = ctx.frontDesk ? frontDeskTools()
+    : toolRegistry().filter(t => toolNames.includes(t.name) && !((ctx.readOnly || !(isDashboard || ctx.voice)) && OUTWARD_TOOLS.has(t.name)));
   const channelTools = isDashboard || ctx.voice ? dashTools() : coreTools();
 
   const tools = activeTools.map(t => ({
@@ -583,22 +603,22 @@ async function askKeplerInner(question, ctx = {}) {
       toolExecutor: call => executeAgentTool(call, { workReposOnly: !isDashboard && !ctx.voice }),
       images: Array.isArray(ctx.images) && ctx.images.length > 0 ? ctx.images : undefined,
       claudeContext: {
-        model: deep ? deepModel(config) : model,
-        mcpServer: ctx.readOnly
+        model: deep ? deepModel(config) : ctx.frontDesk ? fastModel(config) : model,
+        mcpServer: ctx.frontDesk ? frontDeskMcpServer() : ctx.readOnly
           ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !OUTWARD_TOOLS.has(t.name)) })
           : isDashboard || ctx.voice ? dashMcpServer() : coreMcpServer(),
         mcpServerFactory: warmKey ? MCP_FACTORIES[warmKey] : undefined,
         // Spoken answers are short; thinking only delays the first word (~1-3s).
-        disableThinking: !!ctx.voice && !ctx.workRepo,
+        disableThinking: !!ctx.frontDesk || (!!ctx.voice && !ctx.workRepo),
         warmKey,
         // The owner's own channels keep their user MCP servers; a colleague's chat never does.
-        userMcp: (isDashboard || !!ctx.voice) && !ctx.readOnly,
+        userMcp: (isDashboard || !!ctx.voice) && !ctx.readOnly && !ctx.frontDesk,
         // The rest — a colleague, an eval — reach the shared MCP servers through the hub's read-only endpoint
         // (mcp/hub): no tool there writes.
         hubServers: (isDashboard || !!ctx.voice) && !ctx.readOnly ? undefined : hubMcpServers({ read: true }),
         allowedTools: claudeTools,
         readOnly: !!ctx.readOnly,
-        maxTurns: deep ? (ctx.maxTurns ?? config.deep?.maxTurns ?? 60) : (ctx.maxTurns ?? config.maxTurns),
+        maxTurns: deep ? (ctx.maxTurns ?? config.deep?.maxTurns ?? 60) : ctx.frontDesk ? FRONT_DESK_TURNS : (ctx.maxTurns ?? config.maxTurns),
         // _toolCallHook already fires inside executeAgentTool.
         onToolCall: ctx.onToolCall ?? undefined,
         onTextDelta: ctx.onTextDelta,

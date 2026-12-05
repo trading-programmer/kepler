@@ -11,6 +11,7 @@ const epicList = () => board(DEFAULT_BOARD).epics.map((e) => `${e.key} (${e.name
 export default [
   {
     name: "addBacklogItem",
+    fastLane: true,
     description: "Put a story on the owner's own backlog (the BACKLOG block lists what is open). Use when the owner says to note, track or plan something ('write that down', 'put it on the backlog', 'I still need to …'), and for anything you are asked to write up for later (a packing list, a checklist, a plan: the whole text in desc). A date or deadline belongs in the title ('— arrives 2026-09-29', '— October 2026'). epic is an existing epic's key; for a new epic also pass epicName.",
     schema: {
       epic: z.string().describe("Epic key, e.g. RENO; a new one needs epicName"),
@@ -43,6 +44,7 @@ export default [
   },
   {
     name: "readBacklogItem",
+    fastLane: true,
     description: "The whole story on the owner's own backlog by its id (the BACKLOG block shows only its text's first line): read it before you answer from a list in it or rewrite its desc, so nothing in it gets lost.",
     schema: { id: z.string().describe("Story id, e.g. TRIP-01") },
     jsonSchema: { id: { type: "string", description: "Story id, e.g. TRIP-01" } },

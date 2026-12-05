@@ -202,6 +202,7 @@ async function handleUpdateSpotifyPlaylist(args) {
 export default [
   {
     name: 'spotifyControl',
+    fastLane: true,
     description: "Control Spotify playback on the owner's active device: play/resume, pause, skip to next, or go back to previous track. Use for voice commands like 'resume Spotify', 'pause', 'next song', 'go back'.",
     schema: {
       action: z.enum(["play", "pause", "next", "previous"]).describe("The playback action"),
@@ -214,6 +215,7 @@ export default [
   },
   {
     name: 'playSpotify',
+    fastLane: true,
     description: "Start playback of a specific track, playlist, album, or artist on the owner's active Spotify device. Pass EITHER `query` (free text like 'Bohemian Rhapsody Queen') OR `playlistName` (name of a playlist the owner owns or a public one) OR `uri` (spotify:track:... / spotify:playlist:...). If none is given, resumes the last playback.",
     schema: {
       query: z.string().optional().describe("Free-text track search like 'Song Name Artist'"),
@@ -229,6 +231,7 @@ export default [
   },
   {
     name: 'listSpotifyDevices',
+    fastLane: true,
     description: "List all Spotify devices currently visible to the owner's account and indicate which one is active. Useful when playback fails with 'no active device' so the owner knows where to open Spotify.",
     schema: {},
     jsonSchema: {},

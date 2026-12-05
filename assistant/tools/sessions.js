@@ -19,6 +19,7 @@ async function findSession(session) {
 export default [
   {
     name: 'sessionsOverview',
+    fastLane: true,
     description: "The Claude Code sessions in the owner's orbit that you run: each one's name, repository, state (working, waiting on a question, idle), what it does or asks now, the tasks you drive in them for the owner, and the ones asleep since a restart. Use it when the owner asks what their sessions are doing, or before giving one a task when it is unclear which.",
     schema: {},
     jsonSchema: {},
@@ -73,6 +74,7 @@ export default [
   },
   {
     name: 'sessionRead',
+    fastLane: true,
     description: "What one of the owner's orbit sessions is doing or did last: its state, its open question with the options, the tool it runs, its last words. Use it when the owner asks how a session or a task you drive is getting on ('what is the web-app session doing?', 'is the backend session done?').",
     schema: { session: z.string().describe("A piece of the session's name") },
     jsonSchema: { session: { type: 'string' } },

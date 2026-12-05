@@ -1,0 +1,109 @@
+// The owner's assistant as one Claude Code session that never ends (assistant.session.enabled): every tool Claude Code has
+// (files, shell, the web, sub-agents) plus Kepler's own (assistant/tools/index.js ownerSessionMcpServer), the persona
+// appended to Claude Code's prompt, the strongest model, and one conversation across days — compacted by Claude Code
+// when it fills, never started anew. A hosted session like the orbit's (assistant/sessionHost.js, owner: true): parked
+// when idle, woken by the next message, shown in the orbit's sessions. The front desk hands it what needs it
+// (assistant/assistantConversation.js); each message carries the turn's context (the time, the weather, what plugins add).
+
+import fs from "node:fs";
+import path from "node:path";
+import { getConfig } from "../core/config.js";
+import { REPO_ROOT, readPrompt } from "../core/workspace.js";
+import { assistantName, ownerFirstName } from "../core/identity.js";
+import * as sessions from "./sessionHost.js";
+import { ownerSessionMcpServer } from "./tools/index.js";
+
+const STATE_FILE = path.resolve("data", "owner-session.json");
+const TURN_MS = 30 * 60_000; // a turn that runs longer is let go (the session goes on; the orbit shows the rest)
+
+export const sessionEnabled = (cfg = getConfig()) => cfg.assistant?.session?.enabled === true;
+
+// What it works on now: the question the knowledge tools judge relevance against.
+let working = null;
+
+function appendPrompt() {
+  const owner = ownerFirstName();
+  return `${readPrompt("persona.md")}
+
+=== YOUR SESSION ===
+You are ${assistantName()}, ${owner}'s daily assistant, in one long session across days: it is compacted when it fills, never begun anew, so what was said before is still yours.
+- Messages come from ${owner}'s phone (spoken and transcribed, or typed), the orbit on the PC, your own timers (timerSet), or your quick front desk, which answers simple things itself and hands you the rest with a brief and a bridge sentence ${owner} already heard — do not repeat that sentence.
+- A <context> block after a message carries the time, the weather, what is open on ${owner}'s screens and what your plugins add for this turn; it is not ${owner}'s words.
+- Kepler's tools (mcp__kepler__*) are yours: the knowledge net (recallMemory, lookupEntity), the code atlas, the calendar and mail, timers, the backlog, the hosted sessions, and every plugin's. Your memory is that knowledge net and Claude Code's own memory files; look things up instead of guessing.
+- Answer like the persona says: short unless ${owner} asks for more; a spoken message (marked so in its context) gets a spoken answer — a few sentences, no markup.`;
+}
+
+sessions.setOwnerExtras(() => ({ mcpServers: { kepler: ownerSessionMcpServer(() => working) }, append: appendPrompt() }));
+
+// Its transcript's id and when it last answered, kept in data/owner-session.json (a test's own file elsewhere).
+const readState = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
+function writeState(file, patch) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ ...readState(file), ...patch }, null, 2));
+}
+export const lastSessionTurnAt = (file = STATE_FILE) => readState(file).lastTurnAt ?? null;
+
+// The running owner session's key: the one hosted now, else its transcript woken, else a new one.
+export async function ensureOwnerSession({ host = sessions, stateFile = STATE_FILE } = {}) {
+  const { sessionId } = readState(stateFile);
+  const running = host.list().find((m) => m.owner && m.status !== "ended");
+  if (running) return running.key;
+  const cfg = getConfig().assistant?.session ?? {};
+  const options = { cwd: REPO_ROOT, model: cfg.model || undefined, effort: cfg.effort ?? "medium", permissionMode: "bypassPermissions", title: assistantName(), owner: true };
+  const known = sessionId && host.dormant().some((k) => k.sessionId === sessionId);
+  const meta = await host.start(known ? { ...options, resume: sessionId } : options);
+  return meta.key;
+}
+
+// One turn of the owner session: the text (with pictures and the turn's context) sent in, its reply collected — every text
+// it writes after the message until the turn's result — while onDelta hears the reply as it streams and onTool each tool it
+// calls. A message sent while an earlier turn still runs (a timer's) waits behind it: that turn's result is not this one's.
+// → { text, tools: [{ name, input }], sessionId }
+export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {} }, { host = sessions, stateFile = STATE_FILE } = {}) {
+  const key = await ensureOwnerSession({ host, stateFile });
+  const before = host.list().find((m) => m.key === key);
+  working = text;
+  return new Promise((resolve, reject) => {
+    let mine = null;                          // our message's item id
+    let skipResults = before?.status === "working" ? 1 : 0; // the earlier turn ends first
+    const replies = new Map();                // text item id → its text, in order
+    const streaming = new Set();              // text item ids of this turn, for their deltas
+    const tools = [];
+    let settled = false;
+    const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); working = null; fn(); };
+    const timer = setTimeout(() => finish(() => resolve(result("(the turn runs on in the session — the orbit shows it)"))), TURN_MS);
+    const result = (tail) => {
+      const said = [...replies.values()].map((t) => t.trim()).filter(Boolean).join("\n\n");
+      const meta = host.list().find((m) => m.key === key);
+      if (meta?.sessionId) writeState(stateFile, { sessionId: meta.sessionId, lastTurnAt: new Date().toISOString() });
+      return { text: [said, tail].filter(Boolean).join("\n\n"), tools, sessionId: meta?.sessionId ?? null };
+    };
+    const off = host.onChange((k, event, data) => {
+      if (k !== key || mine === null || settled) return;
+      if (event === "meta" && data?.status === "ended") { finish(() => reject(new Error(data.error || "the assistant session ended"))); return; }
+      if (event === "delta") { if (streaming.has(data?.id)) onDelta(data.text); return; }
+      if (event !== "item" || !data) return;
+      if (data.kind === "result") {
+        if (skipResults > 0) { skipResults--; replies.clear(); streaming.clear(); tools.length = 0; return; }
+        finish(() => (data.ok === false && !replies.size ? reject(new Error(data.error || "the assistant session's turn failed")) : resolve(result())));
+        return;
+      }
+      if (skipResults > 0) return;
+      if (data.kind === "text") {
+        if (data.streaming) streaming.add(data.id);
+        replies.set(data.id, data.text ?? "");
+      } else if (data.kind === "tool" && data.state === "running" && !tools.some((t) => t.id === data.id)) {
+        tools.push({ id: data.id, name: data.name, input: data.input });
+        try { onTool(data.name, data.input); } catch { /* display only */ }
+      }
+    });
+    try {
+      mine = host.send(key, text, {
+        images: images.map((img) => ({ mediaType: img.contentType ?? img.mediaType, data: img.base64 ?? img.data })),
+        context: context ? `<context>\n${context}\n</context>` : null,
+      });
+    } catch (e) {
+      finish(() => reject(e));
+    }
+  });
+}

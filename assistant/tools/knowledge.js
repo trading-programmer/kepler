@@ -159,6 +159,7 @@ async function handleRecallPast(args) {
 export default [
   {
     name: 'recallMemory',
+    fastLane: true,
     description: "Search the owner's long-term memory store (chat-distilled facts + curated Claude Code knowledge + facts mined from their coding sessions) by semantic similarity. Call this whenever the question references something the owner might have said, decided, prefers, knows, or experienced. Use a focused natural-language query — the same words the user used, or a paraphrase that captures the topic. Skip for chitchat/casual replies. Examples that warrant a recall: 'when was my dentist appointment', 'what did I decide about PostgreSQL', 'what did I say about Sam', 'my preferences for X'. Returns up to 5 memories ranked by relevance. Falls back to lexical search when the embedding API is unavailable. For questions about a SPECIFIC repo, ticket, person or pipeline, prefer lookupEntity — it returns ALL facts linked to that entity, not just semantic neighbors.",
     schema: {
       query: z.string().describe("Natural-language search query, e.g. 'dentist appointment' or 'PostgreSQL decision'"),
@@ -247,6 +248,7 @@ export default [
   },
   {
     name: 'lookupEntity',
+    fastLane: true,
     description: "Look up ALL knowledge-net facts linked to a specific entity — a repo, Jira ticket, person, pipeline, service or topic. Use this when the conversation is clearly ABOUT one thing: 'what do we know about PROJ-123', 'what happened in billing-service lately', 'everything about Sam', 'how does Priya work'. Accepts a plain name ('PROJ-123', 'billing-service', 'Sam') or a canonical key ('ticket:PROJ-123'). Returns matching entities with their facts (sourced, dated, newest first); for a colleague also their contact profile (role, tone, what they know, recurring topics, how often you talk).",
     schema: {
       entity: z.string().describe("Entity name or canonical key, e.g. 'PROJ-123', 'billing-service', 'ticket:PROJ-123'"),
@@ -285,6 +287,7 @@ export default [
   },
   {
     name: 'recallPast',
+    fastLane: true,
     description: 'Look up what the owner was doing around a specific date. Searches git commits, long-term memories, and Teams chat history for a time window. Use "around" for a single date (±3 days) or "from"/"to" for an explicit range. Great for questions like "What was I working on last April?" or "What happened a year ago?"',
     schema: {
       around: z.string().optional().describe('ISO date to center the search on, e.g. 2025-04-24'),

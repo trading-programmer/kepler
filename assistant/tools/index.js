@@ -3,6 +3,7 @@
 // records and collects every call of a turn.
 
 import { tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { withTurn } from "./turn.js";
 import { insertToolCall } from "../../core/db.js";
 import { contributions } from "../../core/plugins.js";
 import knowledgeTools from "./knowledge.js";
@@ -54,7 +55,8 @@ let _toolDetails = [];
 export function resetToolDetails() { _toolDetails = []; }
 export function getToolDetails() { return _toolDetails; }
 
-// opts are channel options passed through to the handler ({ workReposOnly }).
+// opts are channel options passed through to the handler ({ workReposOnly }); record: false keeps the call out of the
+// turn's toolDetails (the owner session's calls: a turn of askKepler may run meanwhile, and the session shows its own).
 export async function executeAgentTool(call, opts) {
   const { name, args } = call;
   console.log(`[kepler] Agent tool call: ${name}`, args);
@@ -67,12 +69,12 @@ export async function executeAgentTool(call, opts) {
     const result = await handler(args, opts);
     const durationMs = Date.now() - t0;
     insertToolCall({ toolName: name, durationMs, success: true });
-    _toolDetails.push({ name, input: args, output: typeof result === 'string' ? result.slice(0, 300) : JSON.stringify(result).slice(0, 300), durationMs });
+    if (opts?.record !== false) _toolDetails.push({ name, input: args, output: typeof result === 'string' ? result.slice(0, 300) : JSON.stringify(result).slice(0, 300), durationMs });
     return result;
   } catch (e) {
     const durationMs = Date.now() - t0;
     insertToolCall({ toolName: name, durationMs, success: false, error: e.message });
-    _toolDetails.push({ name, input: args, output: 'Error: ' + e.message, durationMs, error: true });
+    if (opts?.record !== false) _toolDetails.push({ name, input: args, output: 'Error: ' + e.message, durationMs, error: true });
     return 'Error: ' + e.message;
   }
 }
@@ -83,6 +85,7 @@ export async function executeAgentTool(call, opts) {
 export function channelTools({ isDashboard = false } = {}) {
   return toolRegistry().filter(t =>
     t.condition() &&
+    !t.frontDeskOnly &&
     (!t.dashboardOnly || isDashboard) &&
     (!t.ownerOnly || isDashboard) &&
     (!OUTWARD_TOOLS.has(t.name) || isDashboard)
@@ -121,6 +124,31 @@ export const coreTools = () => sdk().core;
 export const dashTools = () => sdk().dash;
 export const coreMcpServer = () => sdk().coreServer;
 export const dashMcpServer = () => sdk().dashServer;
+
+// The front desk (assistant/assistantConversation.js): the fast model that answers the owner first has the tools marked
+// fastLane — quick to call and to judge (a lookup, the calendar, a timer, the music) — and handOver, never the rest.
+export const frontDeskTools = () => toolRegistry().filter((t) => t.condition() && (t.fastLane || t.frontDeskOnly));
+export function frontDeskMcpServer() {
+  return createSdkMcpServer({
+    name: "kepler", version: "1.0.0",
+    tools: frontDeskTools().map((t) => tool(t.name, t.description, t.schema,
+      async (args) => ({ content: [{ type: "text", text: await executeAgentTool({ name: t.name, args }, { workReposOnly: false }) }] }))),
+  });
+}
+
+// The owner's assistant session (assistant/ownerSession.js): every tool of the owner's channels, each call as the owner's
+// own turn (withTurn) — outside askKepler's mutex, so the shared turn a colleague's chat may hold stays untouched.
+// question(): what the session works on now, for the tools that judge relevance against it.
+export function ownerSessionMcpServer(question = () => null) {
+  const tools = channelTools({ isDashboard: true });
+  const names = new Set(tools.map((t) => t.name));
+  return createSdkMcpServer({
+    name: "kepler", version: "1.0.0",
+    tools: tools.map((t) => tool(t.name, t.description, t.schema,
+      async (args) => withTurn({ question: question(), forOwner: true, scope: "owner", tools: names }, async () => (
+        { content: [{ type: "text", text: await executeAgentTool({ name: t.name, args }, { workReposOnly: false, record: false }) }] })))),
+  });
+}
 
 // Pooled subprocesses each need their own server instance (one transport each).
 export const MCP_FACTORIES = {

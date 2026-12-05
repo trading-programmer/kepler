@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { askKepler } from '../assistant/chatAgent.js';
+import { askAssistant } from '../assistant/assistantConversation.js';
 import { appendChatMemory, getChatMemory, clearChatMemory, shownProactive, chatClearedKey, DASHBOARD_CHAT } from '../assistant/memory.js';
 import { distillMemories } from '../assistant/memoryStore.js';
 import { transcribe } from '../assistant/stt.js';
@@ -75,9 +75,9 @@ export function speakable(text) {
 }
 const speakWithConfig = (text) => synthesize({ text });
 
-// ask: askKepler; remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
+// ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI).
-export default function createChatRouter({ cfg, ask = askKepler, remember = appendChatMemory, speak = speakWithConfig }) {
+export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig }) {
   const router = express.Router();
 
   // ######################## MANUAL TEACHING ########################
@@ -104,13 +104,13 @@ export default function createChatRouter({ cfg, ask = askKepler, remember = appe
 
       const effectiveSentence = sentence?.trim() || (images.length ? '(image to analyze)' : '');
       const ctx = { chatId, senderName, fast: !!fast, voice: !!voice, images: images.length ? images : undefined };
-      const { text, toolsUsed, toolDetails } = await askKepler(effectiveSentence, ctx);
+      const { text, toolsUsed, toolDetails, via } = await ask(effectiveSentence, ctx);
       console.log(`Answer: ${text} [tools: ${toolsUsed.join(',')}]`);
       const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
       const shouldPersist = persistMemory !== false && chatId && text;
       const persistedQuestion = effectiveSentence + (images.length ? ` [+${images.length} image${images.length > 1 ? 's' : ''}]` : '');
       if (shouldPersist) {
-        appendChatMemory(chatId, { question: persistedQuestion, reply: text, sender: senderName, toolDetails });
+        remember(chatId, { question: persistedQuestion, reply: text, sender: senderName, toolDetails, ...(via && { via }) });
       }
       if (text) {
         if (!usedNoDistillTools) {
@@ -167,9 +167,9 @@ export default function createChatRouter({ cfg, ask = askKepler, remember = appe
         onTextDelta: (text) => emit({ type: 'delta', text }),
         images: images.length ? images : undefined,
       };
-      const { text, toolsUsed, toolDetails, deep } = await ask(question, ctx);
+      const { text, toolsUsed, toolDetails, deep, via } = await ask(question, ctx);
       if (chatId && text) {
-        remember(chatId, { question: withImages(question, images.length), reply: text, sender: senderName, toolDetails });
+        remember(chatId, { question: withImages(question, images.length), reply: text, sender: senderName, toolDetails, ...(via && { via }) });
       }
       emit({ type: 'answer', answer: text, toolsUsed, toolDetails, deep: !!deep });
     } catch (error) {
@@ -268,7 +268,7 @@ export default function createChatRouter({ cfg, ask = askKepler, remember = appe
         return res.json({ transcript, reply: intent.reply, audioBase64, toolsUsed: intent.toolsUsed, toolDetails: [] });
       }
 
-      const { text, toolsUsed, toolDetails } = await askKepler(transcript, { chatId, senderName, voice: true });
+      const { text, toolsUsed, toolDetails } = await ask(transcript, { chatId, senderName, voice: true });
       appendChatMemory(chatId, { question: transcript, reply: text, sender: senderName, toolDetails });
       if (text) {
         const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
@@ -467,7 +467,7 @@ export default function createChatRouter({ cfg, ask = askKepler, remember = appe
         });
       }
 
-      const { text: finalText, toolsUsed, toolDetails } = await askKepler(question, {
+      const { text: finalText, toolsUsed, toolDetails } = await ask(question, {
         chatId, senderName, voice: true, onTextDelta, onToolCall,
       });
       tlog(`askKepler done (${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools)`);

@@ -83,6 +83,14 @@
     "mode": "auto",
     "maxTurns": 60
   },
+  "assistant": {
+    "_comment": "session.enabled: your chat with the assistant becomes one Claude Code session that never ends — every tool, the persona, compacted when full — behind a front desk on the fast model that answers simple things itself and hands the rest over. model and effort: the session's (Claude Code's own names or a model id).",
+    "session": {
+      "enabled": false,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
   "brainReflection": {
     "_comment": "Insights from recent commits, chats and builds. memoryExtraction.enabled: also store up to three facts per insight (off: half of them were false).",
     "enabled": true,
