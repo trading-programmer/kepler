@@ -16,9 +16,14 @@ function stubs({ handOver = false, frontText = "It is 14:00." } = {}) {
       enabled: true,
       ask: async (q, ctx) => {
         calls.ask.push({ q, frontDesk: !!ctx.frontDesk, voice: !!ctx.voice });
-        if (ctx.frontDesk) ctx.onTextDelta?.(handOver ? "Moment, I'll look." : frontText);
+        if (ctx.frontDesk && handOver) {
+          // as the fast model did live: a sentence, the hand-over, another sentence
+          ctx.onTextDelta?.("Moment, I'll look.");
+          ctx.onToolCall?.("mcp__kepler__handOver", { brief: "he means the nightly build" });
+          ctx.onTextDelta?.("One second, pulling up the build.");
+        } else if (ctx.frontDesk) ctx.onTextDelta?.(frontText);
         return handOver
-          ? { text: "Moment, I'll look.", toolsUsed: ["handOver"], toolDetails: [{ name: "handOver", input: { brief: "he means the nightly build" } }] }
+          ? { text: "Moment, I'll look.One second, pulling up the build.", toolsUsed: ["handOver"], toolDetails: [{ name: "handOver", input: { brief: "he means the nightly build" } }] }
           : { text: frontText, toolsUsed: [], toolDetails: [] };
       },
       ownerTurn: async (args) => {
@@ -54,7 +59,7 @@ test("a hand-over: the bridge first, then the session with the turn's context, t
   const r = await askAssistant("Is the nightly build green?", { chatId: OWNER, onTextDelta: (t) => deltas.push(t), onToolCall: (n) => tools.push(n) }, deps);
   assert.deepEqual([r.text, r.via, r.bridge, r.deep], ["The build is green.", "session", "Moment, I'll look.", true]);
   assert.deepEqual(deltas, ["Moment, I'll look.", "\n\n", "The build is green."]);
-  assert.deepEqual(tools, ["Bash"]);
+  assert.deepEqual(tools, ["Bash"], "the hand-over is no tool for the owner's eyes");
   const { text, context } = calls.turn[0];
   assert.equal(text, "Is the nightly build green?");
   assert.match(context, /^Current date\/time: Fri 05 Dec 2026, 14:00\./);

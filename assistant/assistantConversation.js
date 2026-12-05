@@ -34,10 +34,18 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   const images = Array.isArray(ctx.images) ? ctx.images : [];
   let bridge = "", brief = "";
   if (!DIRECT.test(asked) && !images.length) {
-    const front = await ask(text, { ...ctx, frontDesk: true });
+    // One bridge: the fast model may speak before it hands over (live 2026-12-05: "Einen Augenblick, ich prüfe das." and
+    // after the call "Moment, ich schau mir die Git-Historie an."). What it said before the call is the bridge; only when
+    // it said nothing, what it says after. The hand-over itself is no tool for the owner's eyes.
+    let shown = "", handed = false;
+    const front = await ask(text, {
+      ...ctx, frontDesk: true,
+      onTextDelta: (t) => { if (handed && shown.trim()) return; shown += t; ctx.onTextDelta?.(t); },
+      onToolCall: (name, input) => { if (String(name).endsWith("handOver")) { handed = true; return; } ctx.onToolCall?.(name, input); },
+    });
     const hand = (front.toolDetails ?? []).find((d) => d.name === "handOver");
     if (!hand) return { ...front, via: "front" };
-    bridge = String(front.text ?? "").trim();
+    bridge = shown.trim();
     brief = String(hand.input?.brief ?? "").trim();
     if (bridge) ctx.onTextDelta?.("\n\n");
   }
