@@ -16,6 +16,7 @@ object Settings {
     private val SERVER_TOKEN = stringPreferencesKey("server_token")
     private val PHONE_DND = booleanPreferencesKey("phone_dnd")
     private val DIRECT = booleanPreferencesKey("direct")
+    private val QUIET = booleanPreferencesKey("quiet")
     private val SERVER_STATUS = stringPreferencesKey("server_status")
     private val LAST_TAB = stringPreferencesKey("last_tab")
     private val PROACTIVE_SINCE = stringPreferencesKey("proactive_since")
@@ -63,6 +64,14 @@ object Settings {
 
     suspend fun setDirect(ctx: Context, on: Boolean) {
         ctx.dataStore.edit { it[DIRECT] = on }
+    }
+
+    // Answers as text only, nothing spoken (a seminar, a train): off unless turned on.
+    fun quiet(ctx: Context): Flow<Boolean> =
+        ctx.dataStore.data.map { it[QUIET] ?: false }
+
+    suspend fun setQuiet(ctx: Context, on: Boolean) {
+        ctx.dataStore.edit { it[QUIET] = on }
     }
 
     // Last status read from the server (raw JSON) — survives restarts, feeds the widget.

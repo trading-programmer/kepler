@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kepler as the digital assistant (Assist.kt). The recognition service is a required placeholder. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.kepler.android.KeplerAssistSessionService"
+    android:recognitionService="dev.kepler.android.KeplerRecognitionService"
+    android:supportsAssist="true" />

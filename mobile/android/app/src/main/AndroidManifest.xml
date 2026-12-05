@@ -7,11 +7,19 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Urgent session questions ring like a call (KeplerCall). Android 14+ may need the user's grant. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- Dictation looks for a speech recognizer other than Kepler's placeholder while Kepler is the assistant. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- allowBackup off: the server token must not travel into device backups. -->
     <application
@@ -129,9 +137,67 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- An answer under way, while the app is in the background (AnswerService). -->
+        <service
+            android:name=".AnswerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".AnswerActionReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".CallActionReceiver"
             android:exported="false" />
+
+        <!-- Kepler as the digital assistant: an earbud's "voice assistant" long-press or the assist gesture starts a
+             hands-free turn (Assist.kt). -->
+        <service
+            android:name=".KeplerAssistService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/assist_service" />
+        </service>
+
+        <service
+            android:name=".KeplerAssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Required by the assistant service, answers nothing (KeplerRecognitionService). -->
+        <service
+            android:name=".KeplerRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
+        <!-- A headset's voice button (VOICE_COMMAND) and the assist gesture: a hands-free turn, nothing shown. -->
+        <activity
+            android:name=".AssistActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- onnxruntime 1.30 ships a telemetry uploader that starts with every
              process (and loads the native lib at app start). Not wanted here. -->

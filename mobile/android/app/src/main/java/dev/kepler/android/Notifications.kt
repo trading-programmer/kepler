@@ -15,6 +15,7 @@ object Notifications {
     const val PROACTIVE_CHANNEL_ID = "kepler_proactive"
     const val CALL_CHANNEL_ID = "kepler_calls"
     const val CALL_ONGOING_CHANNEL_ID = "kepler_call_ongoing"
+    const val ANSWER_CHANNEL_ID = "kepler_answer"
 
     // Android shows at most three actions on a notification.
     private const val MAX_ACTIONS = 3
@@ -47,6 +48,14 @@ object Notifications {
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 900, 700, 900, 700)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                },
+            )
+        }
+        if (mgr.getNotificationChannel(ANSWER_CHANNEL_ID) == null) {
+            mgr.createNotificationChannel(
+                NotificationChannel(ANSWER_CHANNEL_ID, ctx.getString(R.string.channel_answer), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = ctx.getString(R.string.channel_answer_desc)
                     setShowBadge(false)
                 },
             )

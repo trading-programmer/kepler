@@ -26,6 +26,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -105,6 +107,15 @@ object KeplerSession {
     /** The header's switch: the owner's messages go straight to the server's assistant session, past its front desk. */
     val direct: StateFlow<Boolean> = _direct.asStateFlow()
 
+    private val _quiet = MutableStateFlow(false)
+    /** The header's speaker: off, the server speaks no answer of the owner's conversation (text only, no speech paid). */
+    val quiet: StateFlow<Boolean> = _quiet.asStateFlow()
+
+    fun setQuiet(on: Boolean) {
+        _quiet.value = on
+        scope.launch(Dispatchers.IO) { Settings.setQuiet(app, on) }
+    }
+
     fun setDirect(on: Boolean) {
         _direct.value = on
         scope.launch(Dispatchers.IO) { Settings.setDirect(app, on) }
@@ -124,6 +135,8 @@ object KeplerSession {
     private var turnJob: Job? = null
     // The answer playing now, whoever started it (a UI turn or the wake-word service): the stop button ends it.
     @Volatile private var answerJob: Job? = null
+    // Mutes the answer playing now (interrupt): set while one plays.
+    @Volatile private var silence: (() -> Unit)? = null
     private var subtitleClearJob: Job? = null
     private var errorClearJob: Job? = null
     @Volatile private var announcing = false
@@ -135,15 +148,22 @@ object KeplerSession {
     fun init(ctx: Context) {
         app = ctx.applicationContext
         _direct.value = runBlocking { Settings.direct(app).first() }
+        _quiet.value = runBlocking { Settings.quiet(app).first() }
         watchConnectivity()
     }
 
-    fun setVisible(v: Boolean) { _visible.value = v }
+    fun setVisible(v: Boolean) {
+        _visible.value = v
+        if (v) syncHistory()
+    }
 
     fun setPhase(p: Phase) {
         announcing = false
         _phase.value = p
-        if (p == Phase.Idle) scheduleSubtitleClear(SUBTITLE_LINGER_MS)
+        if (p == Phase.Idle) {
+            scheduleSubtitleClear(SUBTITLE_LINGER_MS)
+            MusicPause.release(app)
+        }
     }
 
     fun userSaid(text: String, attachments: List<Attachment> = emptyList()) {
@@ -202,6 +222,29 @@ object KeplerSession {
         }
     }
 
+    /**
+     * The conversation here against the server's, when the app is back in view and after each answer: an answer that
+     * finished while the app was closed (killed mid-answer by an update) or a turn from the PC is missing here, and the
+     * server's conversation replaces this one. In step, nothing changes (pictures sent from here stay with their messages).
+     */
+    private fun syncHistory() {
+        if (!historyAsked || _transcript.value.isEmpty()) return
+        scope.launch {
+            try {
+                val fresh = historyEntries(Server.get(Server.config(app), "/api/chat/history", mapOf("chatId" to VoiceStreamClient.CHAT_ID)))
+                if (busy || answerJob != null || _phase.value != Phase.Idle) return@launch
+                val theirs = fresh.filter { !it.fromOwner }.map { it.text }
+                val ours = _transcript.value.filter { !it.fromOwner }.map { it.text }
+                val n = minOf(theirs.size, ours.size)
+                if (theirs.takeLast(n) != ours.takeLast(n) || theirs.size > ours.size) _transcript.value = fresh
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "conversation not synced", e)
+            }
+        }
+    }
+
     private fun historyEntries(raw: String): List<TranscriptEntry> =
         serverJson.parseToJsonElement(raw).jsonArray.takeLast(HISTORY_ENTRIES).flatMap { el ->
             val o = el.jsonObject
@@ -223,10 +266,19 @@ object KeplerSession {
      */
     fun talk(ctx: Context) {
         when (_phase.value) {
-            Phase.Thinking, Phase.Speaking -> stopTurn()
+            Phase.Thinking, Phase.Speaking -> interrupt()
             Phase.Listening -> finish.set(true)
             Phase.Idle -> startTalking(ctx)
         }
+    }
+
+    /**
+     * The owner's tap while the assistant is busy: speaking an answer, its voice stops and the text keeps coming
+     * (a long answer read, not heard, costs no more speech); thinking — or a second tap — stops it altogether.
+     */
+    fun interrupt() {
+        val mute = silence
+        if (_phase.value == Phase.Speaking && mute != null) mute() else stopTurn()
     }
 
     private fun startTalking(ctx: Context) {
@@ -351,7 +403,7 @@ object KeplerSession {
     private fun runTurn(block: suspend () -> Unit) {
         turnJob?.cancel()
         turnJob = scope.launch {
-            activeTurns.incrementAndGet()
+            if (activeTurns.incrementAndGet() == 1) AnswerService.start(app)
             try {
                 block()
             } catch (e: CancellationException) {
@@ -361,7 +413,10 @@ object KeplerSession {
                 showError(e.message ?: e.javaClass.simpleName)
             } finally {
                 // A replacing turn owns the phase now.
-                if (activeTurns.decrementAndGet() == 0 && _phase.value != Phase.Idle) setPhase(Phase.Idle)
+                if (activeTurns.decrementAndGet() == 0) {
+                    AnswerService.stop(app)
+                    if (_phase.value != Phase.Idle) setPhase(Phase.Idle)
+                }
             }
         }
     }
@@ -379,6 +434,7 @@ object KeplerSession {
         if (answerJob === job) answerJob = null
         // Stopped by the owner, not replaced: the assistant is quiet again.
         if (job.isCancelled && isActive) setPhase(Phase.Idle)
+        else if (!job.isCancelled) syncHistory()
     }
 
     private suspend fun answer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean, attachments: List<Attachment>) {
@@ -395,13 +451,36 @@ object KeplerSession {
             sentenceStarted(text, durationMs.toLong())
             live.set(spoke(live.get(), text))
         }
+        // Muted: the voice stops, its waiting sentences go to the transcript unheard, and the server is told to speak
+        // no more of this answer (its id comes first in the stream; a mute before it goes once it is there).
+        var turnId: String? = null
+        var muted = false
+        fun tellServer(id: String) = scope.launch {
+            try { Server.post(Server.config(ctx), "/api/voice/mute", buildJsonObject { put("turnId", id) }) }
+            catch (e: Exception) { Log.w(TAG, "mute not delivered (the answer may be over)", e) }
+        }
+        val mute = {
+            if (!muted) {
+                muted = true
+                scope.launch {
+                    queue.mute().forEach { live.set(spoke(live.get(), it)) }
+                    _subtitles.value = emptyList()
+                    setPhase(Phase.Thinking)
+                }
+                turnId?.let(::tellServer)
+            }
+        }
+        silence = mute
         try {
             events.collect { ev ->
                 when (ev) {
+                    is VoiceStreamEvent.Turn -> { turnId = ev.id; if (muted) tellServer(ev.id) }
                     is VoiceStreamEvent.Transcript -> if (echoTranscript) userSaid(ev.text, attachments)
                     is VoiceStreamEvent.Tool -> live.set(stepped(live.get(), Step(ev.name, ev.detail)))
                     is VoiceStreamEvent.Audio ->
-                        queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
+                        if (muted) live.set(spoke(live.get(), ev.text))
+                        else queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
+                    is VoiceStreamEvent.Text -> live.set(spoke(live.get(), ev.text))
                     is VoiceStreamEvent.ReplyText -> reply = ev.text
                     is VoiceStreamEvent.Error -> showError(ev.message)
                     VoiceStreamEvent.Done -> Unit
@@ -414,8 +493,12 @@ object KeplerSession {
             Log.e(TAG, "answer stream failed", e)
             showError(e.message ?: e.javaClass.simpleName)
         } finally {
+            if (silence === mute) silence = null
             queue.release()
             settle(live.get(), reply)
+            // Finished while the owner is elsewhere: the answer comes to them (the background service's notice ends with it).
+            val done = reply?.let(::readable)?.takeIf { it.isNotBlank() }
+            if (done != null && !_visible.value && currentCoroutineContext().isActive) Notifications.post(ctx, ctx.getString(R.string.answer_ready), done)
             // Cancelled = replaced or stopped; whoever cancelled decides the next phase.
             if (currentCoroutineContext().isActive) setPhase(Phase.Idle)
         }

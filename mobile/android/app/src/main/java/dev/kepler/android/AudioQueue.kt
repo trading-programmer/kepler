@@ -1,6 +1,9 @@
 package dev.kepler.android
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.Visualizer
 import android.util.Log
@@ -58,8 +61,32 @@ class AudioQueue(
     // Adaptive peak across the whole answer: the Visualizer may report the
     // signal pre- or post-volume depending on the device, so normalise.
     @Volatile private var peak = 0.08f
+    @Volatile private var muted = false
+
+    // Music on the phone pauses while the answer speaks and plays on after it: transient focus from the first sentence
+    // heard to the answer's end (held across the gaps between sentences, so it does not stutter back in between).
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val speech = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(speech).build()
+    @Volatile private var focused = false
+
+    private fun holdFocus() {
+        if (focused) return
+        focused = true
+        audio.requestAudioFocus(focus)
+    }
+
+    private fun dropFocus() {
+        if (!focused) return
+        focused = false
+        audio.abandonAudioFocusRequest(focus)
+    }
 
     fun enqueue(bytes: ByteArray, text: String = "") {
+        if (muted) return
         _isIdle.value = false
         scope.launch {
             mutex.withLock { queue.addLast(Chunk(bytes, text)) }
@@ -77,7 +104,7 @@ class AudioQueue(
 
     private suspend fun drainLoop() {
         while (true) {
-            val next = mutex.withLock { queue.removeFirstOrNull() }
+            val next = mutex.withLock { if (muted) null else queue.removeFirstOrNull() }
             if (next == null) {
                 _isIdle.value = true
                 return
@@ -103,6 +130,7 @@ class AudioQueue(
         }
         try {
             tmp.writeBytes(chunk.bytes)
+            mp.setAudioAttributes(speech)
             mp.setDataSource(tmp.absolutePath)
             mp.setOnCompletionListener { finish() }
             mp.setOnErrorListener { _, what, extra ->
@@ -113,6 +141,7 @@ class AudioQueue(
             mp.prepare()
             meter = attachMeter(mp.audioSessionId)
             onChunkStart?.invoke(chunk.text, mp.duration)
+            holdFocus()
             mp.start()
             cont.invokeOnCancellation { finish() }
         } catch (e: Exception) {
@@ -121,11 +150,22 @@ class AudioQueue(
         }
     }
 
+    /** Quiet for good: the chunk playing stops, the waiting ones are dropped (their sentences returned), later ones refused. */
+    suspend fun mute(): List<String> {
+        muted = true
+        val dropped = mutex.withLock { queue.map { it.text }.also { queue.clear() } }
+        workerJob?.cancel()
+        _isIdle.value = true
+        dropFocus()
+        return dropped
+    }
+
     suspend fun awaitIdle() {
         isIdle.first { it }
     }
 
     fun release() {
+        dropFocus()
         try { scope.cancel() } catch (_: Exception) {}
         queue.clear()
         _isIdle.value = true

@@ -1,13 +1,18 @@
 package dev.kepler.android
 
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -26,9 +31,11 @@ internal class Dictation(private val ctx: Context, private val emit: (String) ->
         const val QUIET_MS = 30_000L
         const val STOP_MS = 2_000L // a stop the recognizer does not answer (between two recognitions) ends it anyway
         const val RETRIES = 5      // a recognizer busy at a restart: made anew, this many times in a row at most
+        const val TAG = "Dictation"
     }
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    private var service: ComponentName? = null
     private var kept = ""      // what the finished recognitions heard
     private var heard = ""     // what the current one heard so far
     private var stopping = false
@@ -86,6 +93,11 @@ internal class Dictation(private val ctx: Context, private val emit: (String) ->
     fun start() {
         cancel()
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { say("idle", error = ctx.getString(R.string.dictation_unavailable)); return }
+        service = try { recognizerService() } catch (e: IllegalStateException) {
+            Log.e(TAG, e.message!!)
+            say("idle", error = ctx.getString(R.string.dictation_unavailable))
+            return
+        }
         kept = ""; heard = ""; stopping = false; recording = false; retries = 0
         lastWords = System.currentTimeMillis()
         renew()
@@ -114,8 +126,21 @@ internal class Dictation(private val ctx: Context, private val emit: (String) ->
 
     private fun renew() {
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(ctx).apply { setRecognitionListener(listener) }
+        recognizer = SpeechRecognizer.createSpeechRecognizer(ctx, service).apply { setRecognitionListener(listener) }
         recognizer?.startListening(intent)
+    }
+
+    // While Kepler is the digital assistant, the default recognizer is its placeholder (KeplerRecognitionService):
+    // another installed one then; null keeps the system default.
+    private fun recognizerService(): ComponentName? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        if (!ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)) return null
+        val other = ctx.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+            .firstOrNull { it.packageName != ctx.packageName }
+            ?: throw IllegalStateException("Kepler is the digital assistant and no other speech recognizer is installed")
+        Log.i(TAG, "Kepler is the digital assistant — dictating with ${other.flattenToShortString()}")
+        return other
     }
 
     private fun finish(error: String? = null) {

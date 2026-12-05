@@ -19,7 +19,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 
 sealed class VoiceStreamEvent {
+    // The answer's id, first in the stream: what a mute (POST /api/voice/mute) names.
+    data class Turn(val id: String) : VoiceStreamEvent()
     data class Transcript(val text: String) : VoiceStreamEvent()
+    // A sentence the server left unspoken: the answer was muted.
+    data class Text(val text: String) : VoiceStreamEvent()
     // `text` is the sentence this MP3 speaks — drives the live subtitles.
     data class Audio(val seq: Int, val base64: String, val text: String = "") : VoiceStreamEvent()
     // A step the assistant takes on the way (a tool and what it works on), as it takes it.
@@ -54,6 +58,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
             )
             .addFormDataPart("chatId", chatId)
             .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
+            .apply { if (quiet(chatId)) addFormDataPart("quiet", "1") }
             .attach(attachments)
             .build()
         emitAll(execute(body))
@@ -66,6 +71,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 put("text", text)
                 put("chatId", chatId)
                 if (direct(chatId)) put("direct", true)
+                if (quiet(chatId)) put("quiet", true)
             }.toString().toRequestBody("application/json".toMediaType())
         } else {
             MultipartBody.Builder()
@@ -73,6 +79,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 .addFormDataPart("text", text)
                 .addFormDataPart("chatId", chatId)
                 .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
+                .apply { if (quiet(chatId)) addFormDataPart("quiet", "1") }
                 .attach(attachments)
                 .build()
         }
@@ -81,6 +88,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
 
     // The header's switch, for the owner's conversation (a call has its own way on the server).
     private fun direct(chatId: String) = chatId == CHAT_ID && KeplerSession.direct.value
+    private fun quiet(chatId: String) = chatId == CHAT_ID && KeplerSession.quiet.value
 
     private fun MultipartBody.Builder.attach(list: List<Attachment>) = apply {
         for (a in list) addFormDataPart(if (a.isImage) "images" else "files", a.name, a.bytes.toRequestBody(a.mime.toMediaType()))
@@ -112,7 +120,9 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
         return try {
             val obj = json.parseToJsonElement(line).jsonObject
             when (obj["type"]?.jsonPrimitive?.content) {
+                "turn" -> VoiceStreamEvent.Turn(obj["id"]?.jsonPrimitive?.content ?: "")
                 "transcript" -> VoiceStreamEvent.Transcript(obj["text"]?.jsonPrimitive?.content ?: "")
+                "text" -> VoiceStreamEvent.Text(obj["text"]?.jsonPrimitive?.content ?: "")
                 "audio" -> VoiceStreamEvent.Audio(
                     obj["seq"]?.jsonPrimitive?.int ?: 0,
                     obj["base64"]?.jsonPrimitive?.content ?: "",

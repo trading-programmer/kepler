@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
@@ -66,6 +67,8 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -401,6 +404,7 @@ fun AppScreen(
     val debugMode by KeplerSession.debugMode.collectAsState()
     val phoneDnd by PhoneDnd.on.collectAsState()
     val direct by KeplerSession.direct.collectAsState()
+    val quiet by KeplerSession.quiet.collectAsState()
     val realStatus by StatusStore.status.collectAsState()
     val debugStatus by StatusStore.debugStatus.collectAsState()
     val status = debugStatus ?: realStatus
@@ -502,7 +506,7 @@ fun AppScreen(
             // Touch layer over the figure: tap stops an answer started from the app.
             Box(
                 Modifier.fillMaxSize().pointerInput(phase) {
-                    detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.stopTurn() }
+                    detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.interrupt() }
                 },
             )
             AmbientOverlay(
@@ -534,6 +538,16 @@ fun AppScreen(
                             Toast.makeText(ctx, if (direct) R.string.direct_off else R.string.direct_on, Toast.LENGTH_SHORT).show()
                         },
                         tint = if (direct) JColors.Ice else JColors.Mute,
+                    )
+                    // Quiet: answers as text only, nothing spoken.
+                    IconAction(
+                        if (quiet) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                        stringResource(if (quiet) R.string.quiet_on else R.string.quiet_off),
+                        onClick = {
+                            KeplerSession.setQuiet(!quiet)
+                            Toast.makeText(ctx, if (quiet) R.string.quiet_off else R.string.quiet_on, Toast.LENGTH_SHORT).show()
+                        },
+                        tint = if (quiet) JColors.Amber else JColors.Said,
                     )
                     // The wake word only with imported models (Settings → Wake word); a running one can always be stopped.
                     if (wakeReady || wakeActive) IconAction(
@@ -750,7 +764,7 @@ private fun FigureBox(phase: Phase, onAvatarBox: (Rect) -> Unit) {
             .size(48.dp)
             .onGloballyPositioned { onAvatarBox(it.boundsInRoot()) }
             .pointerInput(phase) {
-                detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.stopTurn() }
+                detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.interrupt() }
             },
     )
 }
@@ -810,6 +824,16 @@ private fun Transcript(entries: List<TranscriptEntry>, modifier: Modifier) {
             }
         }
         val away by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 80 } }
+        // A new entry goes in below the one shown last, and the list keeps that one in place (its key), so at the
+        // bottom it slid away from the newest. Whether it follows is the reader's to set: where a scroll ends, not an entry.
+        var following by remember { mutableStateOf(true) }
+        LaunchedEffect(list) {
+            snapshotFlow { list.isScrollInProgress }.collect { if (!it) following = !away }
+        }
+        val newest = newestFirst.firstOrNull()
+        LaunchedEffect(newest?.id) {
+            if (newest != null && (following || newest.fromOwner)) list.scrollToItem(0)
+        }
         if (away) {
             Row(
                 Modifier
@@ -974,6 +998,9 @@ private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
     val listening = phase == Phase.Listening
     val busy = phase == Phase.Thinking || phase == Phase.Speaking
     val hasContent = draft.isNotBlank() || pending.isNotEmpty()
+    // Words typed make the button send; a picture or file alone leaves it the mic — a spoken message takes it along
+    // (KeplerSession.askAudio). The keyboard's send still sends an attachment without words.
+    val typed = draft.isNotBlank()
     val send = {
         KeplerSession.sendText(draft)
         Composer.draft.value = ""
@@ -1053,11 +1080,12 @@ private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
             TurnButton(
                 when {
                     listening -> TurnAction.SendSpoken
+                    phase == Phase.Speaking -> TurnAction.Mute
                     busy -> TurnAction.Stop
-                    hasContent -> TurnAction.Send
+                    typed -> TurnAction.Send
                     else -> TurnAction.Talk
                 },
-                onClick = { if (!busy && !listening && hasContent) send() else onTalk() },
+                onClick = { if (!busy && !listening && typed) send() else onTalk() },
             )
         }
     }
@@ -1072,7 +1100,7 @@ private fun AttachItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     )
 }
 
-private enum class TurnAction { Talk, Send, SendSpoken, Stop }
+private enum class TurnAction { Talk, Send, SendSpoken, Mute, Stop }
 
 /** One button for the turn; amber and breathing while the owner talks. */
 @Composable
@@ -1084,22 +1112,24 @@ private fun TurnButton(action: TurnAction, onClick: () -> Unit) {
     )
     val (fill, tint) = when (action) {
         TurnAction.SendSpoken -> JColors.Amber to JColors.OnAmber
-        TurnAction.Stop -> JColors.Ice.copy(alpha = 0.16f) to JColors.Ink
+        TurnAction.Stop, TurnAction.Mute -> JColors.Ice.copy(alpha = 0.16f) to JColors.Ink
         else -> JColors.Ice to JColors.OnIce
     }
+    val ringed = action == TurnAction.Stop || action == TurnAction.Mute
     Box(
         Modifier
             .size(48.dp)
             .scale(if (action == TurnAction.SendSpoken) glow else 1f)
             .clip(CircleShape)
             .background(fill)
-            .border(if (action == TurnAction.Stop) 1.5.dp else 0.dp, if (action == TurnAction.Stop) JColors.Ice else Color.Transparent, CircleShape)
+            .border(if (ringed) 1.5.dp else 0.dp, if (ringed) JColors.Ice else Color.Transparent, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         when (action) {
             TurnAction.Talk -> Icon(Icons.Filled.Mic, stringResource(R.string.talk_to_assistant), tint = tint, modifier = Modifier.size(24.dp))
             TurnAction.Stop -> Icon(Icons.Filled.Stop, stringResource(R.string.stop_assistant), tint = tint, modifier = Modifier.size(24.dp))
+            TurnAction.Mute -> Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.mute_assistant), tint = tint, modifier = Modifier.size(24.dp))
             else -> Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send), tint = tint, modifier = Modifier.size(22.dp))
         }
     }

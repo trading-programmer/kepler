@@ -8,6 +8,7 @@ import java.io.File
 class AudioRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
+    private var mic: HeadsetMic? = null
 
     fun start(): File {
         val file = File(context.cacheDir, "rec_${System.currentTimeMillis()}.m4a")
@@ -17,16 +18,26 @@ class AudioRecorder(private val context: Context) {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        rec.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(16000)
-            setAudioChannels(1)
-            setAudioEncodingBitRate(64000)
-            setOutputFile(file.absolutePath)
-            prepare()
-            start()
+        MusicPause.hold(context)
+        val headset = HeadsetMic.acquire(context)
+        mic = headset
+        try {
+            rec.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) headset.input?.let { setPreferredDevice(it) }
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16000)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(64000)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            rec.release()
+            releaseMic()
+            throw e
         }
         recorder = rec
         outputFile = file
@@ -42,6 +53,7 @@ class AudioRecorder(private val context: Context) {
         } finally {
             recorder = null
             outputFile = null
+            releaseMic()
         }
         return file
     }
@@ -54,5 +66,11 @@ class AudioRecorder(private val context: Context) {
         recorder = null
         outputFile?.delete()
         outputFile = null
+        releaseMic()
+    }
+
+    private fun releaseMic() {
+        mic?.release()
+        mic = null
     }
 }

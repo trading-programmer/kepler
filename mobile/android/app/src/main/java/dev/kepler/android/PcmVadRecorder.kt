@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -61,7 +62,17 @@ class PcmVadRecorder(
             Log.e(TAG, "AudioRecord init failed")
             return@withContext null
         }
-        ar.startRecording()
+        // Routing is settled when the recording starts: the headset is picked before that.
+        MusicPause.hold(context)
+        val mic = HeadsetMic.acquire(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) mic.input?.let { ar.setPreferredDevice(it) }
+        try {
+            ar.startRecording()
+        } catch (e: Exception) {
+            ar.release()
+            mic.release()
+            throw e
+        }
 
         val pcm = ByteArrayOutputStream()
         val frame = ShortArray(FRAME_SAMPLES)
@@ -135,6 +146,7 @@ class PcmVadRecorder(
         } finally {
             try { ar.stop() } catch (_: Exception) {}
             ar.release()
+            mic.release()
         }
 
         val data = pcm.toByteArray()

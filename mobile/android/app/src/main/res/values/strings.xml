@@ -25,6 +25,16 @@
     <!-- Voice tab -->
     <string name="talk_to_assistant">Talk to Kepler</string>
     <string name="stop_assistant">Stop Kepler</string>
+    <string name="quiet_on">Quiet: answers as text only</string>
+    <string name="quiet_off">Kepler speaks its answers</string>
+    <string name="channel_answer">Answer under way</string>
+    <string name="channel_answer_desc">Keeps an answer going while the app is in the background</string>
+    <string name="answer_working">Kepler is working</string>
+    <string name="answer_speaking">Kepler is answering</string>
+    <string name="answer_ready">Kepler answered</string>
+    <string name="answer_mute">Mute</string>
+    <string name="answer_stop">Stop</string>
+    <string name="mute_assistant">Mute Kepler, keep the text</string>
     <string name="ask_placeholder">Ask Kepler…</string>
     <string name="transcript_empty">Talk, type or send a photo — the conversation stays here to read back.</string>
     <string name="back_to_now">Back to now</string>
