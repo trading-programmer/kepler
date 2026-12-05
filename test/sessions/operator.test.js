@@ -77,21 +77,28 @@ test("a task goes to the free session it names, with the owner's rules unseen in
   assert.deepEqual(op.jobOf("k1").title, "KQL retry");
 });
 
-test("a repository's latest idle session takes it; a busy one never does", async () => {
-  const { op } = rig({ sessions: [
+test("a repository gets a new session, never one of the owner's idle there; a busy named one never takes it", async () => {
+  const { op, calls } = rig({ sessions: [
     { key: "old", title: "older", repo: "web-app", lastAt: "2026-10-30T08:00:00Z" },
-    { key: "new", title: "newer", repo: "web-app", lastAt: "2026-10-31T08:00:00Z" },
+    { key: "mine", title: "the owner's work", repo: "web-app", lastAt: "2026-10-31T08:00:00Z" },
     { key: "busy", title: "billing main", repo: "web-app", status: "working", lastAt: "2026-10-31T09:00:00Z" },
   ] });
-  assert.equal((await op.assign({ task: "x", title: "x", repo: "web-app" })).key, "new");
+  const r = await op.assign({ task: "x", title: "x", repo: "web-app" });
+  assert.deepEqual([r.key, r.how], ["new-1", "new"]);
+  assert.deepEqual(calls.started[0], { cwd: "C:/code/web-app", permissionMode: "bypassPermissions", title: "x" });
   await assert.rejects(op.assign({ task: "y", title: "y", session: "billing main" }), { status: 409, message: /billing main is working/ });
-  // Named but busy, the repository given too: a free one there.
-  assert.equal((await op.assign({ task: "y", title: "y", session: "billing main", repo: "web-app" })).key, "old");
 });
 
-test("without a free session one asleep there wakes in Bypass, else a new one starts", async () => {
+test("the owner's assistant session is no session for a task, named or not", async () => {
+  const { op, calls } = rig({ sessions: [{ key: "own", title: "Jarvis", owner: true, repo: "Kepler", lastAt: "2026-12-05T10:00:00Z" }] });
+  await assert.rejects(op.assign({ task: "x", title: "x", session: "Jarvis" }), { status: 404 });
+  assert.equal((await op.assign({ task: "x", title: "x", session: "Jarvis", repo: "Kepler" })).how, "new");
+  assert.equal(calls.sent[0].key, "new-1");
+});
+
+test("a named session asleep wakes in Bypass; a repository's new one starts", async () => {
   const { op, calls } = rig({ asleep: [{ sessionId: "s-9", title: "billing main", cwd: "C:/code/web-app", repo: "web-app", lastAt: "2026-10-31T07:00:00Z" }] });
-  const woken = await op.assign({ task: "x", title: "x", repo: "web-app" });
+  const woken = await op.assign({ task: "x", title: "x", session: "billing" });
   assert.equal(woken.how, "woken");
   assert.deepEqual(calls.woken, ["s-9"]);
   assert.deepEqual(calls.modes, [["woke-s-9", "bypassPermissions"]]);

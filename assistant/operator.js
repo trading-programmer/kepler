@@ -3,9 +3,11 @@
 // task, watches it, answers its questions when it is sure what the owner would say (a card to the owner otherwise, on
 // the phone too) and tells the owner when the turn is done.
 //
-// The session: one free in the repository (idle, no task of Kepler's on it) — named, or the latest there — else one
-// Kepler keeps asleep there woken, else a new one in Bypass (as the owner's own sessions run). A busy one is never
-// taken: it is the owner's, or another task's. A task holds no state over a restart of Kepler: the restart ends its session
+// The session: the one named — free (idle, no task of Kepler's on it), or kept asleep and woken — else a new one in the
+// repository, in Bypass (as the owner's own sessions run). Never one that merely sits idle in the repository: that is a
+// session the owner works in (2026-12-05: a spoken test task landed in the owner's own session, "the latest idle there"),
+// and never the owner's assistant session (assistant/ownerSession.js). A busy one is never taken: it is the owner's, or
+// another task's. A task holds no state over a restart of Kepler: the restart ends its session
 // too, and the owner gives it again.
 
 import path from "node:path";
@@ -110,11 +112,11 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
   const repoOfSession = (x) => norm(x.repo ?? (x.cwd ? path.basename(x.cwd.replace(/[\\/]+$/, "")) : null));
   const latest = (xs) => [...xs].sort((a, b) => String(b.lastAt ?? b.startedAt ?? "").localeCompare(String(a.lastAt ?? a.startedAt ?? "")))[0] ?? null;
 
-  // The session for a task: by its name, else by its repository. Returns { how, key | sessionId | cwd, … }.
+  // The session for a task: the one named, else a new one in its repository. Returns { how, key | sessionId | cwd, … }.
   function choose({ session, repo }) {
-    const live = host.overview().filter((x) => x.status !== "ended");
+    const live = host.overview().filter((x) => x.status !== "ended" && !x.owner);
     const free = live.filter((x) => x.status === "idle" && !jobs.has(x.key));
-    const asleep = host.dormant();
+    const asleep = host.dormant().filter((k) => !k.owner);
     if (session) {
       const n = norm(session);
       const named = (x) => x.key === session || (x.title && norm(x.title).includes(n));
@@ -128,11 +130,6 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
     }
     const r = resolveRepo(repo);
     if (!r) throw Object.assign(new Error(`no repository "${repo}"`), { status: 404 });
-    const ofRepo = (x) => repoOfSession(x) === norm(r.name);
-    const idle = latest(free.filter(ofRepo));
-    if (idle) return { how: "free", key: idle.key, title: idle.title, cwd: idle.cwd, repo: r.name };
-    const dormant = latest(asleep.filter(ofRepo));
-    if (dormant) return { how: "woken", sessionId: dormant.sessionId, title: dormant.title, cwd: dormant.cwd, repo: r.name };
     return { how: "new", cwd: r.path, repo: r.name };
   }
 
