@@ -84,6 +84,17 @@ test("pictures and /deep go straight to the session; other chats and a Kepler wi
   assert.equal(calls.turn.length, 0);
 });
 
+test("files go straight to the session, named with where they are kept; without the session they are refused", async () => {
+  const { calls, deps } = stubs();
+  const file = { name: "report.pdf", path: "C:\\data\\uploads\\2026-12-05\\x-0-report.pdf", contentType: "application/pdf", size: 52_000 };
+  await askAssistant("", { chatId: OWNER, voice: true, files: [file] }, deps);
+  assert.deepEqual(calls.ask, [], "no front desk for a file");
+  assert.equal(calls.turn[0].text, "(see the attachments)");
+  assert.match(calls.turn[0].context, /attached this file, kept on this computer — read it with your tools:\n- report\.pdf \(application\/pdf, 51 KB\): C:\\data\\uploads\\2026-12-05\\x-0-report\.pdf/);
+  await assert.rejects(askAssistant("look", { chatId: OWNER, files: [file] }, { ...deps, enabled: false }), /assistant session only/);
+  await assert.rejects(askAssistant("look", { chatId: "19:abc@unq.gbl.spaces", files: [file] }, deps), /assistant session only/);
+});
+
 test("a spoken turn: the front desk hears it as spoken, the bridge goes out with the hand-over, the session is told to answer aloud", async () => {
   const { calls, deps } = stubs({ handOver: true });
   const deltas = [];
@@ -105,10 +116,10 @@ test("thinking aloud: after a quiet while the latest step's kind, then that it i
   deps.aloud = { quietMs: 30, maxGapMs: 30, tickMs: 5 };
   deps.ownerTurn = async (args) => {
     args.onTool("WebSearch", { query: "nightly build" });
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => lines.length >= 2);
     const before = lines.length;
     args.onDelta("Found it.");
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, 10));
     assert.equal(lines.length, before, "nothing said right after the session spoke");
     return { text: "Found it.", tools: [{ name: "WebSearch", input: {} }] };
   };
@@ -116,9 +127,17 @@ test("thinking aloud: after a quiet while the latest step's kind, then that it i
   const after = lines.length;
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(lines.length, after, "quiet once the turn is over");
-  assert.ok(lines.length >= 2);
   assert.notEqual(lines[0], lines[1], "the step's kind once, then that it is still on it");
 });
+
+// Waits for what timers bring, however busy the machine running the tests is.
+async function until(done, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) throw new Error("waited in vain");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 
 test("a step's kind from its tool", () => {
   assert.deepEqual(["Read", "Grep", "Bash", "WebFetch", "Task", "Edit", "mcp__kepler__recallMemory", "mcp__kepler__calendarList"].map(stepKind),
@@ -128,12 +147,12 @@ test("a step's kind from its tool", () => {
 test("thinkingAloud alternates its still-on-it lines and grows the gap", async () => {
   const lines = [];
   const a = thinkingAloud((l) => lines.push([l, Date.now()]), { quietMs: 20, maxGapMs: 45, tickMs: 2 });
-  await new Promise((r) => setTimeout(r, 130));
+  await until(() => lines.length >= 3);
   a.stop();
-  assert.ok(lines.length >= 2 && lines.length <= 4, `${lines.length} lines`);
   assert.notEqual(lines[0][0], lines[1][0]);
-  if (lines.length > 2) assert.equal(lines[0][0], lines[2][0]);
+  assert.equal(lines[0][0], lines[2][0]);
   assert.ok(lines[1][1] - lines[0][1] >= 28, "the second line waits half as long again");
+  assert.ok(lines[2][1] - lines[1][1] >= 43, "the third up to the longest gap");
 });
 
 test("side answers: only the front desk's, only since the session's last turn", () => {

@@ -9,6 +9,7 @@ import { ownerFirstName } from '../core/identity.js';
 import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
+import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
 import {
   nextPendingVoiceMessage,
@@ -49,6 +50,15 @@ function askImages(images) {
     if (typeof img.data !== 'string' || !img.data) throw new Error(`image ${i + 1}: no base64 data`);
     return { contentType: img.type, base64: img.data };
   });
+}
+// A step the assistant takes, for the phone to show as it happens: the tool and what it works on (a command's own
+// description before the command).
+function stepEvent(name, input) {
+  let detail = '';
+  try {
+    detail = String(input?.description ?? input?.command ?? input?.pattern ?? input?.file_path ?? input?.query ?? input?.url ?? '').replace(/\s+/g, ' ').slice(0, 120);
+  } catch { /* display only */ }
+  return { type: 'tool', name: String(name ?? ''), detail };
 }
 const withImages = (question, n) => question + (n ? ` [+${n} image${n > 1 ? 's' : ''}]` : '');
 
@@ -298,18 +308,30 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   // Events (one JSON per line, application/x-ndjson):
   //   {type:"transcript", text:"..."}
   //   {type:"audio", seq:N, base64:"..."}   // one per TTS'd sentence, MP3 bytes
+  //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"done"}
   //   {type:"error", message:"..."}
-  router.post('/voice/ask-stream', voiceUpload.single('audio'), async (req, res) => {
+  // Multipart may carry pictures ("images") and files ("files") with the audio or the text (assistant/attachments.js).
+  const voiceFields = voiceUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'images', maxCount: MAX_IMAGES }, { name: 'files', maxCount: MAX_FILES }]);
+  router.post('/voice/ask-stream', voiceFields, async (req, res) => {
+    const audio = req.files?.audio?.[0];
     // Typed input (VS Code knowledge net) skips Whisper and runs the same
     // spoken pipeline — the assistant answers aloud exactly as on F8.
-    const typed = !req.file && typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    if (!req.file && !typed) return res.status(400).json({ error: 'audio file (multipart field "audio") or text required' });
+    const typed = !audio && typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    let images, files;
+    try {
+      images = uploadedImages(req.files?.images);
+      files = keepFiles(req.files?.files);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+    const attached = images.length + files.length;
+    if (!audio && !typed && !attached) return res.status(400).json({ error: 'audio file (multipart field "audio"), text or attachments required' });
     const chatId = req.body?.chatId || 'mobile:owner';
     const senderName = req.body?.senderName || ownerFirstName();
-    const filename = req.file?.originalname || 'audio.m4a';
-    const contentType = req.file?.mimetype || 'audio/mp4';
+    const filename = audio?.originalname || 'audio.m4a';
+    const contentType = audio?.mimetype || 'audio/mp4';
 
     const t0 = Date.now();
     const tlog = (label) => console.log(`[voice-stream] +${Date.now() - t0}ms  ${label}`);
@@ -328,11 +350,11 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     };
 
     try {
-      const transcript = typed || (await transcribe(req.file.buffer, { filename, contentType })).trim();
-      tlog(`${typed ? 'typed' : 'whisper done'}: "${transcript.slice(0, 60)}"`);
+      const transcript = typed || (audio ? (await transcribe(audio.buffer, { filename, contentType })).trim() : '');
+      tlog(`${typed ? 'typed' : audio ? 'whisper done' : 'attachments only'}: "${transcript.slice(0, 60)}"${attached ? ` +${attached} attached` : ''}`);
       const callId = callCardId(chatId);
       if (!(callId && transcript === CALL_START)) sendEvent({ type: 'transcript', text: transcript });
-      if (!transcript) {
+      if (!transcript && !attached) {
         sendEvent({ type: 'reply_text', text: '' });
         sendEvent({ type: 'done' });
         return res.end();
@@ -359,7 +381,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       // Fast-path: check local intent matcher before calling LLM
-      const intent = callId ? { matched: false } : await matchIntent(transcript);
+      const intent = callId || attached ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
         if (intent.reply) {
@@ -451,7 +473,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       // A tool call ends a text block without trailing whitespace, so the
       // boundary regex never fires — flush the "one moment, let me check"
       // preamble now instead of after the tools return.
-      const onToolCall = () => {
+      const onToolCall = (name, input) => {
+        sendEvent(stepEvent(name, input));
         if (!textBuffer.trim()) return;
         const pending = textBuffer;
         textBuffer = '';
@@ -475,6 +498,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       const { text: finalText, toolsUsed, toolDetails, via } = await ask(question, {
         chatId, senderName, voice: true, onTextDelta, onToolCall, onThinkingAloud,
+        ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
 
@@ -493,7 +517,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       if (finalText) {
-        try { appendChatMemory(chatId, { question: transcript, reply: finalText, sender: senderName, toolDetails, ...(via && { via }) }); } catch (_) {}
+        try { appendChatMemory(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {
           distillMemories(transcript, finalText, chatId, { name: senderName }).catch(e => console.warn('[memory] distill error:', e.message));

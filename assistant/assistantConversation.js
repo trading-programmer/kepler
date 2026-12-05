@@ -5,7 +5,7 @@
 // (assistant/memory.js), and the session hears with its next message what the front desk answered meanwhile. Spoken turns
 // take the same way: the bridge is said as soon as it is written, and while the session works where someone listens
 // (ctx.onThinkingAloud) a short line says what it is doing whenever it has been quiet a while.
-// Pictures and "/deep …" go straight to the session. Every other chat — a colleague's, a call, a read-only or overridden
+// Pictures, files and "/deep …" go straight to the session. Every other chat — a colleague's, a call, a read-only or overridden
 // turn — and a Kepler without the session stays on askKepler as before.
 
 import { askKepler, buildContext } from "./chatAgent.js";
@@ -77,14 +77,19 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   const ask = deps.ask ?? askKepler;
   const turn = deps.ownerTurn ?? ownerTurn;
   const enabled = deps.enabled ?? sessionEnabled();
-  if (!enabled || ctx.chatId !== DASHBOARD_CHAT || ctx.readOnly || ctx.systemPromptOverride || ctx.model) return ask(question, ctx);
+  const files = Array.isArray(ctx.files) ? ctx.files : [];
+  if (!enabled || ctx.chatId !== DASHBOARD_CHAT || ctx.readOnly || ctx.systemPromptOverride || ctx.model) {
+    // A file is read by the session's own tools: askKepler has none for it.
+    if (files.length) throw new Error("Files go to the assistant session only — turn on assistant.session.enabled");
+    return ask(question, ctx);
+  }
 
   const owner = ownerFirstName();
   const asked = String(question ?? "").trim();
-  const text = asked.replace(DIRECT, "");
   const images = Array.isArray(ctx.images) ? ctx.images : [];
+  const text = asked.replace(DIRECT, "") || (images.length || files.length ? "(see the attachments)" : "");
   let bridge = "", brief = "";
-  if (!DIRECT.test(asked) && !images.length) {
+  if (!DIRECT.test(asked) && !images.length && !files.length) {
     // One bridge: the fast model may speak before it hands over (live 2026-12-05: "Einen Augenblick, ich prüfe das." and
     // after the call "Moment, ich schau mir die Git-Historie an."). What it said before the call is the bridge, out at
     // once (a paragraph's end lets the voice say it); only when it said nothing, what it says after. The hand-over itself
@@ -113,6 +118,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     sideAnswers(deps.memory ?? getChatMemory(DASHBOARD_CHAT), deps.since ?? lastSessionTurnAt()),
     brief ? `Your front desk handed this over with a brief: ${brief}` : "",
     bridge ? `It already told ${owner}: "${bridge}"` : "",
+    files.length ? `${owner} attached ${files.length > 1 ? "these files" : "this file"}, kept on this computer — read ${files.length > 1 ? "them" : "it"} with your tools:\n${files.map((x) => `- ${x.name} (${x.contentType}, ${Math.max(1, Math.round(x.size / 1024))} KB): ${x.path}`).join("\n")}` : "",
     ctx.voice ? `Spoken: ${owner} said this aloud and hears your reply read out. While you work, think aloud: before a step that takes a while, one short sentence of what you are doing — it is said at once. Then answer in one to three short sentences of plain spoken ${languageName()} (or the language ${owner} spoke), no markup; what needs more (a list, steps, details) may follow as written text — it is shown, not read out.` : "",
   ].filter(Boolean).join("\n\n");
 

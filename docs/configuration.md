@@ -69,6 +69,10 @@ longer step and answers in a few sentences (a list or steps stay on the screen),
 seconds a short line says what it is doing — reading up, running something, searching the web — or that it is still
 on it, each further one a little later.
 
+From the phone a message can carry a photo, pictures and files. Pictures go to the session as they are; files are kept
+under `data/uploads/<day>/` and the session reads them with its own tools (a PDF too). Without the session, files are
+refused — askKepler has nothing to read them with.
+
 | Key | Default | |
 |---|---|---|
 | `assistant.session.enabled` | `false` | the owner's chat runs as the session |
