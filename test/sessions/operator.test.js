@@ -90,9 +90,9 @@ test("a repository gets a new session, never one of the owner's idle there; a bu
 });
 
 test("the owner's assistant session is no session for a task, named or not", async () => {
-  const { op, calls } = rig({ sessions: [{ key: "own", title: "Jarvis", owner: true, repo: "Kepler", lastAt: "2026-12-05T10:00:00Z" }] });
-  await assert.rejects(op.assign({ task: "x", title: "x", session: "Jarvis" }), { status: 404 });
-  assert.equal((await op.assign({ task: "x", title: "x", session: "Jarvis", repo: "Kepler" })).how, "new");
+  const { op, calls } = rig({ sessions: [{ key: "own", title: "Assistant", owner: true, repo: "Kepler", lastAt: "2026-12-05T10:00:00Z" }] });
+  await assert.rejects(op.assign({ task: "x", title: "x", session: "Assistant" }), { status: 404 });
+  assert.equal((await op.assign({ task: "x", title: "x", session: "Assistant", repo: "Kepler" })).how, "new");
   assert.equal(calls.sent[0].key, "new-1");
 });
 
