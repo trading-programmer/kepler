@@ -63,6 +63,7 @@ export default [
   },
   {
     name: "updateBacklogItem",
+    fastLane: true,
     description: "Change a story on the owner's own backlog by its id (from the BACKLOG block): done=true ticks it off ('the curtains arrived', 'done'), done=false opens it again; horizon moves it; title/desc rewrite it (e.g. a new date).",
     schema: {
       id: z.string().describe("Story id, e.g. RENO-01"),
