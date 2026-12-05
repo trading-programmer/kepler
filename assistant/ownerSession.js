@@ -10,6 +10,7 @@ import path from "node:path";
 import { getConfig } from "../core/config.js";
 import { REPO_ROOT, readPrompt } from "../core/workspace.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
+import { phrase } from "../core/i18n.js";
 import * as sessions from "./sessionHost.js";
 import { ownerSessionMcpServer } from "./tools/index.js";
 
@@ -20,6 +21,9 @@ export const sessionEnabled = (cfg = getConfig()) => cfg.assistant?.session?.ena
 
 // What it works on now: the question the knowledge tools judge relevance against.
 let working = null;
+// The ownerTurn under way: a message sent meanwhile ends it with what it has, and goes on in its place.
+let takeOver = null;
+const CONTINUED = { en: { on: "(continued with the next message)" }, de: { on: "(weiter mit der nächsten Nachricht)" } };
 
 function appendPrompt() {
   const owner = ownerFirstName();
@@ -57,21 +61,24 @@ export async function ensureOwnerSession({ host = sessions, stateFile = STATE_FI
 
 // One turn of the owner session: the text (with pictures and the turn's context) sent in, its reply collected — every text
 // it writes after the message until the turn's result — while onDelta hears the reply as it streams and onTool each tool it
-// calls. A message sent while an earlier turn still runs (a timer's) waits behind it: that turn's result is not this one's.
+// calls. A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
+// over: from its message on, what the session writes is this message's, and the turn that was running ends with what it
+// had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
 // → { text, tools: [{ name, input }], sessionId }
 export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {} }, { host = sessions, stateFile = STATE_FILE } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
-  const before = host.list().find((m) => m.key === key);
+  takeOver?.();
   working = text;
   return new Promise((resolve, reject) => {
     let mine = null;                          // our message's item id
-    let skipResults = before?.status === "working" ? 1 : 0; // the earlier turn ends first
     const replies = new Map();                // text item id → its text, in order
     const streaming = new Set();              // text item ids of this turn, for their deltas
     let lastText = null;                      // the text item the last delta belonged to: a new one starts a paragraph
     const tools = [];
     let settled = false;
-    const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); working = null; fn(); };
+    const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); if (takeOver === handOff) { takeOver = null; working = null; } fn(); };
+    const handOff = () => finish(() => { const r = result(); resolve(r.text ? r : { ...r, text: phrase(CONTINUED, "on") }); });
+    takeOver = handOff;
     const timer = setTimeout(() => finish(() => resolve(result("(the turn runs on in the session — the orbit shows it)"))), TURN_MS);
     const result = (tail) => {
       const said = [...replies.values()].map((t) => t.trim()).filter(Boolean).join("\n\n");
@@ -91,11 +98,9 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       }
       if (event !== "item" || !data) return;
       if (data.kind === "result") {
-        if (skipResults > 0) { skipResults--; replies.clear(); streaming.clear(); lastText = null; tools.length = 0; return; }
         finish(() => (data.ok === false && !replies.size ? reject(new Error(data.error || "the assistant session's turn failed")) : resolve(result())));
         return;
       }
-      if (skipResults > 0) return;
       if (data.kind === "text") {
         if (data.streaming) streaming.add(data.id);
         replies.set(data.id, data.text ?? "");

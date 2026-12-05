@@ -1,6 +1,6 @@
 // The owner's assistant session (assistant/ownerSession.js) against a stand-in for the session host: started or woken
-// once, a turn's reply collected from its items until its result, the deltas and tools handed on, an earlier turn's result
-// not taken for this one's, and the transcript's id kept in its own file.
+// once, a turn's reply collected from its items until its result, the deltas and tools handed on, a message sent mid-turn taking
+// the turn over, and the transcript's id kept in its own file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -52,7 +52,33 @@ test("a turn's reply, deltas and tools, from the message to its result; the tran
   assert.ok(lastSessionTurnAt(stateFile));
 });
 
-test("a message sent while an earlier turn runs waits for that turn's result; a kept session is woken", async () => {
+test("a message sent while a turn runs takes it over: the running one ends with what it had, the new one gets the rest", async () => {
+  const host = fakeHost();
+  const stateFile = tmpState();
+  const first = ownerTurn({ text: "run the tests" }, { host, stateFile });
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "a:0", kind: "text", text: "Running them." });
+  host.emit("item", { id: "c1", kind: "tool", name: "Bash", input: { command: "npm test" }, state: "running" });
+  const deltas = [];
+  const second = ownerTurn({ text: "and the app?", onDelta: (d) => deltas.push(d) }, { host, stateFile });
+  assert.equal((await first).text, "Running them.", "ended with what it had");
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "b:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "b:0", text: "Green; the app next." });
+  host.emit("item", { id: "b:0", kind: "text", text: "Green; the app next." });
+  host.emit("item", { id: "r", kind: "result", ok: true });
+  assert.equal((await second).text, "Green; the app next.");
+  assert.deepEqual(deltas, ["Green; the app next."]);
+
+  const quiet = ownerTurn({ text: "status?" }, { host, stateFile });
+  await new Promise((r) => setImmediate(r));
+  const next = ownerTurn({ text: "never mind" }, { host, stateFile });
+  assert.match((await quiet).text, /continued|weiter/, "nothing said yet: it says where the answer went");
+  host.emit("item", { id: "r2", kind: "result", ok: true });
+  await next;
+});
+
+test("a message into a turn a timer started is answered by that turn's result; a kept session is woken", async () => {
   const stateFile = tmpState();
   fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-old" }));
   const woken = fakeHost({ dormant: [{ sessionId: "s-old" }] });
@@ -67,10 +93,8 @@ test("a message sent while an earlier turn runs waits for that turn's result; a 
   const queued = ownerTurn({ text: "and now?" }, { host: busy, stateFile });
   await new Promise((r) => setImmediate(r));
   assert.equal(busy.started.length, 0, "the running session takes it");
-  busy.emit("item", { id: "e:0", kind: "text", text: "the timer's answer" });
-  busy.emit("item", { id: "r0", kind: "result", ok: true });
   busy.emit("item", { id: "m:0", kind: "text", text: "Now: all quiet." });
-  busy.emit("item", { id: "r1", kind: "result", ok: true });
+  busy.emit("item", { id: "r0", kind: "result", ok: true });
   assert.equal((await queued).text, "Now: all quiet.");
 });
 
