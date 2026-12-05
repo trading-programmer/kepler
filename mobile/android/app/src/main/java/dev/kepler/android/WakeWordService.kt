@@ -321,7 +321,9 @@ class WakeWordService : LifecycleService() {
     // shared with the turns started from the app UI.
     private suspend fun runStreamedCycle(audioFile: File, cfg: ServerConfig) {
         _state.value = WakeState.Processing
-        KeplerSession.playAnswer(this@WakeWordService, KeplerSession.audioQuestion(cfg, audioFile))
+        // What the composer holds goes along, as with the mic button.
+        val attached = Composer.take()
+        KeplerSession.playAnswer(this@WakeWordService, KeplerSession.audioQuestion(cfg, audioFile, attachments = attached), attachments = attached)
     }
 
     private suspend fun playBase64Mp3(b64: String) {

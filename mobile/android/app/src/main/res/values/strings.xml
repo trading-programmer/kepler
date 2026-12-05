@@ -25,13 +25,18 @@
     <!-- Voice tab -->
     <string name="talk_to_assistant">Talk to Kepler</string>
     <string name="stop_assistant">Stop Kepler</string>
-    <string name="type_instead">Type instead</string>
     <string name="ask_placeholder">Ask Kepler…</string>
-    <string name="tap_to_talk">Tap to talk</string>
-    <string name="tap_to_send">Tap to send</string>
-    <string name="tap_to_stop">Tap to stop</string>
-    <string name="transcript_empty">Tap the mic and talk — what you both say stays here to read back.</string>
+    <string name="transcript_empty">Talk, type or send a photo — the conversation stays here to read back.</string>
     <string name="back_to_now">Back to now</string>
+    <string name="listening_placeholder">Listening… tap send when you are done</string>
+    <string name="steps_more">%1$d more steps</string>
+    <string name="attach">Attach</string>
+    <string name="attach_camera">Take a photo</string>
+    <string name="attach_photos">Photos</string>
+    <string name="attach_file">File</string>
+    <string name="attachment_remove">Remove</string>
+    <string name="attachment_limit">At most %1$d attachments a message</string>
+    <string name="attachment_too_big">%1$s is larger than %2$d MB</string>
     <string name="state_listening">Listening</string>
     <string name="state_thinking">Thinking</string>
     <string name="state_speaking">Speaking</string>

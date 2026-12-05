@@ -24,13 +24,18 @@
     <!-- Voice tab -->
     <string name="talk_to_assistant">Mit Kepler sprechen</string>
     <string name="stop_assistant">Kepler stoppen</string>
-    <string name="type_instead">Stattdessen tippen</string>
     <string name="ask_placeholder">Frag Kepler…</string>
-    <string name="tap_to_talk">Tippen zum Sprechen</string>
-    <string name="tap_to_send">Tippen zum Senden</string>
-    <string name="tap_to_stop">Tippen zum Stoppen</string>
-    <string name="transcript_empty">Tipp aufs Mikrofon und sprich — was ihr beide sagt, bleibt hier zum Nachlesen.</string>
+    <string name="transcript_empty">Sprich, tipp oder schick ein Foto — das Gespräch bleibt hier zum Nachlesen.</string>
     <string name="back_to_now">Zurück zum Jetzt</string>
+    <string name="listening_placeholder">Hört zu … zum Senden tippen</string>
+    <string name="steps_more">%1$d weitere Schritte</string>
+    <string name="attach">Anhängen</string>
+    <string name="attach_camera">Foto aufnehmen</string>
+    <string name="attach_photos">Fotos</string>
+    <string name="attach_file">Datei</string>
+    <string name="attachment_remove">Entfernen</string>
+    <string name="attachment_limit">Höchstens %1$d Anhänge pro Nachricht</string>
+    <string name="attachment_too_big">%1$s ist größer als %2$d MB</string>
     <string name="state_listening">Hört zu</string>
     <string name="state_thinking">Denkt nach</string>
     <string name="state_speaking">Spricht</string>

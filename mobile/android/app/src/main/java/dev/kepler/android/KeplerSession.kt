@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,7 +50,14 @@ data class TranscriptEntry(
     val text: String,
     val live: Boolean = false,
     val current: String? = null,
+    /** What the owner sent along (pictures shown, files named). */
+    val attachments: List<Sent> = emptyList(),
+    /** The assistant's steps on the way to this answer, as they happened. */
+    val steps: List<Step> = emptyList(),
 )
+
+/** One step the assistant took: the tool (as the server names it) and what it worked on. */
+data class Step(val tool: String, val detail: String)
 
 /**
  * App-wide conversation state shared by the activity, the wake-word service
@@ -122,9 +134,9 @@ object KeplerSession {
         if (p == Phase.Idle) scheduleSubtitleClear(SUBTITLE_LINGER_MS)
     }
 
-    fun userSaid(text: String) {
-        if (text.isBlank()) return
-        _transcript.update { it + TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = true, text = text.trim()) }
+    fun userSaid(text: String, attachments: List<Attachment> = emptyList()) {
+        if (text.isBlank() && attachments.isEmpty()) return
+        _transcript.update { it + TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = true, text = text.trim(), attachments = attachments.map { a -> a.sent() }) }
     }
 
     fun keplerSaid(text: String) {
@@ -155,6 +167,41 @@ object KeplerSession {
         _transcript.value = emptyList()
         _subtitles.value = emptyList()
     }
+
+    // The phone's conversation and the orbit's are one (VoiceStreamClient.CHAT_ID): after a restart the app shows what
+    // was said before, here or on the PC.
+    private const val HISTORY_ENTRIES = 40
+    @Volatile private var historyAsked = false
+
+    /** Once per process, while the conversation here is empty; asked again next time when the server was out of reach. */
+    fun loadHistory() {
+        if (historyAsked || _transcript.value.isNotEmpty()) return
+        historyAsked = true
+        scope.launch {
+            try {
+                val entries = historyEntries(Server.get(Server.config(app), "/api/chat/history", mapOf("chatId" to VoiceStreamClient.CHAT_ID)))
+                if (_transcript.value.isEmpty()) _transcript.value = entries
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                historyAsked = false
+                Log.w(TAG, "conversation history not loaded", e)
+            }
+        }
+    }
+
+    private fun historyEntries(raw: String): List<TranscriptEntry> =
+        serverJson.parseToJsonElement(raw).jsonArray.takeLast(HISTORY_ENTRIES).flatMap { el ->
+            val o = el.jsonObject
+            fun text(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if ((o["proactive"] as? JsonPrimitive)?.booleanOrNull == true) {
+                listOfNotNull(text("message")?.let { said(false, readable(it)) })
+            } else {
+                listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, readable(it)) })
+            }
+        }
+
+    private fun said(fromOwner: Boolean, text: String) = TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner, text)
 
     // ── Turns ──────────────────────────────────────────────────────────
 
@@ -245,12 +292,14 @@ object KeplerSession {
         }
     }
 
+    /** A typed message, with what the composer holds (Composer.take). */
     fun sendText(text: String) {
         val q = text.trim()
-        if (q.isEmpty()) return
+        if (q.isEmpty() && Composer.pending.value.isEmpty()) return
+        val attached = Composer.take()
         runTurn {
-            userSaid(q)
-            val events = if (dryRun) dryRunEvents("text") else VoiceStreamClient(Server.config(app)).streamText(q)
+            userSaid(q, attached)
+            val events = if (dryRun) dryRunEvents("text") else VoiceStreamClient(Server.config(app)).streamText(q, attachments = attached)
             playAnswer(app, events, echoTranscript = false)
         }
     }
@@ -267,13 +316,15 @@ object KeplerSession {
         playAnswer(app, events, echoTranscript = false)
     }
 
+    // A spoken message takes along what the composer holds (a photo, then "what is this?").
     private suspend fun askAudio(file: File) {
-        playAnswer(app, audioQuestion(Server.config(app), file))
+        val attached = Composer.take()
+        playAnswer(app, audioQuestion(Server.config(app), file, attachments = attached), attachments = attached)
     }
 
     /** The streamed answer to a recorded question (wake-word service, UI turns, a call). */
-    fun audioQuestion(cfg: ServerConfig, file: File, chatId: String = VoiceStreamClient.CHAT_ID): Flow<VoiceStreamEvent> =
-        if (dryRun) dryRunEvents("audio, ${file.length()} bytes") else VoiceStreamClient(cfg).stream(file, chatId)
+    fun audioQuestion(cfg: ServerConfig, file: File, chatId: String = VoiceStreamClient.CHAT_ID, attachments: List<Attachment> = emptyList()): Flow<VoiceStreamEvent> =
+        if (dryRun) dryRunEvents("audio, ${file.length()} bytes") else VoiceStreamClient(cfg).stream(file, chatId, attachments)
 
     /** The streamed answer to a typed question (a call's opening turn). */
     fun textQuestion(cfg: ServerConfig, text: String, chatId: String): Flow<VoiceStreamEvent> =
@@ -307,10 +358,10 @@ object KeplerSession {
      * Plays a streamed answer: queues the sentence MP3s, shows each sentence as a subtitle and in
      * the transcript when it becomes audible, and meters the playback level. Returns once the stream
      * is done and drained — or [stopTurn] ended it. Used by the wake-word service and by UI-started
-     * turns alike.
+     * turns alike. [attachments]: what went along with the question, shown with it when the server echoes it.
      */
-    suspend fun playAnswer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean = true) = coroutineScope {
-        val job = launch { answer(ctx, events, echoTranscript) }
+    suspend fun playAnswer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean = true, attachments: List<Attachment> = emptyList()) = coroutineScope {
+        val job = launch { answer(ctx, events, echoTranscript, attachments) }
         answerJob = job
         job.join()
         if (answerJob === job) answerJob = null
@@ -318,7 +369,7 @@ object KeplerSession {
         if (job.isCancelled && isActive) setPhase(Phase.Idle)
     }
 
-    private suspend fun answer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean) {
+    private suspend fun answer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean, attachments: List<Attachment>) {
         setPhase(Phase.Thinking)
         var first = true
         val live = AtomicReference<Long?>(null)
@@ -335,7 +386,8 @@ object KeplerSession {
         try {
             events.collect { ev ->
                 when (ev) {
-                    is VoiceStreamEvent.Transcript -> if (echoTranscript) userSaid(ev.text)
+                    is VoiceStreamEvent.Transcript -> if (echoTranscript) userSaid(ev.text, attachments)
+                    is VoiceStreamEvent.Tool -> live.set(stepped(live.get(), Step(ev.name, ev.detail)))
                     is VoiceStreamEvent.Audio ->
                         queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
                     is VoiceStreamEvent.ReplyText -> reply = ev.text
@@ -366,7 +418,18 @@ object KeplerSession {
             _transcript.update { it + e }
             return e.id
         }
-        _transcript.update { list -> list.map { if (it.id == id) it.copy(text = "${it.text} $clean", current = clean) else it } }
+        _transcript.update { list -> list.map { if (it.id == id) it.copy(text = if (it.text.isEmpty()) clean else "${it.text} $clean", current = clean) else it } }
+        return id
+    }
+
+    // A step of the answer under way: the live entry gets it (a new one, still without words, for the first).
+    private fun stepped(id: Long?, step: Step): Long {
+        if (id == null) {
+            val e = TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = false, text = "", live = true, steps = listOf(step))
+            _transcript.update { it + e }
+            return e.id
+        }
+        _transcript.update { list -> list.map { if (it.id == id) it.copy(steps = it.steps + step) else it } }
         return id
     }
 

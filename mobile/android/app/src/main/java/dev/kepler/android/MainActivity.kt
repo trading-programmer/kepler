@@ -7,27 +7,27 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -50,32 +50,38 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Adjust
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Hearing
-import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,12 +92,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -285,6 +293,25 @@ class MainActivity : ComponentActivity() {
             dueTab = null
             tab = Tab.Sessions
         }
+        // "Share" from another app: the pictures, files or text go into the composer, the voice tab shows them.
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val uris = if (intent.action == Intent.ACTION_SEND) {
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            } else {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            }
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { text ->
+                Composer.draft.value = listOf(Composer.draft.value, text).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            intent.action = null
+            ambient = false
+            listenLaunch = true
+            dueTab = null
+            tab = Tab.Assistant
+            if (uris.isNotEmpty()) lifecycleScope.launch {
+                try { Composer.add(this@MainActivity, uris) } catch (e: Exception) { KeplerSession.showError(e.message ?: e.javaClass.simpleName) }
+            }
+        }
         if (intent.getBooleanExtra(EXTRA_LISTEN, false)) {
             intent.removeExtra(EXTRA_LISTEN)
             pendingListen = true
@@ -387,7 +414,6 @@ fun AppScreen(
 
     var showSettings by remember { mutableStateOf(false) }
     var showTraining by remember { mutableStateOf(false) }
-    var textOpen by remember { mutableStateOf(false) }
     var avatarBox by remember { mutableStateOf<Rect?>(null) }
     // A tab tapped again.
     var reselect by remember { mutableIntStateOf(0) }
@@ -430,6 +456,14 @@ fun AppScreen(
         dim = if (ambient && !conversing) 0.45f else 1f,
     )
     val talk = { if (!hasMicPerm) requestMic() else KeplerSession.talk(ctx) }
+    val toggleWake = {
+        when {
+            wakeActive -> WakeWordService.stop(ctx)
+            !hasMicPerm -> requestMic()
+            !hasNotifPerm -> requestNotif()
+            else -> WakeWordService.start(ctx)
+        }
+    }
 
     // Desk display: keep the screen on and hide the system bars.
     val view = LocalView.current
@@ -485,7 +519,16 @@ fun AppScreen(
             // The orbit's tabs have the page's own header (its gear); the voice tab this one.
             val nativeTop = tab == Tab.Assistant
             val topBar = @Composable {
-                TopBar {
+                TopBar(
+                    figure = { FigureBox(phase, onAvatarBox = { avatarBox = it }) },
+                    state = stateLine(phase, online, wakeState, wakeActive),
+                ) {
+                    // The wake word only with imported models (Settings → Wake word); a running one can always be stopped.
+                    if (wakeReady || wakeActive) IconAction(
+                        Icons.Outlined.Hearing,
+                        stringResource(if (wakeActive) R.string.wake_stop else R.string.wake_start),
+                        onClick = toggleWake, tint = if (wakeActive) JColors.Ice else JColors.Said,
+                    )
                     IconAction(
                         Icons.Outlined.DoNotDisturbOn,
                         stringResource(if (phoneDnd) R.string.dnd_on else R.string.do_not_disturb),
@@ -501,20 +544,7 @@ fun AppScreen(
                     if (tab == Tab.Assistant) AssistantTab(
                             status = status, now = now, phoneDnd = phoneDnd, serverDnd = serverDnd,
                             phase = phase, transcript = transcript, error = error,
-                            stateLine = stateLine(phase, online, wakeState, wakeActive),
-                            textOpen = textOpen, onToggleText = { textOpen = !textOpen },
-                            wakeReady = wakeReady,
-                            wakeActive = wakeActive,
-                            onToggleWake = {
-                                when {
-                                    wakeActive -> WakeWordService.stop(ctx)
-                                    !hasMicPerm -> requestMic()
-                                    !hasNotifPerm -> requestNotif()
-                                    else -> WakeWordService.start(ctx)
-                                }
-                            },
                             onTalk = talk,
-                            onAvatarBox = { avatarBox = it },
                         )
                 }
             }
@@ -575,14 +605,19 @@ private fun stateLine(phase: Phase, online: Boolean, wake: WakeState, wakeActive
     else -> null
 }
 
+/** The voice tab's header: the figure, small, the name and what it is doing, the actions. */
 @Composable
-private fun TopBar(actions: @Composable RowScope.() -> Unit) {
+private fun TopBar(figure: @Composable () -> Unit, state: Pair<String, Color>?, actions: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.app_name), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-        Spacer(Modifier.weight(1f))
+        figure()
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.app_name), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+            state?.let { MonoLabel(it.first, color = it.second, size = 10.sp, spacing = 0.16f) }
+        }
         actions()
     }
 }
@@ -667,8 +702,9 @@ private fun RowScope.NavItem(icon: ImageVector, label: String, selected: Boolean
 // ── The voice tab ───────────────────────────────────────────────────────
 
 /**
- * Talking to the assistant: the figure, and under it the whole conversation to read back (after half an hour of
- * talking the start would be gone otherwise) — the answer playing grows sentence by sentence.
+ * Talking to the assistant: the conversation to read back and follow (its steps as it takes them, the pictures and
+ * files sent along), and under it the composer — type, talk, or attach a photo, pictures, files. The figure sits small in
+ * the header (TopBar); the desk display keeps the big one.
  */
 @Composable
 private fun AssistantTab(
@@ -679,48 +715,32 @@ private fun AssistantTab(
     phase: Phase,
     transcript: List<TranscriptEntry>,
     error: String?,
-    stateLine: Pair<String, Color>?,
-    textOpen: Boolean,
-    onToggleText: () -> Unit,
-    wakeReady: Boolean,
-    wakeActive: Boolean,
-    onToggleWake: () -> Unit,
     onTalk: () -> Unit,
-    onAvatarBox: (Rect) -> Unit,
 ) {
+    LaunchedEffect(Unit) { KeplerSession.loadHistory() }
     Column(Modifier.fillMaxSize()) {
         StatusChips(status, now, phoneDnd, serverDnd)
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val figure = if (transcript.isEmpty()) maxHeight * 0.72f else maxHeight * 0.34f
-            Column(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(figure)
-                        .onGloballyPositioned { onAvatarBox(it.boundsInRoot()) }
-                        .pointerInput(phase) {
-                            detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.stopTurn() }
-                        },
-                )
-                if (stateLine != null) {
-                    MonoLabel(
-                        stateLine.first, color = stateLine.second, size = 11.sp, spacing = 0.22f, align = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    )
-                }
-                if (transcript.isEmpty()) {
-                    EmptyLine(stringResource(R.string.transcript_empty))
-                } else {
-                    Transcript(transcript, Modifier.weight(1f))
-                }
-            }
+        if (transcript.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyLine(stringResource(R.string.transcript_empty)) }
+        } else {
+            Transcript(transcript, Modifier.weight(1f))
         }
         error?.let { ErrorLine(stringResource(R.string.error_line, it), Modifier.padding(horizontal = 20.dp)) }
-        AnimatedVisibility(visible = textOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            TextInput(onSend = { KeplerSession.sendText(it) })
-        }
-        Controls(phase, textOpen, wakeReady, wakeActive, onToggleText, onToggleWake, onTalk)
+        ComposerBar(phase, onTalk)
     }
+}
+
+/** The figure in the header: small, a tap stops the answer. Its WebView is laid over this box (AppScreen avatarBounds). */
+@Composable
+private fun FigureBox(phase: Phase, onAvatarBox: (Rect) -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .onGloballyPositioned { onAvatarBox(it.boundsInRoot()) }
+            .pointerInput(phase) {
+                detectTapGestures { if (phase == Phase.Speaking || phase == Phase.Thinking) KeplerSession.stopTurn() }
+            },
+    )
 }
 
 @Composable
@@ -730,7 +750,7 @@ private fun StatusChips(status: ServerStatus?, now: Long, phoneDnd: Boolean, ser
     val needsYou = status?.needsYou ?: 0
     if (meeting == null && needsYou == 0 && !phoneDnd && !serverDnd) return
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         meeting?.let { InfoChip(Icons.Outlined.Event, it, JColors.Ice) }
@@ -770,11 +790,11 @@ private fun Transcript(entries: List<TranscriptEntry>, modifier: Modifier) {
             LazyColumn(
                 state = list,
                 reverseLayout = true,
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(newestFirst, key = { it.id }) { TranscriptLine(it) }
+                items(newestFirst, key = { it.id }) { if (it.fromOwner) OwnerBubble(it) else AssistantBubble(it) }
             }
         }
         val away by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 80 } }
@@ -798,157 +818,277 @@ private fun Transcript(entries: List<TranscriptEntry>, modifier: Modifier) {
     }
 }
 
+/** What the owner said or typed, on the right, with what went along. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TranscriptLine(e: TranscriptEntry) {
-    Column(Modifier.fillMaxWidth()) {
-        MonoLabel(stringResource(if (e.fromOwner) R.string.you else R.string.app_name), color = if (e.fromOwner) JColors.Mute else JColors.Ice, size = 10.sp, spacing = 0.18f)
-        val current = e.current
-        Text(
-            if (e.live && current != null && e.text.endsWith(current)) {
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = JColors.Said)) { append(e.text.removeSuffix(current)) }
-                    withStyle(SpanStyle(color = JColors.Ink)) { append(current) }
+private fun OwnerBubble(e: TranscriptEntry) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Column(Modifier.fillMaxWidth(0.85f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (e.attachments.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    e.attachments.forEach { a ->
+                        if (a.thumb != null) Thumb(a.thumb, 112.dp) else FileChip(a.name)
+                    }
                 }
-            } else {
-                buildAnnotatedString { append(e.text) }
-            },
-            color = if (e.fromOwner) JColors.Said else JColors.Ink,
-            fontSize = 16.sp,
-            lineHeight = 24.sp,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun Controls(
-    phase: Phase,
-    textOpen: Boolean,
-    wakeReady: Boolean,
-    wakeActive: Boolean,
-    onToggleText: () -> Unit,
-    onToggleWake: () -> Unit,
-    onTalk: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-            RoundToggle(Icons.Outlined.Keyboard, stringResource(R.string.type_instead), textOpen, onToggleText)
-            TalkButton(phase, onTalk)
-            // The wake word only with imported models (Settings → Wake word); a running one can always be stopped.
-            if (wakeReady || wakeActive) {
-                RoundToggle(Icons.Outlined.Hearing, stringResource(if (wakeActive) R.string.wake_stop else R.string.wake_start), wakeActive, onToggleWake)
-            } else {
-                Spacer(Modifier.size(52.dp))
+            }
+            if (e.text.isNotBlank()) {
+                Text(
+                    e.text,
+                    color = JColors.Ink, fontSize = 15.sp, lineHeight = 22.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
+                        .background(JColors.Ice.copy(alpha = 0.14f))
+                        .border(1.dp, JColors.Ice.copy(alpha = 0.22f), RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
-        Text(
-            stringResource(
-                when (phase) {
-                    Phase.Idle -> R.string.tap_to_talk
-                    Phase.Listening -> R.string.tap_to_send
-                    Phase.Thinking, Phase.Speaking -> R.string.tap_to_stop
+    }
+}
+
+/** The assistant's answer, on the left: its steps as it takes them, then what it says — the sentence playing brightest. */
+@Composable
+private fun AssistantBubble(e: TranscriptEntry) {
+    val shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
+    Column(
+        Modifier
+            .fillMaxWidth(0.92f)
+            .clip(shape)
+            .background(JColors.Card)
+            .border(1.dp, JColors.Line, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (e.steps.isNotEmpty()) Steps(e.id, e.steps, e.live)
+        val current = e.current
+        when {
+            e.text.isNotEmpty() -> Text(
+                if (e.live && current != null && e.text.endsWith(current)) {
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = JColors.Said)) { append(e.text.removeSuffix(current)) }
+                        withStyle(SpanStyle(color = JColors.Ink)) { append(current) }
+                    }
+                } else {
+                    buildAnnotatedString { append(e.text) }
                 },
-            ),
-            color = JColors.Mute, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp),
-        )
+                color = JColors.Ink, fontSize = 15.sp, lineHeight = 22.sp,
+            )
+            e.live -> Text("…", color = JColors.Mute, fontSize = 15.sp)
+        }
+    }
+}
+
+/** The steps of an answer: the last few, the rest a tap away. */
+@Composable
+private fun Steps(id: Long, steps: List<Step>, live: Boolean) {
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    val hidden = if (open) 0 else (steps.size - STEPS_SHOWN).coerceAtLeast(0)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (hidden > 0) {
+            Text(
+                stringResource(R.string.steps_more, hidden), color = JColors.Ice, fontSize = 12.sp, fontFamily = JFonts.Mono,
+                modifier = Modifier.clickable { open = true },
+            )
+        }
+        steps.drop(hidden).forEachIndexed { i, s ->
+            val last = live && i == steps.size - hidden - 1
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(if (last) JColors.Ice else JColors.Dim, pulse = last, size = 5.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = JColors.Said)) { append(stepName(s.tool)) }
+                        if (s.detail.isNotBlank()) withStyle(SpanStyle(color = JColors.Mute)) { append("  ${s.detail}") }
+                    },
+                    fontSize = 12.sp, fontFamily = JFonts.Mono, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private const val STEPS_SHOWN = 3
+
+/** A tool as the owner reads it: Kepler's and the plugins' without their server's prefix (mcp__kepler__recallMemory). */
+private fun stepName(tool: String): String = tool.substringAfterLast("__")
+
+@Composable
+private fun Thumb(bitmap: Bitmap, size: Dp) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    Image(
+        image, contentDescription = null, contentScale = ContentScale.Crop,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)).border(1.dp, JColors.Line, RoundedCornerShape(12.dp)),
+    )
+}
+
+@Composable
+private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.height(40.dp).widthIn(max = 220.dp).clip(shape).background(JColors.Card).border(1.dp, JColors.Edge, shape).padding(start = 10.dp, end = if (onRemove == null) 12.dp else 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Description, contentDescription = null, tint = JColors.Ice, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(name, color = JColors.Said, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        onRemove?.let { IconButton(onClick = it, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.attachment_remove), tint = JColors.Mute, modifier = Modifier.size(16.dp)) } }
+    }
+}
+
+/**
+ * Under the conversation: what goes along (to remove again), the + (camera, photos, files), the text field, and one
+ * button for the turn — the mic, send when there is something to send, send what the owner said while they talk, stop
+ * while the assistant thinks or speaks.
+ */
+@Composable
+private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pending by Composer.pending.collectAsState()
+    val draft by Composer.draft.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+    var photoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val add: (List<Uri>) -> Unit = { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            try { Composer.add(ctx, uris) } catch (e: Exception) { KeplerSession.showError(e.message ?: e.javaClass.simpleName) }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        photoUri?.let { if (taken) add(listOf(it)) }
+        photoUri = null
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Composer.MAX)) { add(it) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it) }
+    val listening = phase == Phase.Listening
+    val busy = phase == Phase.Thinking || phase == Phase.Speaking
+    val hasContent = draft.isNotBlank() || pending.isNotEmpty()
+    val send = {
+        KeplerSession.sendText(draft)
+        Composer.draft.value = ""
+    }
+
+    Column(Modifier.fillMaxWidth().background(JColors.Bg2)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
+        if (pending.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pending.forEach { a ->
+                    if (a.thumb != null) {
+                        Box {
+                            Thumb(a.thumb, 64.dp)
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(JColors.Panel)
+                                    .clickable { Composer.remove(a.id) },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Outlined.Close, stringResource(R.string.attachment_remove), tint = JColors.Ink, modifier = Modifier.size(14.dp)) }
+                        }
+                    } else {
+                        FileChip(a.name) { Composer.remove(a.id) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Add, stringResource(R.string.attach), tint = JColors.Said, modifier = Modifier.size(26.dp))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = JColors.Sheet) {
+                    AttachItem(Icons.Outlined.PhotoCamera, stringResource(R.string.attach_camera)) {
+                        menu = false
+                        val uri = Composer.cameraUri(ctx)
+                        photoUri = uri
+                        camera.launch(uri)
+                    }
+                    AttachItem(Icons.Outlined.Image, stringResource(R.string.attach_photos)) {
+                        menu = false
+                        photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    AttachItem(Icons.Outlined.AttachFile, stringResource(R.string.attach_file)) {
+                        menu = false
+                        files.launch(arrayOf("*/*"))
+                    }
+                }
+            }
+            val shape = RoundedCornerShape(22.dp)
+            BasicTextField(
+                value = draft,
+                onValueChange = { Composer.draft.value = it },
+                textStyle = TextStyle(color = JColors.Ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = JFonts.Sans),
+                cursorBrush = SolidColor(JColors.Ice),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (hasContent && !busy) send() }),
+                maxLines = 5,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 46.dp)
+                    .clip(shape)
+                    .background(JColors.Card)
+                    .border(1.dp, if (listening) JColors.Amber.copy(alpha = 0.6f) else JColors.Edge, shape)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                decorationBox = { inner ->
+                    if (draft.isEmpty()) Text(
+                        stringResource(if (listening) R.string.listening_placeholder else R.string.ask_placeholder),
+                        color = if (listening) JColors.Amber else JColors.Placeholder, fontSize = 15.sp,
+                    )
+                    inner()
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            TurnButton(
+                when {
+                    listening -> TurnAction.SendSpoken
+                    busy -> TurnAction.Stop
+                    hasContent -> TurnAction.Send
+                    else -> TurnAction.Talk
+                },
+                onClick = { if (!busy && !listening && hasContent) send() else onTalk() },
+            )
+        }
     }
 }
 
 @Composable
-private fun RoundToggle(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun AttachItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, color = JColors.Ink, fontSize = 15.sp) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = JColors.Ice, modifier = Modifier.size(20.dp)) },
+        onClick = onClick,
+    )
+}
+
+private enum class TurnAction { Talk, Send, SendSpoken, Stop }
+
+/** One button for the turn; amber and breathing while the owner talks. */
+@Composable
+private fun TurnButton(action: TurnAction, onClick: () -> Unit) {
+    val pulse = rememberInfiniteTransition(label = "turn")
+    val glow by pulse.animateFloat(
+        initialValue = 1f, targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "glow",
+    )
+    val (fill, tint) = when (action) {
+        TurnAction.SendSpoken -> JColors.Amber to JColors.OnAmber
+        TurnAction.Stop -> JColors.Ice.copy(alpha = 0.16f) to JColors.Ink
+        else -> JColors.Ice to JColors.OnIce
+    }
     Box(
         Modifier
-            .size(52.dp)
+            .size(48.dp)
+            .scale(if (action == TurnAction.SendSpoken) glow else 1f)
             .clip(CircleShape)
-            .background(if (active) JColors.Ice.copy(alpha = 0.10f) else JColors.Card)
-            .border(1.dp, if (active) JColors.Ice.copy(alpha = 0.45f) else JColors.Edge, CircleShape)
+            .background(fill)
+            .border(if (action == TurnAction.Stop) 1.5.dp else 0.dp, if (action == TurnAction.Stop) JColors.Ice else Color.Transparent, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = if (active) JColors.IceHi else JColors.Said, modifier = Modifier.size(22.dp))
-    }
-}
-
-/** One button for the turn: talk, send what the owner said, stop the assistant mid-answer. */
-@Composable
-private fun TalkButton(phase: Phase, onClick: () -> Unit) {
-    val listening = phase == Phase.Listening
-    val busy = phase == Phase.Thinking || phase == Phase.Speaking
-    val pulse = rememberInfiniteTransition(label = "talk")
-    val glow by pulse.animateFloat(
-        initialValue = 1f, targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "glow",
-    )
-    Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-        val ring = if (listening) JColors.Amber else JColors.Ice
-        Box(
-            Modifier
-                .size(88.dp)
-                .scale(if (listening) glow else 1f)
-                .clip(CircleShape)
-                .background(ring.copy(alpha = if (listening) 0.22f else 0.12f)),
-        )
-        Box(
-            Modifier
-                .size(76.dp)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        listening -> JColors.Amber
-                        busy -> JColors.Ice.copy(alpha = 0.16f)
-                        else -> JColors.Ice
-                    },
-                )
-                .border(if (busy) 1.5.dp else 0.dp, if (busy) JColors.Ice else Color.Transparent, CircleShape)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                listening -> Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send), tint = JColors.OnAmber, modifier = Modifier.size(28.dp))
-                busy -> Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.stop_assistant), tint = JColors.Ink, modifier = Modifier.size(32.dp))
-                else -> Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.talk_to_assistant), tint = JColors.OnIce, modifier = Modifier.size(30.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TextInput(onSend: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val send = {
-        if (text.isNotBlank()) {
-            onSend(text)
-            text = ""
-        }
-    }
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(shape)
-            .background(JColors.Card)
-            .border(1.dp, JColors.Ice.copy(alpha = 0.45f), shape),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicTextField(
-            value = text,
-            onValueChange = { text = it },
-            textStyle = TextStyle(color = JColors.Ink, fontSize = 15.sp, fontFamily = JFonts.Sans),
-            cursorBrush = SolidColor(JColors.Ice),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            maxLines = 4,
-            modifier = Modifier.weight(1f).padding(start = 14.dp, top = 12.dp, bottom = 12.dp).focusRequester(focus),
-            decorationBox = { inner ->
-                if (text.isEmpty()) Text(stringResource(R.string.ask_placeholder), color = JColors.Placeholder, fontSize = 15.sp)
-                inner()
-            },
-        )
-        IconButton(onClick = send) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send), tint = JColors.Ice, modifier = Modifier.size(20.dp))
+        when (action) {
+            TurnAction.Talk -> Icon(Icons.Filled.Mic, stringResource(R.string.talk_to_assistant), tint = tint, modifier = Modifier.size(24.dp))
+            TurnAction.Stop -> Icon(Icons.Filled.Stop, stringResource(R.string.stop_assistant), tint = tint, modifier = Modifier.size(24.dp))
+            else -> Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send), tint = tint, modifier = Modifier.size(22.dp))
         }
     }
 }

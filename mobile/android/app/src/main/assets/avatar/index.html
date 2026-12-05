@@ -21,6 +21,7 @@
   const ctx = canvas.getContext("2d");
   const host = window.KeplerHost || null;   // @JavascriptInterface from AvatarView.kt
   let W = 0, H = 0, dpr = 1, lastPoll = 0, failed = false;
+  const COMPACT = 160; // css px: a box smaller than this is the header's
 
   function resize() {
     dpr = window.devicePixelRatio || 1;
@@ -55,7 +56,15 @@
     ctx.clearRect(0, 0, W, H);
     if (window.KeplerAvatar && !failed) {
       try {
-        window.KeplerAvatar.frame(ctx, W, H, now, api);
+        if (Math.min(W, H) < COMPACT) {
+          // The voice tab's header: head and shoulders fill the small box (drawn as for a box 1.45 times as large, the
+          // head moved up into view), lite, without the status readout.
+          const VW = W * 1.45, VH = H * 1.45;
+          ctx.translate((W - VW) / 2, H * 0.38 - VH * 0.4);
+          window.KeplerAvatar.frame(ctx, VW, VH, now, api, { lite: true, status: false });
+        } else {
+          window.KeplerAvatar.frame(ctx, W, H, now, api);
+        }
       } catch (e) {
         failed = true;   // an avatar bug must not spin the loop on exceptions
         console.error("[avatar]", e);

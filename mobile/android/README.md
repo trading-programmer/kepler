@@ -5,8 +5,10 @@ no cloud relay, no push service, no account.
 
 ## What it does
 
-- **Voice** — tap the mic, talk, and Kepler answers aloud with live subtitles and an animated figure. You can also
-  type. The whole conversation stays on screen to read back.
+- **Voice** — tap the mic, talk, and Kepler answers aloud; or type. The conversation stays on screen as a chat, with
+  the steps Kepler takes while it works, and picks up what you said on the PC. A photo from the camera, pictures or any
+  file go along with a message (the + beside the field, or Android's Share from another app); files need the
+  assistant session on the server (`assistant.session.enabled`).
 - **Orbit** — the server's orbit page (sessions, on-call, Teams, backlog) in the app, with the phone's own
   speech recognition for dictation and the photo picker for attachments.
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer

@@ -22,6 +22,8 @@ sealed class VoiceStreamEvent {
     data class Transcript(val text: String) : VoiceStreamEvent()
     // `text` is the sentence this MP3 speaks — drives the live subtitles.
     data class Audio(val seq: Int, val base64: String, val text: String = "") : VoiceStreamEvent()
+    // A step the assistant takes on the way (a tool and what it works on), as it takes it.
+    data class Tool(val name: String, val detail: String) : VoiceStreamEvent()
     data class ReplyText(val text: String) : VoiceStreamEvent()
     object Done : VoiceStreamEvent()
     data class Error(val message: String) : VoiceStreamEvent()
@@ -29,8 +31,9 @@ sealed class VoiceStreamEvent {
 
 /**
  * POST /api/voice/ask-stream: a recorded or typed question, the answer as NDJSON (transcript, one MP3 per sentence,
- * the reply's text). [chatId]: the owner's conversation ([CHAT_ID], shared with the server's dashboard); a call sends
- * `dashboard:call:<cardId>` (the server's fast path for a session question).
+ * the steps, the reply's text). [chatId]: the owner's conversation ([CHAT_ID], shared with the server's dashboard); a
+ * call sends `dashboard:call:<cardId>` (the server's fast path for a session question). Attachments go along as
+ * multipart: pictures in "images", other files in "files".
  */
 class VoiceStreamClient(private val cfg: ServerConfig) {
 
@@ -40,7 +43,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun stream(audioFile: File, chatId: String = CHAT_ID): Flow<VoiceStreamEvent> = flow {
+    fun stream(audioFile: File, chatId: String = CHAT_ID, attachments: List<Attachment> = emptyList()): Flow<VoiceStreamEvent> = flow {
         val mediaType = if (audioFile.name.endsWith(".wav", true)) "audio/wav" else "audio/mp4"
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -50,18 +53,32 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 audioFile.asRequestBody(mediaType.toMediaType()),
             )
             .addFormDataPart("chatId", chatId)
+            .attach(attachments)
             .build()
         emitAll(execute(body))
     }.flowOn(Dispatchers.IO)
 
     // Typed question: same endpoint and spoken pipeline, the server skips speech recognition.
-    fun streamText(text: String, chatId: String = CHAT_ID): Flow<VoiceStreamEvent> = flow {
-        val body = buildJsonObject {
-            put("text", text)
-            put("chatId", chatId)
-        }.toString().toRequestBody("application/json".toMediaType())
+    fun streamText(text: String, chatId: String = CHAT_ID, attachments: List<Attachment> = emptyList()): Flow<VoiceStreamEvent> = flow {
+        val body = if (attachments.isEmpty()) {
+            buildJsonObject {
+                put("text", text)
+                put("chatId", chatId)
+            }.toString().toRequestBody("application/json".toMediaType())
+        } else {
+            MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("text", text)
+                .addFormDataPart("chatId", chatId)
+                .attach(attachments)
+                .build()
+        }
         emitAll(execute(body))
     }.flowOn(Dispatchers.IO)
+
+    private fun MultipartBody.Builder.attach(list: List<Attachment>) = apply {
+        for (a in list) addFormDataPart(if (a.isImage) "images" else "files", a.name, a.bytes.toRequestBody(a.mime.toMediaType()))
+    }
 
     private fun execute(body: RequestBody): Flow<VoiceStreamEvent> = flow {
         val req = Server.request(cfg, Server.url(cfg, "/api/voice/ask-stream")).post(body).build()
@@ -95,6 +112,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                     obj["base64"]?.jsonPrimitive?.content ?: "",
                     obj["text"]?.jsonPrimitive?.content ?: "",
                 )
+                "tool" -> VoiceStreamEvent.Tool(obj["name"]?.jsonPrimitive?.content ?: "", obj["detail"]?.jsonPrimitive?.content ?: "")
                 "reply_text" -> VoiceStreamEvent.ReplyText(obj["text"]?.jsonPrimitive?.content ?: "")
                 "done" -> VoiceStreamEvent.Done
                 "error" -> VoiceStreamEvent.Error(obj["message"]?.jsonPrimitive?.content ?: "unknown")
