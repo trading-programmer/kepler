@@ -14,6 +14,7 @@ import { DASHBOARD_CHAT, getChatMemory } from "./memory.js";
 import { sessionEnabled, ownerTurn, lastSessionTurnAt } from "./ownerSession.js";
 import { ownerFirstName, languageName } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
+import { dispatchChat, fastModel } from "../core/llm.js";
 
 const DIRECT = /^\/(deep|opus)\s+/i;
 // Once the session answered, the next messages are its for this long: a follow-up is a talk with the one who knows.
@@ -54,23 +55,76 @@ export function stepKind(name) {
   return "still";
 }
 
-// say(line) whenever the session has been quiet for a while: the latest step's kind when it is new, else that it is
-// still on it. heard(): the session wrote (the silence starts again, at the first gap); step(name): it took a step.
-export function thinkingAloud(say, { quietMs = QUIET_MS, maxGapMs = MAX_GAP_MS, tickMs = 1000 } = {}) {
-  let last = Date.now(), gap = quietMs, kind = null, said = null;
+// A step as the describer reads it: the tool and what it works on, its own description first (a shell command's, a
+// helper's), short.
+export function stepNote(name, input) {
+  const i = input && typeof input === "object" ? input : {};
+  const what = i.description ?? i.file_path ?? i.notebook_path ?? i.query ?? i.url ?? i.pattern ?? i.command ?? i.prompt
+    ?? (Object.keys(i).length ? JSON.stringify(i) : "");
+  return `${String(name ?? "").replace(/^mcp__\w+__/, "")}${what ? `: ${String(what).replace(/\s+/g, " ").slice(0, 200)}` : ""}`;
+}
+
+// say(line) whenever the session has been quiet for a while. With describe({ steps, runningMs, said }) — a promise of
+// the line — what the steps show, in words (nothing when it fails or the session spoke meanwhile); without, the latest
+// step's kind when it is new, else that it is still on it. heard(): the session wrote (the silence starts again, at the
+// first gap); step(name, input): it took a step.
+export function thinkingAloud(say, { quietMs = QUIET_MS, maxGapMs = MAX_GAP_MS, tickMs = 1000, describe = null } = {}) {
+  let last = Date.now(), gap = quietMs, kind = null, said = null, heardAt = 0, asking = false, stopped = false;
+  const steps = [];
+  let stepAt = Date.now(), line = "";
   const timer = setInterval(() => {
-    if (Date.now() - last < gap) return;
-    const next = kind && kind !== said ? kind : said === "still" ? "stillMore" : "still";
-    said = next;
+    if (asking || Date.now() - last < gap) return;
     last = Date.now();
     gap = Math.min(gap * 1.5, maxGapMs);
+    if (describe) {
+      asking = true;
+      const asked = last;
+      Promise.resolve()
+        .then(() => describe({ steps: steps.slice(-5), runningMs: Date.now() - stepAt, said: line }))
+        .then((out) => {
+          const text = String(out ?? "").trim();
+          if (!text || stopped || heardAt > asked) return;
+          line = text;
+          say(text);
+        })
+        .catch((e) => console.warn("[thinking-aloud] not described:", e.message))
+        .finally(() => { asking = false; });
+      return;
+    }
+    const next = kind && kind !== said ? kind : said === "still" ? "stillMore" : "still";
+    said = next;
     try { say(phrase(ALOUD, next)); } catch { /* display only */ }
   }, tickMs);
   timer.unref?.();
   return {
-    heard: () => { last = Date.now(); gap = quietMs; },
-    step: (name) => { kind = stepKind(name); },
-    stop: () => clearInterval(timer),
+    heard: () => { last = heardAt = Date.now(); gap = quietMs; },
+    step: (name, input) => { kind = stepKind(name); steps.push(stepNote(name, input)); stepAt = Date.now(); },
+    stop: () => { stopped = true; clearInterval(timer); },
+  };
+}
+
+// The describer for a spoken turn: the fast model says in one sentence what the session is doing and what for, from the
+// owner's words and its latest steps — so the owner learns what runs, not only that something does.
+const DESCRIBE_TIMEOUT_MS = 15_000;
+export function stepDescriber(request, { chat = dispatchChat } = {}) {
+  const owner = ownerFirstName();
+  const systemInstruction = `You voice what an AI assistant is doing right now, for ${owner}, who listens while it works. Write ONE short spoken sentence in ${languageName()}, first person, present tense: what it is doing or what is running, concretely, and what for — from ${owner}'s request. Name things the way a person would ("the whole test suite", "the app's chat code"), never a full path or a raw command. A step still running a while: say so, with roughly how long. Never claim a result. Not the same as the line said before. Plain text only.`;
+  return async ({ steps, runningMs, said }) => {
+    if (!steps.length) return "";
+    const question = [
+      `${owner} asked: ${String(request).slice(0, 400)}`,
+      `Its steps so far, the last one is the current one:\n${steps.map((s) => `- ${s}`).join("\n")}`,
+      `The current step started ${Math.round(runningMs / 1000)} s ago.`,
+      said ? `Said before: "${said}"` : "",
+    ].filter(Boolean).join("\n\n");
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), DESCRIBE_TIMEOUT_MS); });
+    try {
+      const r = await Promise.race([chat({ systemInstruction, question, model: fastModel(), caller: "thinking-aloud", useCase: "thinking-aloud", maxTurns: 1 }), late]);
+      return String(r?.text ?? "").trim();
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }
 
@@ -129,13 +183,13 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     ctx.voice ? `Spoken: ${owner} said this aloud and hears your reply read out. While you work, think aloud: before a step that takes a while, one short sentence of what you are doing — it is said at once. Then answer in one to three short sentences of plain spoken ${languageName()} (or the language ${owner} spoke), no markup; what needs more (a list, steps, details) may follow as written text — it is shown, not read out.` : "",
   ].filter(Boolean).join("\n\n");
 
-  const aloud = ctx.onThinkingAloud ? thinkingAloud(ctx.onThinkingAloud, deps.aloud) : null;
+  const aloud = ctx.onThinkingAloud ? thinkingAloud(ctx.onThinkingAloud, deps.aloud ?? { describe: stepDescriber(text) }) : null;
   let r;
   try {
     r = await turn({
       text, images, context,
       onDelta: (t) => { aloud?.heard(); ctx.onTextDelta?.(t); },
-      onTool: (name, input) => { aloud?.step(name); ctx.onToolCall?.(name, input); },
+      onTool: (name, input) => { aloud?.step(name, input); ctx.onToolCall?.(name, input); },
     });
   } finally {
     aloud?.stop();

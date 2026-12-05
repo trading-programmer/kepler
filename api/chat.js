@@ -18,6 +18,7 @@ import {
   setMeta,
 } from '../core/db.js';
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 
 const voiceUpload = multer({
   storage: multer.memoryStorage(),
@@ -84,6 +85,10 @@ export function speakable(text) {
   return (end > SPEAK_MAX / 2 ? cut.slice(0, end + 1) : cut).trim();
 }
 const speakWithConfig = (text) => synthesize({ text });
+
+// The spoken answers under way, by the id their stream opens with: a mute (POST /voice/mute) leaves the rest of one
+// unspoken, so the speech it would still cost is not paid. Gone with the stream.
+const voiceTurns = new Map();
 
 // ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI).
@@ -306,10 +311,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   // LLM is still generating text.
   //
   // Events (one JSON per line, application/x-ndjson):
+  //   {type:"turn", id:"..."}               // first: the answer's id, for POST /voice/mute
   //   {type:"transcript", text:"..."}
   //   {type:"audio", seq:N, base64:"..."}   // one per TTS'd sentence, MP3 bytes
+  //   {type:"text", text:"..."}             // a sentence left unspoken: muted, or asked with quiet=1
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"reply_text", text:"..."}       // full final reply
+  //   {type:"ping"}                         // every 20 s: the stream is alive (ignored by readers)
   //   {type:"done"}
   //   {type:"error", message:"..."}
   // Multipart may carry pictures ("images") and files ("files") with the audio or the text (assistant/attachments.js).
@@ -332,6 +340,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     const senderName = req.body?.senderName || ownerFirstName();
     // The phone's switch: straight to the assistant session, past its front desk (assistant/assistantConversation.js).
     const direct = ['1', 'true', true].includes(req.body?.direct);
+    // The phone's quiet switch (a seminar, a train): the answer as text only, nothing synthesized.
+    const quiet = ['1', 'true', true].includes(req.body?.quiet);
     const filename = audio?.originalname || 'audio.m4a';
     const contentType = audio?.mimetype || 'audio/mp4';
 
@@ -350,6 +360,15 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         res.flush?.();
       } catch (_) {}
     };
+
+    // A phone that hung up hears nothing more either: what is left goes unspoken.
+    const turnId = randomUUID(), turn = { muted: quiet };
+    voiceTurns.set(turnId, turn);
+    // A long turn (a test run, a helper at work) may say nothing for minutes: the phone's read timeout (180 s) took that
+    // for a dead stream and lost the answer (live 2026-12-05). A line now and then keeps it open.
+    const keepAlive = setInterval(() => sendEvent({ type: 'ping' }), 20_000);
+    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); });
+    sendEvent({ type: 'turn', id: turnId });
 
     try {
       const transcript = typed || (audio ? (await transcribe(audio.buffer, { filename, contentType })).trim() : '');
@@ -386,7 +405,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const intent = callId || attached ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
-        if (intent.reply) {
+        if (intent.reply && turn.muted) sendEvent({ type: 'text', text: intent.reply });
+        else if (intent.reply) {
           const buf = await synthesize({
             text: intent.reply,
             markState: false,
@@ -420,6 +440,11 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         if (!trimmed) return;
         const spoken = toSpeech(trimmed).trim();
         if (!spoken) return;
+        if (turn.muted) {
+          sendEvent({ type: 'text', text: trimmed });
+          llmAudioEmitted = true;
+          return;
+        }
         const ts = Date.now();
         try {
           const buf = await synthesize({ text: spoken, markState: false });
@@ -441,7 +466,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         await say(cut.spoken);
         if (cut.written) {
           written = true;
-          await say(writtenHint());
+          if (!turn.muted) await say(writtenHint());
         }
       };
 
@@ -486,12 +511,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       // While the assistant session works, its short "still on it" lines (assistant/assistantConversation.js) are said
       // between its sentences; after a written part the voice stays quiet.
       const onThinkingAloud = (line) => {
-        ttsChain = ttsChain.then(() => (written ? null : say(line)));
+        ttsChain = ttsChain.then(() => (written || turn.muted ? null : say(line)));
       };
 
       // In a call the agent's 10-15 s must not be silence.
       if (callId) {
         ttsChain = ttsChain.then(async () => {
+          if (turn.muted) return;
           const filler = callFiller();
           const buf = await synthesize({ text: filler, markState: false });
           sendEvent({ type: 'audio', seq: ++seq, text: filler, base64: buf.toString('base64') });
@@ -535,6 +561,14 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       sendEvent({ type: 'error', message: e.response?.data?.error?.message || e.message || 'unknown' });
       try { res.end(); } catch (_) {}
     }
+  });
+
+  // POST /api/voice/mute {turnId} — the rest of that answer comes as text only ({type:"text"}), no more speech.
+  router.post('/voice/mute', (req, res) => {
+    const turn = voiceTurns.get(String(req.body?.turnId ?? ''));
+    if (!turn) return res.status(404).json({ error: 'no answer under way with that turnId' });
+    turn.muted = true;
+    res.json({ ok: true });
   });
 
   // Long-poll endpoint for the local voiceCompanion process. Holds the
