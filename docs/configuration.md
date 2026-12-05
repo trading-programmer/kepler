@@ -52,8 +52,8 @@ See Claude Code's documentation on third-party integrations for the full list an
 
 ### The assistant as one session
 
-With `assistant.session.enabled` your own chat with the assistant — the orbit's chat bar and the phone's typed messages
-(voice follows) — is one Claude Code session that never ends: every tool Claude Code has (files, shell, the web,
+With `assistant.session.enabled` your own chat with the assistant — the orbit's chat bar, the phone's typed messages
+and push-to-talk — is one Claude Code session that never ends: every tool Claude Code has (files, shell, the web,
 sub-agents) plus Kepler's own, the persona added to Claude Code's prompt, one conversation across days that Claude Code
 compacts when it fills. It is a hosted session like the orbit's (parked when idle, woken by the next message) and shows
 among them.
@@ -63,6 +63,11 @@ tools marked `fastLane` (a plugin marks its own). Anything more it hands over wi
 sentence you see at once ("One moment, I'll look at that"); the session answers with the turn's context (the time, the
 weather, what plugins add), the front desk's brief, and what the front desk answered since its last turn. Pictures and
 `/deep …` go straight to the session.
+
+Spoken, the same way: the bridge is said as soon as the front desk hands over, the session thinks aloud before a
+longer step and answers in a few sentences (a list or steps stay on the screen), and when it has been quiet for ten
+seconds a short line says what it is doing — reading up, running something, searching the web — or that it is still
+on it, each further one a little later.
 
 | Key | Default | |
 |---|---|---|

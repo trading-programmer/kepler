@@ -3,7 +3,7 @@
 // the turn of a tool call made outside askKepler (assistant/tools/turn.js withTurn) is that call's own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askAssistant, sideAnswers } from "../../assistant/assistantConversation.js";
+import { askAssistant, sideAnswers, thinkingAloud, stepKind } from "../../assistant/assistantConversation.js";
 import { turn, withTurn } from "../../assistant/tools/turn.js";
 
 const OWNER = "dashboard:owner";
@@ -69,7 +69,7 @@ test("a hand-over: the bridge first, then the session with the turn's context, t
   assert.match(context, /already told \w+: "Moment, I'll look\."/);
 });
 
-test("pictures and /deep go straight to the session; voice, other chats and a Kepler without it stay on askKepler", async () => {
+test("pictures and /deep go straight to the session; other chats and a Kepler without it stay on askKepler", async () => {
   let { calls, deps } = stubs();
   await askAssistant("/deep Plan my week", { chatId: OWNER }, deps);
   await askAssistant("What is in this picture?", { chatId: OWNER, images: [{ contentType: "image/png", base64: "AAAA" }] }, deps);
@@ -77,11 +77,63 @@ test("pictures and /deep go straight to the session; voice, other chats and a Ke
   assert.deepEqual(calls.turn.map((t) => [t.text, t.images.length]), [["Plan my week", 0], ["What is in this picture?", 1]]);
 
   ({ calls, deps } = stubs());
-  await askAssistant("hi", { chatId: OWNER, voice: true }, deps);
   await askAssistant("hi", { chatId: "19:abc@unq.gbl.spaces" }, deps);
+  await askAssistant("hi", { chatId: "dashboard:call:card1", voice: true }, deps);
   await askAssistant("hi", { chatId: OWNER }, { ...deps, enabled: false });
   assert.deepEqual(calls.ask.map((c) => c.frontDesk), [false, false, false]);
   assert.equal(calls.turn.length, 0);
+});
+
+test("a spoken turn: the front desk hears it as spoken, the bridge goes out with the hand-over, the session is told to answer aloud", async () => {
+  const { calls, deps } = stubs({ handOver: true });
+  const deltas = [];
+  let atHandOver;
+  const ask = deps.ask;
+  deps.ask = async (q, ctx) => ask(q, { ...ctx, onToolCall: (n, i) => { ctx.onToolCall(n, i); atHandOver = [...deltas]; } });
+  const r = await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onTextDelta: (t) => deltas.push(t) }, deps);
+  assert.deepEqual(calls.ask, [{ q: "Is the nightly build green?", frontDesk: true, voice: true }]);
+  assert.deepEqual(atHandOver, ["Moment, I'll look.", "\n\n"], "the bridge ends its paragraph at the hand-over, not after the front desk's last word");
+  assert.deepEqual(deltas, ["Moment, I'll look.", "\n\n", "The build is green."]);
+  assert.equal(r.via, "session");
+  assert.match(calls.turn[0].context, /Spoken: \w+ said this aloud/);
+  assert.match(calls.turn[0].context, /think aloud/);
+});
+
+test("thinking aloud: after a quiet while the latest step's kind, then that it is still on it; what the session writes starts the silence anew", async () => {
+  const { deps } = stubs({ handOver: true });
+  const lines = [];
+  deps.aloud = { quietMs: 30, maxGapMs: 30, tickMs: 5 };
+  deps.ownerTurn = async (args) => {
+    args.onTool("WebSearch", { query: "nightly build" });
+    await new Promise((r) => setTimeout(r, 80));
+    const before = lines.length;
+    args.onDelta("Found it.");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(lines.length, before, "nothing said right after the session spoke");
+    return { text: "Found it.", tools: [{ name: "WebSearch", input: {} }] };
+  };
+  await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onThinkingAloud: (l) => lines.push(l) }, deps);
+  const after = lines.length;
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(lines.length, after, "quiet once the turn is over");
+  assert.ok(lines.length >= 2);
+  assert.notEqual(lines[0], lines[1], "the step's kind once, then that it is still on it");
+});
+
+test("a step's kind from its tool", () => {
+  assert.deepEqual(["Read", "Grep", "Bash", "WebFetch", "Task", "Edit", "mcp__kepler__recallMemory", "mcp__kepler__calendarList"].map(stepKind),
+    ["read", "read", "shell", "web", "helper", "change", "memory", "still"]);
+});
+
+test("thinkingAloud alternates its still-on-it lines and grows the gap", async () => {
+  const lines = [];
+  const a = thinkingAloud((l) => lines.push([l, Date.now()]), { quietMs: 20, maxGapMs: 45, tickMs: 2 });
+  await new Promise((r) => setTimeout(r, 130));
+  a.stop();
+  assert.ok(lines.length >= 2 && lines.length <= 4, `${lines.length} lines`);
+  assert.notEqual(lines[0][0], lines[1][0]);
+  if (lines.length > 2) assert.equal(lines[0][0], lines[2][0]);
+  assert.ok(lines[1][1] - lines[0][1] >= 28, "the second line waits half as long again");
 });
 
 test("side answers: only the front desk's, only since the session's last turn", () => {

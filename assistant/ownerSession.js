@@ -68,6 +68,7 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
     let skipResults = before?.status === "working" ? 1 : 0; // the earlier turn ends first
     const replies = new Map();                // text item id → its text, in order
     const streaming = new Set();              // text item ids of this turn, for their deltas
+    let lastText = null;                      // the text item the last delta belonged to: a new one starts a paragraph
     const tools = [];
     let settled = false;
     const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); working = null; fn(); };
@@ -81,10 +82,16 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
     const off = host.onChange((k, event, data) => {
       if (k !== key || mine === null || settled) return;
       if (event === "meta" && data?.status === "ended") { finish(() => reject(new Error(data.error || "the assistant session ended"))); return; }
-      if (event === "delta") { if (streaming.has(data?.id)) onDelta(data.text); return; }
+      if (event === "delta") {
+        if (!streaming.has(data?.id)) return;
+        if (lastText !== null && lastText !== data.id) onDelta("\n\n");
+        lastText = data.id;
+        onDelta(data.text);
+        return;
+      }
       if (event !== "item" || !data) return;
       if (data.kind === "result") {
-        if (skipResults > 0) { skipResults--; replies.clear(); streaming.clear(); tools.length = 0; return; }
+        if (skipResults > 0) { skipResults--; replies.clear(); streaming.clear(); lastText = null; tools.length = 0; return; }
         finish(() => (data.ok === false && !replies.size ? reject(new Error(data.error || "the assistant session's turn failed")) : resolve(result())));
         return;
       }

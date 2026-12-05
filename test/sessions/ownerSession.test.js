@@ -74,6 +74,23 @@ test("a message sent while an earlier turn runs waits for that turn's result; a 
   assert.equal((await queued).text, "Now: all quiet.");
 });
 
+test("a second text of the turn starts its own paragraph in the stream", async () => {
+  const host = fakeHost();
+  const deltas = [];
+  const t = ownerTurn({ text: "hi", onDelta: (d) => deltas.push(d) }, { host, stateFile: tmpState() });
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "a:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "a:0", text: "Let me look." });
+  host.emit("item", { id: "a:0", kind: "text", text: "Let me look." });
+  host.emit("item", { id: "b:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "b:0", text: "Found" });
+  host.emit("delta", { id: "b:0", text: " it." });
+  host.emit("item", { id: "b:0", kind: "text", text: "Found it." });
+  host.emit("item", { id: "r", kind: "result", ok: true });
+  assert.equal((await t).text, "Let me look.\n\nFound it.");
+  assert.deepEqual(deltas, ["Let me look.", "\n\n", "Found", " it."]);
+});
+
 test("a session that ends mid-turn says so", async () => {
   const host = fakeHost();
   const t = ownerTurn({ text: "hi" }, { host, stateFile: tmpState() });

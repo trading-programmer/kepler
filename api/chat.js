@@ -268,8 +268,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         return res.json({ transcript, reply: intent.reply, audioBase64, toolsUsed: intent.toolsUsed, toolDetails: [] });
       }
 
-      const { text, toolsUsed, toolDetails } = await ask(transcript, { chatId, senderName, voice: true });
-      appendChatMemory(chatId, { question: transcript, reply: text, sender: senderName, toolDetails });
+      const { text, toolsUsed, toolDetails, via } = await ask(transcript, { chatId, senderName, voice: true });
+      appendChatMemory(chatId, { question: transcript, reply: text, sender: senderName, toolDetails, ...(via && { via }) });
       if (text) {
         const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {
@@ -458,6 +458,12 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         ttsChain = ttsChain.then(() => emitAudio(pending));
       };
 
+      // While the assistant session works, its short "still on it" lines (assistant/assistantConversation.js) are said
+      // between its sentences; after a written part the voice stays quiet.
+      const onThinkingAloud = (line) => {
+        ttsChain = ttsChain.then(() => (written ? null : say(line)));
+      };
+
       // In a call the agent's 10-15 s must not be silence.
       if (callId) {
         ttsChain = ttsChain.then(async () => {
@@ -467,10 +473,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         });
       }
 
-      const { text: finalText, toolsUsed, toolDetails } = await ask(question, {
-        chatId, senderName, voice: true, onTextDelta, onToolCall,
+      const { text: finalText, toolsUsed, toolDetails, via } = await ask(question, {
+        chatId, senderName, voice: true, onTextDelta, onToolCall, onThinkingAloud,
       });
-      tlog(`askKepler done (${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools)`);
+      tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
 
       // Flush remaining buffered text as a final sentence
       if (textBuffer.trim()) {
@@ -487,7 +493,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       if (finalText) {
-        try { appendChatMemory(chatId, { question: transcript, reply: finalText, sender: senderName, toolDetails }); } catch (_) {}
+        try { appendChatMemory(chatId, { question: transcript, reply: finalText, sender: senderName, toolDetails, ...(via && { via }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {
           distillMemories(transcript, finalText, chatId, { name: senderName }).catch(e => console.warn('[memory] distill error:', e.message));
