@@ -61,8 +61,9 @@ among them.
 In front of it a **front desk** on the fast model answers first: a quick fact, the calendar, a timer, the music — the
 tools marked `fastLane` (a plugin marks its own). Anything more it hands over with the `handOver` tool and one bridge
 sentence you see at once ("One moment, I'll look at that"); the session answers with the turn's context (the time, the
-weather, what plugins add), the front desk's brief, and what the front desk answered since its last turn. Pictures and
-`/deep …` go straight to the session.
+weather, what plugins add), the front desk's brief, and what the front desk answered since its last turn. Pictures,
+files and `/deep …` go straight to the session, and so does a follow-up within ten minutes of the session's answer. The
+phone's header has a switch that sends every message straight to the session (on by default there).
 
 Spoken, the same way: the bridge is said as soon as the front desk hands over, the session thinks aloud before a
 longer step and answers in a few sentences (a list or steps stay on the screen), and when it has been quiet for ten

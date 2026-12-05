@@ -330,6 +330,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     if (!audio && !typed && !attached) return res.status(400).json({ error: 'audio file (multipart field "audio"), text or attachments required' });
     const chatId = req.body?.chatId || 'mobile:owner';
     const senderName = req.body?.senderName || ownerFirstName();
+    // The phone's switch: straight to the assistant session, past its front desk (assistant/assistantConversation.js).
+    const direct = ['1', 'true', true].includes(req.body?.direct);
     const filename = audio?.originalname || 'audio.m4a';
     const contentType = audio?.mimetype || 'audio/mp4';
 
@@ -497,7 +499,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       const { text: finalText, toolsUsed, toolDetails, via } = await ask(question, {
-        chatId, senderName, voice: true, onTextDelta, onToolCall, onThinkingAloud,
+        chatId, senderName, voice: true, direct, onTextDelta, onToolCall, onThinkingAloud,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);

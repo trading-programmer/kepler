@@ -39,6 +39,7 @@ function stubs({ handOver = false, frontText = "It is 14:00." } = {}) {
         { ts: "2026-12-05T12:30:00Z", via: "session", question: "x", reply: "the session's own" },
       ],
       since: "2026-12-05T11:30:00Z",
+      now: Date.parse("2026-12-05T14:00:00Z"),
     },
   };
 }
@@ -82,6 +83,20 @@ test("pictures and /deep go straight to the session; other chats and a Kepler wi
   await askAssistant("hi", { chatId: OWNER }, { ...deps, enabled: false });
   assert.deepEqual(calls.ask.map((c) => c.frontDesk), [false, false, false]);
   assert.equal(calls.turn.length, 0);
+});
+
+test("the phone's switch, and a follow-up to the session's answer within ten minutes, go straight to the session", async () => {
+  let { calls, deps } = stubs();
+  await askAssistant("Build the done-tool", { chatId: OWNER, direct: true }, deps);
+  assert.deepEqual([calls.ask.length, calls.turn.length], [0, 1], "direct: no front desk");
+
+  const at = (min, via) => ({ ts: new Date(Date.parse("2026-12-05T14:00:00Z") - min * 60_000).toISOString(), via, question: "q", reply: "r" });
+  for (const [last, front] of [[at(5, "session"), false], [at(15, "session"), true], [at(5, "front"), true]]) {
+    ({ calls, deps } = stubs());
+    deps.memory = [at(30, "front"), last];
+    await askAssistant("and then?", { chatId: OWNER }, deps);
+    assert.equal(calls.ask.length, front ? 1 : 0, `last answer ${last.via}, ${last.ts}`);
+  }
 });
 
 test("files go straight to the session, named with where they are kept; without the session they are refused", async () => {

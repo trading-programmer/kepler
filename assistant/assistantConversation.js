@@ -5,7 +5,8 @@
 // (assistant/memory.js), and the session hears with its next message what the front desk answered meanwhile. Spoken turns
 // take the same way: the bridge is said as soon as it is written, and while the session works where someone listens
 // (ctx.onThinkingAloud) a short line says what it is doing whenever it has been quiet a while.
-// Pictures, files and "/deep …" go straight to the session. Every other chat — a colleague's, a call, a read-only or overridden
+// Pictures, files, "/deep …", a message sent with ctx.direct (the phone's switch) and a follow-up to what the session
+// answered last (STICKY_MS) go straight to the session. Every other chat — a colleague's, a call, a read-only or overridden
 // turn — and a Kepler without the session stays on askKepler as before.
 
 import { askKepler, buildContext } from "./chatAgent.js";
@@ -15,6 +16,8 @@ import { ownerFirstName, languageName } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
 
 const DIRECT = /^\/(deep|opus)\s+/i;
+// Once the session answered, the next messages are its for this long: a follow-up is a talk with the one who knows.
+const STICKY_MS = 10 * 60_000;
 
 // What the front desk answered since the session's last turn: the session's own thread lacks it.
 export function sideAnswers(memory, since) {
@@ -89,7 +92,11 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   const images = Array.isArray(ctx.images) ? ctx.images : [];
   const text = asked.replace(DIRECT, "") || (images.length || files.length ? "(see the attachments)" : "");
   let bridge = "", brief = "";
-  if (!DIRECT.test(asked) && !images.length && !files.length) {
+  const memory = deps.memory ?? getChatMemory(DASHBOARD_CHAT);
+  const last = memory.at(-1);
+  const age = (deps.now ?? Date.now()) - Date.parse(last?.ts ?? "");
+  const sticky = last?.via === "session" && age >= 0 && age < STICKY_MS;
+  if (!DIRECT.test(asked) && !images.length && !files.length && !ctx.direct && !sticky) {
     // One bridge: the fast model may speak before it hands over (live 2026-12-05: "Einen Augenblick, ich prüfe das." and
     // after the call "Moment, ich schau mir die Git-Historie an."). What it said before the call is the bridge, out at
     // once (a paragraph's end lets the voice say it); only when it said nothing, what it says after. The hand-over itself
@@ -115,7 +122,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   const turnBlocks = deps.turnBlocks ? await deps.turnBlocks(text) : (await buildContext(text, { chatId: DASHBOARD_CHAT, senderName: ctx.senderName })).turnBlocks;
   const context = [
     turnBlocks,
-    sideAnswers(deps.memory ?? getChatMemory(DASHBOARD_CHAT), deps.since ?? lastSessionTurnAt()),
+    sideAnswers(memory, deps.since ?? lastSessionTurnAt()),
     brief ? `Your front desk handed this over with a brief: ${brief}` : "",
     bridge ? `It already told ${owner}: "${bridge}"` : "",
     files.length ? `${owner} attached ${files.length > 1 ? "these files" : "this file"}, kept on this computer — read ${files.length > 1 ? "them" : "it"} with your tools:\n${files.map((x) => `- ${x.name} (${x.contentType}, ${Math.max(1, Math.round(x.size / 1024))} KB): ${x.path}`).join("\n")}` : "",
