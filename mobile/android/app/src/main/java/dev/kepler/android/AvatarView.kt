@@ -1,6 +1,7 @@
 package dev.kepler.android
 
 import android.annotation.SuppressLint
+import android.util.Base64
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -14,16 +15,20 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -41,6 +46,10 @@ private class AvatarHost {
     var loaded = false
     var state: AvatarState? = null
     private var pushed: AvatarState? = null
+    // The mascot's look from the server: its name ("base": the bundled sprite) and, for another, its data URL.
+    var look = "base"
+    var sprite: String? = null
+    private var pushedSprite: String? = null
     // Drawn only while the app is in front and the figure in sight: kept at 1 dp on the other tabs, its loop went on at
     // 60 fps and held the tablet's WebView renderer at ~90 % CPU (2026-10-31). A paused WebView's page is hidden, so its
     // requestAnimationFrame stops.
@@ -58,6 +67,10 @@ private class AvatarHost {
 
     fun push() {
         val wv = view ?: return
+        if (loaded && sprite != pushedSprite) {
+            pushedSprite = sprite
+            wv.evaluateJavascript("window.KeplerAvatar && KeplerAvatar.setSprite(${sprite?.let { "'$it'" } ?: "null"})", null)
+        }
         val s = state ?: return
         if (!loaded || s == pushed) return
         pushed = s
@@ -73,13 +86,15 @@ private class AvatarHost {
     fun reload() {
         loaded = false
         pushed = null
+        pushedSprite = null
         running = null
     }
 }
 
 /**
  * The assistant's figure (avatar.js from the VS Code extension, canvas 2D) in a
- * WebView. Assets only — no network. Touches are left to the Compose layer on top.
+ * WebView. Assets only — no network: a look from the server comes in as a data URL. Touches are left to the Compose
+ * layer on top.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -88,6 +103,28 @@ fun AvatarView(state: AvatarState, shown: Boolean, modifier: Modifier = Modifier
     // Its WebView's count: a new one after the renderer went.
     var made by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val app = LocalContext.current.applicationContext
+
+    // The look a plugin gave the mascot (api/mascot.js): asked every 5 minutes, sent only when it changed. A failed
+    // read keeps the look the figure has.
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                Server.mascotSprite(Server.config(app), host.look)?.let { m ->
+                    host.look = m.name
+                    host.sprite = if (m.name == "base") null else "data:${m.type};base64," + Base64.encodeToString(m.bytes, Base64.NO_WRAP)
+                    host.push()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NoServerException) {
+                // not set up yet: the bundled look
+            } catch (e: Exception) {
+                Log.w("AvatarView", "the mascot's look was not read", e)
+            }
+            delay(5 * 60_000L)
+        }
+    }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->

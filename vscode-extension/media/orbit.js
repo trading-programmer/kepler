@@ -958,6 +958,7 @@
       case "orbit:news": newsSum = m.data; newsStation.receive(m.data); drawAside(); drawRail(); break;
       case "orbit:newsDay": newsStation.day(m); break;
       case "orbit:earth": takeEarth(m.data); break;
+      case "orbit:mascot": window.KeplerAvatar?.setSprite(m.image); break;
       case "orbit:earthMap": takeEarthMap(m.data); break;
       case "orbit:nightMap": takeNightMap(m.data); break;
       case "orbit:greeting": greet(m.text); break;

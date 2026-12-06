@@ -120,6 +120,9 @@ export default async function activate(ctx) {
   ctx.testConnection(async () => ({ ok: true, detail: "signed in as …" }));
   // An account the owner signs in to (OAuth): Settings shows whether they did and offers connectUrl. Cheap, no network.
   ctx.account(() => ({ connected: false, detail: "account not connected", connectUrl: "/api/my-plugin/connect" }));
+  // The mascot's look: the sprite the figure draws instead of the core one (1024 px PNG or WebP, eyes painted out, edges
+  // faded — core/mascot.js spriteOf), its id changing with it; null for the core look. Cheap, no network; one plugin at a time.
+  ctx.mascot(() => ({ id: "3", file: "/path/to/3-sprite.png" }));
 
   ctx.orbit.on("refresh", async (data) => ({ items: [] }));   // answers KeplerOrbit.send("my-plugin", "refresh", data)
   // ctx.orbit.broadcast("changed", { … }) reaches every open orbit page
@@ -138,7 +141,7 @@ What a plugin can use:
 | `await ctx.db()` / `await ctx.migrate(1, "CREATE TABLE my_plugin_items (…)")` | the SQLite database; prefix your tables with your id |
 | `await ctx.llm({ prompt, systemInstruction, model })` | one Claude call on the owner's account, within their daily budget |
 | `await ctx.memory.add(text, { entities })` / `ctx.memory.search(query)` | the knowledge net |
-| `await ctx.notify({ text, severity })` | tell the owner (spoken at the PC, on the phone when away) |
+| `await ctx.notify({ text, severity, pictures? })` | tell the owner (spoken at the PC, on the phone when away); `pictures`: `[{ url, caption? }]` kept by `assistant/chatPictures.js` `keepPicture`, shown with the message in the conversation |
 | `await ctx.import("work/jira.js")` | one of Kepler's own modules by its path in Kepler, wherever the plugin lives (a plugin outside `plugins/` cannot reach them by a relative path) |
 | `ctx.identity` | `ownerName()`, `assistantName()`, `languageName()`, `timezone()` … |
 | `ctx.log.info/warn/error` | prefixed with the plugin's id |

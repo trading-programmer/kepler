@@ -18,10 +18,21 @@
   // The sprite lies beside this script (the extension's media, the server's /media/, the app's assets).
   const script = document.currentScript;
   if (!script || !script.src) throw new Error("avatar.js must be loaded as a script file: it finds mascot.webp beside itself");
-  const SPRITE = new Image();
+  const BUNDLED = new URL("mascot.webp", script.src).href;
   let spriteError = null;
-  SPRITE.onerror = () => { spriteError = new Error("avatar.js: the mascot did not load from " + SPRITE.src); };
-  SPRITE.src = new URL("mascot.webp", script.src).href;
+  function loadSprite(src) {
+    const img = new Image();
+    img.onerror = () => { spriteError = new Error("avatar.js: the mascot did not load from " + (src.startsWith("data:") ? "the look it was given" : src)); };
+    img.src = src;
+    return img;
+  }
+  let SPRITE = loadSprite(BUNDLED);
+  // A look a plugin gave the mascot (api/mascot.js, handed in by the page's host): a data URL or an address; null, the
+  // bundled sprite again. The figure draws the one it has until the new one has loaded.
+  function setSprite(src) {
+    const next = loadSprite(src || BUNDLED);
+    next.onload = () => { SPRITE = next; };
+  }
 
   // Positions in the sprite's own 1024 px space (scripts/build-icons.mjs paints the eyes out at the same places).
   const EYES = [{ x: 410, y: 488 }, { x: 592, y: 488 }], EYE_RX = 30, EYE_RY = 46;
@@ -227,7 +238,7 @@
   }
 
   window.KeplerAvatar = {
-    setState, setLevel, frame, layout, silhouette,
+    setState, setLevel, setSprite, frame, layout, silhouette,
     toggle(on) { A.enabled = on; },
     get enabled() { return A.enabled; },
   };

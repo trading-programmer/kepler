@@ -210,6 +210,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           severity: m.severity,
           route: m.route,
           triggerSource: m.triggerSource,
+          ...(m.pictures.length && { pictures: m.pictures }),
         }));
       const merged = [...history, ...proactive].sort(
         (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime()
@@ -248,6 +249,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       severity: m.severity,
       route: m.route,
       triggerSource: m.triggerSource,
+      ...(m.pictures.length && { pictures: m.pictures }),
     })));
   });
 

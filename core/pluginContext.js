@@ -21,7 +21,7 @@ export function createContext(plugin) {
   const tag = `[plugin:${id}]`;
   const contributions = {
     routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [],
-    testConnection: [], account: [], onStart: [], onStop: [], orbit: new Map(),
+    testConnection: [], account: [], mascot: [], onStart: [], onStop: [], orbit: new Map(),
   };
 
   const defaults = Object.fromEntries((manifest.settings ?? []).map((s) => [s.key, s.default ?? null]));
@@ -120,6 +120,11 @@ export function createContext(plugin) {
     // offers connectUrl (a path on this server, or an https address) to sign in.
     account: (fn) => { needFn(fn, "account()"); contributions.account.push({ fn }); },
 
+    // The mascot's look (api/mascot.js): fn() => { id, file } | null — the sprite the figure draws instead of the core one
+    // (a PNG or WebP of 1024 px, eyes painted out, edges faded: core/mascot.js spriteOf), id changing with it. Cheap and
+    // local; null: the core look. One plugin at a time may give it.
+    mascot: (fn) => { needFn(fn, "mascot()"); contributions.mascot.push({ fn }); },
+
     onStart: (fn) => { needFn(fn, "onStart()"); contributions.onStart.push({ fn }); },
     onStop: (fn) => { needFn(fn, "onStop()"); contributions.onStop.push({ fn }); },
 
@@ -147,9 +152,10 @@ export function createContext(plugin) {
     },
 
     // Tell the owner something on their channels (voice at the PC, chat, the phone), weighed like any proactive line.
-    notify: async ({ text, severity = "low" }) => {
+    // pictures: [{ url, caption? }] kept by assistant/chatPictures.js, shown with the message in the conversation.
+    notify: async ({ text, severity = "low", pictures = [] }) => {
       const { dispatchProactiveDecision } = await import("../assistant/proactiveDispatcher.js");
-      return dispatchProactiveDecision({ decision: { message: text, severity, sources: [] }, triggerSource: `plugin:${id}`, cfg: getConfig() });
+      return dispatchProactiveDecision({ decision: { message: text, severity, sources: [], pictures }, triggerSource: `plugin:${id}`, cfg: getConfig() });
     },
   };
 }

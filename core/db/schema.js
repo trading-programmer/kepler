@@ -671,6 +671,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS github_mute (
 try { db.exec("ALTER TABLE proactive_messages ADD COLUMN offerJson TEXT"); } catch { /* exists */ }
 try { db.exec("ALTER TABLE proactive_messages ADD COLUMN offerExpiresAt TEXT"); } catch { /* exists */ }
 try { db.exec("ALTER TABLE proactive_messages ADD COLUMN offerStatus TEXT"); } catch { /* exists */ }
+// Pictures shown with a proactive message (assistant/chatPictures.js): JSON [{ url, caption? }].
+try { db.exec("ALTER TABLE proactive_messages ADD COLUMN picturesJson TEXT"); } catch { /* exists */ }
 
 // ── Jira knowledge feed ────────────────────────────────────────────────
 // jiraSync writes the active sprint here — pure knowledge (what exists,

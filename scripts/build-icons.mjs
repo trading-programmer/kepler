@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MASCOT, paintOutEyes, fadeEdges } from "../core/mascot.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = path.join(root, "assets", "icon", "kepler-mascot.png");
@@ -27,10 +28,13 @@ const exe = browsers.find((b) => fs.existsSync(b));
 if (!exe) throw new Error("no Chromium found: set BROWSER to Edge's or Chrome's executable");
 
 // What runs in the page: the source loaded once, then each picture drawn on a canvas and handed back as a data URL.
-// The eyes' place in the source is the one media/avatar.js draws them at.
+// The sprite's pixel work is core/mascot.js's own (its functions' source put into the page): a plugin's looks are made
+// the same way on the server.
 const PAGE = `
-const EYES = [{ x: 410, y: 488 }, { x: 592, y: 488 }];
-const FIGURE = { x: 522, y: 520 };   // the middle of the figure with its ring
+const MASCOT = ${JSON.stringify(MASCOT)};
+const FIGURE = MASCOT.figure;
+${paintOutEyes.toString()}
+${fadeEdges.toString()}
 const src = new Image();
 const ready = new Promise((r, j) => { src.onload = r; src.onerror = () => j(new Error("the source did not load")); });
 src.src = "data:image/png;base64,${fs.readFileSync(SOURCE).toString("base64")}";
@@ -51,19 +55,9 @@ function tile(size, side) {
 function faded(withEyes) {
   const c = canvas(1024), g = c.getContext("2d");
   g.drawImage(src, 0, 0);
-  if (!withEyes) for (const e of EYES) {
-    g.save();
-    g.translate(e.x, e.y); g.scale(1, 1.3);
-    const v = g.createRadialGradient(0, 0, 0, 0, 0, 64);
-    v.addColorStop(0, "rgba(4,20,62,1)"); v.addColorStop(0.72, "rgba(4,20,62,1)"); v.addColorStop(1, "rgba(4,20,62,0)");
-    g.fillStyle = v; g.beginPath(); g.arc(0, 0, 64, 0, Math.PI * 2); g.fill();
-    g.restore();
-  }
-  const d = g.getImageData(0, 0, 1024, 1024), p = d.data;
-  for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
-    const n = Math.hypot((x - FIGURE.x) / 470, (y - FIGURE.y) / 400);
-    p[(y * 1024 + x) * 4 + 3] = Math.round(255 * (1 - smooth(0.78, 1, n)));
-  }
+  const d = g.getImageData(0, 0, 1024, 1024);
+  if (!withEyes) paintOutEyes(d.data, 1024, MASCOT);
+  fadeEdges(d.data, 1024, MASCOT);
   g.putImageData(d, 0, 0);
   return c;
 }

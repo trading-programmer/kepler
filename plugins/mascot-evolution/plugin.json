@@ -1,0 +1,55 @@
+{
+  "id": "mascot-evolution",
+  "name": "Mascot evolution",
+  "version": "0.1.0",
+  "description": "The mascot's look grows with what you work on: every so often the model picks one change from the knowledge net — a ring, a moon for a milestone, an accessory — OpenAI's image model draws it, and you get the picture and the reason.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.5.0",
+  "category": "fun",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    {
+      "key": "cadence",
+      "label": "Change the look",
+      "help": "At most this often; the first change comes some minutes after the start. Only when I ask: the assistant's mascotEvolve tool only.",
+      "type": "select",
+      "default": "weekly",
+      "options": [
+        { "value": "weekly", "label": "At most once a week" },
+        { "value": "fortnightly", "label": "At most every two weeks" },
+        { "value": "monthly", "label": "At most once a month" },
+        { "value": "manual", "label": "Only when I ask" }
+      ]
+    },
+    {
+      "key": "quality",
+      "label": "Picture quality",
+      "help": "OpenAI's image quality for each new look. Medium costs some 5–7 cents a change; high several times that.",
+      "type": "select",
+      "default": "medium",
+      "options": [
+        { "value": "low", "label": "Low" },
+        { "value": "medium", "label": "Medium" },
+        { "value": "high", "label": "High" }
+      ],
+      "advanced": true
+    }
+  ],
+  "secrets": [
+    { "env": "OPENAI_API_KEY", "label": "OpenAI API key", "help": "The key Kepler's voice and embeddings use; the image model draws each new look with it.", "url": "https://platform.openai.com/api-keys", "required": true }
+  ],
+  "setup": {
+    "summary": "Every so often (at most once a week by default) the model reads a short digest of the knowledge net — its strongest topics, what came up lately, how far it has grown — and the looks so far, and picks one change for the mascot: a surface marking, a ring, a moon for a milestone, an accessory, the glow's tint. OpenAI's image model (gpt-image-2) draws it on the current look; the eyes are checked to be where the figure draws them, and the new look shows in the orbit and the app. Every look is kept: ask the assistant to go back to one, or to the base.",
+    "cost": "Some 5–7 cents a change at medium quality on your OpenAI account, plus one call of the chat model.",
+    "docsUrl": "https://platform.openai.com/docs/guides/image-generation",
+    "steps": [
+      "Add the OpenAI API key (Settings › Connections) if Kepler does not have it yet.",
+      "Switch the plugin on and restart.",
+      "Ask the assistant for a new look now, or wait for the schedule."
+    ]
+  }
+}

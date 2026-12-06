@@ -252,10 +252,10 @@ object KeplerSession {
         serverJson.parseToJsonElement(raw).jsonArray.takeLast(HISTORY_ENTRIES).flatMap { el ->
             val o = el.jsonObject
             fun text(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val pictures = (o["pictures"] as? JsonArray)?.let(ChatPicture::fromJson).orEmpty()
             if ((o["proactive"] as? JsonPrimitive)?.booleanOrNull == true) {
-                listOfNotNull(text("message")?.let { said(false, readable(it)) })
+                listOfNotNull(text("message")?.let { said(false, readable(it)).copy(pictures = pictures) })
             } else {
-                val pictures = (o["pictures"] as? JsonArray)?.let(ChatPicture::fromJson).orEmpty()
                 listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, readable(it)).copy(pictures = pictures) })
             }
         }

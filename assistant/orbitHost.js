@@ -746,6 +746,22 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       }
     }
     const earthTimer = every(() => { if (shown) earth(); }, 60_000);
+    // The mascot's look (api/mascot.js): a plugin's sprite, as a data URL, for the page's figure (media/avatar.js
+    // setSprite); null, the bundled one. The page starts with the bundled one ("base"): only a change is sent. Every
+    // minute while the orbit shows; a failed read keeps what the figure has.
+    let mascotAt = "base";
+    async function mascot() {
+      try {
+        const res = await fetch(base + "/api/mascot/sprite", { headers: { "If-None-Match": `"${mascotAt}"` }, signal: AbortSignal.timeout(15000) });
+        if (res.status === 304) return;
+        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+        const name = res.headers.get("X-Kepler-Mascot");
+        const image = name === "base" ? null : `data:${res.headers.get("Content-Type").split(";")[0]};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+        mascotAt = name;
+        post({ type: "orbit:mascot", image });
+      } catch (e) { console.warn(`[orbit] the mascot's look was not read: ${e.message}`); }
+    }
+    const mascotTimer = every(() => { if (shown) mascot(); }, 60_000);
     // The watchdog (brain/modules/onCall, plugin watchdog): the orbit's satellite and its block in the side column — the
     // whole overview for the last day's line, every 60 s while the orbit shows; { running: false } where it does not run.
     async function oncall(onlyNew) {
@@ -1185,6 +1201,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       holoList();
       cockpit(true);
       earth();
+      mascot();
       vpn();
       oncall(true);
       questions(true);
@@ -1207,6 +1224,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         case "orbit:ready":
           sent.clear(); // a page loaded again has none of it
           earthAt = null; // nor the Earth
+          mascotAt = "base"; // nor the mascot's look: it draws the bundled one
           mapWanted = false; mapAt = null; nightSent = false; // nor the Earth's maps: a desktop page asks for them again (orbit:earthMapWanted)
           systemWanted = false; // nor the system's load (orbit:systemWanted)
           knowledgeOpen = false; // nor the Knowledge station: it asks again (orbit:knowledgeOpen)
@@ -1230,6 +1248,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           holoList();
           cockpit();
           earth();
+          mascot();
           oncall();
           questions();
           teamsChats();
@@ -1685,6 +1704,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       if (feed) { feed.abort(); feed = null; }
       clearInterval(cockpitTimer);
       clearInterval(earthTimer);
+      clearInterval(mascotTimer);
       clearInterval(saverTimer);
       clearInterval(systemTimer);
       clearInterval(vpnTimer);

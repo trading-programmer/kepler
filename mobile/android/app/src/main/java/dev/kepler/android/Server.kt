@@ -16,6 +16,9 @@ import java.util.concurrent.TimeUnit
 /** The server answered, but not with 2xx. A network failure is an IOException instead. */
 class ServerHttpException(val code: Int, val body: String) : Exception("HTTP $code${if (body.isBlank()) "" else ": ${body.take(160)}"}")
 
+/** The mascot's look from the server: [name] "base" is the sprite the app bundles. */
+class MascotSprite(val name: String, val type: String, val bytes: ByteArray)
+
 /** No server set up yet (the setup screen shows). */
 class NoServerException : IllegalStateException("no server configured")
 
@@ -52,6 +55,18 @@ object Server {
         streaming.newCall(request(cfg, url(cfg, path)).get().build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ServerHttpException(resp.code, resp.body?.string().orEmpty())
             resp.body?.bytes() ?: throw ServerHttpException(resp.code, "empty body")
+        }
+    }
+
+    /** The mascot's look as the figure draws it (GET /api/mascot/sprite): null while it is still [have], else its name
+     *  ("base": the bundled sprite), its content type and its bytes. */
+    suspend fun mascotSprite(cfg: ServerConfig, have: String): MascotSprite? = withContext(Dispatchers.IO) {
+        streaming.newCall(request(cfg, url(cfg, "/api/mascot/sprite")).header("If-None-Match", "\"$have\"").get().build()).execute().use { resp ->
+            if (resp.code == 304) return@use null
+            if (!resp.isSuccessful) throw ServerHttpException(resp.code, resp.body?.string().orEmpty())
+            val name = resp.header("X-Kepler-Mascot") ?: throw ServerHttpException(resp.code, "no X-Kepler-Mascot header")
+            val type = resp.header("Content-Type")?.substringBefore(';')?.trim() ?: throw ServerHttpException(resp.code, "no Content-Type")
+            MascotSprite(name, type, resp.body?.bytes() ?: throw ServerHttpException(resp.code, "empty body"))
         }
     }
 

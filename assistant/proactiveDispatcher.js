@@ -102,7 +102,7 @@ export async function pushToPhone({ message, severity = "high", sources = [], tr
  * it should NOT await TTS playback; voice is delivered async via long-poll.
  */
 export async function dispatchProactiveDecision({ decision, triggerSource, cfg }) {
-  const { message, severity, sources } = decision;
+  const { message, severity, sources, pictures = [] } = decision;
   const route = await pickRoute({ severity, cfg });
 
   if (route === "voice") {
@@ -110,7 +110,7 @@ export async function dispatchProactiveDecision({ decision, triggerSource, cfg }
     // synthesize, then patch the row with audioPath. Companion long-poll
     // skips rows whose audioPath is still null until it lands.
     const id = insertProactiveMessage({
-      severity, triggerSource, message, route: "voice", sources, audioPath: null,
+      severity, triggerSource, message, route: "voice", sources, audioPath: null, pictures,
     });
     try {
       const audioPath = await deliverVoice({ id, message });
@@ -128,7 +128,7 @@ export async function dispatchProactiveDecision({ decision, triggerSource, cfg }
   // 'chat' or 'silent' — both are visible in the dashboard message history,
   // dispatched immediately (no further delivery step).
   const id = insertProactiveMessage({
-    severity, triggerSource, message, route, sources,
+    severity, triggerSource, message, route, sources, pictures,
     dispatchedAt: new Date().toISOString(),
   });
   return { id, route };
