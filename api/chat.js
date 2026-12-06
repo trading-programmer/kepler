@@ -11,6 +11,7 @@ import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callT
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
+import { PICTURES_DIR, keptPicture } from '../assistant/chatPictures.js';
 import {
   nextPendingVoiceMessage,
   retireStaleVoiceMessages,
@@ -91,8 +92,8 @@ const speakWithConfig = (text) => synthesize({ text });
 const voiceTurns = new Map();
 
 // ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
-// test's turn must never reach data/memory.json, nor its speech OpenAI).
-export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig }) {
+// test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
+export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, picturesDir = PICTURES_DIR }) {
   const router = express.Router();
 
   // ######################## MANUAL TEACHING ########################
@@ -182,9 +183,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         onTextDelta: (text) => emit({ type: 'delta', text }),
         images: images.length ? images : undefined,
       };
-      const { text, toolsUsed, toolDetails, deep, via } = await ask(question, ctx);
+      const { text, toolsUsed, toolDetails, deep, via, pictures } = await ask(question, ctx);
       if (chatId && text) {
-        remember(chatId, { question: withImages(question, images.length), reply: text, sender: senderName, toolDetails, ...(via && { via }) });
+        remember(chatId, { question: withImages(question, images.length), reply: text, sender: senderName, toolDetails, ...(via && { via }), ...(pictures?.length && { pictures }) });
       }
       emit({ type: 'answer', answer: text, toolsUsed, toolDetails, deep: !!deep });
     } catch (error) {
@@ -216,6 +217,17 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       return res.json(merged);
     }
     res.json(history);
+  });
+
+  // A picture the assistant showed in the conversation (assistant/chatPictures.js): only a kept picture's own name.
+  router.get('/chat/pictures/:name', (req, res) => {
+    let picture;
+    try { picture = keptPicture(req.params.name, { dir: picturesDir }); } catch (e) { return res.status(400).json({ error: e.message }); }
+    if (!fs.existsSync(picture.file)) return res.status(404).json({ error: 'no such picture' });
+    // Its name is a fresh uuid each time: the bytes behind it never change.
+    res.set('Cache-Control', 'private, max-age=31536000, immutable');
+    res.type(picture.contentType);
+    fs.createReadStream(picture.file).pipe(res);
   });
 
   router.delete('/chat/history', (req, res) => {
@@ -316,6 +328,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"audio", seq:N, base64:"..."}   // one per TTS'd sentence, MP3 bytes
   //   {type:"text", text:"..."}             // a sentence left unspoken: muted, or asked with quiet=1
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
+  //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"ping"}                         // every 20 s: the stream is alive (ignored by readers)
   //   {type:"done"}
@@ -524,8 +537,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         });
       }
 
-      const { text: finalText, toolsUsed, toolDetails, via } = await ask(question, {
-        chatId, senderName, voice: true, direct, onTextDelta, onToolCall, onThinkingAloud,
+      const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
+
+      const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
+        chatId, senderName, voice: true, direct, onTextDelta, onToolCall, onThinkingAloud, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
@@ -545,7 +560,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       if (finalText) {
-        try { appendChatMemory(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }) }); } catch (_) {}
+        try { remember(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }), ...(pictures?.length && { pictures }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {
           distillMemories(transcript, finalText, chatId, { name: senderName }).catch(e => console.warn('[memory] distill error:', e.message));

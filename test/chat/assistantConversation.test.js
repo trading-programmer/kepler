@@ -184,11 +184,15 @@ test("thinking aloud with a describer: the steps go to it, its line is said; not
   await new Promise((r) => setTimeout(r, 5));
   a.stop();
   assert.equal(lines.length, 1, "a failed describe says nothing");
-  const slow = thinkingAloud((l) => lines.push(l), { quietMs: 10, maxGapMs: 10, tickMs: 2, describe: async () => { await new Promise((r) => setTimeout(r, 30)); return "late"; } });
+  // The describer answers only once the session has spoken: its line is stale by then (no timing race).
+  let answerSlow = null;
+  const slow = thinkingAloud((l) => lines.push(l), { quietMs: 10, maxGapMs: 10, tickMs: 2, describe: () => new Promise((r) => { answerSlow = r; }) });
   slow.step("Read", { file_path: "C:/x/api/chat.js" });
-  await new Promise((r) => setTimeout(r, 15));
+  await until(() => answerSlow);
+  await new Promise((r) => setTimeout(r, 2));
   slow.heard();
-  await new Promise((r) => setTimeout(r, 30));
+  answerSlow("late");
+  await new Promise((r) => setTimeout(r, 5));
   slow.stop();
   assert.equal(lines.filter((l) => l === "late").length, 0, "the session spoke while it was asked: not said");
 });

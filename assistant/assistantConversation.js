@@ -128,8 +128,9 @@ export function stepDescriber(request, { chat = dispatchChat } = {}) {
   };
 }
 
-// askKepler's contract ({ text, toolsUsed, toolDetails, deep }) plus via: "front" or "session", and bridge: what the front
-// desk said before handing over. deps: a test's stand-ins.
+// askKepler's contract ({ text, toolsUsed, toolDetails, deep }) plus via: "front" or "session", bridge: what the front
+// desk said before handing over, and the session's pictures ([{ url, caption? }], each to ctx.onPicture as it is shown).
+// deps: a test's stand-ins.
 export async function askAssistant(question, ctx = {}, deps = {}) {
   const ask = deps.ask ?? askKepler;
   const turn = deps.ownerTurn ?? ownerTurn;
@@ -190,9 +191,10 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
       text, images, context,
       onDelta: (t) => { aloud?.heard(); ctx.onTextDelta?.(t); },
       onTool: (name, input) => { aloud?.step(name, input); ctx.onToolCall?.(name, input); },
+      onPicture: (picture) => ctx.onPicture?.(picture),
     });
   } finally {
     aloud?.stop();
   }
-  return { text: r.text, toolsUsed: r.tools.map((t) => t.name), toolDetails: r.tools.map((t) => ({ name: t.name, input: t.input })), deep: true, via: "session", bridge };
+  return { text: r.text, toolsUsed: r.tools.map((t) => t.name), toolDetails: r.tools.map((t) => ({ name: t.name, input: t.input })), deep: true, via: "session", bridge, pictures: r.pictures };
 }

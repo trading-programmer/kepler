@@ -11,6 +11,7 @@ import assistantTools from "./assistant.js";
 import reposTools from "./repos.js";
 import backlogTools from "./backlog.js";
 import sessionsTools from "./sessions.js";
+import picturesTools from "./pictures.js";
 
 // Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
 const BUILTIN_TOOLS = [
@@ -19,6 +20,7 @@ const BUILTIN_TOOLS = [
   ...reposTools,
   ...backlogTools,
   ...sessionsTools,
+  ...picturesTools,
 ];
 
 // Tools that act outside the process: send, create, trigger, play, write the knowledge base. A read-only turn
@@ -81,11 +83,13 @@ export async function executeAgentTool(call, opts) {
 
 // The owner's channels (the orbit's chat, voice) get every tool; Kepler uses one only when it needs it. Everyone
 // else (a colleague in Teams) gets the core set: no ownerOnly tools and nothing outward, since a colleague could
-// otherwise act through the owner's tokens with only a confirmation word the model sets itself.
-export function channelTools({ isDashboard = false } = {}) {
+// otherwise act through the owner's tokens with only a confirmation word the model sets itself. sessionOnly tools work
+// only inside the owner session's turns (ownerSession: true).
+export function channelTools({ isDashboard = false, ownerSession = false } = {}) {
   return toolRegistry().filter(t =>
     t.condition() &&
     !t.frontDeskOnly &&
+    (!t.sessionOnly || ownerSession) &&
     (!t.dashboardOnly || isDashboard) &&
     (!t.ownerOnly || isDashboard) &&
     (!OUTWARD_TOOLS.has(t.name) || isDashboard)
@@ -140,7 +144,7 @@ export function frontDeskMcpServer() {
 // own turn (withTurn) — outside askKepler's mutex, so the shared turn a colleague's chat may hold stays untouched.
 // question(): what the session works on now, for the tools that judge relevance against it.
 export function ownerSessionMcpServer(question = () => null) {
-  const tools = channelTools({ isDashboard: true });
+  const tools = channelTools({ isDashboard: true, ownerSession: true });
   const names = new Set(tools.map((t) => t.name));
   return createSdkMcpServer({
     name: "kepler", version: "1.0.0",

@@ -13,6 +13,7 @@ import { assistantName, ownerFirstName } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
 import * as sessions from "./sessionHost.js";
 import { ownerSessionMcpServer } from "./tools/index.js";
+import { listenForPictures } from "./chatPictures.js";
 
 const STATE_FILE = path.resolve("data", "owner-session.json");
 const TURN_MS = 30 * 60_000; // a turn that runs longer is let go (the session goes on; the orbit shows the rest)
@@ -60,12 +61,12 @@ export async function ensureOwnerSession({ host = sessions, stateFile = STATE_FI
 }
 
 // One turn of the owner session: the text (with pictures and the turn's context) sent in, its reply collected — every text
-// it writes after the message until the turn's result — while onDelta hears the reply as it streams and onTool each tool it
-// calls. A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
+// it writes after the message until the turn's result — while onDelta hears the reply as it streams, onTool each tool it
+// calls and onPicture each picture it shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
 // over: from its message on, what the session writes is this message's, and the turn that was running ends with what it
 // had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
-// → { text, tools: [{ name, input }], sessionId }
-export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {} }, { host = sessions, stateFile = STATE_FILE } = {}) {
+// → { text, tools: [{ name, input }], pictures: [{ url, caption? }], sessionId }
+export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
   takeOver?.();
   working = text;
@@ -75,8 +76,9 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
     const streaming = new Set();              // text item ids of this turn, for their deltas
     let lastText = null;                      // the text item the last delta belonged to: a new one starts a paragraph
     const tools = [];
+    const pictures = [];
     let settled = false;
-    const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); if (takeOver === handOff) { takeOver = null; working = null; } fn(); };
+    const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); unlisten(); if (takeOver === handOff) { takeOver = null; working = null; } fn(); };
     const handOff = () => finish(() => { const r = result(); resolve(r.text ? r : { ...r, text: phrase(CONTINUED, "on") }); });
     takeOver = handOff;
     const timer = setTimeout(() => finish(() => resolve(result("(the turn runs on in the session — the orbit shows it)"))), TURN_MS);
@@ -84,8 +86,13 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       const said = [...replies.values()].map((t) => t.trim()).filter(Boolean).join("\n\n");
       const meta = host.list().find((m) => m.key === key);
       if (meta?.sessionId) writeState(stateFile, { sessionId: meta.sessionId, lastTurnAt: new Date().toISOString() });
-      return { text: [said, tail].filter(Boolean).join("\n\n"), tools, sessionId: meta?.sessionId ?? null };
+      return { text: [said, tail].filter(Boolean).join("\n\n"), tools, pictures, sessionId: meta?.sessionId ?? null };
     };
+    // A picture shown now is this turn's: a message that takes the turn over listens in its place.
+    const unlisten = listenForPictures((p) => {
+      pictures.push(p);
+      try { onPicture(p); } catch { /* display only */ }
+    });
     const off = host.onChange((k, event, data) => {
       if (k !== key || mine === null || settled) return;
       if (event === "meta" && data?.status === "ended") { finish(() => reject(new Error(data.error || "the assistant session ended"))); return; }
