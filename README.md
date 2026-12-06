@@ -7,12 +7,16 @@
 ![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933)
 [![kepler-knowledge MCP server](https://glama.ai/mcp/servers/trading-programmer/kepler/badges/score.svg)](https://glama.ai/mcp/servers/trading-programmer/kepler)
 
-**A personal engineering aide that runs on your own machine.** Your Claude sessions orbit the Earth on one screen, a
-knowledge net remembers what you and your code know, Keplers share what they learn in a swarm, and plugins connect the
-tools you work with: Jira, GitHub, Jenkins, Microsoft Teams, your calendar, Spotify and more. You talk to it in VS
-Code, in a browser, by voice, or from your phone.
+### Mission control for your Claude Code sessions
 
-![The orbit: your Claude sessions around the live Earth; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
+Every session you run — hosted by Kepler, or open in VS Code or a terminal — is a card on one screen, and the ones
+waiting for you come to the front. The sessions Kepler runs ask on their card: answer a permission prompt or a question
+there or from your phone, zoom in for the full chat and a diff of everything a turn changed. Self-hosted, open source.
+
+<!-- Hero GIF goes here (about 10 s, 1200 px wide): three sessions at work, one turns amber and asks for a
+     permission, it is answered on its card, then a zoom into its chat and the turn's diff.
+     Until it exists, the screenshot stands in. -->
+![The orbit: every Claude session as a card; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
 
 ```bash
 git clone https://github.com/trading-programmer/kepler && cd kepler
@@ -28,10 +32,19 @@ https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
 
 ## What it does
 
-- **The orbit.** Every Claude session you run (hosted by Kepler, or open in other Claude clients) is a card around the
-  Earth; the ones waiting for you come closest. Zoom into one and you have the full chat: tool calls, permissions,
-  sub-agents, the diff of everything a turn changed with a map of the files it read and changed, bookmarks, fork and
-  resume.
+- **Every session on one screen: the orbit.** Kepler's own sessions and the ones open in other Claude clients, each a
+  card with its state: working, waiting for you, done. Nothing to hunt for across windows and terminals.
+- **Answer where you are.** A session Kepler runs puts its permission prompts, questions and plans on its card — a plan
+  approved as it is or edited first. The Android app shows the same screen and answers from a notification.
+- **See what a turn changed.** Every turn's changes come from git, so files touched by shell commands and deletions are
+  in it too, with a map of what the turn read and changed and each step's reasoning next to its edits.
+- **Steer long work.** A running command's output live, one task or sub-agent stopped while the turn goes on, a command
+  moved to the background, a fork from any reply. Quiet sessions are parked to free memory and wake with their history.
+
+## Around it
+
+Kepler grew into a personal engineering aide around that screen. All of it is optional:
+
 - **A knowledge net.** Facts from your conversations, your Claude sessions and your notes, with embeddings and entities.
   It deduplicates, merges rephrasings, retires what a newer fact supersedes and checks doubtful facts against their
   sources. Claude sessions query it through an MCP server (`kepler-knowledge`).
