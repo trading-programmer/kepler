@@ -102,6 +102,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
@@ -110,12 +112,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The app's places: talking to the assistant, and the orbit's — the server's sessions, its on-call (where the server
@@ -909,7 +915,66 @@ private fun AssistantBubble(e: TranscriptEntry) {
                 },
                 color = JColors.Ink, fontSize = 15.sp, lineHeight = 22.sp,
             )
-            e.live -> Text("…", color = JColors.Mute, fontSize = 15.sp)
+            e.live && e.pictures.isEmpty() -> Text("…", color = JColors.Mute, fontSize = 15.sp)
+        }
+        if (e.pictures.isNotEmpty()) AssistantPictures(e.pictures)
+    }
+}
+
+/** The pictures the assistant showed with an answer: thumbnails, a tap opens one full screen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssistantPictures(pictures: List<ChatPicture>) {
+    var open by remember { mutableStateOf<ChatPicture?>(null) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        pictures.forEach { p ->
+            val thumb = loadedPicture(p, ChatPictures.THUMB_EDGE)
+            when {
+                thumb == null -> Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(JColors.Sheet))
+                thumb.isFailure -> FileChip(stringResource(R.string.picture_failed))
+                else -> Thumb(thumb.getOrThrow(), 160.dp, onClick = { open = p })
+            }
+        }
+    }
+    pictures.mapNotNull { it.caption }.forEach { Text(it, color = JColors.Mute, fontSize = 13.sp) }
+    open?.let { p -> FullPicture(p) { open = null } }
+}
+
+/** A conversation picture as it loads: null meanwhile, then the bitmap or why it failed. */
+@Composable
+private fun loadedPicture(p: ChatPicture, edge: Int): Result<Bitmap>? {
+    val ctx = LocalContext.current
+    val state by produceState<Result<Bitmap>?>(null, p.url, edge) {
+        value = try {
+            Result.success(ChatPictures.load(ctx, p, edge))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    return state
+}
+
+/** One picture over the whole screen, its caption below; a tap or Back closes it. */
+@Composable
+private fun FullPicture(p: ChatPicture, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose).padding(12.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val full = loadedPicture(p, ChatPictures.FULL_EDGE)
+            when {
+                full == null -> CircularProgressIndicator(color = JColors.Ice)
+                full.isFailure -> Text(stringResource(R.string.picture_failed), color = JColors.Mute, fontSize = 15.sp)
+                else -> {
+                    val image = remember(full) { full.getOrThrow().asImageBitmap() }
+                    Image(image, contentDescription = p.caption, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f, fill = false))
+                }
+            }
+            p.caption?.let { Text(it, color = JColors.Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
         }
     }
 }
@@ -949,11 +1014,12 @@ private const val STEPS_SHOWN = 3
 private fun stepName(tool: String): String = tool.substringAfterLast("__")
 
 @Composable
-private fun Thumb(bitmap: Bitmap, size: Dp) {
+private fun Thumb(bitmap: Bitmap, size: Dp, onClick: (() -> Unit)? = null) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     Image(
         image, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)).border(1.dp, JColors.Line, RoundedCornerShape(12.dp)),
+        modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)).border(1.dp, JColors.Line, RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     )
 }
 
@@ -1137,6 +1203,35 @@ private fun TurnButton(action: TurnAction, onClick: () -> Unit) {
 
 // ── Settings ────────────────────────────────────────────────────────────
 
+/** What OpenAI has cost this month (GET /api/openai/costs), read each time the settings open; the server caches it. */
+@Composable
+private fun OpenAICostsLine(server: ServerConfig) {
+    // null while reading; the line to show, or a failure's reason (Result.failure).
+    val costs by produceState<Result<OpenAICosts>?>(null, server) {
+        value = try {
+            Result.success(serverJson.decodeFromString(OpenAICosts.serializer(), Server.get(server, "/api/openai/costs")))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ServerHttpException) {
+            // The server says why in { error }: that, not the raw body.
+            val why = runCatching { serverJson.parseToJsonElement(e.body).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+            Result.failure(IllegalStateException(why ?: e.message))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    val c = costs
+    when {
+        c == null -> Text(stringResource(R.string.openai_costs_loading), color = JColors.Mute, fontSize = 14.sp)
+        c.isFailure -> ErrorLine(stringResource(R.string.openai_costs_failed, c.exceptionOrNull()!!.let { it.message ?: it.javaClass.simpleName }), Modifier.fillMaxWidth())
+        !c.getOrThrow().configured -> Text(stringResource(R.string.openai_costs_unconfigured), color = JColors.Mute, fontSize = 13.sp, lineHeight = 18.sp)
+        else -> Text(
+            stringResource(R.string.openai_costs, String.format(Locale.US, "%.2f", c.getOrThrow().totalUsd)),
+            color = JColors.Ink, fontSize = 14.sp,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(
@@ -1161,6 +1256,8 @@ private fun SettingsSheet(
             Text(stringResource(R.string.settings), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
             FieldLabel(stringResource(R.string.settings_server))
             ServerSetup(current = server, prefill = pairLink, onSaved = onSaveServer)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
+            OpenAICostsLine(server)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
             WakeWordSettings()
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))

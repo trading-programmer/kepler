@@ -28,6 +28,8 @@ sealed class VoiceStreamEvent {
     data class Audio(val seq: Int, val base64: String, val text: String = "") : VoiceStreamEvent()
     // A step the assistant takes on the way (a tool and what it works on), as it takes it.
     data class Tool(val name: String, val detail: String) : VoiceStreamEvent()
+    // A picture the assistant shows with this answer: [url] is the server's path, loaded with the bearer token.
+    data class Picture(val url: String, val caption: String?) : VoiceStreamEvent()
     data class ReplyText(val text: String) : VoiceStreamEvent()
     object Done : VoiceStreamEvent()
     data class Error(val message: String) : VoiceStreamEvent()
@@ -129,6 +131,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                     obj["text"]?.jsonPrimitive?.content ?: "",
                 )
                 "tool" -> VoiceStreamEvent.Tool(obj["name"]?.jsonPrimitive?.content ?: "", obj["detail"]?.jsonPrimitive?.content ?: "")
+                "picture" -> obj["url"]?.jsonPrimitive?.content?.let { VoiceStreamEvent.Picture(it, obj["caption"]?.jsonPrimitive?.content) }
                 "reply_text" -> VoiceStreamEvent.ReplyText(obj["text"]?.jsonPrimitive?.content ?: "")
                 "done" -> VoiceStreamEvent.Done
                 "error" -> VoiceStreamEvent.Error(obj["message"]?.jsonPrimitive?.content ?: "unknown")

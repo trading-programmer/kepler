@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -58,6 +59,8 @@ data class TranscriptEntry(
     val attachments: List<Sent> = emptyList(),
     /** The assistant's steps on the way to this answer, as they happened. */
     val steps: List<Step> = emptyList(),
+    /** The pictures the assistant showed with this answer. */
+    val pictures: List<ChatPicture> = emptyList(),
 )
 
 /** One step the assistant took: the tool (as the server names it) and what it worked on. */
@@ -252,7 +255,8 @@ object KeplerSession {
             if ((o["proactive"] as? JsonPrimitive)?.booleanOrNull == true) {
                 listOfNotNull(text("message")?.let { said(false, readable(it)) })
             } else {
-                listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, readable(it)) })
+                val pictures = (o["pictures"] as? JsonArray)?.let(ChatPicture::fromJson).orEmpty()
+                listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, readable(it)).copy(pictures = pictures) })
             }
         }
 
@@ -477,6 +481,7 @@ object KeplerSession {
                     is VoiceStreamEvent.Turn -> { turnId = ev.id; if (muted) tellServer(ev.id) }
                     is VoiceStreamEvent.Transcript -> if (echoTranscript) userSaid(ev.text, attachments)
                     is VoiceStreamEvent.Tool -> live.set(stepped(live.get(), Step(ev.name, ev.detail)))
+                    is VoiceStreamEvent.Picture -> live.set(showed(live.get(), ChatPicture(ev.url, ev.caption)))
                     is VoiceStreamEvent.Audio ->
                         if (muted) live.set(spoke(live.get(), ev.text))
                         else queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
@@ -525,6 +530,17 @@ object KeplerSession {
             return e.id
         }
         _transcript.update { list -> list.map { if (it.id == id) it.copy(steps = it.steps + step) else it } }
+        return id
+    }
+
+    // A picture of the answer under way: the live entry gets it (a new one, still without words, for the first).
+    private fun showed(id: Long?, picture: ChatPicture): Long {
+        if (id == null) {
+            val e = TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = false, text = "", live = true, pictures = listOf(picture))
+            _transcript.update { it + e }
+            return e.id
+        }
+        _transcript.update { list -> list.map { if (it.id == id) it.copy(pictures = it.pictures + picture) else it } }
         return id
     }
 

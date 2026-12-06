@@ -14,7 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /** The server answered, but not with 2xx. A network failure is an IOException instead. */
-class ServerHttpException(val code: Int, body: String) : Exception("HTTP $code${if (body.isBlank()) "" else ": ${body.take(160)}"}")
+class ServerHttpException(val code: Int, val body: String) : Exception("HTTP $code${if (body.isBlank()) "" else ": ${body.take(160)}"}")
 
 /** No server set up yet (the setup screen shows). */
 class NoServerException : IllegalStateException("no server configured")
@@ -46,6 +46,14 @@ object Server {
 
     suspend fun post(cfg: ServerConfig, path: String, body: JsonObject): String =
         call(request(cfg, url(cfg, path)).post(body.toString().toRequestBody(jsonType)).build())
+
+    /** A file the server serves (a picture in the conversation): the bytes, on the streaming client's longer timeouts. */
+    suspend fun bytes(cfg: ServerConfig, path: String): ByteArray = withContext(Dispatchers.IO) {
+        streaming.newCall(request(cfg, url(cfg, path)).get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw ServerHttpException(resp.code, resp.body?.string().orEmpty())
+            resp.body?.bytes() ?: throw ServerHttpException(resp.code, "empty body")
+        }
+    }
 
     /** "Test connection": the server's name and version, or the failure as an exception. */
     suspend fun ping(cfg: ServerConfig): PingInfo {

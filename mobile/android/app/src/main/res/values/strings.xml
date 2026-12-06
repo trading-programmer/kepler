@@ -49,6 +49,7 @@
     <string name="attachment_remove">Remove</string>
     <string name="attachment_limit">At most %1$d attachments a message</string>
     <string name="attachment_too_big">%1$s is larger than %2$d MB</string>
+    <string name="picture_failed">Picture not loaded</string>
     <string name="state_listening">Listening</string>
     <string name="state_thinking">Thinking</string>
     <string name="state_speaking">Speaking</string>
@@ -111,6 +112,10 @@
     <string name="setup_token_empty">Enter the token.</string>
     <string name="desk_display">Desk display</string>
     <string name="clear_transcript">Clear transcript</string>
+    <string name="openai_costs">OpenAI this month: $%1$s</string>
+    <string name="openai_costs_loading">OpenAI this month: reading…</string>
+    <string name="openai_costs_unconfigured">OpenAI costs: add the Admin key in Settings › Connections</string>
+    <string name="openai_costs_failed">OpenAI costs: %1$s</string>
     <string name="knowledge_training">Knowledge training</string>
 
     <!-- Wake word -->

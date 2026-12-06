@@ -92,6 +92,10 @@ data class CallCard(
 @Serializable
 data class DeckCommandResult(val ok: Boolean = false, val error: String? = null)
 
+/** GET /api/openai/costs: what OpenAI has cost this month; without the server's Admin key only configured = false. */
+@Serializable
+data class OpenAICosts(val configured: Boolean = false, val month: String = "", val totalUsd: Double = 0.0)
+
 /** One item of GET /api/chat/proactive-since: something the server brought up on its own. */
 @Serializable
 data class ProactiveItem(

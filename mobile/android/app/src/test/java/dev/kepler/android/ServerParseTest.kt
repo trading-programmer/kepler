@@ -3,6 +3,7 @@ package dev.kepler.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonArray
 import org.junit.Test
 
 class ServerParseTest {
@@ -61,5 +62,16 @@ class ServerParseTest {
         val open = ServerParse.openCards(ServerParse.deckSnapshot(deck).sessions)
         assertEquals(listOf("PR #4 is ready for review"), ServerParse.phoneMessages(items, open).map { it.message })
         assertEquals(2, ServerParse.phoneMessages(items, emptyList()).size)
+    }
+
+    @Test
+    fun historyPicturesParse() {
+        val list = serverJson.parseToJsonElement(
+            """[{"url":"/api/chat/pictures/a.png","caption":"Chart"},{"url":"/api/chat/pictures/b.jpg","caption":" "},{"caption":"no url"}]""",
+        ).jsonArray
+        assertEquals(
+            listOf(ChatPicture("/api/chat/pictures/a.png", "Chart"), ChatPicture("/api/chat/pictures/b.jpg", null)),
+            ChatPicture.fromJson(list),
+        )
     }
 }
