@@ -19,8 +19,22 @@ class HeadsetMic private constructor(
 
     companion object {
         private const val TAG = "HeadsetMic"
+        private const val ARMED_MS = 30_000L
+
+        // Only a turn the earbuds started (Assist: the headset's gesture) records through them. Opening their mic link
+        // is a call to the headset: when it closes, Jabra's resume media and the music runs over the answer (live
+        // 2026-12-05) — so a turn started on the phone records from the phone.
+        @Volatile private var armedUntil = 0L
+
+        fun arm() { armedUntil = System.currentTimeMillis() + ARMED_MS }
 
         fun acquire(ctx: Context): HeadsetMic {
+            val armed = System.currentTimeMillis() < armedUntil
+            armedUntil = 0L
+            if (!armed) {
+                Log.i(TAG, "a turn started on the phone — recording from the built-in mic")
+                return HeadsetMic(null, null)
+            }
             // setCommunicationDevice is Android 12+; older phones record from the built-in mic as before.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                 Log.i(TAG, "recording from the default mic (headset routing needs Android 12)")

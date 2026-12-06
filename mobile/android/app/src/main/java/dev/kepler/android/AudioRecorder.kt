@@ -71,6 +71,7 @@ class AudioRecorder(private val context: Context) {
 
     private fun releaseMic() {
         mic?.release()
+        MusicPause.release(context)
         mic = null
     }
 }

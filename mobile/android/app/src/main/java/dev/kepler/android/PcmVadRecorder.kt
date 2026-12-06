@@ -71,6 +71,7 @@ class PcmVadRecorder(
         } catch (e: Exception) {
             ar.release()
             mic.release()
+            MusicPause.release(context)
             throw e
         }
 
@@ -147,6 +148,7 @@ class PcmVadRecorder(
             try { ar.stop() } catch (_: Exception) {}
             ar.release()
             mic.release()
+            MusicPause.release(context)
         }
 
         val data = pcm.toByteArray()

@@ -70,7 +70,9 @@ class AudioQueue(
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(speech).build()
+    // A listener of its own: without one, every request of the app shares one client and the first to end frees both.
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(speech)
+        .setOnAudioFocusChangeListener { }.build()
     @Volatile private var focused = false
 
     private fun holdFocus() {

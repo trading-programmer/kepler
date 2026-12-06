@@ -29,6 +29,7 @@ class KeplerAssistSession(ctx: Context) : VoiceInteractionSession(ctx) {
         Log.i(Assist.TAG, "assist session shown (flags $showFlags)")
         // The wake-word service owns the mic and works with the screen locked; otherwise the turn needs a visible
         // activity, since Android 14 does not let a background app open the mic.
+        HeadsetMic.arm()
         if (WakeWordService.isRunning) WakeWordService.trigger(context)
         else startAssistantActivity(Intent(context, AssistActivity::class.java))
         hide()
@@ -61,6 +62,7 @@ class AssistActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.i(Assist.TAG, "assist request: ${intent.action ?: "session"}")
+        HeadsetMic.arm()
         if (WakeWordService.isRunning) WakeWordService.trigger(this)
         else startActivity(MainActivity.listenIntent(this))
         finish()
