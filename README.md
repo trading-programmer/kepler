@@ -13,10 +13,7 @@ Every session you run — hosted by Kepler, or open in VS Code or a terminal —
 waiting for you come to the front. The sessions Kepler runs ask on their card: answer a permission prompt or a question
 there or from your phone, zoom in for the full chat and a diff of everything a turn changed. Self-hosted, open source.
 
-<!-- Hero GIF goes here (about 10 s, 1200 px wide): three sessions at work, one turns amber and asks for a
-     permission, it is answered on its card, then a zoom into its chat and the turn's diff.
-     Until it exists, the screenshot stands in. -->
-![The orbit: every Claude session as a card; the one waiting for you is on top, its question answerable on the card](docs/screenshots/orbit.jpg)
+![The orbit: four sessions at work; one asks to run a migration, it is allowed on its card, then its chat and the diff of its turn](docs/screenshots/orbit-hero.gif)
 
 ```bash
 git clone https://github.com/trading-programmer/kepler && cd kepler
