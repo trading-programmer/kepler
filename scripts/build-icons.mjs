@@ -3,9 +3,9 @@
 // navy background): the Windows icon assets/icon/kepler.ico (the tray, the shortcut; each frame a PNG — scripts/tray.ps1
 // reads its 32 px one as such) and the PNGs the orbit, the setup and an app window show (vscode-extension/media/app-icon.png,
 // setup/icon.png), all as a rounded tile; the animated figure's sprite (vscode-extension/media/mascot.webp: its eyes
-// painted out, media/avatar.js draws them, and its edges faded into the page); the Android launcher's foreground and
-// themed-icon layers. Drawn on a canvas in a headless Chromium (Edge or Chrome; BROWSER names another) through the
-// DevTools protocol. The outputs are committed; run this again when the source changes.
+// painted out, media/avatar.js draws them, and its background cut out, so it sits on any page); the Android launcher's
+// foreground and themed-icon layers (their edges faded into the launcher's navy background). Drawn on a canvas in a
+// headless Chromium (Edge or Chrome; BROWSER names another) through the DevTools protocol. The outputs are committed; run this again when the source changes.
 //
 //   node scripts/build-icons.mjs
 
@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MASCOT, paintOutEyes, fadeEdges } from "../core/mascot.js";
+import { MASCOT, paintOutEyes, fadeEdges, cutOut } from "../core/mascot.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = path.join(root, "assets", "icon", "kepler-mascot.png");
@@ -35,6 +35,7 @@ const MASCOT = ${JSON.stringify(MASCOT)};
 const FIGURE = MASCOT.figure;
 ${paintOutEyes.toString()}
 ${fadeEdges.toString()}
+${cutOut.toString()}
 const src = new Image();
 const ready = new Promise((r, j) => { src.onload = r; src.onerror = () => j(new Error("the source did not load")); });
 src.src = "data:image/png;base64,${fs.readFileSync(SOURCE).toString("base64")}";
@@ -50,14 +51,25 @@ function tile(size, side) {
   return c;
 }
 
-// The source at 1024 with its background faded out towards the edges (an ellipse about the figure), the eyes painted
-// over with the visor's dark blue when the figure draws its own.
-function faded(withEyes) {
+// The source at 1024 with its background faded out towards the edges (an ellipse about the figure): the launcher's
+// layers, on a navy of their own.
+function faded() {
   const c = canvas(1024), g = c.getContext("2d");
   g.drawImage(src, 0, 0);
   const d = g.getImageData(0, 0, 1024, 1024);
-  if (!withEyes) paintOutEyes(d.data, 1024, MASCOT);
   fadeEdges(d.data, 1024, MASCOT);
+  g.putImageData(d, 0, 0);
+  return c;
+}
+
+// The figure's sprite: the source at 1024 with its background cut out and its eyes painted over with the visor's dark
+// blue (the figure draws its own).
+function sprite() {
+  const c = canvas(1024), g = c.getContext("2d");
+  g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, 1024, 1024);
+  cutOut(d.data, 1024, MASCOT);
+  paintOutEyes(d.data, 1024, MASCOT);
   g.putImageData(d, 0, 0);
   return c;
 }
@@ -136,10 +148,10 @@ ready.then(() => null)`);
   fs.writeFileSync(path.join(root, "assets", "icon", "kepler.ico"), Buffer.concat([head, ...frames.map((f) => f.png)]));
   fs.writeFileSync(path.join(root, "vscode-extension", "media", "app-icon.png"), await run(`scaled(tile(1024, 820), 512, "image/png")`));
   fs.writeFileSync(path.join(root, "setup", "icon.png"), frames.find((f) => f.size === 64).png);
-  fs.writeFileSync(path.join(root, "vscode-extension", "media", "mascot.webp"), await run(`faded(false).toDataURL("image/webp", 0.9)`));
+  fs.writeFileSync(path.join(root, "vscode-extension", "media", "mascot.webp"), await run(`sprite().toDataURL("image/webp", 0.9)`));
   fs.mkdirSync(ANDROID_RES, { recursive: true });
-  fs.writeFileSync(path.join(ANDROID_RES, "ic_launcher_foreground.png"), await run(`layer(faded(true)).toDataURL("image/png")`));
-  fs.writeFileSync(path.join(ANDROID_RES, "ic_launcher_monochrome.png"), await run(`monochrome(faded(true)).toDataURL("image/png")`));
+  fs.writeFileSync(path.join(ANDROID_RES, "ic_launcher_foreground.png"), await run(`layer(faded()).toDataURL("image/png")`));
+  fs.writeFileSync(path.join(ANDROID_RES, "ic_launcher_monochrome.png"), await run(`monochrome(faded()).toDataURL("image/png")`));
   console.log(`icons: kepler.ico (${ICO_SIZES.join(", ")} px), app-icon.png (512 px), setup/icon.png (64 px), mascot.webp (1024 px), the Android launcher's layers (432 px)`);
   ws.close();
 } finally {

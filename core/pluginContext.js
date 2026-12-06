@@ -121,7 +121,7 @@ export function createContext(plugin) {
     account: (fn) => { needFn(fn, "account()"); contributions.account.push({ fn }); },
 
     // The mascot's look (api/mascot.js): fn() => { id, file } | null — the sprite the figure draws instead of the core one
-    // (a PNG or WebP of 1024 px, eyes painted out, edges faded: core/mascot.js spriteOf), id changing with it. Cheap and
+    // (a PNG or WebP of 1024 px, eyes painted out, background cut out: core/mascot.js spriteOf), id changing with it. Cheap and
     // local; null: the core look. One plugin at a time may give it.
     mascot: (fn) => { needFn(fn, "mascot()"); contributions.mascot.push({ fn }); },
 

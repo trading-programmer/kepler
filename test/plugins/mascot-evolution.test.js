@@ -174,6 +174,54 @@ test("back to a kept look, or to the base", async () => {
   assert.throws(() => evo.use(-1), /whole number/);
 });
 
+// A synthetic render, 256 px: a navy gradient, a bright disc with a dark visor and a dark shaded underside enclosed in it,
+// a thin bright ring about it framing two pockets of background, each with a soft glow.
+function render() {
+  const w = 256, p = new Uint8ClampedArray(w * w * 4);
+  const bgAt = (y) => [5 + 5 * y / w, 15 + 25 * y / w, 40 + 50 * y / w];
+  const inEllipse = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    const bg = bgAt(y), disc = Math.hypot(x - 130, y - 130), ring = Math.abs(Math.sqrt(inEllipse(x, y, 130, 130, 120, 40)) - 1) * 40;
+    let c = bg;
+    const glow = Math.max(Math.max(0, 1 - (disc - 50) / 10), Math.max(0, 1 - ring / 6)) * 0.6;
+    if (glow > 0) c = c.map((v, i) => v + ([110, 190, 255][i] - v) * glow);
+    if (disc <= 50) c = [150, 200, 245];
+    if (inEllipse(x, y, 130, 120, 32, 20) <= 1) c = [4, 20, 62];
+    if (inEllipse(x, y, 130, 165, 25, 8) <= 1) c = [10, 40, 105];
+    if (ring <= 1.5) c = [200, 235, 255];
+    p.set([...c.map(Math.round), 255], (y * w + x) * 4);
+  }
+  return { w, p, bgAt, M: { size: 256, eyes: [{ x: 110, y: 120 }, { x: 150, y: 120 }], body: { x: 130, y: 130, rx: 50, ry: 50 } } };
+}
+
+test("the sprite's background is cut out: pockets in the ring go, the visor and the shade stay, the glow is partial", () => {
+  const { w, p, bgAt, M } = render(), before = Uint8ClampedArray.from(p);
+  mascot.cutOut(p, w, M);
+  const at = (x, y) => [...p.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
+  assert.equal(at(3, 3)[3], 0, "the corner");
+  assert.equal(at(130, 230)[3], 0, "below the figure");
+  assert.equal(at(45, 130)[3], 0, "the pocket between ring and disc, left");
+  assert.equal(at(215, 130)[3], 0, "the pocket between ring and disc, right");
+  assert.deepEqual(at(130, 120), [4, 20, 62, 255], "the visor, as it was");
+  assert.deepEqual(at(130, 165), [10, 40, 105, 255], "the shaded underside, as it was");
+  assert.equal(at(130, 100)[3], 255, "the disc");
+  assert.equal(at(10, 130)[3], 255, "the ring");
+  // Just outside the disc, over the background it was rendered on, the glow comes back as it was, in its blue.
+  const [x, y] = [130, 74], g = at(x, y), a = g[3] / 255, bg = bgAt(y);
+  assert.ok(a > 0.1 && a < 0.9, `the glow is partial (alpha ${a.toFixed(2)})`);
+  assert.ok(g[2] > g[1] && g[1] > g[0], `the glow keeps its hue (${g.slice(0, 3)})`);
+  for (let c = 0; c < 3; c++) assert.ok(Math.abs(a * g[c] + (1 - a) * bg[c] - before[(y * w + x) * 4 + c]) < 6, `channel ${c} over the background`);
+});
+
+test("the core sprite: no navy about the figure, nothing of the floor glow, the visor and the shaded underside solid", () => {
+  const img = PNG.sync.read(mascot.spriteOf(BASE)), alpha = (x, y) => img.data[(y * img.width + x) * 4 + 3];
+  for (const [x, y] of [[5, 5], [1018, 1018], [512, 120], [120, 512], [512, 900]]) assert.equal(alpha(x, y), 0, `the background at ${x}, ${y}`);
+  assert.ok(alpha(225, 578) < 40 && alpha(800, 470) < 40, "the pockets between ring and body");
+  assert.ok(alpha(512, 785) < 20, "the floor glow");
+  for (const [x, y] of [[501, 488], [512, 700], [512, 400]]) assert.equal(alpha(x, y), 255, `the figure at ${x}, ${y}`);
+  assert.throws(() => mascot.cutOut(new Uint8ClampedArray(64 * 64 * 4).fill(255), 64, { ...mascot.MASCOT, size: 64 }), /visor/);
+});
+
 test("the model's answer is refused unless it is one change as JSON", () => {
   assert.deepEqual(parseChange(`\`\`\`json\n${JSON.stringify(CHANGE)}\n\`\`\``), CHANGE);
   assert.throws(() => parseChange("A cap would be nice."), /without a JSON object/);

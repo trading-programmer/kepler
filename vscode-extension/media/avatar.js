@@ -164,7 +164,7 @@
     ctx.scale(h.sx * grow, h.sy * grow);
     const X = (u) => (u - 512) * k, Y = (v) => (v - 512) * k;
 
-    // the halo behind the figure, showing through the sprite's faded edge
+    // the halo behind the figure, showing about it through the sprite's cut-out background
     if (glow > 0) {
       const r = D * 0.42 * (1 + level * 0.12 + (thinking ? Math.sin(now / 400) * 0.03 : 0));
       const g = ctx.createRadialGradient(X(BODY.x), Y(BODY.y), 0, X(BODY.x), Y(BODY.y), r);

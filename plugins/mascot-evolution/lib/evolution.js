@@ -3,7 +3,7 @@
 // kept under the plugin's data folder, the owner told. Every look is kept; the owner may go back to any, or to the base.
 //
 //   <root>/looks/<n>.png          the full look (1024 px), the reference for the next one
-//   <root>/looks/<n>-sprite.png   its sprite for media/avatar.js (eyes painted out, edges faded: core/mascot.js)
+//   <root>/looks/<n>-sprite.png   its sprite for media/avatar.js (eyes painted out, background cut out: core/mascot.js)
 //   <root>/history.json           [{ n, at, from, change, reason, quality, usage }]
 //   <root>/state.json             { current: n | 0 (the base), lastAttemptAt, lastError }
 

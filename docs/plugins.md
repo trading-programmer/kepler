@@ -120,8 +120,8 @@ export default async function activate(ctx) {
   ctx.testConnection(async () => ({ ok: true, detail: "signed in as …" }));
   // An account the owner signs in to (OAuth): Settings shows whether they did and offers connectUrl. Cheap, no network.
   ctx.account(() => ({ connected: false, detail: "account not connected", connectUrl: "/api/my-plugin/connect" }));
-  // The mascot's look: the sprite the figure draws instead of the core one (1024 px PNG or WebP, eyes painted out, edges
-  // faded — core/mascot.js spriteOf), its id changing with it; null for the core look. Cheap, no network; one plugin at a time.
+  // The mascot's look: the sprite the figure draws instead of the core one (1024 px PNG or WebP, eyes painted out,
+  // background cut out — core/mascot.js spriteOf), its id changing with it; null for the core look. Cheap, no network; one plugin at a time.
   ctx.mascot(() => ({ id: "3", file: "/path/to/3-sprite.png" }));
 
   ctx.orbit.on("refresh", async (data) => ({ items: [] }));   // answers KeplerOrbit.send("my-plugin", "refresh", data)
