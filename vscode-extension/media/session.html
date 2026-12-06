@@ -164,11 +164,11 @@
   .e.steps.running .tl { background: var(--ice); animation: blink 1s ease-in-out infinite; }
   /* Times (session.js): every item says its time on the hover; Show timestamps puts the time of his prompts and of
      Claude's words in a quiet column on the right and a line where the day changes. */
-  .ts { display: none; }
+  time.ts { display: none; } /* the timestamps only: the round diff's string tokens are .ts too (media/diff.css) */
   .c-log.times > .e { padding-right: 52px; }
-  .c-log.times .ts { display: block; position: absolute; right: 0; top: 2px; font: 500 10px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
-  .c-log.times > .e.user .ts { top: 12px; }
-  .c-log.times > .e.user.kepler .ts { top: 31px; }
+  .c-log.times time.ts { display: block; position: absolute; right: 0; top: 2px; font: 500 10px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .c-log.times > .e.user time.ts { top: 12px; }
+  .c-log.times > .e.user.kepler time.ts { top: 31px; }
   .day { display: flex; align-items: center; gap: 12px; margin-block: 4px; font: 600 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
   .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
   /* A pin on his prompt or on Claude's words (session.js): on the hover, and for good once pinned — in the corner of his
