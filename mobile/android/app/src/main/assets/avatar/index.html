@@ -57,10 +57,10 @@
     if (window.KeplerAvatar && !failed) {
       try {
         if (Math.min(W, H) < COMPACT) {
-          // The voice tab's header: head and shoulders fill the small box (drawn as for a box 1.45 times as large, the
-          // head moved up into view), lite, without the status readout.
-          const VW = W * 1.45, VH = H * 1.45;
-          ctx.translate((W - VW) / 2, H * 0.38 - VH * 0.4);
+          // The voice tab's header: the figure with its ring fills the small box (drawn as for a box 1.2 times as large,
+          // its middle moved to the box's), lite, without the status readout.
+          const VW = W * 1.2, VH = H * 1.2;
+          ctx.translate((W - VW) / 2, H * 0.47 - VH * 0.45);
           window.KeplerAvatar.frame(ctx, VW, VH, now, api, { lite: true, status: false });
         } else {
           window.KeplerAvatar.frame(ctx, W, H, now, api);

@@ -12,6 +12,8 @@ local.properties
 /app/release/
 # Copied from ../../vscode-extension/media at build time
 /app/src/main/assets/avatar/avatar.js
+/app/src/main/assets/avatar/mascot.webp
 # Release signing material never goes into the repository
 *.jks
 *.keystore
+.kotlin/

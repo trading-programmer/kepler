@@ -30,8 +30,8 @@ no cloud relay, no push service, no account.
 
 ## Build
 
-The build copies the avatar figure from `vscode-extension/media/avatar.js`, so build from a full checkout of the
-Kepler repository.
+The build copies the avatar figure from `vscode-extension/media/avatar.js` and its sprite `mascot.webp`, so build
+from a full checkout of the Kepler repository.
 
 ```sh
 cd mobile/android

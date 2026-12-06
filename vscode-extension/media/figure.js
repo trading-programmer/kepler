@@ -1,5 +1,5 @@
-// The assistant large, with a HUD (the introduction, media/intro.js): its bust (media/avatar.js, drawn in full), its
-// mouth moving with the voice's real level, and around it rings, the voice's waveform left and right, its name and what
+// The assistant large, with a HUD (the introduction, media/intro.js): its mascot (media/avatar.js), its
+// glow pulsing with the voice's real level, and around it rings, the voice's waveform left and right, its name and what
 // it does. Plain 2D canvas, about 30 frames a second while it shows.
 //
 // KeplerFigure.mount(box, { avatar, level, wave, mode, name }) → { destroy() }.
@@ -26,12 +26,12 @@
       if (!W || !H) return;
       for (const c of [fig, hud]) if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
       const m = mode();
-      // The voice's own level moves the mouth (the bust models one only when it has none).
+      // The voice's own level pulses the glow (the figure models one only when it has none).
       if (m === "speaking") avatar?.setLevel(Math.min(1, level() * 3.2));
       fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       fctx.clearRect(0, 0, W, H);
       avatar?.frame(fctx, W, H, now, NO_NET, { status: false });
-      drawHud(W, H, dpr, (now - t0) / 1000, m, wave(), avatar?.layout?.(W, H) ?? { hx: W / 2, hy: H * 0.4, s: Math.min(W * 0.16, H * 0.17) });
+      drawHud(W, H, dpr, (now - t0) / 1000, m, wave(), avatar?.layout?.(W, H) ?? { hx: W / 2, hy: H * 0.45, s: Math.min(W * 0.2, H * 0.19) });
     }
 
     // Rings about the head (the outer one's ticks turning; faster while it thinks, brighter while it listens), the

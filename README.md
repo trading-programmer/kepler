@@ -1,3 +1,5 @@
+<img src="vscode-extension/media/app-icon.png" alt="Kepler's mascot: a small glowing planet with a visor and a ring" width="128" align="right">
+
 # Kepler
 
 [![CI](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml/badge.svg)](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml)

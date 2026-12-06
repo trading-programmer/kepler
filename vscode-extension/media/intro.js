@@ -17,7 +17,7 @@ function mountIntro({ post, avatar }) {
   const voiceEl = new Audio();
   // A WAV of no samples, played within a click: a page may play sound only after one (the orbit opened by itself).
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-  // Within that click also the voice's analyser (its level moves the bust's mouth, its waveform the HUD): an audio
+  // Within that click also the voice's analyser (its level pulses the figure's glow, its waveform the HUD): an audio
   // context starts only after a click too.
   let audio = null; // { analyser, bytes }
   function unlock() {

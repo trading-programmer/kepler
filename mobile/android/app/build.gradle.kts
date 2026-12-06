@@ -6,24 +6,26 @@ plugins {
 }
 
 // The avatar figure is shared with the VS Code extension of the same repository
-// (Kepler/vscode-extension/media/avatar.js). It is copied into the assets before
-// every build (the copy is gitignored), so the phone always draws the same figure.
+// (Kepler/vscode-extension/media/avatar.js and its sprite mascot.webp). Both are copied into the
+// assets before every build (the copies are gitignored), so the phone always draws the same figure.
 // rootProject = Kepler/mobile/android, so ../../ is the repository root.
-val avatarSource: File = rootProject.file("../../vscode-extension/media/avatar.js")
+val avatarSources: List<File> = listOf("avatar.js", "mascot.webp").map { rootProject.file("../../vscode-extension/media/$it") }
 val checkAvatarSource = tasks.register("checkAvatarSource") {
-    val src = avatarSource
+    val sources = avatarSources
     doLast {
-        if (!src.isFile) {
-            throw GradleException(
-                "Avatar source missing: ${src.absolutePath} — the app copies avatar.js from " +
-                    "vscode-extension/media in the Kepler repository; build it from a full checkout.",
-            )
+        for (src in sources) {
+            if (!src.isFile) {
+                throw GradleException(
+                    "Avatar source missing: ${src.absolutePath} — the app copies avatar.js and mascot.webp from " +
+                        "vscode-extension/media in the Kepler repository; build it from a full checkout.",
+                )
+            }
         }
     }
 }
 val copyAvatar = tasks.register<Copy>("copyAvatar") {
     dependsOn(checkAvatarSource)
-    from(avatarSource)
+    from(avatarSources)
     into(layout.projectDirectory.dir("src/main/assets/avatar"))
 }
 tasks.named("preBuild") { dependsOn(copyAvatar) }

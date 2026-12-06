@@ -3153,14 +3153,14 @@
   });
   akDrawBar();
 
-  // ── Kepler himself at the bottom right (the knowledge net's bust, without the net, and only if it
-  // keeps the fan quiet): media/avatar.js in its lite form (a frame ~2.3 ms, measured), drawn on every k-th vsync as the owner's
-  // state needs it — some 30 frames a second speaking or thinking, 15 linking — and at rest (idle, dnd, offline) one
-  // frame once he has settled, the loop stopped until the owner's state changes (orbit.html lets that frame breathe); never
-  // while the orbit is hidden, at most 1.5 device pixels per pixel. A click opens on-call and the owner's questions (the sheet;
-  // zoomed, the column). ──
-  const FPS = { speaking: 30, listening: 30, thinking: 30, linking: 15 };
-  const SETTLE_MS = 1500; // a state at rest is eased into first (his mouth closes, a pulse fades), at 15 frames a second
+  // ── Kepler himself at the bottom right (the knowledge net's mascot, without the net, and only if it
+  // keeps the fan quiet): media/avatar.js (a frame is one image and a few gradients), drawn on every k-th vsync as the owner's
+  // state needs it — some 30 frames a second speaking or thinking, 15 idle (it floats and blinks) or linking — and at rest
+  // (dnd, offline) one frame once he has settled, the loop stopped until the owner's state changes (orbit.html lets that
+  // frame breathe); never while the orbit is hidden, at most 1.5 device pixels per pixel. A click opens on-call and the
+  // owner's questions (the sheet; zoomed, the column). ──
+  const FPS = { speaking: 30, listening: 30, thinking: 30, idle: 15, linking: 15 };
+  const SETTLE_MS = 1500; // a state at rest is eased into first (the glow fades), at 15 frames a second
   const jcan = $("oKepler"), jctx = jcan.getContext("2d");
   const NO_NET = { nodeScreenPos: () => null, findMention: () => null, hubKeys: () => [] };
   let jmode = "offline", jframe = 0, jtick = 0, jlast = 0, jsettle = performance.now() + SETTLE_MS, vsync = 1000 / 60;

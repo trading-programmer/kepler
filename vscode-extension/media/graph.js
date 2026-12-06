@@ -878,7 +878,7 @@ function drawBeam(n, t) {
 
 const avatarOn = () => !!(window.KeplerAvatar && window.KeplerAvatar.enabled);
 
-// The figure is a wireframe; a soft dark body along its silhouette lets it
+// The figure's sprite fades out at its edge; a soft dark body along its silhouette lets it
 // stand in front of the net — links passing behind him fade out.
 function drawBody() {
   for (const e of window.KeplerAvatar.silhouette(S.w, S.h)) {
