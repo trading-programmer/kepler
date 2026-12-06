@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.Visualizer
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.pow
@@ -47,6 +49,7 @@ class AudioQueue(
         // Waveform RMS below this is treated as "no signal yet" — some OEM
         // builds hand out a Visualizer that only ever reports silence.
         private const val SIGNAL_FLOOR = 0.004f
+        private const val STALL_MS = 3000L
     }
 
     private class Chunk(val bytes: ByteArray, val text: String)
@@ -55,8 +58,24 @@ class AudioQueue(
     private val mutex = Mutex()
     private val queue = ArrayDeque<Chunk>()
     private var workerJob: Job? = null
+    // Whether a worker drains the queue: decided with the queue under the mutex, so a sentence that arrives while the
+    // worker finds the queue empty is never left without one (it was: the answer hung on "speaking", 2026-12-06).
+    private var draining = false
+    // Sentences enqueued and not yet over (played, dropped or muted): idle is none left.
+    private val count = Any()
+    private var pending = 0
     private val _isIdle = MutableStateFlow(true)
     val isIdle: StateFlow<Boolean> = _isIdle
+
+    private fun adjust(by: Int) = synchronized(count) {
+        pending = (pending + by).coerceAtLeast(0)
+        _isIdle.value = pending == 0
+    }
+
+    private fun settled() = synchronized(count) {
+        pending = 0
+        _isIdle.value = true
+    }
 
     // Adaptive peak across the whole answer: the Visualizer may report the
     // signal pre- or post-volume depending on the device, so normalise.
@@ -89,30 +108,31 @@ class AudioQueue(
 
     fun enqueue(bytes: ByteArray, text: String = "") {
         if (muted) return
-        _isIdle.value = false
+        adjust(+1)
         scope.launch {
-            mutex.withLock { queue.addLast(Chunk(bytes, text)) }
-            ensureWorker()
+            mutex.withLock {
+                queue.addLast(Chunk(bytes, text))
+                if (!draining) {
+                    draining = true
+                    workerJob = scope.launch { drainLoop() }
+                }
+            }
         }
-    }
-
-    private suspend fun ensureWorker() {
-        val shouldStart = mutex.withLock {
-            if (workerJob?.isActive == true) false else true
-        }
-        if (!shouldStart) return
-        workerJob = scope.launch { drainLoop() }
     }
 
     private suspend fun drainLoop() {
         while (true) {
-            val next = mutex.withLock { if (muted) null else queue.removeFirstOrNull() }
-            if (next == null) {
-                _isIdle.value = true
-                return
-            }
-            try { playOne(next) } catch (e: Exception) {
+            val next = mutex.withLock {
+                (if (muted) null else queue.removeFirstOrNull()).also { if (it == null) draining = false }
+            } ?: return
+            try {
+                playOne(next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.e(TAG, "playOne error", e)
+            } finally {
+                adjust(-1)
             }
         }
     }
@@ -121,10 +141,12 @@ class AudioQueue(
         val tmp = File(context.cacheDir, "q_${System.currentTimeMillis()}_${chunk.bytes.size}.mp3")
         val mp = MediaPlayer()
         var meter: Meter? = null
-        var completed = false
+        var watchdog: Job? = null
+        // Completion comes on the player's looper, the watchdog on an IO thread: whichever is first ends the sentence.
+        val completed = AtomicBoolean(false)
         fun finish() {
-            if (completed) return
-            completed = true
+            if (!completed.compareAndSet(false, true)) return
+            watchdog?.cancel()
             meter?.release()
             try { mp.release() } catch (_: Exception) {}
             tmp.delete()
@@ -141,10 +163,18 @@ class AudioQueue(
                 true
             }
             mp.prepare()
+            val length = mp.duration
             meter = attachMeter(mp.audioSessionId)
-            onChunkStart?.invoke(chunk.text, mp.duration)
+            onChunkStart?.invoke(chunk.text, length)
             holdFocus()
             mp.start()
+            // A player that never says it is done (seen once: the answer stayed on "speaking" for good) is let go a
+            // little after the sentence's length, and the next one plays.
+            watchdog = scope.launch {
+                delay(length.coerceAtLeast(0) + STALL_MS)
+                Log.w(TAG, "no completion ${STALL_MS} ms after the sentence's end: let go")
+                finish()
+            }
             cont.invokeOnCancellation { finish() }
         } catch (e: Exception) {
             Log.e(TAG, "setup error", e)
@@ -155,9 +185,9 @@ class AudioQueue(
     /** Quiet for good: the chunk playing stops, the waiting ones are dropped (their sentences returned), later ones refused. */
     suspend fun mute(): List<String> {
         muted = true
-        val dropped = mutex.withLock { queue.map { it.text }.also { queue.clear() } }
+        val dropped = mutex.withLock { queue.map { it.text }.also { queue.clear(); draining = false } }
         workerJob?.cancel()
-        _isIdle.value = true
+        settled()
         dropFocus()
         return dropped
     }
@@ -170,7 +200,7 @@ class AudioQueue(
         dropFocus()
         try { scope.cancel() } catch (_: Exception) {}
         queue.clear()
-        _isIdle.value = true
+        settled()
     }
 
     /** Polls one player's waveform ~30x/s and publishes the RMS as the speaking level. */

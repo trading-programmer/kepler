@@ -1126,7 +1126,7 @@ private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
                 textStyle = TextStyle(color = JColors.Ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = JFonts.Sans),
                 cursorBrush = SolidColor(JColors.Ice),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (hasContent && !busy) send() }),
+                keyboardActions = KeyboardActions(onSend = { if (hasContent) send() }),
                 maxLines = 5,
                 modifier = Modifier
                     .weight(1f)
@@ -1145,14 +1145,15 @@ private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             TurnButton(
+                // Words typed always send, also while the assistant thinks or speaks: the new message takes the turn over.
                 when {
                     listening -> TurnAction.SendSpoken
+                    typed -> TurnAction.Send
                     phase == Phase.Speaking -> TurnAction.Mute
                     busy -> TurnAction.Stop
-                    typed -> TurnAction.Send
                     else -> TurnAction.Talk
                 },
-                onClick = { if (!busy && !listening && typed) send() else onTalk() },
+                onClick = { if (!listening && typed) send() else onTalk() },
             )
         }
     }

@@ -365,6 +365,8 @@ object KeplerSession {
         val q = text.trim()
         if (q.isEmpty() && Composer.pending.value.isEmpty()) return
         val attached = Composer.take()
+        // Sent while the assistant still answers (the wake word's answer too): that answer ends, this one takes over.
+        answerJob?.cancel()
         runTurn {
             userSaid(q, attached)
             val events = if (dryRun) dryRunEvents("text") else VoiceStreamClient(Server.config(app)).streamText(q, attachments = attached)
