@@ -25,8 +25,6 @@ Needs Node.js 22+ and Claude (an API key) or GitHub Copilot. The details are und
 > Status: **0.5 — early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges; Windows is the most tested platform. Contributions welcome.
 
-https://github.com/user-attachments/assets/7eb6676d-4f5f-414a-94f9-914c6689d295
-
 ## What it does
 
 - **Every session on one screen: the orbit.** Kepler's own sessions and the ones open in other Claude clients, each a
