@@ -931,6 +931,7 @@
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
       case "orbit:pluginsRegistry": marketStation.registry(m); break;
       case "orbit:pluginResult": settingsStation.pluginResult(m); marketStation.result(m); break;
+      case "orbit:connectionResult": settingsStation.connectionResult(m); break;
       case "orbit:pluginReadme": marketStation.readme(m); break;
       case "orbit:pair": settingsStation.pair(m); break;
       // Who the page is of, and which plugins run (before anything they draw).

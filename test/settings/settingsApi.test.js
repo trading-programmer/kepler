@@ -135,7 +135,7 @@ test("a feature turned on whose task did not start with Kepler is pending; turne
 });
 
 test("the connections: the core's and each plugin's keys, ok or not in a few words — never a secret", async () => {
-  const names = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "KEPLER_LAN_TOKEN", "ACME_TOKEN"];
+  const names = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "KEPLER_LAN_TOKEN", "OPENAI_ADMIN_KEY", "ACME_TOKEN"];
   const real = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   const embeddings = cfg.embeddings, voice = cfg.voice;
   after(() => {
@@ -151,7 +151,7 @@ test("the connections: the core's and each plugin's keys, ok or not in a few wor
   const text = await res.text();
   for (const v of [...names.map((n) => process.env[n]), ...Object.values(real)].filter((v) => v && v.length >= 8)) assert.ok(!text.includes(v), "a secret value went out");
   const list = JSON.parse(text);
-  assert.deepEqual(list.filter((c) => c.kind === "core").map((c) => c.id), ["anthropic", "embeddings", "voice", "remote"]);
+  assert.deepEqual(list.filter((c) => c.kind === "core").map((c) => c.id), ["anthropic", "embeddings", "voice", "remote", "openaiCosts"]);
   for (const c of list) {
     assert.equal(typeof c.ok, "boolean", c.id);
     assert.ok(typeof c.detail === "string" && c.detail.length <= 160, c.id);
@@ -177,4 +177,30 @@ test("a plugin with an account is ready only once the owner signed in, and its r
   assert.deepEqual([rows.music.ok, rows.music.connect, rows.music.detail], [false, "/api/music/connect", "1 of 1 set · account not connected"]);
   assert.deepEqual([rows.music2.ok, rows.music2.connect, rows.music2.detail], [true, null, "1 of 1 set · account connected"]);
   assert.deepEqual([rows.music3.ok, rows.music3.connect, rows.music3.detail], [false, null, "MUSIC_ID not set"], "the keys first: no sign-in without them");
+});
+
+test("a core connection's own key: saved when it has the right shape, cleared, tested — the value never answered", async () => {
+  const real = process.env.OPENAI_ADMIN_KEY;
+  after(() => { if (real === undefined) delete process.env.OPENAI_ADMIN_KEY; else process.env.OPENAI_ADMIN_KEY = real; });
+  delete process.env.OPENAI_ADMIN_KEY;
+  const put = (value) => fetch(`${base}/connections/openaiCosts/key`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+  const row = async () => (await (await fetch(`${base}/connections`)).json()).find((c) => c.id === "openaiCosts");
+  assert.deepEqual([(await row()).ok, (await row()).key.set], [false, false]);
+  assert.equal((await fetch(`${base}/connections/openaiCosts/test`, { method: "POST" })).status, 400, "nothing to test yet");
+
+  const project = await put("sk-proj-fake-0123456789abcdef");
+  assert.equal(project.status, 400);
+  assert.match((await project.json()).error, /sk-admin-/);
+  const admin = "sk-admin-fake-0123456789abcdef";
+  const res = await put(admin);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.ok(!text.includes(admin));
+  assert.deepEqual(JSON.parse(text), { ok: true, set: true });
+  assert.equal(process.env.OPENAI_ADMIN_KEY, admin);
+  assert.deepEqual([(await row()).ok, (await row()).key.env], [true, "OPENAI_ADMIN_KEY"]);
+
+  assert.deepEqual(await (await put(null)).json(), { ok: true, set: false });
+  assert.equal(process.env.OPENAI_ADMIN_KEY, undefined);
+  assert.equal((await fetch(`${base}/connections/anthropic/key`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 404);
 });

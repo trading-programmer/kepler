@@ -9,7 +9,9 @@ import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
 import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, lookup, effective } from "../core/settingsSchema.js";
 import { pluginSummaries } from "../core/plugins.js";
-import { isSecretSet } from "../core/secrets.js";
+import { isSecretSet, setSecret, deleteSecret } from "../core/secrets.js";
+import { apiKey } from "../core/setup.js";
+import { checkOpenAICosts } from "../core/openaiCosts.js";
 import { bgHealth } from "../background.js";
 import { setFeature, setSilentMode } from "./system.js";
 import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
@@ -130,14 +132,29 @@ const EMBEDDERS = { voyage: ["Voyage", "VOYAGE_API_KEY"], openai: ["OpenAI", "OP
 const SPEAKERS = { openai: ["OpenAI", "OPENAI_API_KEY"], elevenlabs: ["ElevenLabs", "ELEVENLABS_API_KEY"], none: ["off", null] };
 const LISTENERS = { openai: ["OpenAI", "OPENAI_API_KEY"], none: ["off", null] };
 
+// The core connections whose key is set right here (Settings › Connections), each with its check: id → { env, label,
+// help, prefix, check(key) }. The other core keys come from the setup wizard.
+const CONNECTION_KEYS = {
+  openaiCosts: {
+    env: "OPENAI_ADMIN_KEY", label: "OpenAI Admin key", prefix: "sk-admin-",
+    help: "OpenAI Admin key — reads this month's costs; create it under your organization's settings",
+    check: (key, fetch) => checkOpenAICosts(key, { fetch }),
+  },
+};
+
+function connectionKey(id) {
+  if (!Object.hasOwn(CONNECTION_KEYS, id)) throw Object.assign(new Error(`no connection "${id}" takes a key here`), { status: 404 });
+  return CONNECTION_KEYS[id];
+}
+
 function providerOf(table, value, path) {
   if (!Object.hasOwn(table, value)) throw new Error(`${path} is "${value}": one of ${Object.keys(table).join(", ")}, please`);
   return table[value];
 }
 
 // The connections: Kepler's own (Claude, embeddings, voice, remote access), then each plugin that declares secrets —
-// { id, kind: "core" | "plugin", label, ok, detail, optional?, plugin?, state?, open? }, never a value. open names the
-// group of Settings where it is set up.
+// { id, kind: "core" | "plugin", label, ok, detail, optional?, plugin?, state?, open?, key? }, never a value. open names the
+// group of Settings where it is set up; key ({ env, label, help, set }) a key entered on the row itself.
 export function connections(summaries = pluginSummaries()) {
   const cfg = getConfig();
   const key = (name) => (isSecretSet(name) ? `${name} set` : `${name} not set`);
@@ -172,6 +189,13 @@ export function connections(summaries = pluginSummaries()) {
       : publicUrl ? `token set — reached at ${publicUrl}` : "token set — on this computer's local network address",
   });
 
+  const admin = CONNECTION_KEYS.openaiCosts, adminSet = isSecretSet(admin.env);
+  rows.push({
+    id: "openaiCosts", kind: "core", label: "OpenAI costs", ok: adminSet, optional: true,
+    detail: adminSet ? `${admin.env} set` : `off: ${admin.env} not set`,
+    key: { env: admin.env, label: admin.label, help: admin.help, set: adminSet },
+  });
+
   for (const p of summaries) {
     const secrets = p.secrets ?? [], account = p.account ?? null;
     if (!secrets.length && !account) continue;
@@ -190,7 +214,7 @@ export function connections(summaries = pluginSummaries()) {
   return rows;
 }
 
-export default function createSettingsRouter({ copilotModels = copilotModelsHere } = {}) {
+export default function createSettingsRouter({ copilotModels = copilotModelsHere, fetch = globalThis.fetch } = {}) {
   const router = express.Router();
   const copilotFor = (entries) => (entries.some((e) => e.copilot) ? copilotModels() : []);
 
@@ -216,6 +240,26 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
 
   router.get("/settings/connections", (req, res) => {
     try { res.json(connections()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // A core connection's key: { value } saves it (checked for its shape, not against the service), { value: null }
+  // clears it. Answered with whether it is set, never the value.
+  router.put("/settings/connections/:id/key", (req, res) => {
+    try {
+      const c = connectionKey(req.params.id), value = req.body?.value;
+      if (value === null) deleteSecret(c.env);
+      else setSecret(c.env, apiKey(value, c.label, { prefix: c.prefix }));
+      res.json({ ok: true, set: isSecretSet(c.env) });
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
+
+  // Its test: the stored key against the service, { ok, detail }.
+  router.post("/settings/connections/:id/test", async (req, res) => {
+    try {
+      const c = connectionKey(req.params.id), key = process.env[c.env]?.trim();
+      if (!key) return res.status(400).json({ error: `${c.env} is not set: paste the key first` });
+      res.json(await c.check(key, fetch));
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
 
   return router;

@@ -898,6 +898,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       }
       if (action !== "test") { post({ type: "orbit:plugins", plugins: plugins() }); settingsConnections(); }
     }
+    // The same for a core connection's key: what came of it (orbit:connectionResult), then the connections again.
+    async function connectionAction(action, msg, call) {
+      const id = String(msg.id ?? "");
+      try {
+        const r = await call(encodeURIComponent(id));
+        post({ type: "orbit:connectionResult", id, action, ok: r?.ok !== false, detail: r?.detail ?? null });
+      } catch (e) {
+        post({ type: "orbit:connectionResult", id, action, ok: false, error: e.message });
+      }
+      if (action !== "test") settingsConnections();
+    }
     // A save: one after another, each answered with the whole state and the paths it saved — or, refused (one wrong
     // value refuses the lot), with why per setting. A switch that starts or stops a task: the tasks read again.
     let settingsSaving = Promise.resolve();
@@ -1498,6 +1509,13 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           pluginAction("patch", msg, (id) => api(`/api/plugins/${id}`, { method: "PATCH", body: { enabled: msg.enabled, settings: msg.settings, secrets: msg.secrets } }));
           break;
         case "orbit:pluginTest": pluginAction("test", msg, (id) => api(`/api/plugins/${id}/test`, { method: "POST", timeout: 60000 })); break;
+        // A core connection's own key (Settings › Connections): saved or cleared ({ value: null }), or tested.
+        case "orbit:connectionKey":
+          connectionAction("key", msg, (id) => api(`/api/settings/connections/${id}/key`, { method: "PUT", body: { value: msg.value ?? null } }));
+          break;
+        case "orbit:connectionTest":
+          connectionAction("test", msg, (id) => api(`/api/settings/connections/${id}/test`, { method: "POST", timeout: 30000 }));
+          break;
         case "orbit:pluginInstall":
           pluginAction("install", msg, () => api("/api/plugins/install", { method: "POST", body: { id: msg.id }, timeout: 300000 }).then((r) => ({ ...r, restart: true })));
           break;

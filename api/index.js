@@ -16,6 +16,7 @@ import createGitRouter from "./git.js";
 import createMobileRouter from "./mobile.js";
 import createPluginsRouter from "./plugins.js";
 import createIntroductionRouter from "./introduction.js";
+import createOpenAICostsRouter from "./openaiCosts.js";
 
 // Kepler's own routes under /api. A plugin's are mounted by app.js (core/pluginContext.js router() / apiRouter()).
 export default function createApiRouter({ cfg, startedAt, port }) {
@@ -32,6 +33,7 @@ export default function createApiRouter({ cfg, startedAt, port }) {
   router.use(createCockpitRouter());
   router.use(createDeckRouter());
   router.use(createMobileRouter());
+  router.use(createOpenAICostsRouter());
   router.use(createSessionsRouter());
   router.use(createAtlasRouter());
   router.use(createResearchRouter());

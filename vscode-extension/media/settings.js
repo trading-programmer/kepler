@@ -15,7 +15,7 @@
 // GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
 // as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), bgHealth(map), service(m),
-// plugins(list), pluginResult(m), showPlugin(id), pair(m), identity(m) }.
+// plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
 function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -48,6 +48,8 @@ let svc = { status: null, busy: null, note: "", error: "" }, svcTimer = 0; // th
 const bgBusy = new Set();                 // a task's button: clicked, not read since
 const plBusy = new Map();                 // plugin id → the action on its way (patch, test, install, uninstall)
 const plNote = new Map();                 // plugin id → { ok, text }: a test's outcome, a refusal, an install's word
+const connBusy = new Map();               // core connection id → its key's action on the way (key, test)
+const connNote = new Map();               // core connection id → { ok, text }: a test's outcome, a refusal
 const enabling = new Map();               // plugin id → the switch as sent, until the plugins come back saying so
 const drafts = new Map();                 // "<id>:<ENV>" → a key typed and not saved yet (never drawn into the HTML)
 const changedNow = new Set();             // plugins installed or uninstalled since the server started: a restart applies it
@@ -288,13 +290,30 @@ function pluginsView() {
 // ── Connections: what each one needs and whether it has it ──
 function connectionsView() {
   if (!conns) return sec("Connections", '<div class="st-empty">Reading…</div>');
-  const row = (c) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${c.ok ? "ok" : c.optional ? "off" : "missing"}" title="${c.ok ? "Ready" : c.optional ? "Off" : "Missing"}"></i>${esc(c.label)}${c.kind === "plugin" && c.state !== "active" ? '<span class="st-tag">off</span>' : ""}</div>
+  const row = (c) => (c.key ? keyRow(c) : `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${c.ok ? "ok" : c.optional ? "off" : "missing"}" title="${c.ok ? "Ready" : c.optional ? "Off" : "Missing"}"></i>${esc(c.label)}${c.kind === "plugin" && c.state !== "active" ? '<span class="st-tag">off</span>' : ""}</div>
       ${c.detail ? `<div class="st-help st-in">${esc(c.detail)}</div>` : ""}</div>
-      <div class="st-c">${c.connect ? `<button type="button" class="btn sm primary" data-open="${esc(c.connect)}" title="Sign in in your browser">Connect</button>` : ""}${c.plugin ? `<button type="button" class="btn sm" data-market-page="${esc(c.plugin)}">Set up</button>` : c.open ? `<button type="button" class="btn sm" data-goto="${esc(c.open)}">Open</button>` : ""}</div></div>`;
+      <div class="st-c">${c.connect ? `<button type="button" class="btn sm primary" data-open="${esc(c.connect)}" title="Sign in in your browser">Connect</button>` : ""}${c.plugin ? `<button type="button" class="btn sm" data-market-page="${esc(c.plugin)}">Set up</button>` : c.open ? `<button type="button" class="btn sm" data-goto="${esc(c.open)}">Open</button>` : ""}</div></div>`);
   const core = conns.filter((c) => c.kind === "core"), pl = conns.filter((c) => c.kind === "plugin");
   return sec("Core", core.map(row).join(""), `${core.filter((c) => c.ok).length} of ${core.length} ready`)
     + embeddingsSection()
     + (pl.length ? sec("Plugins", pl.map(row).join(""), `${pl.filter((c) => c.ok).length} of ${pl.length} ready`) : "");
+}
+
+// A core connection whose key is entered here (api/settings.js CONNECTION_KEYS): the plugins' key row, with its test.
+function keyRow(c) {
+  const k = c.key, busy = connBusy.get(c.id), off = busy ? " disabled" : "", n = connNote.get(c.id);
+  return `<div class="st-row wide"><div class="st-l"><div class="st-lt"><i class="st-dot ${c.ok ? "ok" : "off"}" title="${c.ok ? "Ready" : "Off"}"></i>${esc(c.label)}<span class="st-tag">${esc(k.env)}</span><span class="st-tag">optional</span></div>
+      <div class="st-help st-in">${esc(k.help)}</div></div>
+    <div class="st-c">${k.set ? `<span class="st-st">set</span><button type="button" class="btn sm" data-conn-test="${esc(c.id)}"${off}>${busy === "test" ? "Testing…" : "Test"}</button><button type="button" class="btn sm" data-conn-clear="${esc(c.id)}"${off}>Clear</button>` : ""}</div>
+    <div class="st-w st-secw"><input type="password" class="st-text" data-secret="${esc(`${c.id}:${k.env}`)}" placeholder="${k.set ? "Replace it: paste the new one" : "Paste it here"}" aria-label="${esc(k.label)}" autocomplete="off" spellcheck="false">
+      <button type="button" class="btn sm" data-conn-save="${esc(c.id)}" data-env="${esc(k.env)}"${off}>Save</button></div>
+    ${n ? `<div class="st-plnote ${n.ok ? "ok" : "err"}" role="status">${esc(n.text)}</div>` : ""}</div>`;
+}
+function connectionAction(id, action, extra = {}) {
+  connBusy.set(id, action);
+  connNote.delete(id);
+  post({ type: action === "test" ? "orbit:connectionTest" : "orbit:connectionKey", id, ...extra });
+  render();
 }
 
 // ── The embeddings' space (GET /api/embeddings): the configured provider and model against the space the stored vectors
@@ -445,7 +464,9 @@ function saveSecret(id, env) {
   const k = `${id}:${env}`, value = (body.querySelector(`[data-secret="${CSS.escape(k)}"]`)?.value ?? "").trim();
   if (!value) return;
   drafts.delete(k);
-  patchPlugin(id, { secrets: { [env]: value } });
+  // A core connection's key (its row in Connections) goes its own way; the rest are a plugin's.
+  if (conns?.some((c) => c.id === id && c.key)) connectionAction(id, "key", { value });
+  else patchPlugin(id, { secrets: { [env]: value } });
 }
 
 qEl.addEventListener("input", () => { q = qEl.value.trim().toLowerCase(); render(); });
@@ -484,6 +505,9 @@ root.addEventListener("click", (ev) => {
   if (d.marketPage) { openMarket(d.marketPage); return; }
   if (d.plSave) { saveSecret(d.plSave, d.env); return; }
   if (d.plClear) { patchPlugin(d.plClear, { secrets: { [d.env]: null } }); return; }
+  if (d.connSave) { saveSecret(d.connSave, d.env); return; }
+  if (d.connClear) { connectionAction(d.connClear, "key", { value: null }); return; }
+  if (d.connTest) { connectionAction(d.connTest, "test"); return; }
   if (d.plTest) { plBusy.set(d.plTest, "test"); plNote.delete(d.plTest); post({ type: "orbit:pluginTest", id: d.plTest }); render(); return; }
   if (b.hasAttribute("data-restart")) {
     if (!armedTwice("restart")) return;
@@ -549,6 +573,13 @@ return {
     render();
   },
   connections(list) { conns = list; render(); },
+  // What a core connection's key action came to: { id, action: key | test, ok, detail?, error? }.
+  connectionResult(m) {
+    connBusy.delete(m.id);
+    if (m.action === "test") connNote.set(m.id, { ok: m.ok, text: m.detail || m.error || (m.ok ? "Connected." : "The test failed.") });
+    else if (!m.ok) connNote.set(m.id, { ok: false, text: `Not saved — ${m.error}` });
+    render();
+  },
   // The embeddings' space and a re-embed's progress.
   embeddings(d) { emb = d; reembedAsked = false; render(); },
   bgHealth(map) { bg = map; bgBusy.clear(); render(); },
