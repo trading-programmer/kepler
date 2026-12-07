@@ -87,6 +87,9 @@ test("a repository gets a new session, never one of the owner's idle there; a bu
   assert.deepEqual([r.key, r.how], ["new-1", "new"]);
   assert.deepEqual(calls.started[0], { cwd: "C:/code/web-app", permissionMode: "bypassPermissions", title: "x" });
   await assert.rejects(op.assign({ task: "y", title: "y", session: "billing main" }), { status: 409, message: /billing main is working/ });
+  // A busy session named is no reason for another in its repository: a task meant for that one session (a nightly round
+  // that pushes) would run twice on one checkout. The answer says wait, not where else to go.
+  await assert.rejects(op.assign({ task: "y", title: "y", session: "billing main" }), (e) => e.status === 409 && !/repository|new one/i.test(e.message));
 });
 
 test("the owner's assistant session is no session for a task, named or not", async () => {

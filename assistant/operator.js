@@ -125,7 +125,8 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
       const dormant = latest(asleep.filter(named));
       if (dormant) return { how: "woken", sessionId: dormant.sessionId, title: dormant.title, cwd: dormant.cwd, repo: repoOfSession(dormant) };
       const busy = live.find(named);
-      if (busy && !repo) throw Object.assign(new Error(`${busy.title ?? busy.key} is ${jobs.has(busy.key) ? `on another task of Kepler's ("${jobs.get(busy.key).title}")` : busy.status} — give the task to its repository instead (a free session there or a new one), or wait`), { status: 409 });
+      // Wait, never elsewhere: a task meant for this one session (a nightly round that pushes) must not run twice on a checkout.
+      if (busy && !repo) throw Object.assign(new Error(`${busy.title ?? busy.key} is ${jobs.has(busy.key) ? `on another task of Kepler's ("${jobs.get(busy.key).title}")` : busy.status} — not given; wait until it is free`), { status: 409 });
       if (!repo) throw Object.assign(new Error(`no session named "${session}"`), { status: 404 });
     }
     const r = resolveRepo(repo);
