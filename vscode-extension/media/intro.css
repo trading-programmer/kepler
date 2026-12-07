@@ -18,7 +18,9 @@
 .ki-caption { position: fixed; left: 50%; top: calc(42vh + min(28vh, 300px) + 10px); translate: -50% 0; width: min(640px, calc(100vw - 32px)); margin: 0;
   text-align: center; font: 400 19px/1.45 var(--sans); color: var(--ink); text-shadow: 0 2px 12px #000; }
 .ki-caption[hidden] { display: none; }
-.ki-caption.near { translate: none; width: 440px; text-align: left; font-size: 16px; padding: 12px 16px; border-radius: 12px;
+/* Beside its spotlight, media/intro.js sets top (below it) or bottom (above it); the base top must not stay with a
+   bottom, or the caption shrinks to its padding and the words spill out of it. */
+.ki-caption.near { translate: none; top: auto; width: 440px; text-align: left; font-size: 16px; padding: 12px 16px; border-radius: 12px;
   background: rgba(10, 16, 30, .92); border: 1px solid rgba(124, 200, 255, .3); text-shadow: none; }
 .ki.talking .ki-caption { left: calc(27vw); top: calc(44vh + min(22vh, 230px)); width: min(36vw, 420px); font-size: 15px; color: var(--soft); }
 
