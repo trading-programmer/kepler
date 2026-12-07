@@ -161,12 +161,24 @@ function mountIntro({ post, avatar }) {
     const pad = 10;
     Object.assign(s.style, { left: `${r.x - pad}px`, top: `${r.y - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
     s.hidden = false;
-    const c = el.querySelector(".ki-caption"), below = r.bottom + 120 < innerHeight;
-    c.style.left = `${Math.min(Math.max(16, r.x + r.width / 2 - 220), innerWidth - 456)}px`;
-    c.style.top = below ? `${r.bottom + pad + 14}px` : "";
-    c.style.bottom = below ? "" : `${innerHeight - r.top + pad + 14}px`;
-    c.classList.add("near");
+    placeCaption(r, pad);
     return true;
+  }
+  // The caption beside a spotlight (r, pad around it), placed by its real size — its words are set first: below the
+  // spotlight if it fits whole, else above it, else left or right of it, else inside it along its bottom edge. Always
+  // whole inside the window, 16 px from its edges (a guessed height put a tall spotlight's caption over the top edge).
+  function placeCaption(r, pad) {
+    const c = el.querySelector(".ki-caption"), m = 16, gap = pad + 14;
+    c.classList.add("near");
+    Object.assign(c.style, { left: "0px", top: "0px", bottom: "" });
+    const w = c.offsetWidth, h = c.offsetHeight, x = r.x + r.width / 2 - w / 2, y = r.y + r.height / 2 - h / 2;
+    const [left, top] = r.bottom + gap + h <= innerHeight - m ? [x, r.bottom + gap]
+      : r.top - gap - h >= m ? [x, r.top - gap - h]
+      : r.right + gap + w <= innerWidth - m ? [r.right + gap, y]
+      : r.left - gap - w >= m ? [r.left - gap - w, y]
+      : [x, r.bottom - h - 14];
+    c.style.left = `${Math.max(m, Math.min(left, innerWidth - w - m))}px`;
+    c.style.top = `${Math.max(m, Math.min(top, innerHeight - h - m))}px`;
   }
   // A step of the whole screen ("@wide": the wide-screen desk): no spotlight, the caption in the middle.
   function plainCaption() {
@@ -183,10 +195,11 @@ function mountIntro({ post, avatar }) {
     for (let i = 0; i < st.script.tour.length && st; i++) {
       st.tourAt = i;
       const s = st.script.tour[i], wide = s.target === "@wide";
-      if (wide) plainCaption();
-      else if (!spot(i)) continue;
       // The desk: in it now (the orbit is wide: .stage.cockpit), or what a wide monitor would show.
       const text = wide && document.querySelector(".stage.cockpit") ? s.textWide : s.text;
+      caption(text); // its words before its place: spot() places the caption by its size
+      if (wide) plainCaption();
+      else if (!spot(i)) continue;
       const step = new Promise((r) => { advance = r; nextBtn(true); });
       await Promise.race([say(text).then(() => wait(700)), step]);
       hush();
