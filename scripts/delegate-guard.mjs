@@ -68,23 +68,27 @@ const FILE_WRITES = /(^|[\s(])(rm|del|erase|rmdir|mv|move|copy|cp|xcopy|robocopy
 // process started — only as the command itself: as a word in a search ("sc", "md") they are none.
 const OWN_CODE_OR_ALIAS = /^[({&\s]*(?:(?:do|then|else|xargs)\s+)?(ni|ri|mi|cpi|rni|ren|sc|ac|clc|md|rd|si|powershell|pwsh|cmd|bash|sh|zsh|wsl|node|python3?|py|ruby|perl|iex|Invoke-Expression|Start-Process|saps|start)(\.exe)?(?=\s|$)/i;
 // Writes that are no command of their own: .NET's file API, a download into a file, an HTTP call that is no read, an
-// install or a build in the checkout, sed in place, an output redirected into a file.
+// install or a build in the checkout, sed in place, an output redirected into a file. Judged outside quotes: a ">" or a
+// "curl -o" in a search term is text (2026-12-04: `git grep "<TargetFramework>"` refused six times in a row).
 const OTHER_WRITES = [
   /\[(System\.)?IO\.(File|Directory)\]::\s*(Write|Append|Create|Delete|Move|Copy|Replace|Encrypt|Decrypt|SetAttributes|OpenWrite)/i,
   /\s-OutFile\b/i,
   /\bwget(\.exe)?\b/i,
   /\bcurl(\.exe)?\b.*\s(-[a-zA-Z]*[oOTdDF]\b|--output\b|--remote-name\b|--data\b|--form\b|--upload-file\b|--dump-header\b)/,
-  /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
-  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Method\s+['"]?(post|put|patch|delete|merge)\b/i,
   /\b(npm|pnpm|yarn)(\.cmd)?\s+(install|i|ci|add|update|up|remove|rm|uninstall|link|run|exec|dlx)\b|\bnpx\b/i,
   /\b(pip3?|pipx|uv)\s+(install|uninstall|sync|add)\b/i,
   /\bdotnet(\.exe)?\s+(build|restore|publish|run|test|new|add|remove|tool|pack|clean)\b/i,
   /\bsed\b[^|]*\s(-[a-zA-Z]*i|--in-place)\b/,
   /(^|[^<>=!2-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i,
 ];
+// An HTTP call's method may be quoted (-X "POST"): judged as written.
+const METHOD_WRITES = [
+  /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Method\s+['"]?(post|put|patch|delete|merge)\b/i,
+];
 export function strictWrites(segment) {
   const bare = segment.replace(/"[^"]*"|'[^']*'/g, '""');
-  return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(segment));
+  return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(bare)) || METHOD_WRITES.some((r) => r.test(segment));
 }
 
 // A strict run's shell as an allowlist (2026-12-03): the writes listed above missed what a read can be made to do —

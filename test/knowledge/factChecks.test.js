@@ -430,9 +430,13 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     // what the fact checks ran and were refused on 2026-12-03: an unquoted sed range, ls-remote, a config key read, a
     // bash variable for a repo's path
     "git show HEAD:assistant/runs.js | sed -n 215,276p", "git ls-remote --heads origin 2>&1 | head -3", "git config remote.origin.push",
-    "R=billing-api; B=web; git -C $R fetch; git -C $R grep -n port origin/HEAD"]) {
+    "R=billing-api; B=web; git -C $R fetch; git -C $R grep -n port origin/HEAD",
+    // a > or a writing word inside a search term is text (2026-12-04: six refusals of one .NET fact check)
+    "git grep -h -i \"TargetFramework>\" origin/HEAD | sort | uniq -c", "git grep -n \"<TargetFramework>\" origin/HEAD",
+    "Select-String -Pattern \"List<string>\" -Path a.cs", "rg -n \"curl -o out\" docs", "rg \"npm install\" README.md"]) {
     assert.equal(strict(ok), null, ok);
   }
+  for (const bad of ["git log > out.txt", "rg port src >> found.txt", "curl -o out https://x"]) assert.ok(strict(bad), bad);
 });
 
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
