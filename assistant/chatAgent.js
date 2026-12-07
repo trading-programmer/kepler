@@ -8,7 +8,7 @@ import { listRepos } from "../git/repoRegistry.js";
 import { insertEmbedding, embeddingExists } from "../core/db.js";
 import { getStyleForChat, findSimilarReplies } from "./learningStore.js";
 import { getConfig } from "../core/config.js";
-import { readPrompt, workspaceSetting, promptOverride, REPO_ROOT, repoRoots } from "../core/workspace.js";
+import { readPrompt, promptPath, workspaceSetting, promptOverride, REPO_ROOT, repoRoots } from "../core/workspace.js";
 import { dispatchChat, dashboardOverride, prewarmClaude, warmPoolConfig, chatModel, fastModel, deepModel } from "../core/llm.js";
 import { embed, isZeroVector, isLocalVector } from "../core/embeddings.js";
 import { addMemory } from "./memoryStore.js";
@@ -17,7 +17,7 @@ import { formatLocalStamp } from "../core/localTime.js";
 import { atlasDigest, nodesInText } from "./atlas/index.js";
 import { turn } from "./tools/turn.js";
 import { contributions } from "../core/plugins.js";
-import { homeLocation, ownerFirstName, assistantName, languageName, timezone } from "../core/identity.js";
+import { homeLocation, ownerFirstName, assistantName, languageName, timezone, renderTemplate } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
 import { MCP_FACTORIES, OUTWARD_TOOLS, toolRegistry, coreMcpServer, coreTools, dashMcpServer, dashTools, executeAgentTool, getToolDetails, resetToolDetails, frontDeskTools, frontDeskMcpServer } from "./tools/index.js";
 import { hubMcpServers } from "./mcpHub.js";
@@ -157,10 +157,11 @@ export async function prewarmChat() {
   }
 }
 
+// Its text is read once and filled on every turn: a profile the owner saves (or the about, a name) is in the next turn —
+// once cached filled, it waited for a restart. A changed prompt starts the warm process anew, once.
 function loadPersona() {
-  if (_personaCache) return _personaCache;
-  _personaCache = readPrompt('persona.md');
-  return _personaCache;
+  _personaCache ??= fs.readFileSync(promptPath('persona.md'), 'utf-8').trim();
+  return renderTemplate(_personaCache);
 }
 
 let _teamsPromptCache = null;
