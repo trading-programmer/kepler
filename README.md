@@ -6,6 +6,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 ![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933)
 [![kepler-knowledge MCP server](https://glama.ai/mcp/servers/trading-programmer/kepler/badges/score.svg)](https://glama.ai/mcp/servers/trading-programmer/kepler)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/trading-programmer/kepler)
 
 ### Mission control for your Claude Code sessions
 
