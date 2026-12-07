@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { renameOver } from "../../../core/renameOver.js";
 
 export const PROGRAM = {
   url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip",
@@ -54,7 +55,7 @@ async function download({ url, sha256, size }, to, onBytes, fetchImpl) {
   } catch (e) { out.destroy(); fs.rmSync(part, { force: true }); throw e; }
   const sum = hash.digest("hex");
   if (sum !== sha256 || got !== size) { fs.rmSync(part, { force: true }); throw new Error(`${path.basename(to)}: the download is not the pinned file (sha256 ${sum.slice(0, 12)}…, ${got} bytes)`); }
-  fs.renameSync(part, to);
+  renameOver(part, to);
 }
 
 const run = (cmd, args, opts = {}, onChild = () => {}) => new Promise((resolve, reject) => {

@@ -17,6 +17,7 @@ import { isPluginActive, pluginSummaries } from "../core/plugins.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
 import { handlePluginMessage, joinBroadcasts, toEveryPage } from "./orbitPlugins.js";
+import { renameOver } from "../core/renameOver.js";
 
 const who = () => assistantName();
 // The hosts' timers keep no process alive on their own (the HTTP server does that): a test ends when its server closes.
@@ -34,7 +35,7 @@ function kept() {
 function keep(patch) {
   const next = { ...kept(), ...patch };
   fs.writeFileSync(KEPT + ".tmp", JSON.stringify(next, null, 1));
-  fs.renameSync(KEPT + ".tmp", KEPT);
+  renameOver(KEPT + ".tmp", KEPT);
   return next;
 }
 const remembered = (provider) => kept().providers?.[provider] ?? {};

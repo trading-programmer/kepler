@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { readTimelineForContact } from "../core/db.js";
 import { ownerFirstName } from "../core/identity.js";
+import { renameOver } from "../core/renameOver.js";
 
 const PROFILES_FILE = path.resolve("data/profiles.json");
 const FLUSH_DELAY = 5000;
@@ -30,7 +31,7 @@ export function flushSync() {
   // tmp + rename: a crash mid-write leaves the old file intact, never a torn one.
   const tmp = `${PROFILES_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(_store, null, 2));
-  fs.renameSync(tmp, PROFILES_FILE);
+  renameOver(tmp, PROFILES_FILE);
   _dirty = false;
 }
 

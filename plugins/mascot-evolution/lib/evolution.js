@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { digestText } from "./digest.js";
+import { renameOver } from "../../../core/renameOver.js";
 
 export const IMAGE_MODEL = "gpt-image-2";
 export const EDITS_URL = "https://api.openai.com/v1/images/edits";
@@ -101,7 +102,7 @@ export function createEvolution({ root, apiKey, settings, digest, ask, fetch, te
   const write = (f, value) => {
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(`${f}.tmp`, JSON.stringify(value, null, 2));
-    fs.renameSync(`${f}.tmp`, f);
+    renameOver(`${f}.tmp`, f);
   };
   let history = read(files.history, []);
   let state = { current: 0, lastAttemptAt: null, lastError: null, ...read(files.state, {}) };

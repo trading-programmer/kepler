@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import defaultDb from "./db/connection.js";
 import { formatLocalIsoDate } from "./localTime.js";
+import { renameOverAsync } from "./renameOver.js";
 
 const KEEP = 3;
 // Measured on a database of ~160 MB: 10 pages a step held the loop ~30 ms at most and the whole copy took ~5 s; 100
@@ -27,7 +28,7 @@ export async function backupDb({ db = defaultDb, dir = path.resolve("data", "bac
   const file = path.join(dir, `kepler-${day}.db`), part = `${file}.part`;
   const t0 = Date.now();
   await db.backup(part, { progress: () => STEP_PAGES });
-  await fs.promises.rename(part, file);
+  await renameOverAsync(part, file);
   const ms = Date.now() - t0;
   const { size } = await fs.promises.stat(file);
   const copies = (await fs.promises.readdir(dir)).filter((f) => COPY.test(f)).sort();

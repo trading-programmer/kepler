@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createSnapshots, samePath, storePath, isBinary, TEXT_MAX } from "./roundSnapshot.js";
+import { renameOverAsync } from "../core/renameOver.js";
 
 const FILE = path.resolve("data/session-rounds.json");
 const KEEP_MS = 14 * 86_400_000;
@@ -80,7 +81,7 @@ function fileStore(file) {
       timer ??= setTimeout(() => {
         timer = null;
         const tmp = `${file}.tmp`;
-        fs.promises.writeFile(tmp, JSON.stringify(last)).then(() => fs.promises.rename(tmp, file))
+        fs.promises.writeFile(tmp, JSON.stringify(last)).then(() => renameOverAsync(tmp, file))
           .catch((e) => console.warn(`[rounds] ${file} not written: ${e.message}`));
       }, 500);
     },

@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PNG } from "pngjs";
+import { renameOver } from "../core/renameOver.js";
 
 const SLIDER = "https://slider.cira.colostate.edu/data";
 export const LATEST_URL = `${SLIDER}/json/meteosat-0deg/full_disk/geocolor/latest_times.json`;
@@ -113,9 +114,9 @@ export function createEarth({ dir = path.resolve("data"), fetchImpl = fetch, now
     const meta = { ts, at: timeOf(ts), disk: SIZE };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(PNG_FILE + ".tmp", png);
-    fs.renameSync(PNG_FILE + ".tmp", PNG_FILE);
+    renameOver(PNG_FILE + ".tmp", PNG_FILE);
     fs.writeFileSync(META + ".tmp", JSON.stringify(meta));
-    fs.renameSync(META + ".tmp", META);
+    renameOver(META + ".tmp", META);
     kept = { ...meta, credit: EARTH_CREDIT, image: `data:image/png;base64,${png.toString("base64")}` };
   }
   // A tick: { due: false } within everyMs of a check that worked (every: the plugin's interval, read each tick); else a

@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { SATS } from "./earthMapBuild.js";
+import { renameOver } from "../core/renameOver.js";
 
 const SLIDER = "https://slider.cira.colostate.edu/data";
 export const latestUrl = (id) => `${SLIDER}/json/${id}/full_disk/geocolor/latest_times.json`;
@@ -77,9 +78,9 @@ export function createEarthMap({ dir = path.resolve("data"), fetchImpl = fetch, 
     const meta = { at: timeOf(Math.max(...times)), from: timeOf(Math.min(...times)), sats: Object.fromEntries(SATS.map((s) => [s.id, tiles.get(s.id).ts])), width, height };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(PNG_FILE + ".tmp", png);
-    fs.renameSync(PNG_FILE + ".tmp", PNG_FILE);
+    renameOver(PNG_FILE + ".tmp", PNG_FILE);
     fs.writeFileSync(META + ".tmp", JSON.stringify(meta));
-    fs.renameSync(META + ".tmp", META);
+    renameOver(META + ".tmp", META);
     kept = { ...meta, credit: EARTH_MAP_CREDIT, image: `data:image/png;base64,${png.toString("base64")}` };
   }
   // A tick: { due: false } within everyMs of a round that worked (every: the plugin's interval, read each tick); else a

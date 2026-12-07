@@ -6,6 +6,7 @@
 // In data/session-bookmarks.json, written whole through a temp file (as data/orbit-host.json); none under node --test.
 import fs from "node:fs";
 import path from "node:path";
+import { renameOver } from "../core/renameOver.js";
 
 const FILE = process.env.NODE_TEST_CONTEXT ? null : path.resolve("data", "session-bookmarks.json");
 const LINE = 160;
@@ -14,17 +15,6 @@ const LINE = 160;
 export function firstLine(text) {
   const line = String(text ?? "").split("\n").map((l) => l.replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)+/, "").trim()).find(Boolean) ?? "";
   return line.length > LINE ? `${line.slice(0, LINE - 1)}…` : line;
-}
-
-// The temp file over the kept one. On Windows a virus scanner or the indexer may hold a fresh file for a moment (EPERM,
-// EBUSY — seen twice in two days): the rename is tried again for up to a second before it counts as failed.
-function renameOver(from, to) {
-  for (let i = 0; ; i++) {
-    try { return fs.renameSync(from, to); } catch (e) {
-      if (i >= 20 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
-  }
 }
 
 // file: where they are kept (null: only in memory).

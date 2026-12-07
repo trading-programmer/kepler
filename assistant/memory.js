@@ -3,6 +3,7 @@ import path from "path";
 import { formatLocalStamp } from "../core/localTime.js";
 import { recentProactiveMessages, getMeta } from "../core/db.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
+import { renameOver } from "../core/renameOver.js";
 
 const MEMORY_FILE = path.resolve("data/memory.json");
 const MAX_ENTRIES_PER_CHAT = 10;
@@ -66,7 +67,7 @@ function flushSync() {
   // tmp + rename: a crash mid-write leaves the old file intact.
   const tmp = `${MEMORY_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(_store, null, 2));
-  fs.renameSync(tmp, MEMORY_FILE);
+  renameOver(tmp, MEMORY_FILE);
   _dirty = false;
 }
 
