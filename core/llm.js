@@ -140,6 +140,10 @@ const warmPool = createWarmPool();
 // The one place SDK options are built — real calls and prewarm must produce
 // identical options or the warm signature never matches.
 function claudeOptions({ model, systemInstruction, mcpServers, allowedTools, maxTurns, deepWork, readTools, readOnly, disableThinking, effort, includePartialMessages, userMcp, bare }) {
+    // The owner's Claude Code configuration kept out (config llm.userConfig false: a demo instance, a shared screen): no
+    // user MCP servers or claude.ai connectors, no CLAUDE.md chain — the assistant's own prompt and tools only.
+    const isolated = getConfig().llm?.userConfig === false;
+    if (isolated) { userMcp = false; bare = true; }
     return {
         model,
         systemPrompt: systemInstruction,
@@ -164,7 +168,7 @@ function claudeOptions({ model, systemInstruction, mcpServers, allowedTools, max
         // servers; the caller passes a server without its outward tools.
         ...(readTools ? { tools: ["Read", "Grep", "Glob"], strictMcpConfig: true }
           : readOnly ? { tools: deepWork ? ["Read", "Grep", "Glob"] : [], strictMcpConfig: true }
-          : deepWork ? { disallowedTools: ["Task", "TodoWrite"] } : { tools: [], ...(!userMcp && { strictMcpConfig: true }) }),
+          : deepWork ? { disallowedTools: ["Task", "TodoWrite"], ...(isolated && { strictMcpConfig: true }) } : { tools: [], ...(!userMcp && { strictMcpConfig: true }) }),
         // Deferred tool loading costs a full model round (ToolSearch) before
         // the first real tool call; the assistant's tool set is small enough to load.
         // bare: nothing but the caller's own prompt — no settings (the CLAUDE.md

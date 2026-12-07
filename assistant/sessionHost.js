@@ -859,7 +859,12 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // Only allows Bypass when the owner picks it (the panel offers it too).
         allowDangerouslySkipPermissions: true,
         systemPrompt: { type: "preset", preset: "claude_code", ...(append && { append }) },
-        settingSources: ["user", "project", "local"],
+        // The owner's Claude Code configuration (~/.claude: the CLAUDE.md chain, settings, hooks, MCP servers and the
+        // account's claude.ai connectors) unless config sessions.userConfig is false — a demo instance, a shared screen:
+        // then the repository's own settings and Kepler's in-process servers only (measured: the login still holds).
+        ...(getConfig().sessions?.userConfig === false
+          ? { settingSources: ["project", "local"], strictMcpConfig: true }
+          : { settingSources: ["user", "project", "local"] }),
         includePartialMessages: true,
         // A sub-agent's one-line "what I do now", forked every ~30 s on its own prompt cache (the agent card's line).
         agentProgressSummaries: true,

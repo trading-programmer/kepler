@@ -209,6 +209,9 @@ export async function bootMcpHub({ log = console } = {}) {
   await assignHubPorts();
   const servers = hubServers();
   const hub = startMcpHub({ servers, log });
+  // A second Kepler on the same machine (a demo instance) leaves Claude Code's entries to the first: registering would
+  // remove the servers it does not run itself (config mcpHub.register false).
+  if (getConfig().mcpHub?.register === false) return hub;
   try {
     const changed = await registerHubServers({ servers });
     if (changed.length) log.log(`[mcp] registered in Claude Code: ${changed.join(", ")}`);

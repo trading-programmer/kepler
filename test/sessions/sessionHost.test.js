@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { createSessionHost, countRepos, compactionIn, commandOutputsIn, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
+import { getConfig } from "../../core/config.js";
 
 // Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
 const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
@@ -706,6 +707,22 @@ test("the effort a session starts on goes to the CLI; a change applies to this s
   assert.equal(tab.meta().effort, "max");
   await assert.rejects(host.setEffort(meta.key, "turbo"), (e) => e.status === 400);
   await assert.rejects(host.start({ cwd: process.cwd(), effort: "turbo" }), (e) => e.status === 400);
+});
+
+test("a session carries the owner's settings and MCP servers, unless sessions.userConfig is off: then only the repository's", async () => {
+  const { host, queries } = fakeSdk();
+  await host.start({ cwd: process.cwd() });
+  assert.deepEqual(queries[0].options.settingSources, ["user", "project", "local"]);
+  assert.equal(queries[0].options.strictMcpConfig, undefined);
+  const cfg = getConfig();
+  cfg.sessions = { ...(cfg.sessions ?? {}), userConfig: false };
+  try {
+    await host.start({ cwd: process.cwd() });
+    assert.deepEqual(queries[1].options.settingSources, ["project", "local"]);
+    assert.equal(queries[1].options.strictMcpConfig, true, "no ~/.claude.json servers, no claude.ai connectors");
+  } finally {
+    delete cfg.sessions.userConfig;
+  }
 });
 
 test("the tab gets the account's models with the efforts each supports, and a switch goes to the CLI; the mode comes after the start", async (t) => {

@@ -7,6 +7,7 @@ import { agentQuota } from "../assistant/agents/quota.js";
 import { hide, unhidden, unhideAll } from "../assistant/orbitHidden.js";
 import { jobOf } from "../assistant/operator.js";
 import { claudeReserve } from "../assistant/claudeReserve.js";
+import { getConfig } from "../core/config.js";
 
 // The sessions Kepler drives itself (assistant/sessionHost.js): the VS Code session tab starts and resumes them, follows
 // one over SSE, and sends the owner's messages, answers, interrupts and mode changes.
@@ -86,8 +87,11 @@ export default function createSessionsRouter() {
   const orbits = new Set(); // the push of each open orbit stream
   const pushOrbits = () => { for (const push of orbits) push(); };
   let recent = [], recentAt = 0, recentRead = null, recentTimer = null;
+  // The owner's own Claude Code sessions (the panel's, a terminal's) stay off the orbit while sessions.userConfig is off:
+  // a demo instance reads the owner's ~/.claude too, and its screen is shared.
+  const ownersOut = () => getConfig().sessions?.userConfig === false;
   function readRecent() {
-    if (recentRead) return;
+    if (recentRead || ownersOut()) return;
     recentRead = claudeCodeSessions(Date.now() - 86_400_000)
       .then((l) => {
         recent = l;
@@ -114,7 +118,7 @@ export default function createSessionsRouter() {
     const taken = (id) => hosts(id) || own.some((o) => o.sessionId === id) || deck.some((d) => d.id === id) || sleeping.some((k) => k.sessionId === id);
     // A panel session the deck follows: the name the panel lists it under.
     const read = new Map(seen.map((r) => [r.sessionId, r]));
-    const panel = deck
+    const panel = ownersOut() ? [] : deck
       .filter((d) => !d.kind && !ASKING.test(d.id) && !hosts(d.id) && !own.some((o) => o.sessionId === d.id))
       .map((d) => ({
         key: `panel:${d.id}`, kind: "panel", provider: "claude", sessionId: d.id, cwd: d.cwd, repo: sessionRepo(d.id) ?? d.repo,
@@ -123,7 +127,7 @@ export default function createSessionsRouter() {
         tail: d.card?.status === "open" ? d.card.question : d.command?.running ? d.command.text : d.edits?.at(-1)?.file ?? null,
         card: d.card?.status === "open" ? { id: d.card.id, question: d.card.question, options: d.card.options ?? [] } : null,
       }));
-    const quiet = seen.filter((r) => !taken(r.sessionId)).map((r) => {
+    const quiet = ownersOut() ? [] : seen.filter((r) => !taken(r.sessionId)).map((r) => {
       const at = new Date(r.lastModified).toISOString();
       return { key: `panel:${r.sessionId}`, kind: "panel", provider: "claude", sessionId: r.sessionId, cwd: r.cwd, repo: sessionRepo(r.sessionId) ?? repoOf(r.cwd), title: r.title, status: "idle", since: at, lastAt: at, tail: null };
     });

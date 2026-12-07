@@ -112,6 +112,8 @@ export const SETTINGS = [
     { path: "deep.model", label: "Deep-work model", help: "The model for deep-work answers; empty, the main model.", type: "model", default: null, defaultFrom: "model", advanced: true },
     { path: "llm.warmPool.atBoot", label: "Warm up at start", help: "Chat and voice processes start with the server, so the first answer comes fast; each holds memory while it waits.", type: "bool", default: true, advanced: true, restart: true },
     { path: "llm.warmPool.idleMinutes", label: "Close idle warm processes after", help: "A warm process nobody used for this long is closed; 0 keeps them.", type: "number", unit: "min", min: 0, max: 1440, step: 1, default: 30, advanced: true },
+    { path: "mcpHub.register", label: "Register the shared MCP servers in Claude Code", help: "At each start Kepler writes the MCP servers it shares into Claude Code's user config and removes those it does not run. Off for a second Kepler on the same machine, a demo instance: it leaves those entries to the first.", type: "bool", default: true, advanced: true, restart: true },
+    { path: "llm.userConfig", label: "Your Claude Code configuration in the chat", help: "Your own chat and voice turns get your MCP servers, your account's claude.ai connectors and the CLAUDE.md chain. Off for a demo or a shared screen: the assistant's own prompt and tools only.", type: "bool", default: true, advanced: true },
   ]),
   ...section("general", "Voice", [
     {
@@ -188,6 +190,7 @@ export const SETTINGS = [
   // ── Agents & Sessions ──
   ...section("agents", "Sessions", [
     { path: "sessions.parkAfterMinutes", label: "Park idle sessions after", help: "A hosted session quiet this long — not working, asking nothing, no sub-agent or background task, no tab showing it — has its process ended to free memory; the orbit keeps it, a click wakes it. 0 keeps them running.", type: "number", unit: "min", min: 0, max: 1440, step: 5, default: 30 },
+    { path: "sessions.userConfig", label: "Your Claude Code configuration in sessions", help: "The sessions Kepler runs load your ~/.claude: the CLAUDE.md chain, settings, hooks, MCP servers and your account's claude.ai connectors. Off for a demo or a shared screen: only the repository's own settings and Kepler's tools, and your own Claude Code sessions (the panel's, a terminal's) stay off the orbit. A new session follows it.", type: "bool", default: true, advanced: true },
   ]),
   ...section("agents", "Runs", [
     { path: "runs.maxParallelRuns", label: "Runs at once", help: "How many runs the assistant starts (research, fact checks, watchdog rounds) may work at the same time.", type: "number", min: 1, max: 10, step: 1, default: 2, advanced: true },
