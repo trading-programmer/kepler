@@ -108,8 +108,9 @@ export async function transcribe({ root, model, files, language = "auto", prompt
   if (prompt) args.push("--prompt", prompt, "--carry-initial-prompt");
   for (const f of files) args.push("-f", f);
   for (const f of files) fs.rmSync(`${f}.json`, { force: true });
-  // The OS's below-normal class: the transcription must not slow down what the owner does meanwhile.
-  await run(programPath(root), args, { timeout: timeoutMs }, (child) => {
+  // The OS's below-normal class: the transcription must not slow down what the owner does meanwhile. spawn takes whole
+  // milliseconds only — a meeting's limit (its seconds × 3000) mostly has a fraction.
+  await run(programPath(root), args, { timeout: Math.ceil(timeoutMs) }, (child) => {
     try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* it ended already */ }
   });
   const out = {};

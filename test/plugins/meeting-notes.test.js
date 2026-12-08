@@ -11,7 +11,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { parseMicUse, holderOf } from "../../plugins/meeting-notes/lib/micWatch.js";
 import { startRecorder, sealWav } from "../../plugins/meeting-notes/lib/recorder.js";
-import { readTranscript, installState, setup, MODELS, VAD, PROGRAM, modelPath } from "../../plugins/meeting-notes/lib/whisper.js";
+import { readTranscript, installState, setup, transcribe, MODELS, VAD, PROGRAM, modelPath } from "../../plugins/meeting-notes/lib/whisper.js";
 import { timeline, transcriptText, glossary, parseNotes, notesMarkdown, systemPrompt } from "../../plugins/meeting-notes/lib/notes.js";
 import { SCHEMA, createStore } from "../../plugins/meeting-notes/lib/store.js";
 import { validateManifest } from "../../core/plugins.js";
@@ -215,4 +215,11 @@ test("the manifest passes Kepler's checks", () => {
   const m = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "plugin.json"), "utf8"));
   assert.doesNotThrow(() => validateManifest(m, PLUGIN_DIR));
   assert.deepEqual(m.platforms, ["win32"]);
+});
+
+test("a recording of any length is transcribed: its time limit goes to the program as whole milliseconds", async (t) => {
+  // 2026-12-08: a meeting's limit (its seconds × 3000) had a fraction, and spawn refused it — every retry the same
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-whisper-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await assert.rejects(transcribe({ root, model: "base", files: [], timeoutMs: 250.8125 }), (e) => e.code !== "ERR_OUT_OF_RANGE");
 });
