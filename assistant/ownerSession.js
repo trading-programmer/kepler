@@ -48,14 +48,24 @@ function writeState(file, patch) {
 }
 export const lastSessionTurnAt = (file = STATE_FILE) => readState(file).lastTurnAt ?? null;
 
-// The running owner session's key: the one hosted now, else its transcript woken, else a new one.
+// The running owner session's key: the one hosted now, else its transcript woken, else a new one. One start at a time:
+// a start is listed only once it has read its history, so a second message meanwhile waits for it instead of resuming
+// the same transcript in a second process.
+let starting = null;
 export async function ensureOwnerSession({ host = sessions, stateFile = STATE_FILE } = {}) {
-  const { sessionId } = readState(stateFile);
   const running = host.list().find((m) => m.owner && m.status !== "ended");
   if (running) return running.key;
+  starting ??= startOwnerSession(host, stateFile).finally(() => { starting = null; });
+  return starting;
+}
+async function startOwnerSession(host, stateFile) {
+  const { sessionId } = readState(stateFile);
   const cfg = getConfig().assistant?.session ?? {};
   const options = { cwd: REPO_ROOT, model: cfg.model || undefined, effort: cfg.effort ?? "medium", permissionMode: "bypassPermissions", title: assistantName(), owner: true };
-  const known = sessionId && host.dormant().some((k) => k.sessionId === sessionId);
+  // Its transcript is kept while parked (dormant), and named by its ended entry when its process died (a crash): either
+  // way resumed, never begun anew.
+  const known = sessionId && (host.dormant().some((k) => k.sessionId === sessionId)
+    || host.list().some((m) => m.owner && m.status === "ended" && m.sessionId === sessionId));
   const meta = await host.start(known ? { ...options, resume: sessionId } : options);
   return meta.key;
 }

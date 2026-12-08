@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ownerTurn, lastSessionTurnAt } from "../../assistant/ownerSession.js";
+import { ownerTurn, lastSessionTurnAt, ensureOwnerSession } from "../../assistant/ownerSession.js";
 
 function fakeHost({ status = "idle", dormant = [] } = {}) {
   const watchers = new Set();
@@ -122,3 +122,29 @@ test("a session that ends mid-turn says so", async () => {
   host.emit("meta", { status: "ended", error: "the process died" });
   await assert.rejects(t, /the process died/);
 });
+
+test("two messages while the session is parked wake it once: the second waits for the first's start", async () => {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const meta = { key: "k9", owner: true, status: "idle", sessionId: "s-9" };
+  // as the real host: a session is listed only once its start has read its history
+  const host = { started: [], ready: false, list: () => (host.ready ? [meta] : []), dormant: () => [{ sessionId: "s-9" }],
+    start: async (opts) => { host.started.push(opts); await gate; host.ready = true; return meta; } };
+  const stateFile = tmpState();
+  fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-9" }));
+  const a = ensureOwnerSession({ host, stateFile }), b = ensureOwnerSession({ host, stateFile });
+  open();
+  assert.deepEqual(await Promise.all([a, b]), ["k9", "k9"]);
+  assert.equal(host.started.length, 1);
+});
+
+test("a session that crashed is resumed, not begun anew: its ended entry still names the transcript", async () => {
+  const meta = { key: "k2", owner: true, status: "idle", sessionId: "s-old" };
+  const host = { started: [], list: () => [{ key: "k1", owner: true, status: "ended", sessionId: "s-old" }, ...(host.started.length ? [meta] : [])],
+    dormant: () => [], start: async (opts) => { host.started.push(opts); return meta; } };
+  const stateFile = tmpState();
+  fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-old" }));
+  assert.equal(await ensureOwnerSession({ host, stateFile }), "k2");
+  assert.equal(host.started[0].resume, "s-old");
+});
+
