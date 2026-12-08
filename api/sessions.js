@@ -38,9 +38,12 @@ export default function createSessionsRouter() {
     const only = req.query.providers ? new Set(String(req.query.providers).split(",")) : null;
     const wanted = (provider) => !only || only.has(provider);
     const errors = {};
+    // The owner's own sessions (Claude Code's, Copilot's) stay off a demo or a shared screen, as on the orbit's cards:
+    // Kepler's kept ones (dormant) are the instance's own.
+    const owners = !ownersOut();
     const [claude, ...acp] = await Promise.all([
-      wanted("claude") && isProviderReady("claude") ? recentSessions().then((l) => l.map((s) => ({ ...s, provider: "claude" }))) : [],
-      ...providers().filter((p) => p.key !== "claude" && wanted(p.key)).map((p) => recentAcp(p.key).catch((e) => { errors[p.key] = e.message; return []; })),
+      owners && wanted("claude") && isProviderReady("claude") ? recentSessions().then((l) => l.map((s) => ({ ...s, provider: "claude" }))) : [],
+      ...providers().filter((p) => owners && p.key !== "claude" && wanted(p.key)).map((p) => recentAcp(p.key).catch((e) => { errors[p.key] = e.message; return []; })),
     ]);
     const asleep = new Map(dormant().filter((k) => wanted(k.provider)).map((k) => [k.sessionId, k]));
     const listed = [...claude, ...acp.flat()];
