@@ -50,7 +50,7 @@ test("Settings takes a Copilot model only where the field offers Copilot", () =>
   assert.equal("copilot" in text, false);
 });
 
-test("the knowledge net's and the plugins' models offer Copilot, the core ones Claude only; Copilot's list comes with the settings", async () => {
+test("the knowledge net's, the plugins' and the session pane's models offer Copilot, the core ones Claude only; Copilot's list comes with the settings", async () => {
   const calls = [];
   const app = express();
   app.use(express.json());
@@ -58,7 +58,7 @@ test("the knowledge net's and the plugins' models offer Copilot, the core ones C
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   try {
     const s = await (await fetch(`http://127.0.0.1:${server.address().port}/api/settings`)).json();
-    assert.deepEqual(s.settings.filter((e) => e.copilot).map((e) => e.path), ["brainMemorySync.evalModel", "brainSessionMiner.model", "factChecks.model",
+    assert.deepEqual(s.settings.filter((e) => e.copilot).map((e) => e.path), ["sessions.asideModel", "brainMemorySync.evalModel", "brainSessionMiner.model", "factChecks.model",
       "research.model", "research.deepModel", "mail.triageModel", "spotify.model", "morningBriefing.model", "holodeck.model"]);
     assert.deepEqual([s.copilotModels, calls.length], [[{ id: "gpt-5.2", label: "GPT-5.2 (1x)", usage: "1x" }], 1]);
   } finally { server.close(); }

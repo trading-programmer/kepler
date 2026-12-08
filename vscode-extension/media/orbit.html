@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="{{marketplaceCss}}">
 <link rel="stylesheet" href="{{mediaCss}}">
 <link rel="stylesheet" href="{{diffCss}}">
+<link rel="stylesheet" href="{{asideCss}}">
 {{pluginStyles}}
 <style>
   /* The orbit (media/orbit.js): every session in rings by how much it needs the owner — waiting for him nearest the centre,
@@ -603,8 +604,8 @@
     background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 92%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
   .o-focus.media .o-media { display: grid; }
   .o-focus .chat { grid-column: 2; grid-row: 1; }
-  /* The round's diff docked beside the chat (media/diff.js): the chat takes its whole column, not its reading width. */
-  .o-focus .chat.dx-docked { width: calc(100% - 24px); }
+  /* The round's diff or the assistant docked beside the chat (media/diff.js, aside.js): the chat takes its whole column, not its reading width. */
+  .o-focus .chat:is(.dx-docked, .ka-docked) { width: calc(100% - 24px); }
   /* A pane is its chat (session.js mounts one per pane); the second shows only docked beside the first. */
   .o-pane { display: contents; }
   .o-pane[data-pane="1"] > .chat { display: none; }
@@ -1156,6 +1157,7 @@
 <script nonce="{{nonce}}" src="{{globeUri}}"></script>
 <script nonce="{{nonce}}" src="{{orbitUri}}"></script>
 <script nonce="{{nonce}}" src="{{diffUri}}"></script>
+<script nonce="{{nonce}}" src="{{asideUri}}"></script>
 <script nonce="{{nonce}}" src="{{sessionUri}}"></script>
 {{pluginScripts}}
 </body>

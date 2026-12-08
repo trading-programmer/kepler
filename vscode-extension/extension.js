@@ -644,7 +644,7 @@ document.getElementById("settings").onclick = () => vscode.postMessage({ type: "
 }
 
 const sessionTabHtml = (context, webview) => webviewHtml(context, webview, "session.html", {
-  appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", fontSans: "fonts/plex_sans.ttf", fontMono: "fonts/jetbrains_mono.ttf", fontDisplay: "fonts/space_grotesk.ttf",
+  appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", asideUri: "aside.js", asideCss: "aside.css", fontSans: "fonts/plex_sans.ttf", fontMono: "fonts/jetbrains_mono.ttf", fontDisplay: "fonts/space_grotesk.ttf",
 });
 
 // ── What the editor shows, for the session tabs' composer (kepler.attachSelection / kepler.attachOpenFile) ──
@@ -741,7 +741,7 @@ async function orbitHtml(context, webview) {
   const style = /<style>([\s\S]*?)<\/style>/.exec(chat)[1];
   const markup = /<!--chat-->([\s\S]*?)<!--\/chat-->/.exec(chat)[1];
   return fillTemplate(context, webview, media("orbit.html").split("{{chatStyle}}").join(style).split("{{chatMarkup}}").join(markup), {
-    appIcon: "app-icon.png", orbitUri: "orbit.js", deskUri: "desk.js", globeUri: "globe.js", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
+    appIcon: "app-icon.png", orbitUri: "orbit.js", deskUri: "desk.js", globeUri: "globe.js", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", asideUri: "aside.js", asideCss: "aside.css", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
     oncallUri: "oncall.js", knowledgeUri: "knowledge.js", knowledgeCss: "knowledge.css", researchUri: "research.js", researchCss: "research.css", holodeckUri: "holodeck.js", holodeckCss: "holodeck.css", marketplaceUri: "marketplace.js", marketplaceCss: "marketplace.css", newsUri: "news.js", newsCss: "news.css", introUri: "intro.js", introCss: "intro.css", figureUri: "figure.js", fontFraktur: "fonts/unifraktur_maguntia.ttf", settingsUri: "settings.js", settingsCss: "settings.css", gitUri: "git.js", gitCss: "git.css", mediaUri: "media.js", mediaCss: "media.css", kitCss: "kit.css", backlogCss: "backlog.css", oncallCss: "oncall.css", fontSans: "fonts/plex_sans.ttf", fontMono: "fonts/jetbrains_mono.ttf", fontDisplay: "fonts/space_grotesk.ttf",
     skyDesk: "sky/desk.jpg", skyWide: "sky/wide.jpg", skyPhone: "sky/phone.jpg",
   }, (nonce) => ({ pluginStyles: pluginStyleTags(ui.styles ?? []), pluginScripts: pluginScriptTags(ui.scripts ?? [], nonce) }));

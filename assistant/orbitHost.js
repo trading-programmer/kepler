@@ -446,6 +446,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "readout", data: { key: of, id: msg.id, error: e.message } }));
           break;
         }
+        // The assistant beside the session (media/aside.js, assistant/sessionAside.js): what it has, the state of things, a
+        // question, a note into the session — each answered with the pane's whole state, the key and the request number.
+        // The state of things and an answer take a model's while: 2 min.
+        case "aside": {
+          const of = current.key, op = msg.op ?? "state";
+          if (!["state", "situation", "ask", "tell"].includes(op)) break;
+          api("/api/sessions/" + key() + "/aside" + (op === "state" ? "" : "/" + op), op === "state" ? { timeout: 30000 } : { method: "POST", body: msg.body ?? {}, timeout: 120000 })
+            .then((data) => post({ type: "aside", req: msg.req ?? null, data: { ...data, key: of } }))
+            .catch((e) => post({ type: "aside", req: msg.req ?? null, data: { key: of, error: e.message } }));
+          break;
+        }
         case "model":
           call("/api/sessions/" + key() + "/model", { method: "POST", body: { model: msg.model } });
           remember(current.provider || "claude", { model: msg.model });

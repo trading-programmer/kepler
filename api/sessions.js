@@ -1,6 +1,7 @@
 import express from "express";
 import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile } from "../assistant/sessionHost.js";
 import { readout } from "../assistant/sessionReadout.js";
+import { aside } from "../assistant/sessionAside.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
 import { deckState, onDeckChange } from "../assistant/deck.js";
 import { agentQuota } from "../assistant/agents/quota.js";
@@ -259,6 +260,13 @@ export default function createSessionsRouter() {
     if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
     return readout(turnText(req.params.key, id));
   }));
+  // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): what it has so far; the state of
+  // things, on the owner's click; a question about the session (its answer may put a note into it); a note the owner
+  // sends into it. Each answered with the pane's whole state.
+  router.get("/sessions/:key/aside", handle((req) => aside.state(req.params.key)));
+  router.post("/sessions/:key/aside/situation", handle((req) => aside.situation(req.params.key)));
+  router.post("/sessions/:key/aside/ask", handle((req) => aside.ask(req.params.key, req.body?.question)));
+  router.post("/sessions/:key/aside/tell", handle((req) => aside.tell(req.params.key, req.body?.text)));
 
   // Dictation for the composer (assistant/dictation.js): Kepler records, the realtime transcription writes as the owner speaks —
   // the live text over SSE, the settled transcript as the stop's answer.

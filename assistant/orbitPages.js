@@ -12,13 +12,13 @@ export const MEDIA = path.resolve("vscode-extension/media");
 const FONTS = { fontSans: "fonts/plex_sans.ttf", fontMono: "fonts/jetbrains_mono.ttf", fontDisplay: "fonts/space_grotesk.ttf" };
 // The orbit's files, by the placeholders its template names them with.
 export const ORBIT_FILES = {
-  appIcon: "app-icon.png", orbitUri: "orbit.js", deskUri: "desk.js", globeUri: "globe.js", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
+  appIcon: "app-icon.png", orbitUri: "orbit.js", deskUri: "desk.js", globeUri: "globe.js", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", asideUri: "aside.js", asideCss: "aside.css", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
   oncallUri: "oncall.js", knowledgeUri: "knowledge.js", knowledgeCss: "knowledge.css", researchUri: "research.js", researchCss: "research.css", holodeckUri: "holodeck.js", holodeckCss: "holodeck.css", marketplaceUri: "marketplace.js", marketplaceCss: "marketplace.css", newsUri: "news.js", newsCss: "news.css", introUri: "intro.js", introCss: "intro.css", figureUri: "figure.js", fontFraktur: "fonts/unifraktur_maguntia.ttf", settingsUri: "settings.js", settingsCss: "settings.css", gitUri: "git.js", gitCss: "git.css", mediaUri: "media.js", mediaCss: "media.css", kitCss: "kit.css", backlogCss: "backlog.css", oncallCss: "oncall.css", ...FONTS,
   // The sky's photos (NASA/Goddard SVS Deep Star Maps 2020), by the stage's shape they are for (orbit.js skyPick): the
   // page loads only the one it shows.
   skyDesk: "sky/desk.jpg", skyWide: "sky/wide.jpg", skyPhone: "sky/phone.jpg",
 };
-export const SESSION_FILES = { appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", ...FONTS };
+export const SESSION_FILES = { appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", diffCss: "diff.css", asideUri: "aside.js", asideCss: "aside.css", ...FONTS };
 const TRANSPORTS = new Set(["browser", "app"]);
 const read = (f) => fs.readFileSync(path.join(MEDIA, f), "utf8");
 

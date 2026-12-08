@@ -33,6 +33,11 @@ function mountChat(root, pane) {
     chat: $("chat"), log, post, touch, ours, jump: (id) => jump(id),
     onShow: (on) => $("diffView").setAttribute("aria-pressed", String(on)),
   });
+  // The assistant beside the session (media/aside.js): ✦ in the head, closed until clicked.
+  const aside = window.KeplerAside.mount({
+    chat: $("chat"), log, post, touch, name: AName, steps: () => items.size,
+    onShow: (on) => $("asideView").setAttribute("aria-pressed", String(on)),
+  });
   let meta = pane == null ? vscode.getState()?.meta ?? null : null;
   let offline = false;
   const items = new Map();   // id → item
@@ -889,6 +894,7 @@ function mountChat(root, pane) {
   }
   $("marks").addEventListener("click", () => showMarks(marksPop.hidden));
   $("diffView").addEventListener("click", () => diffs.toggle());
+  $("asideView").addEventListener("click", () => aside.toggle());
   // Ctrl+Shift+D (D for diff) from anywhere in this chat, the composer too; taken from VS Code's Run and Debug here.
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "d" || !ours(document.activeElement) || !meta?.key) return;
@@ -1019,8 +1025,9 @@ function mountChat(root, pane) {
   const STATUS = { idle: "Ready", working: "Working", waiting: "Needs you", ended: "Ended", gone: "Gone" };
   function drawMeta() {
     const m = meta ?? {};
-    $("diffView").hidden = !m.key;
+    $("diffView").hidden = $("asideView").hidden = !m.key;
     diffs.setKey(m.key ?? null); // another session in this chat: its own rounds
+    aside.setKey(m.key ?? null);
     $("where").textContent = [m.repo || (m.cwd ? base(m.cwd) : null), onAcp() ? providerLabel(m.provider) : null, m.model ?? "model from your settings", m.sessionId ? m.sessionId.slice(0, 8) : null].filter(Boolean).join(" · ");
     $("title").textContent = m.title || "New session";
     msg.placeholder = `Message ${onAcp() ? providerLabel(m.provider).replace(/^GitHub /, "") : "Claude"}…${touch ? "" : " (Ctrl+V pastes a screenshot)"}`;
@@ -1153,8 +1160,10 @@ function mountChat(root, pane) {
       case "bookmarks": setMarks(m.data); break;
       // The round's diff (media/diff.js): its host's answers, and a round that began or ended.
       case "rounds": case "roundFiles": case "roundFile": case "round": diffs.onMessage(m); break;
+      case "aside": aside.onMessage(m); break;
       case "item":
         diffs.onItem(m.data);
+        aside.refresh();
         moving.delete(m.data.id);
         stopping.delete(m.data.id);
         if (m.data.rev === rev + 1) rev = m.data.rev;
@@ -1590,6 +1599,7 @@ function mountChat(root, pane) {
     if (e.key !== "Escape") return;
     if (!box.hidden) { e.preventDefault(); closePic(); return; }
     if (!ours(document.activeElement)) return;
+    if (aside.takesEscape()) { e.preventDefault(); aside.close(); msg.focus(); return; }
     if (diffs.takesEscape()) { e.preventDefault(); diffs.close(); msg.focus(); return; }
     if (!marksPop.hidden) { e.preventDefault(); showMarks(false); $("marks").focus(); return; }
     if (shownAgent) { e.preventDefault(); closeAgent(); return; }
@@ -1921,7 +1931,7 @@ function mountChat(root, pane) {
   // For the orbit: whether Esc is the chat's now (the panel, a dictation, a name being typed, a turn to stop) — per
   // pane in keplerChats, the first one also as keplerChat.
   const api = {
-    takesEscape: () => diffs.takesEscape() || !box.hidden || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
+    takesEscape: () => aside.takesEscape() || diffs.takesEscape() || !box.hidden || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
     focus: () => msg.focus(),
     showPicture: (src) => openPic({ src }), // the orbit's Teams pane: its pictures in the same lightbox
     pictureOpen: () => !box.hidden,
