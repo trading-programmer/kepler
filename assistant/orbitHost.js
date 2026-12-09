@@ -1262,7 +1262,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // The station's read of the chat it shows (its reply chips and topic), the context beside it, the Jira issues and
         // pull requests its thread names.
         case "orbit:teamsInsight":
-          api(`/api/teams/insight?chatId=${encodeURIComponent(msg.chatId)}${msg.lastTs ? `&lastTs=${encodeURIComponent(msg.lastTs)}` : ""}`, { timeout: 120000 })
+          api(`/api/teams/insight?chatId=${encodeURIComponent(msg.chatId)}${msg.lastTs ? `&lastTs=${encodeURIComponent(msg.lastTs)}` : ""}${msg.lang ? `&lang=${encodeURIComponent(msg.lang)}` : ""}${msg.again ? "&again=1" : ""}`, { timeout: 120000 })
             .then((r) => post({ type: "orbit:teamsInsight", chatId: msg.chatId, insight: r.insight }))
             .catch((e) => post({ type: "orbit:teamsInsight", chatId: msg.chatId, error: e.message }));
           break;

@@ -86,6 +86,10 @@ test("the read of a chat, its context and its references: asked only when the pa
   await host.handle({ type: "orbit:teamsRefs", keys: ["PROJ-1", 7], prs: ["https://git.example.test/o/r/pull/3"] });
   await until(() => ["orbit:teamsInsight", "orbit:teamsContext", "orbit:teamsRefs"].every((k) => got.some((m) => m.type === k)));
   assert.equal(got.find((m) => m.type === "orbit:teamsInsight").insight.replies[0].text, "On it");
+  // The page's DE · EN and ↻: the language and "again" go along to the route.
+  await host.handle({ type: "orbit:teamsInsight", chatId: "19:a@thread.v2", lang: "German", again: true });
+  await until(() => asked.filter(([, p]) => p === "/api/teams/insight").length === 2);
+  assert.deepEqual(asked.filter(([, p]) => p === "/api/teams/insight")[1][2], { chatId: "19:a@thread.v2", lang: "German", again: "1" });
   assert.deepEqual(got.find((m) => m.type === "orbit:teamsRefs"), { type: "orbit:teamsRefs", jira: { "PROJ-1": null }, prs: { "https://git.example.test/o/r/pull/3": null } });
   assert.deepEqual(asked.find(([, p]) => p === "/api/teams/refs")[2], { keys: "PROJ-1", pr: "https://git.example.test/o/r/pull/3" }, "a key that is no text is left out");
 });

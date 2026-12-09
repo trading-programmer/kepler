@@ -2221,7 +2221,7 @@
     // asked for this last message already (a failure: again after two minutes)
     const had = (st) => st && (st.busy || (st.key === key && !(st.error && Date.now() - st.at > 120_000)));
     const ins = teamsInsights.get(teamsSel);
-    if (!mineMsg(last) && !had(ins)) {
+    if (repliesDue(last) && !had(ins)) {
       teamsInsights.set(teamsSel, { key, busy: true });
       vscode.postMessage({ type: "orbit:teamsInsight", chatId: teamsSel });
     }
@@ -2240,18 +2240,53 @@
     for (const k of [...k2, ...p2]) refsAsked.set(k, now);
     vscode.postMessage({ type: "orbit:teamsRefs", keys: k2, prs: p2 });
   }
-  // The reply chips over the composer: while the last message is someone else's, its three replies in the owner's voice;
-  // a click fills the composer (he sends — the draft's coaching follows what he does with it).
+  // The reply cards over the composer: while the last message is someone else's and not older than three days, its three
+  // replies in the owner's voice, side by side, each labelled with what it does. A click or Alt+1–3 fills the composer
+  // (he sends — the draft's coaching follows what he does with it); DE · EN asks them in that language, ↻ three others.
+  const REPLY_DAYS = 3, REPLY_KIND = { answer: "Answer", ask: "Ask back", take: "Take it", pass: "Hand on" };
+  const LANGS = [["German", "DE"], ["English", "EN"]];
+  const repliesDue = (last) => !!last && !mineMsg(last) && Date.now() - Date.parse(last.ts) < REPLY_DAYS * 86_400_000;
   function drawTeamsChips() {
     const el = $("oTChips"), last = (teamsMsgs.get(teamsSel) ?? []).at(-1), st = teamsInsights.get(teamsSel);
     let h = "";
-    if (last && !mineMsg(last) && st && !teamsSending.some((p) => p.chatId === teamsSel)) {
-      if (st.busy) h = '<span class="lbl">In your voice</span><span class="wait">reading the chat…</span>';
-      else if (st.error) h = `<span class="lbl">In your voice</span><span class="wait">no replies: ${esc(st.error)}</span>`;
-      else if (st.insight?.replies?.length) h = `<span class="lbl">In your voice</span>${st.insight.replies.map((r, i) => `<button type="button" class="tl-chip" data-reply="${i}">${esc(r.text)}</button>`).join("")}`;
+    if (repliesDue(last) && st && !teamsSending.some((p) => p.chatId === teamsSel)) {
+      const ins = st.insight;
+      if (st.error) h = `<div class="tl-rhead"><span class="lbl">In your voice</span><span class="wait">no replies: ${esc(st.error)}</span></div>`;
+      else if (ins?.replies?.length) {
+        const who = ins.incoming?.sender ?? chatName(chatOf(teamsSel)), about = ins.why || ins.topic;
+        const langs = LANGS.map(([lang, short]) => `<button type="button" data-lang="${lang}"${ins.lang === lang ? ' class="on" aria-pressed="true"' : ""}${st.busy ? " disabled" : ""} title="The replies in ${lang}">${short}</button>`).join("");
+        h = `<div class="tl-rhead"><span class="lbl">In your voice</span><span class="who">${st.busy ? "writing new ones…" : `${esc(who)} waits${about ? ` · <b>${esc(about)}</b>` : ""}`}</span>`
+          + `<span class="tl-rlang">${langs}</span><button type="button" class="tl-ragain" data-again${st.busy ? " disabled" : ""} title="Three other replies" aria-label="Three other replies">↻</button></div>`
+          + `<div class="tl-cards${st.busy ? " busy" : ""}">${ins.replies.map((r, i) => `<button type="button" class="tl-card" data-reply="${i}"${st.busy ? " disabled" : ""}>`
+          + `<span class="k">${esc(REPLY_KIND[r.kind] ?? "Reply")}<i>Alt+${i + 1}</i></span><span class="tx">${esc(r.text)}</span><span class="full">${esc(r.text)}</span></button>`).join("")}</div>`;
+      } else if (st.busy) h = '<div class="tl-rhead"><span class="lbl">In your voice</span><span class="wait">reading the chat…</span></div>';
     }
     el.hidden = !h;
     setHTML(el, h);
+  }
+  // The whole reply over its card on hover, only where its two lines cut it (measured then: a hidden station has no height).
+  $("oTChips").addEventListener("mouseover", (e) => {
+    const c = e.target.closest(".tl-card"), tx = c?.querySelector(".tx");
+    if (tx) c.classList.toggle("cut", tx.scrollHeight > tx.clientHeight + 1);
+  });
+  // A reply into the composer, as a draft: sent as it is, it was right; edited, his words correct it (api/teamsTab.js
+  // /teams/send's coaching).
+  function takeReply(i) {
+    const st = teamsInsights.get(teamsSel), r = st?.insight?.replies?.[i];
+    if (!r || st.busy) return false;
+    $("oTMsg").value = r.text;
+    $("oTMsg").focus();
+    teamsDraftMeta = { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: st.insight.incoming?.message ?? "", draftIncomingSender: st.insight.incoming?.sender ?? null };
+    $("oTNote").textContent = "In your voice — edit it if you like, then send";
+    return true;
+  }
+  // The replies asked again — in a language, or three others: the cards stay, dimmed, until the new ones come.
+  function askReplies({ lang = null, again = false }) {
+    const st = teamsInsights.get(teamsSel), last = (teamsMsgs.get(teamsSel) ?? []).at(-1);
+    if (!st?.insight || st.busy) return;
+    teamsInsights.set(teamsSel, { key: keyOfMsg(last), busy: true, insight: st.insight });
+    vscode.postMessage({ type: "orbit:teamsInsight", chatId: teamsSel, lang: lang ?? st.insight.lang ?? undefined, again });
+    drawTeamsChips();
   }
   // What the assistant knows about the chat, beside it: the topic, the net's facts by trust, the code, what it names,
   // the person. A section with nothing is left out.
@@ -2284,13 +2319,16 @@
     setHTML(box, head + (parts.join("") || `<div class="wait">${esc(Who())} knows nothing more about this chat.</div>`));
   }
   $("oTChips").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-reply]"), st = teamsInsights.get(teamsSel), r = b && st?.insight?.replies?.[Number(b.dataset.reply)];
-    if (!r) return;
-    $("oTMsg").value = r.text;
-    $("oTMsg").focus();
-    // As a draft: sent as it is, it was right; edited, his words correct it (api/teamsTab.js /teams/send's coaching).
-    teamsDraftMeta = { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: st.insight.incoming?.message ?? "", draftIncomingSender: st.insight.incoming?.sender ?? null };
-    $("oTNote").textContent = "In your voice — edit it if you like, then send";
+    const b = e.target.closest("[data-reply], [data-lang], [data-again]");
+    if (!b || b.disabled) return;
+    if (b.dataset.reply != null) takeReply(Number(b.dataset.reply));
+    else if (b.dataset.lang) { if (!b.classList.contains("on")) askReplies({ lang: b.dataset.lang }); }
+    else askReplies({ again: true });
+  });
+  // Alt+1–3 takes a reply while the Teams station shows its cards — also from the composer.
+  document.addEventListener("keydown", (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[1-3]$/.test(e.key) || !stationOpen("teams") || $("oTChips").hidden) return;
+    if (takeReply(Number(e.key) - 1)) e.preventDefault();
   });
   // A fact as the notes write it: its **bold** and `code` drawn, nothing else (escaped first, so no markup of its own).
   const factHTML = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
@@ -2621,9 +2659,14 @@
       // The read of a chat (its reply chips) and its context: kept for the last message they were asked at.
       case "orbit:teamsInsight":
       case "orbit:teamsContext": {
-        const map = m.type === "orbit:teamsInsight" ? teamsInsights : teamsContexts, asked = map.get(m.chatId)?.key ?? null;
+        const map = m.type === "orbit:teamsInsight" ? teamsInsights : teamsContexts, prev = map.get(m.chatId), asked = prev?.key ?? null;
+        // Replies asked again that failed: the ones shown stay, the note says why.
+        if (m.error && prev?.insight) {
+          map.set(m.chatId, { key: asked, insight: prev.insight });
+          if (m.chatId === teamsSel) $("oTNote").textContent = `No other replies: ${m.error}`;
+        }
         // A read ahead was asked with no key: the insight names the last message it read.
-        map.set(m.chatId, m.error ? { key: asked, error: m.error, at: Date.now() } : { key: m.insight?.key ?? asked, [m.type === "orbit:teamsInsight" ? "insight" : "context"]: m.insight ?? m.context });
+        else map.set(m.chatId, m.error ? { key: asked, error: m.error, at: Date.now() } : { key: m.insight?.key ?? asked, [m.type === "orbit:teamsInsight" ? "insight" : "context"]: m.insight ?? m.context });
         if (m.chatId !== teamsSel) break;
         drawTeamsChips();
         drawTeamsCtx();

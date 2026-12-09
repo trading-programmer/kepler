@@ -189,8 +189,12 @@ html[data-device=phone] .tm-react { display: none; }
 html[data-device=phone] .tl-comp { padding: 10px 12px 14px; gap: 8px; background: rgba(7,10,18,.96); }
 html[data-device=phone] .tl-comp textarea { min-height: 48px; padding: 12px 16px; border-radius: 24px; font-size: 15.5px; }
 html[data-device=phone] .tl-acts button { min-height: 44px; border-radius: 22px; padding: 0 14px; font-size: 14px; }
-/* the reply chips in his voice: big enough for a thumb */
-html[data-device=phone] .tl-chip { min-height: 40px; padding: 8px 14px; border-radius: 20px; font-size: 14px; }
+/* the reply cards in his voice: one under the other, big enough for a thumb, three lines (no hover shows the rest) */
+html[data-device=phone] .tl-cards { grid-template-columns: 1fr; }
+html[data-device=phone] .tl-card { padding: 9px 13px; border-radius: 14px; }
+html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 3; font-size: 14px; }
+html[data-device=phone] .tl-card .k i { display: none; }
+html[data-device=phone] :is(.tl-rlang button, .tl-ragain) { min-height: 32px; padding: 0 11px; }
 html[data-device=phone] .tl-head .tl-av { display: none; }
 /* the stories: over the list, not over a chat or its context (each its own screen) */
 html[data-device=phone] .o-teams:is(.chat-open, .ctx-phone) .tl-stories { display: none; }

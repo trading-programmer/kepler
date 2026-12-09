@@ -88,7 +88,9 @@ test("the thread reaches the model between tags no message can close, as data", 
 test("the model's answer is checked: JSON with needsReply, at most three replies, words cut", () => {
   assert.deepEqual(parseInsight('Sure: {"topic":"x","needsReply":false,"why":"","replies":[]}'), { topic: "x", needsReply: false, why: null, replies: [] });
   const many = parseInsight(JSON.stringify({ topic: "t", needsReply: true, why: "w", replies: ["a", "a", "b", "c", "d", " "] }));
-  assert.deepEqual(many.replies, ["a", "b", "c"]);
+  assert.deepEqual(many.replies, [{ kind: "answer", text: "a" }, { kind: "ask", text: "b" }, { kind: "take", text: "c" }], "a bare reply gets its place's kind");
+  const kinds = parseInsight(JSON.stringify({ topic: "t", needsReply: true, replies: [{ kind: "answer", text: "x" }, { kind: "nonsense", text: "y" }, { kind: "pass", text: "Dana knows that code" }, { text: "" }] }));
+  assert.deepEqual(kinds.replies, [{ kind: "answer", text: "x" }, { kind: "ask", text: "y" }, { kind: "pass", text: "Dana knows that code" }]);
   assert.throws(() => parseInsight("no json here"), /no JSON object/);
   assert.throws(() => parseInsight('{"topic":"x"}'), /needsReply/);
   assert.equal(parseInsight(JSON.stringify({ topic: "y".repeat(200), needsReply: true, replies: [] })).topic.length, 60);
@@ -137,4 +139,22 @@ test("the replies' material: the context panel's facts with their trust, the cod
   assert.match(s, /## What the knowledge net knows about it\n- Billing on QA times out above 30 s since the gateway change \(session, unchecked\)/);
   assert.match(s, /## The code it is about \(the atlas\)\n- Cases \(billing-api\/src\/Cases\): creates cases/); // no atlas here: no people, no throw
   assert.match(s, /- PROJ-7: Case timeout — In Progress, Dana\n- Raise the timeout — open/);
+});
+
+test("asked in a language or for three others: a call of its own, the replies passed over named; the same language again is the kept read", async () => {
+  const { insights, calls } = fixture();
+  const first = await insights.insightFor("c1");
+  assert.equal(first.lang, "English");
+  assert.equal(await insights.insightFor("c1", { lang: "English" }), first, "the language it has: no call");
+  assert.equal(calls.length, 1);
+  const de = await insights.insightFor("c1", { lang: "German" });
+  assert.equal(calls.length, 2);
+  assert.equal(de.lang, "German");
+  assert.match(calls[1], /Reply language: German/);
+  assert.equal(await insights.insightFor("c1"), de, "kept as the chat's read");
+  await insights.insightFor("c1", { lang: "German", again: true });
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /Alex passed over these replies — write three others[^\n]*"On it" · "Done by 4 pm" · "Can you take it\?"/);
+  assert.doesNotMatch(calls[1], /passed over/, "a language alone asks no others");
+  await assert.rejects(insights.insightFor("c1", { lang: "Klingon" }), /no such reply language/);
 });

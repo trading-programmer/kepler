@@ -33,7 +33,7 @@ import { getToken, pendingLogin, ownerUserId } from '../core/auth.js';
 import { restartBackgroundTask } from '../background.js';
 import { findSimilarReplies, upsertEntry as upsertLearningEntry, compareDraftToActual } from '../assistant/learningStore.js';
 import { searchMemories, cachedFacts } from '../assistant/memoryStore.js';
-import { createInsights, threadLanguage } from '../assistant/teamsInsight.js';
+import { createInsights, threadLanguage, LANGUAGES } from '../assistant/teamsInsight.js';
 import { assembleContext, createRefs, personStats, MAX_KEYS, MAX_PRS } from '../assistant/teamsContext.js';
 import { atlasOn, nodesInText, codeOf, displayOf, nodeRecord } from '../assistant/atlas/index.js';
 import { dispatchChat, fastModel } from '../core/llm.js';
@@ -613,12 +613,15 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
   // GET /api/teams/insight?chatId=X[&lastTs=ISO] — the station's read of a chat as it stands (assistant/teamsInsight.js):
   // its topic, whether it wants the owner's answer and why, three replies in their voice. One fast-model call per last
   // message, on the owner's behalf (never held by the background budget); the station asks it only for the chat it shows.
-  // lastTs (the list's time of the last message) spares the thread's read when it is known.
+  // lastTs (the list's time of the last message) spares the thread's read when it is known; lang (German | English) asks
+  // the replies in that language, again=1 three others.
   router.get('/teams/insight', async (req, res) => {
     const chatId = String(req.query.chatId ?? '');
     if (!chatId) return res.status(400).json({ error: 'chatId required' });
+    const lang = req.query.lang ? String(req.query.lang) : null;
+    if (lang && !LANGUAGES.includes(lang)) return res.status(400).json({ error: `lang is one of ${LANGUAGES.join(', ')}` });
     try {
-      res.json({ insight: await insights.insightFor(chatId, { lastTs: req.query.lastTs ? String(req.query.lastTs) : null, chat: chatOf(chatId) }) });
+      res.json({ insight: await insights.insightFor(chatId, { lastTs: req.query.lastTs ? String(req.query.lastTs) : null, chat: chatOf(chatId), lang, again: req.query.again === '1' }) });
     } catch (e) {
       res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
     }
