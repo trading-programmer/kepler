@@ -37,3 +37,7 @@
 .ml-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--said); padding: 12px 14px; border-radius: 10px; background: var(--sunk, rgba(255,255,255,.03)); }
 .ml-empty { display: grid; gap: 8px; max-width: 520px; padding: 20px 0; color: var(--soft); }
 @media (max-width: 760px) { .ml { grid-template-columns: 1fr; } .ml aside { position: static; max-height: none; } }
+/* the widget: the station's rows, tighter */
+.mlw { font-size: 12.5px; }
+.mlw li { padding: 5px 7px; }
+.mlw-more { margin: 4px 0 0; font: 10.5px var(--mono); color: var(--dim); }

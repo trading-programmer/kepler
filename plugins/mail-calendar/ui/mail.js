@@ -1,4 +1,4 @@
-// The Mail station: the mails handed over as files on top (a .eml Outlook saved into Downloads), then the last two
+// The Mail station and its widget: the mails handed over as files on top (a .eml Outlook saved into Downloads), then the last two
 // weeks' mail that is not done; the mail picked beside it — who, when, its files, what the triage made of it, its text.
 // Session (the owner drives) or Take care of it (the operator drives, reports back): a task and a repository to look
 // over first, then the session with the mail as its brief and the attachments as files. Done takes it off the list. A
@@ -23,6 +23,30 @@
   const station = K.registerStation({ plugin: PLUGIN, id: "mail", title: "Mail", icon: ICON, wide: true, mount });
   // A mail handed over: the station opens on it (the PC only — the phone is not where the file was saved).
   K.on(PLUGIN, "changed", (d) => { if (d?.took && !device && !document.hidden) { pick = d.took; station.open(); } });
+
+  // The widget (the column, a window on the desk): the mails that want the owner — handed over, or needing him —, five
+  // at most; a click opens the station on one. Shown while there is one.
+  let wanted = null;
+  async function readWanted() {
+    try { wanted = (await K.send(PLUGIN, "list")).mails.filter((m) => m.dropped || m.relevance === "needs_you"); } catch { wanted = null; }
+    widget.refresh();
+  }
+  const widget = K.registerWidget({
+    plugin: PLUGIN, id: "mail", title: "Mail",
+    render: () => (wanted?.length
+      ? `<ul class="ml-list mlw">${wanted.slice(0, 5).map((m) => `<li data-ml-open="${esc(m.id)}" tabindex="0" class="${m.relevance === "needs_you" ? "you" : ""}">`
+        + `<span class="ml-top"><b>${esc(nameOf(m.from))}</b><span class="ml-when">${esc(when(m.receivedAt))}</span></span>`
+        + `<span class="ml-subj">${m.dropped ? '<i class="ml-tag">handed over</i>' : ""}${esc(m.subject || "(no subject)")}</span></li>`).join("")}</ul>`
+        + `${wanted.length > 5 ? `<p class="mlw-more">${wanted.length - 5} more in the station</p>` : ""}`
+      : ""),
+    events: {
+      click: (t) => { const o = t.closest("[data-ml-open]"); if (o) { pick = o.dataset.mlOpen; station.open(); } },
+      keydown: (t, e) => { if (e.key === "Enter" && t.matches("[data-ml-open]")) t.click(); },
+    },
+  });
+  K.on(PLUGIN, "changed", () => readWanted());
+  setTimeout(readWanted, 1500);
+  setInterval(() => { if (!document.hidden) readWanted(); }, 60_000);
 
   function mount(root, api) {
     const v = { list: null, dropDir: null, m: null, go: null, note: "", busy: false };
