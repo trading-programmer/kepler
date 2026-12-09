@@ -2185,10 +2185,18 @@
       + (pics ? `<div class="tm-pics">${pics}</div>` : "") + cards + (m.pending ? '<span class="tm-pend">sending…</span>' : "")
       + `${rx.size ? `<div class="tm-rs">${[...rx].map(([t, e]) => `<button type="button" class="tm-r${e.mine ? " mine" : ""}" ${e.mine ? `data-unreact="${t}"` : `data-react="${t}"`} title="${esc((e.by.length ? e.by.join(", ") : `${e.n}`) + (e.mine ? " — a click takes yours back" : " — a click adds yours"))}">${t}${e.n > 1 ? ` <span>${e.n}</span>` : ""}</button>`).join("")}</div>` : ""}</div>`;
   }
+  // The thread stays at its end while he reads there, whatever moves it: a message drawn, the reply cards coming in
+  // under it after the message (the log's box shrinks — computed at the next draw, he no longer stood "at the end" and
+  // the next message stayed hidden under the cards), a picture loading. Scrolled up, it stays where he is.
+  let teamsPinned = true;
+  const pinTeamsLog = () => { if (teamsPinned) { const log = $("oTLog"); log.scrollTop = log.scrollHeight; } };
+  $("oTLog").addEventListener("scroll", () => { const log = $("oTLog"); teamsPinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60; }, { passive: true });
+  new ResizeObserver(pinTeamsLog).observe($("oTLog"));
+  $("oTLog").addEventListener("load", (e) => { if (e.target.tagName === "IMG") pinTeamsLog(); }, true);
   function drawTeamsThread() {
     drawTeamsHead();
     layoutTeams();
-    const log = $("oTLog"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const log = $("oTLog");
     // Runs: one sender's messages in a row under one name, time and face; the owner's on the right.
     const runs = KT.runsOf([...teamsThreadOf(teamsSel), ...teamsSending.filter((p) => p.chatId === teamsSel)], { mine: mineMsg, who: (m) => (mineMsg(m) ? "You" : m.sender || "Unknown") });
     let day = null, h = "";
@@ -2205,7 +2213,7 @@
       teamsPics.set(src, "");
       vscode.postMessage({ type: "orbit:teamsImage", src });
     }
-    if (stick) log.scrollTop = log.scrollHeight;
+    pinTeamsLog();
     drawTeamsChips();
     drawTeamsCtx();
   }
@@ -2426,7 +2434,7 @@
   function openTeamsChat(id) { pickChat(id); $("oTeams").classList.add("chat-open"); reportChrome(); teamsWant(); }
   const closeTeamsChat = () => { $("oTeams").classList.remove("chat-open"); teamsCtxPhone = false; layoutTeams(); closePicker(); document.activeElement?.blur?.(); drawTeamsList(); reportChrome(); };
   function pickChat(id) {
-    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); if (sess) closeSession(); }
+    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); if (sess) closeSession(); teamsPinned = true; }
     teamsSel = id;
     save();
     const c = chatOf(id);
@@ -2462,8 +2470,8 @@
     box.value = "";
     teamsDraftMeta = null;
     $("oTNote").textContent = "";
+    teamsPinned = true; // what he sent, in sight
     drawTeamsThread();
-    $("oTLog").scrollTop = $("oTLog").scrollHeight;
   }
   $("oTList").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-tchip-t]");
