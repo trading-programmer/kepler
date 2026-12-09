@@ -87,7 +87,8 @@ const METHOD_WRITES = [
   /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Method\s+['"]?(post|put|patch|delete|merge)\b/i,
 ];
 export function strictWrites(segment) {
-  const bare = segment.replace(/"[^"]*"|'[^']*'/g, '""');
+  // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
+  const bare = segment.replace(/"[^"]*("|$)|'[^']*('|$)/g, '""');
   return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(bare)) || METHOD_WRITES.some((r) => r.test(segment));
 }
 
@@ -99,7 +100,7 @@ export function strictWrites(segment) {
 const READ_COMMANDS = new Set([
   "rg", "grep", "egrep", "fgrep", "findstr", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "nl", "tac", "comm", "column",
   "ls", "dir", "pwd", "cd", "pushd", "popd", "echo", "printf", "file", "stat", "du", "which", "where", "jq", "diff", "cmp", "basename",
-  "dirname", "realpath", "test", "[", "true", "false", "tree", "curl", "find", "sed", "xargs", "terraform", "terragrunt", "git", "gh",
+  "dirname", "realpath", "test", "[", "true", "false", ":", "tree", "curl", "find", "sed", "xargs", "timeout", "terraform", "terragrunt", "git", "gh",
   "get-content", "gc", "type", "select-string", "sls", "get-childitem", "gci", "get-item", "gi", "get-itemproperty", "gp", "test-path",
   "resolve-path", "split-path", "join-path", "get-location", "gl", "set-location", "sl", "select-object", "select", "where-object", "?",
   "foreach-object", "%", "sort-object", "group-object", "group", "measure-object", "measure", "format-table", "ft", "format-list", "fl",
@@ -179,6 +180,11 @@ function commandOutside(seg, raw, at = {}) {
   for (let m; (m = KEYWORD_BEFORE.exec(s));) { s = s.slice(m[0].length); r = r.slice(m[0].length); }
   if (!s) return null;
   if (/^for\s+\w+\s+in\b/i.test(s)) return /['"]/.test(s) ? "for … in with a quoted word" : null; // its words are data
+  // bash's export: variables only (`export MSYS_NO_PATHCONV=1`), each a name no program reads
+  if (/^export\s/.test(s)) {
+    for (const w of s.split(/\s+/).slice(1)) { const name = w.split("=")[0]; if (!/^[A-Za-z_]\w*$/.test(name) || !inert(name)) return `export ${name}`; }
+    return null;
+  }
   for (let m; (m = BASH_ASSIGN.exec(s));) {
     if (!inert(m[1])) return `${m[1]}=`;
     s = s.slice(m[0].length); r = r.slice(m[0].length);
@@ -207,7 +213,7 @@ function commandOutside(seg, raw, at = {}) {
     }
     case "gh": return GH_READS.test(args.join(" ")) ? null : `gh ${args.slice(0, 2).join(" ")}`;
     case "find": return args.find((a) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(a)) ?? null;
-    case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
+    case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p(;[\d$]+(,[\d$]+)?p)*|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
     case "sort": return args.find((a) => /^(-o|--output|--compress-program)/.test(a)) ?? null; // the last runs a program
     case "rg": return args.find((a) => /^--pre(=|$)/.test(a)) ?? null; // runs a program on every file
     case "printf": return args.includes("-v") ? "printf -v" : null; // bash: into a variable
@@ -216,6 +222,13 @@ function commandOutside(seg, raw, at = {}) {
     case "terraform": case "terragrunt": return /^\S+\s+(-chdir=\S+\s+)?(version|-version|validate)\b/i.test(s) ? null : name;
     case "foreach-object": case "%": return args.find((a) => !/^-(Process|Begin|End)$/i.test(a)) ?? null; // a block, never -MemberName
     case "xargs": { const i = args.findIndex((a) => !a.startsWith("-")); return i < 0 ? null : commandOutside(args.slice(i).join(" "), args.slice(i).join(" "), at); }
+    case "timeout": { // the command it runs is judged: timeout [-s SIG] [-k N] DURATION command…
+      let i = 0;
+      while (i < args.length && args[i].startsWith("-")) i += /^(-s|-k|--signal|--kill-after)$/.test(args[i]) ? 2 : 1;
+      if (!/^\d+(\.\d+)?[smhd]?$/.test(args[i] ?? "")) return "timeout";
+      const rest = args.slice(i + 1).join(" ");
+      return rest ? commandOutside(rest, rest, at) : null;
+    }
     default: return null;
   }
 }

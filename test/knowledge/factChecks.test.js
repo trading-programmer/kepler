@@ -433,10 +433,15 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     "R=billing-api; B=web; git -C $R fetch; git -C $R grep -n port origin/HEAD",
     // a > or a writing word inside a search term is text (2026-12-04: six refusals of one .NET fact check)
     "git grep -h -i \"TargetFramework>\" origin/HEAD | sort | uniq -c", "git grep -n \"<TargetFramework>\" origin/HEAD",
-    "Select-String -Pattern \"List<string>\" -Path a.cs", "rg -n \"curl -o out\" docs", "rg \"npm install\" README.md"]) {
+    "Select-String -Pattern \"List<string>\" -Path a.cs", "rg -n \"curl -o out\" docs", "rg \"npm install\" README.md",
+    // the fact checks' reads refused on 2026-12-08: a > before a | in one search term, two sed ranges, bash's no-op,
+    // a read under timeout, a variable exported for git
+    "git grep -h -E \"TargetFramework>|dotnet-version\" origin/HEAD | sort | uniq -c", "git show HEAD:a.groovy | sed -n '770,845p;1200,1214p'",
+    "for r in a b; do :; done", "timeout 60 git grep -n port origin/HEAD", "export MSYS_NO_PATHCONV=1; git show HEAD:/src/a.cs"]) {
     assert.equal(strict(ok), null, ok);
   }
-  for (const bad of ["git log > out.txt", "rg port src >> found.txt", "curl -o out https://x"]) assert.ok(strict(bad), bad);
+  for (const bad of ["git log > out.txt", "rg port src >> found.txt", "curl -o out https://x", "timeout 60 rm -rf src",
+    "export GIT_PAGER='rm -rf src'; git log", "sed -n '1p;1e rm x' f"]) assert.ok(strict(bad), bad);
 });
 
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
