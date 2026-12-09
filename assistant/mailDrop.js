@@ -16,6 +16,8 @@ import path from "node:path";
 import os from "node:os";
 import { getConfig } from "../core/config.js";
 import { upsertMail, touchEntities } from "../core/db.js";
+import { DATA_DIR } from "../core/firstRun.js";
+import { keepFiles } from "./mailFiles.js";
 import { htmlToText, EXTERNAL_BANNER_RE, FULL_TEXT_MAX } from "./mailText.js";
 import { ticketKeysIn } from "./memoryStore.js";
 
@@ -63,6 +65,11 @@ function normalize(raw) {
     preview: s(s(raw.preview)?.replace(/\s+/g, " ").replace(EXTERNAL_BANNER_RE, ""))?.slice(0, 400) ?? null,
     bodyText: htmlToText(raw.body),
     fullText: htmlToText(raw.body, { quoted: true, max: FULL_TEXT_MAX }),
+    // The flow's attachments when it sends them ([{ name, contentType, contentBytes, isInline }]); the pictures the mail
+    // shows inline (a signature's logo) are none.
+    attachments: (Array.isArray(raw.attachments) ? raw.attachments : [])
+      .filter(a => a && !a.isInline && a.contentBytes)
+      .map(a => ({ name: s(a.name) ?? "attachment", type: s(a.contentType) ?? "application/octet-stream", bytes: Buffer.from(String(a.contentBytes), "base64") })),
   };
 }
 
@@ -70,7 +77,8 @@ function normalize(raw) {
 // writing it) — logged once, never deleted.
 const reported = new Set();
 
-export function ingestMailDrop() {
+// filesRoot: where a mail's attachments are kept (data/mail-files, beside the mails handed over as files).
+export function ingestMailDrop({ filesRoot = path.join(DATA_DIR, "mail-files") } = {}) {
   let ingested = 0;
   for (const dir of resolveDropDirs()) {
     for (const name of fs.readdirSync(dir).filter(n => n.toLowerCase().endsWith(".json"))) {
@@ -82,7 +90,8 @@ export function ingestMailDrop() {
         if (!reported.has(file)) { reported.add(file); console.warn(`[mail] cannot ingest ${name} yet: ${e.message}`); }
         continue;
       }
-      upsertMail(msg);
+      const { attachments, ...row } = msg;
+      upsertMail({ ...row, files: attachments.length ? keepFiles(filesRoot, row.id, attachments) : null });
       try {
         fs.unlinkSync(file);
       } catch (e) {

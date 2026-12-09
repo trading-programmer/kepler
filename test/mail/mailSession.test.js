@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mailTask, mailDraft, mailBrief } from "../../assistant/mailSession.js";
-import { upsertDroppedMail, upsertMail, readMailById, readDroppedMail, dismissMail, pruneMail, pruneMailBodies, keptDroppedMailIds } from "../../core/db.js";
+import { upsertDroppedMail, upsertMail, readMailById, readDroppedMail, dismissMail, pruneMail, pruneMailBodies, keptFileMailIds } from "../../core/db.js";
 import { cockpitMail, stationMail } from "../../assistant/mail.js";
 
 const MAIL = {
@@ -44,7 +44,7 @@ test("a mail handed over: on the list first until Done, whatever its date; dropp
   const cut = new Date(Date.now() - 30 * 86_400_000).toISOString();
   pruneMailBodies(cut); pruneMail(cut);
   assert.ok(readMailById("eml:old")?.bodyText, "kept: it counts from its drop, not from 2025");
-  assert.ok(keptDroppedMailIds().has("eml:old"));
+  assert.ok(keptFileMailIds().has("eml:old"));
   dismissMail("eml:old");
   assert.ok(!readDroppedMail().some((x) => x.id === "eml:old"));
   assert.ok(!cockpitMail().some((x) => x.id === "eml:old"));

@@ -56,7 +56,7 @@ export default async function activate(ctx) {
   let unwatch = null;
   ctx.onStart(() => { unwatch = mailFiles.watch(took); });
   ctx.onStop(() => { unwatch?.(); unwatch = null; });
-  ctx.task({ name: "mail-files", every: 60, delay: 20, run: async () => { took(await mailFiles.scan()); mailFiles.prune(store.keptDroppedMailIds()); } });
+  ctx.task({ name: "mail-files", every: 60, delay: 20, run: async () => { took(await mailFiles.scan()); mailFiles.prune(store.keptFileMailIds()); } });
 
   // ── The Mail station (ui/mail.js): the list, a mail with its text and files, Done, and a Claude session from a mail —
   // started by the owner (Session) or given to the operator (Take care of it), its attachments as files. ──
@@ -91,14 +91,14 @@ export default async function activate(ctx) {
   const sessionOf = ({ id, task, repo }) => {
     const m = mailOf(id), w = where(repo);
     const { prompt, title } = mailBrief({ mail: m, task, owner: ownerFirstName(), when: mailWhen });
-    return { cwd: w.cwd, isRepo: w.isRepo, prompt, title, files: m.droppedAt ? m.files.map((f) => mailFilePath(filesRoot, m.id, f.name)) : [] };
+    return { cwd: w.cwd, isRepo: w.isRepo, prompt, title, files: m.files.map((f) => mailFilePath(filesRoot, m.id, f.name)) };
   };
   ctx.orbit.on("list", () => ({ mails: stationMail().map(row), dropDir: downloadsDir() }));
   ctx.orbit.on("open", (d) => {
     const m = mailOf(d?.id);
     // The whole mail: what is new, and below it the history it quotes (a forwarded mail's point is often down there).
     const { text, history } = splitQuoted(m.fullText ?? m.bodyText ?? m.preview);
-    return { ...row(m), to: m.toAddrs, text, history, files: m.droppedAt ? m.files : [], account: m.account };
+    return { ...row(m), to: m.toAddrs, text, history, files: m.files, account: m.account };
   });
   ctx.orbit.on("done", (d) => { store.dismissMail(String(d?.id ?? "")); changed(); return { ok: true }; });
   ctx.orbit.on("draft", (d) => { const r = mailDraft({ mail: mailOf(d?.id), repos: sessionRepos(listRepos()) }); return { task: r.task, repo: r.repo, repos: r.repos }; });

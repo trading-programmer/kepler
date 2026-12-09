@@ -17,7 +17,8 @@ const UNSAFE = /[<>:"/\\|?*\x00-\x1f]/g;
 
 // The mail's key: its Message-ID's (a mail saved twice is one), else its bytes'.
 export const mailFileId = (mail, bytes) => `eml:${crypto.createHash("sha1").update(mail.messageId ?? bytes).digest("hex").slice(0, 16)}`;
-export const folderOf = (root, id) => path.join(root, id.replace(/^eml:/, ""));
+// A mail's folder of files: a dropped mail's by its key, a delivered one's (the flow's long Graph id) by its hash.
+export const folderOf = (root, id) => path.join(root, id.startsWith("eml:") ? id.slice(4) : crypto.createHash("sha1").update(id).digest("hex").slice(0, 16));
 
 // A name a file may have on Windows, unique in its folder: "a.xlsx", then "a (2).xlsx".
 export function safeName(name, taken) {
@@ -29,20 +30,26 @@ export function safeName(name, taken) {
   return out;
 }
 
-// The mail in bytes kept in its folder (mail.eml and each attachment): the row for upsertDroppedMail.
-export function keepMail(bytes, { root }) {
-  const mail = parseEml(bytes);
-  const id = mailFileId(mail, bytes);
+// A mail's attachments ([{ name, type, bytes: Buffer }]) written into its folder, as it is now (what was there goes),
+// names made safe and unique; eml: the mail itself, kept beside them as mail.eml. → [{ name, bytes, type }].
+export function keepFiles(root, id, attachments, { eml = null } = {}) {
   const dir = folderOf(root, id);
-  fs.rmSync(dir, { recursive: true, force: true }); // dropped again: as it is now
+  fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "mail.eml"), bytes);
-  const taken = new Set(["mail.eml"]);
-  const files = mail.attachments.map((a) => {
+  const taken = new Set();
+  if (eml) { fs.writeFileSync(path.join(dir, "mail.eml"), eml); taken.add("mail.eml"); }
+  return attachments.map((a) => {
     const name = safeName(a.name, taken);
     fs.writeFileSync(path.join(dir, name), a.bytes);
     return { name, bytes: a.bytes.length, type: a.type };
   });
+}
+
+// The mail in bytes kept in its folder (mail.eml and each attachment): the row for upsertDroppedMail.
+export function keepMail(bytes, { root }) {
+  const mail = parseEml(bytes);
+  const id = mailFileId(mail, bytes);
+  const files = keepFiles(root, id, mail.attachments, { eml: bytes });
   const text = mail.text ? cleanBodyText(mail.text, { quoted: true, max: DROPPED_TEXT_MAX }) : htmlToText(mail.html, { quoted: true, max: DROPPED_TEXT_MAX });
   const address = (s) => String(s ?? "").match(/<([^>]+)>/)?.[1] ?? String(s ?? "").trim();
   return {
@@ -114,8 +121,9 @@ export function createMailFiles({ root, dirs, since, upsert, log = console }) {
   // Folders of mails whose text is gone (the inbox's retention) or that are gone: deleted. keep: the ids still kept.
   function prune(keep) {
     if (!fs.existsSync(root)) return 0;
+    const names = new Set([...keep].map((id) => path.basename(folderOf(root, id))));
     let n = 0;
-    for (const name of fs.readdirSync(root)) if (!keep.has(`eml:${name}`)) { fs.rmSync(path.join(root, name), { recursive: true, force: true }); n++; }
+    for (const name of fs.readdirSync(root)) if (!names.has(name)) { fs.rmSync(path.join(root, name), { recursive: true, force: true }); n++; }
     return n;
   }
 

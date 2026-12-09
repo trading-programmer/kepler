@@ -140,11 +140,11 @@ export const pruneReminderLog = (beforeIso) => pruneReminderLogStmt.run(beforeIs
 
 // A mail delivered twice (flow re-run) keeps its first ingest and triage.
 const insertMailStmt = db.prepare(`
-  INSERT OR IGNORE INTO mail_messages (id, account, fromAddr, toAddrs, subject, receivedAt, importance, hasAttachments, conversationId, preview, bodyText, fullText, ingestedAt)
-  VALUES (@id, @account, @fromAddr, @toAddrs, @subject, @receivedAt, @importance, @hasAttachments, @conversationId, @preview, @bodyText, @fullText, @ingestedAt)
+  INSERT OR IGNORE INTO mail_messages (id, account, fromAddr, toAddrs, subject, receivedAt, importance, hasAttachments, conversationId, preview, bodyText, fullText, files, ingestedAt)
+  VALUES (@id, @account, @fromAddr, @toAddrs, @subject, @receivedAt, @importance, @hasAttachments, @conversationId, @preview, @bodyText, @fullText, @files, @ingestedAt)
 `);
 export function upsertMail(m) {
-  insertMailStmt.run({ bodyText: null, fullText: null, ...m, hasAttachments: m.hasAttachments ? 1 : 0, ingestedAt: new Date().toISOString() });
+  insertMailStmt.run({ bodyText: null, fullText: null, ...m, files: m.files?.length ? JSON.stringify(m.files) : null, hasAttachments: m.hasAttachments ? 1 : 0, ingestedAt: new Date().toISOString() });
 }
 // A mail the owner dropped as a file (assistant/mailFiles.js): in, or — dropped again — back on his list, its text and
 // files as now. files: [{ name, bytes, type }], the attachments kept on disk.
@@ -163,9 +163,10 @@ export const readMailById = (id) => mailRow(readMailByIdStmt.get(id)) ?? null;
 // The dropped mails still on his list, the newest drop first.
 const readDroppedMailStmt = db.prepare(`SELECT * FROM mail_messages WHERE droppedAt IS NOT NULL AND dismissedAt IS NULL ORDER BY droppedAt DESC LIMIT ?`);
 export const readDroppedMail = (limit = 20) => readDroppedMailStmt.all(limit).map(mailRow);
-// The ids of dropped mails whose text is still kept — their files' folders stay, the others' go.
-const keptDroppedIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE droppedAt IS NOT NULL AND bodyText IS NOT NULL`);
-export const keptDroppedMailIds = () => new Set(keptDroppedIdsStmt.all().map((r) => r.id));
+// The ids of mails with files whose text is still kept (handed over, or delivered with attachments) — their files'
+// folders stay, the others' go.
+const keptFileMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE files IS NOT NULL AND bodyText IS NOT NULL`);
+export const keptFileMailIds = () => new Set(keptFileMailIdsStmt.all().map((r) => r.id));
 const knownMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE id IN (SELECT value FROM json_each(?))`);
 /** The ids among `ids` already in the inbox. */
 export function knownMailIds(ids) {
