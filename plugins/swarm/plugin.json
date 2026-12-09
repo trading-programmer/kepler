@@ -24,7 +24,7 @@
     {
       "key": "teamRelays",
       "label": "Team relay",
-      "help": "Your team's own Nostr relay (wss://…), reachable only inside your network. Lessons on team topics go only here, never to the public relays, and come in only from here. Empty: no team circle.",
+      "help": "Your team's own Nostr relay (wss://…), reachable only inside your network. Lessons on team topics go only here, never to the public relays, and come in only from here. A ws:// address or a public relay is refused. Empty: no team circle.",
       "type": "list",
       "default": [],
       "restart": true

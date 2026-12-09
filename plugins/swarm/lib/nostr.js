@@ -17,8 +17,30 @@ export const TEAM_LABEL = "kepler.swarm.team";
 const MAX_CONTENT = 1200;
 
 export const newSecretKey = () => bytesToHex(generateSecretKey());
+
+// The team's relays as the team circle takes them: the team's own — wss only (lessons there name the team's systems, a
+// token goes with each connection), never one the public circle uses nor a known public relay, where a lesson naming
+// the team's systems would be everyone's. → { ok: [url], refused: [{ url, why }] }.
+const KNOWN_PUBLIC = ["relay.damus.io", "nos.lol", "relay.primal.net", "relay.nostr.band", "relay.snort.social", "nostr.wine", "nostr.mom", "relay.nostr.bg", "offchain.pub", "purplepag.es"];
+export function teamRelaysOf(urls, publicUrls = []) {
+  const hostOf = (u) => { try { return new URL(String(u).trim()).host.toLowerCase(); } catch { return null; } };
+  const publicHosts = new Set([...KNOWN_PUBLIC, ...publicUrls.map(hostOf).filter(Boolean)]);
+  const ok = [], refused = [];
+  for (const url of urls) {
+    const host = hostOf(url);
+    if (!host || !/^wss:\/\//i.test(String(url).trim())) refused.push({ url, why: "not a wss:// address" });
+    else if (publicHosts.has(host)) refused.push({ url, why: "a public relay" });
+    else ok.push(String(url).trim());
+  }
+  return { ok, refused };
+}
 export const publicKeyOf = (skHex) => getPublicKey(hexToBytes(skHex));
 const nowSec = (now) => Math.floor(now / 1000);
+// When a lesson or a vote says it was made: its hour, a few hours back at random — the second it was signed, over a few
+// dozen lessons, draws the owner's working day. A revocation keeps its exact time: a relay honours one only when it is
+// newer than what it revokes. jitter: in [0, 1).
+const HOUR_MS = 3_600_000, BLUR_MS = 4 * HOUR_MS;
+export const blurredSec = (now, jitter = Math.random()) => Math.floor((now - jitter * BLUR_MS) / HOUR_MS) * 3600;
 const tagOf = (ev, name) => ev.tags.find((t) => t[0] === name)?.[1] ?? null;
 const tagsOf = (ev, name) => ev.tags.filter((t) => t[0] === name).map((t) => t[1]);
 
@@ -31,14 +53,14 @@ export function lessonTags({ text, topics, version = null }, label = LABEL) {
   return tags;
 }
 // A lesson signed from its fields exactly as given — what the owner approved is what is signed.
-export const signLesson = ({ content, tags }, skHex, now = Date.now()) =>
-  finalizeEvent({ kind: KIND_LESSON, created_at: nowSec(now), tags, content }, hexToBytes(skHex));
-export const lessonEvent = ({ text, topics, version = null }, skHex, now = Date.now(), label = LABEL) =>
-  signLesson({ content: text, tags: lessonTags({ text, topics, version }, label) }, skHex, now);
+export const signLesson = ({ content, tags }, skHex, now = Date.now(), jitter = Math.random()) =>
+  finalizeEvent({ kind: KIND_LESSON, created_at: blurredSec(now, jitter), tags, content }, hexToBytes(skHex));
+export const lessonEvent = ({ text, topics, version = null }, skHex, now = Date.now(), label = LABEL, jitter = Math.random()) =>
+  signLesson({ content: text, tags: lessonTags({ text, topics, version }, label) }, skHex, now, jitter);
 
 // "It worked for me" (+) or "it is wrong" (-) about another instance's lesson (NIP-25).
 export function reactionEvent(target, up, skHex, now = Date.now(), label = LABEL) {
-  return finalizeEvent({ kind: KIND_REACTION, created_at: nowSec(now), content: up ? "+" : "-",
+  return finalizeEvent({ kind: KIND_REACTION, created_at: blurredSec(now), content: up ? "+" : "-",
     tags: [["e", target.id], ["p", target.pubkey], ["k", String(KIND_LESSON)], ["L", label], ["l", "reaction", label]] }, hexToBytes(skHex));
 }
 

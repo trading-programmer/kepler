@@ -6,7 +6,7 @@
 // Nobody is asked anything live: each instance keeps what it follows and searches it locally. The widget (ui/swarm.js)
 // shows the state; the station (ui/station.js) is where the owner browses, picks, judges and approves.
 import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, TEXT_TOPICS_V5, PENDING_V6, createStore } from "./lib/store.js";
-import { createPool, newSecretKey, publicKeyOf, reactionEvent, LABEL, TEAM_LABEL } from "./lib/nostr.js";
+import { createPool, newSecretKey, publicKeyOf, reactionEvent, teamRelaysOf, LABEL, TEAM_LABEL } from "./lib/nostr.js";
 import { ingest, subscriptionFilters } from "./lib/receive.js";
 import { catalogFilters, tally } from "./lib/catalog.js";
 import { topicTag, denyList, hostsIn } from "./lib/sanitize.js";
@@ -50,10 +50,13 @@ export default async function activate(ctx) {
   // circle exists only with a team relay; its token goes with each connection. The relays are read once, at the start
   // (a restart setting): a circle set up meanwhile is offered from the next start, when its connection exists.
   const keyOf = (env) => { if (!process.env[env]) setSecret(env, newSecretKey()); return process.env[env]; };
+  // The team's relays: its own only (wss, never a public one) — one refused is said, and without one there is no team circle.
+  const team = teamRelaysOf(settings().teamRelays ?? [], settings().relays ?? []);
+  for (const r of team.refused) ctx.log.warn(`team relay ${r.url} refused: ${r.why} — the team circle never sends there`);
   const circles = {
     public: { label: LABEL, env: "SWARM_NOSTR_SECRET", relays: settings().relays ?? [], prompt: GENERALISE, headers: () => null },
     team: {
-      label: TEAM_LABEL, env: "SWARM_TEAM_SECRET", relays: settings().teamRelays ?? [], prompt: GENERALISE_TEAM,
+      label: TEAM_LABEL, env: "SWARM_TEAM_SECRET", relays: team.ok, prompt: GENERALISE_TEAM,
       headers: () => (process.env.SWARM_TEAM_TOKEN ? { Authorization: `Bearer ${process.env.SWARM_TEAM_TOKEN}` } : null),
     },
   };
@@ -108,16 +111,19 @@ export default async function activate(ctx) {
   };
   const deny = () => denyKept ?? refreshDeny();
 
-  // What it follows, in both circles: the owner's list — at the first start with topics in the net, the net's own.
+  // What it follows, in both circles: the owner's list, never filled on its own (it once was, from the net's tags, before
+  // the owner chose). Without a team circle a topic judged internal, or one the rules refuse, is followed nowhere: it goes
+  // off the list — a subscription names its topics to the relays.
   const followed = () => new Set(settings().receiveTopics ?? []);
-  const seedFollowed = () => {
-    if (store.meta("followSeeded")) return;
-    const net = netTopics(30).map((t) => t.tag);
-    if (!net.length) return;
-    if (!(settings().receiveTopics ?? []).length) ctx.saveSettings({ receiveTopics: net });
-    store.setMeta("followSeeded", new Date().toISOString());
+  const pruneFollowed = () => {
+    if (circles.team.relays.length) return;
+    const list = settings().receiveTopics ?? [], names = namesOf(list), f = filters();
+    const keep = list.filter((tag, i) => { const p = publicTopic(names[i], { store, filters: f }); return p.ok || p.why === "not checked yet"; });
+    if (keep.length === list.length) return;
+    ctx.saveSettings({ receiveTopics: keep });
+    ctx.log.info(`${list.length - keep.length} topic(s) judged internal are no longer followed`);
   };
-  seedFollowed();
+  pruneFollowed();
 
   const pools = {};
   const publish = (circle) => (event) => (pools[circle] ? pools[circle].publish(event) : Promise.resolve({ ok: [], failed: [`the ${circle} relays are not connected`] }));
@@ -160,13 +166,12 @@ export default async function activate(ctx) {
     delay: 20,
     requiresClaude: true,
     run: async () => {
-      seedFollowed();
       const s = settings();
       const own = [...netTopics().map((t) => t.name), ...namesOf([...(s.sharedTopics ?? []), ...(s.teamTopics ?? []), ...(s.receiveTopics ?? [])])];
       const ownTags = new Set(own.map(topicTag));
       const strangers = store.catalog().map((r) => r.tag).filter((tag) => !ownTags.has(tag));
       const n = await judgeTopics({ store, names: own, ask: llm(JUDGE) }) + await judgeTopics({ store, names: strangers, ask: llm(JUDGE) });
-      if (n) { ctx.log.info(`judged ${n} topic(s): public or internal, and their category`); subscribe(); }
+      if (n) { ctx.log.info(`judged ${n} topic(s): public or internal, and their category`); pruneFollowed(); subscribe(); }
     },
   });
 

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { checkLesson, publicTopicRule, topicTag, normalise, denyList, hostsIn, checkEvent, versionTag } from "../../plugins/swarm/lib/sanitize.js";
-import { newSecretKey, publicKeyOf, lessonEvent, lessonTags, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
+import { newSecretKey, publicKeyOf, lessonEvent, lessonTags, signLesson, blurredSec, teamRelaysOf, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
 import { SCHEMA, STATION_V3, TEXT_TOPICS_V5, PENDING_V6, createStore } from "../../plugins/swarm/lib/store.js";
 import { tally, catalogFilters } from "../../plugins/swarm/lib/catalog.js";
 import { ingest, subscriptionFilters } from "../../plugins/swarm/lib/receive.js";
@@ -111,7 +111,7 @@ test("an event off the wire is kept only signed, under the circle's label, sane 
   unlabelled.tags = unlabelled.tags.filter((t) => t[0] !== "L");
   assert.equal(eventFromWire(wire(unlabelled)), null, "no label: not Kepler's");
   assert.equal(eventFromWire(wire(lessonEvent({ text: "x".repeat(1300), topics: ["node"] }, sk))), null, "too long");
-  assert.equal(eventFromWire(wire(lessonEvent({ text: "Later", topics: ["node"] }, sk, Date.now() + 3_600_000))), null, "from the future");
+  assert.equal(eventFromWire(wire(lessonEvent({ text: "Later", topics: ["node"] }, sk, Date.now() + 7_200_000, LABEL, 0))), null, "from the future");
   assert.equal(eventFromWire("not json"), null);
   const team = lessonEvent({ text: "Team lesson", topics: ["node"] }, sk, Date.now(), TEAM_LABEL);
   assert.equal(eventFromWire(wire(team)), null, "a team's lesson is no public one");
@@ -331,7 +331,7 @@ test("the plugin: topics offered with their circle, judged before they may go pu
   assert.deepEqual(states(), { Billing: ["off", false, "a project's name (its repositories' prefix)"], Kafka: ["off", false, "not checked yet"], Terraform: ["off", false, "not checked yet"] });
   await assert.rejects(async () => p.on.set({ tag: "terraform", to: "public" }), /Not public: not checked yet/);
   await assert.rejects(async () => p.on.set({ tag: "kafka", to: "team" }), /No team relay/);
-  p.settings.teamRelays = ["ws://team"];
+  p.settings.teamRelays = ["wss://team.example"];
   assert.equal(p.on.summary().team, null, "a relay set up meanwhile counts from the next start, when it is connected");
   await assert.rejects(async () => p.on.set({ tag: "kafka", to: "team" }), /restart Kepler/);
 
@@ -342,7 +342,7 @@ test("the plugin: topics offered with their circle, judged before they may go pu
   p.on.set({ tag: "terraform", to: "public" });
   assert.deepEqual(p.saved.at(-1), { sharedTopics: ["terraform"], teamTopics: [] });
 
-  const q = await activated({ relays: ["ws://public"], teamRelays: ["ws://team"], teamName: "Platform", sharedTopics: ["terraform"], teamTopics: [] });
+  const q = await activated({ relays: ["ws://public"], teamRelays: ["wss://team.example"], teamName: "Platform", sharedTopics: ["terraform"], teamTopics: [] });
   assert.deepEqual(q.on.summary().team, { name: "Platform" });
   q.on.set({ tag: "billing", to: "team" });
   q.on.set({ tag: "terraform", to: "team" });
@@ -377,10 +377,10 @@ test("a pool's one-off ask: the relays' events until each says it sent all, the 
 test("the catalog: per topic the lessons (one per author and text, the newest version), the authors, the newest and its sample", () => {
   const a = newSecretKey(), b = newSecretKey(), now = Date.now();
   const events = [
-    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 86_400_000),
-    lessonEvent({ text: "Terraform moved blocks keep state.", topics: ["terraform"] }, b, now - 3_600_000),
-    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 60_000),
-    lessonEvent({ text: "A team lesson", topics: ["terraform"] }, b, now, TEAM_LABEL),
+    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 86_400_000, LABEL, 0),
+    lessonEvent({ text: "Terraform moved blocks keep state.", topics: ["terraform"] }, b, now - 3_600_000, LABEL, 0),
+    lessonEvent({ text: "Old words", topics: ["terraform", "azure"] }, a, now - 60_000, LABEL, 0),
+    lessonEvent({ text: "A team lesson", topics: ["terraform"] }, b, now, TEAM_LABEL, 0),
     { kind: 30078, tags: [], content: "garbage" },
   ].map(wire);
   const rows = tally(events, { label: LABEL, now });
@@ -449,22 +449,25 @@ test("muted authors and lessons taken into the net: kept out of what comes in an
   assert.deepEqual(subscriptionFilters({ label: LABEL, topics: new Set(), since: 1 }).map((f) => f.kinds), [[7, 5]], "no topic, no lesson filter");
 });
 
-test("the station: the catalog by category, follows saved and seeded once, the rules checked, a preview, what was left out", async (t) => {
+test("the station: the catalog by category, follows saved — never filled on their own, the internal ones let go —, the rules checked, a preview, what was left out", async (t) => {
   const keys = { SWARM_NOSTR_SECRET: newSecretKey() };
   Object.assign(process.env, keys);
   t.after(() => { for (const k of Object.keys(keys)) delete process.env[k]; });
-  const p = await activated({ relays: ["ws://public"], sharedTopics: [], teamTopics: [], receiveTopics: [] });
-  assert.deepEqual(p.saved[0], { receiveTopics: ["billing", "kafka", "terraform"] }, "the net's topics followed at the first start");
+  const p = await activated({ relays: ["ws://public"], sharedTopics: [], teamTopics: [], receiveTopics: ["billing", "kafka", "terraform"] });
+  // Nothing followed on its own; a topic the rules refuse (a repository's name) goes off the list at once, one the model
+  // judges internal once it is judged.
+  assert.deepEqual(p.saved, [{ receiveTopics: ["kafka", "terraform"] }]);
   await p.tasks.judge.run();
+  assert.deepEqual(p.saved.at(-1), { receiveTopics: ["terraform"] }, "without a team circle, the topics judged internal are followed nowhere");
   createStore(p.db).replaceCatalog("public", [{ tag: "kafka", lessons: 3, authors: 2, lastAt: 1, sample: "Rebalance." }, { tag: "grpc", lessons: 1, authors: 1, lastAt: 2, sample: "Deadlines." }]);
   const cat = Object.fromEntries(p.on.catalog().topics.map((x) => [x.tag, [x.category, x.following, x.teamOnly, x.swarm.public?.lessons ?? 0, x.facts]]));
   assert.deepEqual(cat, {
-    terraform: ["DevOps & CI", true, false, 0, 1], billing: ["Other", true, true, 0, 1], kafka: ["Data", true, true, 3, 1], grpc: [null, false, false, 1, 0],
+    terraform: ["DevOps & CI", true, false, 0, 1], billing: ["Other", false, true, 0, 1], kafka: ["Data", false, true, 3, 1], grpc: [null, false, false, 1, 0],
   });
 
   p.on.follow({ tag: "kafka", on: false });
   p.on.follow({ tag: "grpc", on: true });
-  assert.deepEqual(p.settings.receiveTopics, ["billing", "terraform", "grpc"]);
+  assert.deepEqual(p.settings.receiveTopics, ["terraform", "grpc"]);
 
   assert.throws(() => p.on.rules({ sources: ["mail"] }), /sources are some of/);
   assert.throws(() => p.on.rules({ maxPerDay: 500 }), /0 to 200/);
@@ -511,16 +514,16 @@ test("the inbox: a vote needs a relay, an author muted and heard again, a lesson
 test("a lesson's newer version keeps the owner's hand on it: taken into the net and the vote stay with the lesson", () => {
   const db = dbWith(), store = createStore(db), them = newSecretKey();
   const opts = { store, own: new Set(), topics: new Set(["node"]) };
-  const old = lessonEvent({ text: "Same words", topics: ["node"] }, them, Date.now() - 60_000);
+  const old = lessonEvent({ text: "Same words", topics: ["node"] }, them, Date.now() - 7_200_000, LABEL, 0);
   ingest(wire(old), opts);
   store.take(old.id, 5);
   store.setVote(old.id, 1);
-  const next = lessonEvent({ text: "Same words", topics: ["node", "terraform"] }, them, Date.now());
+  const next = lessonEvent({ text: "Same words", topics: ["node", "terraform"] }, them, Date.now(), LABEL, 0);
   ingest(wire(next), opts);
   assert.deepEqual(store.inbox().map((l) => [l.event_id, l.taken_as, l.my_vote]), [[next.id, 5, 1]]);
   store.setEmbedding(next.id, [1, 0, 0]);
   assert.equal(swarmSection(db, [1, 0, 0]), null, "still out of knowledge search");
-  ingest(wire(lessonEvent({ text: "Same words", topics: ["node"] }, them, Date.now() - 120_000)), opts);
+  ingest(wire(lessonEvent({ text: "Same words", topics: ["node"] }, them, Date.now() - 10_800_000, LABEL, 0)), opts);
   assert.equal(store.inbox()[0].event_id, next.id, "an older version changes nothing");
 });
 
@@ -970,4 +973,25 @@ test("the plugin: the share task only queues; the station shows each waiting les
   await p.on.reject({ memoryId: 4, circle: "public" });
   assert.deepEqual(p.on.share().pending.map((x) => x.memoryId), [1]);
   assert.ok(p.on.share().leftOut.some((g) => g.reason === "You: rejected"));
+});
+
+test("what an event says of its time: a lesson's and a vote's hour, a few hours back at random; a revocation's exact", () => {
+  const now = Date.parse("2026-12-09T14:37:21.000Z");
+  assert.equal(blurredSec(now, 0), Date.parse("2026-12-09T14:00:00.000Z") / 1000, "the hour, never the second");
+  assert.equal(blurredSec(now, 0.999), Date.parse("2026-12-09T10:00:00.000Z") / 1000, "at most four hours back");
+  const sk = newSecretKey();
+  const lesson = signLesson({ content: "Plan before apply.", tags: lessonTags({ text: "Plan before apply.", topics: ["terraform"] }) }, sk, now, 0.5);
+  assert.equal(lesson.created_at, Date.parse("2026-12-09T12:00:00.000Z") / 1000);
+  const del = deletionEvent({ ids: [lesson.id], pubkey: publicKeyOf(sk), ds: ["x"] }, sk, now);
+  assert.equal(del.created_at, Math.floor(now / 1000), "a relay honours a revocation only when it is newer than the lesson");
+  assert.ok(del.created_at > lesson.created_at);
+});
+
+test("the team's relays: its own only — wss, never one the public circle uses, never a known public relay", () => {
+  const r = teamRelaysOf(["wss://relay.team.internal", "ws://relay.team.internal", "wss://nos.lol", "wss://relay.mine.example", "not a url"], ["wss://relay.mine.example/"]);
+  assert.deepEqual(r.ok, ["wss://relay.team.internal"]);
+  assert.deepEqual(r.refused.map((x) => [x.url, x.why]), [
+    ["ws://relay.team.internal", "not a wss:// address"], ["wss://nos.lol", "a public relay"],
+    ["wss://relay.mine.example", "a public relay"], ["not a url", "not a wss:// address"],
+  ]);
 });
