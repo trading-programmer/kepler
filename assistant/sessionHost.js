@@ -871,6 +871,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // Kepler's API key, never a claude.ai login (core/llm.js).
         env: claudeEnv(),
         extraArgs: s.chrome ? { chrome: null } : undefined,
+        // With the owner's configuration off, no auto memory either: the MEMORY.md Claude Code keeps for the cwd's project.
+        ...(getConfig().sessions?.userConfig === false && { env: claudeEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }) }),
         // VS Code's Problems on demand, as the official extension's getDiagnostics (the owner; assistant/ide.js):
         // an in-process server of its own per session. Read only, so it runs without a question: canUseTool allows it at
         // once (an SDK server's tools are granted by allowedTools or canUseTool, not by a policy of their own — as a bare

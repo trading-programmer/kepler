@@ -2,7 +2,7 @@
 // reading tools by its config patterns, everything else refused — no server is named in the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { strictAllows, runFence } from "../../assistant/runs.js";
+import { strictAllows, runFence, runSettings } from "../../assistant/runs.js";
 
 // Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
 const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
@@ -29,4 +29,10 @@ test("every run, reading or not: no MCP tool that writes, no file changed outsid
   assert.equal(runFence("Write", { file_path: `${cwd}/notes.md` }, cwd), null);
   assert.match(runFence("Write", { file_path: "C:/code/billing-service/x.cs" }, cwd), /only inside the run's folder/);
   assert.match(runFence("Edit", { file_path: "../r-2/app.ts" }, cwd), /only inside the run's folder/);
+});
+
+test("a run carries the owner's Claude Code settings and servers, unless sessions.userConfig is off (a demo, a shared screen)", () => {
+  assert.deepEqual(runSettings({}), { settingSources: ["user", "project"] });
+  assert.deepEqual(runSettings({ sessions: { userConfig: false } }),
+    { settingSources: ["project"], strictMcpConfig: true, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } });
 });

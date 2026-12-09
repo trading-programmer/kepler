@@ -720,6 +720,8 @@ test("a session carries the owner's settings and MCP servers, unless sessions.us
     await host.start({ cwd: process.cwd() });
     assert.deepEqual(queries[1].options.settingSources, ["project", "local"]);
     assert.equal(queries[1].options.strictMcpConfig, true, "no ~/.claude.json servers, no claude.ai connectors");
+    assert.equal(queries[1].options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1", "no auto memory of the owner's projects");
+    assert.equal(queries[0].options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   } finally {
     delete cfg.sessions.userConfig;
   }

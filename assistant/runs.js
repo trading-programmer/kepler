@@ -132,6 +132,13 @@ export function strictAllows(toolName, patterns = getConfig().runs?.readingTools
   return !name.startsWith("mcp__") || [...OWN_READING, ...patterns].some((p) => pattern(p).test(name));
 }
 
+// The owner's Claude Code configuration in a run (their settings, hooks, ~/.claude.json servers, claude.ai connectors,
+// auto memory) as in a session: off with sessions.userConfig false — a demo instance, a shared screen.
+export function runSettings(cfg = getConfig()) {
+  if (cfg.sessions?.userConfig !== false) return { settingSources: ["user", "project"] };
+  return { settingSources: ["project"], strictMcpConfig: true, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } };
+}
+
 // What every run is refused, reading or not: an MCP tool that writes, and a file change outside its own folder — a
 // run's canUseTool allows all, so the hook checks every run's edits. null: no objection.
 const within = (file, dir) => {
@@ -151,6 +158,7 @@ export function runFence(toolName, toolInput, cwd) {
 // settings allow Bash(git *) and the like — a hook runs for every call and its deny is final.
 const NET_TOOLS = new Set(["knowledge_search", "knowledge_entity"].map((t) => `mcp__kepler-knowledge__${t}`));
 async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServers, env, effort, readOnly, withoutNet, interactive }) {
+  const own = runSettings();
   const q = query({
     prompt,
     options: {
@@ -160,8 +168,9 @@ async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServe
       maxBudgetUsd: maxBudgetUsd ?? undefined, // a hard cost cap per run
       permissionMode: "acceptEdits",
       mcpServers: mcpServers ?? undefined,      // a run's own servers (the tester's browser)
-      env: claudeEnv(env ?? {}),
-      settingSources: ["user", "project"],
+      env: claudeEnv({ ...(env ?? {}), ...own.env }),
+      settingSources: own.settingSources,
+      ...(own.strictMcpConfig && { strictMcpConfig: true }),
       hooks: {
         PreToolUse: [{
           hooks: [async (input) => {
