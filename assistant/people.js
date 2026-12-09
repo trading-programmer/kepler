@@ -112,6 +112,10 @@ export function peopleInText(text) {
   return [...found];
 }
 
+// The roster's full names, the owner never among them (the swarm's deny list takes each first and last name on its own:
+// peopleInText resolves no first name two colleagues share).
+export const rosterNames = () => current().people.map((p) => p.key.slice("person:".length));
+
 // person:<any spelling> → the roster person's key; everything else unchanged.
 export function canonicalPersonKey(key) {
   const m = /^person:(.+)$/.exec(String(key));

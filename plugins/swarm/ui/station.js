@@ -1,6 +1,7 @@
 // The Swarm station: the catalog of topics to follow (what the swarm carries and what the owner's net knows, by
-// category), the sharing — each topic's circle, the rules, a preview of the next lessons, what was left out and why,
-// everything shared — and the inbox of lessons that came in, to vote on, take into the net, or mute their author.
+// category), the sharing — the lessons waiting for the owner's OK, each topic's circle, the rules, a preview of the next
+// lessons, what was left out and why, everything shared — and the inbox of lessons that came in, to vote on, take into
+// the net, or mute their author.
 // Everything under .sws; it talks to the plugin's server (server.js) only.
 (() => {
   const K = window.KeplerOrbit;
@@ -50,9 +51,9 @@
       return `<div class="sws-head">
         <h1>${ICON}Swarm</h1>
         <div class="sws-circles">${h ? relays(h.relays.public, "Public", "pub") : ""}${h ? team : ""}</div>
-        ${h ? `<div class="sws-tally"><b>${h.shared}</b> shared · <b>${h.received}</b> in · following <b>${h.following}</b></div>` : ""}
+        ${h ? `<div class="sws-tally"><b>${h.shared}</b> shared${h.pending ? ` · <b class="wait">${h.pending}</b> waiting for your OK` : ""} · <b>${h.received}</b> in · following <b>${h.following}</b></div>` : ""}
       </div>
-      <div class="sws-tabs" role="tablist">${[["catalog", "Catalog"], ["share", "Share"], ["inbox", `Inbox${inbox ? `<span class="n">${inbox} new</span>` : ""}`]]
+      <div class="sws-tabs" role="tablist">${[["catalog", "Catalog"], ["share", `Share${h?.pending ? `<span class="n wait">${h.pending} waiting</span>` : ""}`], ["inbox", `Inbox${inbox ? `<span class="n">${inbox} new</span>` : ""}`]]
         .map(([k, n]) => `<button type="button" role="tab" class="sws-tab" aria-selected="${st.tab === k}" data-tab="${k}">${n}</button>`).join("")}</div>`;
     }
 
@@ -110,6 +111,23 @@
     }
 
     // ── Share ──
+    // A lesson waiting for the owner's OK: every field as it would be signed (the kind, the time, the key and the
+    // signature are added when it is), the second judge's verdict, the fact it came from (never sent), the last error.
+    function waiting(w, team) {
+      const key = `${w.circle}:${w.memoryId}`, isTeam = w.circle === "team";
+      const tags = w.tags.map((t) => `<code>${esc(JSON.stringify(t))}</code>`).join("");
+      const judge = w.judge ? `${w.judge.clean ? "clean" : "not clean"} — ${esc(w.judge.why)}` : "none: the team's own relay";
+      return `<article class="sws-ok${isTeam ? " team" : ""}">
+        <div class="m"><span class="sws-pill ${isTeam ? "team" : "pub"}">${isTeam ? esc(team?.name ?? "team") : "public"}</span>
+          <span>${isTeam ? "to your team's relay only" : "to every Kepler, public for good"}</span>${w.signed ? '<span class="sgn">signed · no relay confirmed it yet</span>' : ""}
+          <span class="sp"></span><time>${esc(dateOf(w.queuedAt))}</time></div>
+        <dl class="sws-ev"><dt>Content</dt><dd class="tx">${esc(w.content)}</dd><dt>Tags</dt><dd class="tg">${tags}</dd><dt>Second check</dt><dd>${judge}</dd></dl>
+        ${w.fact ? `<details class="sws-fact"><summary>The fact it came from${w.source ? ` · ${esc(w.source)}` : ""} — stays on this machine</summary><p>${esc(w.fact)}</p></details>` : ""}
+        ${w.error ? `<p class="sws-err">${esc(w.error)}</p>` : ""}
+        <div class="acts"><button type="button" class="sws-btn sm pri" data-approve="${w.memoryId}" data-circle="${w.circle}"${st.busy ? " disabled" : ""}>${st.armed === `ok:${key}` ? "Click again to publish" : w.signed ? "Send again" : "Approve and publish"}</button>
+          <button type="button" class="sws-btn sm sws-ghost" data-reject="${w.memoryId}" data-circle="${w.circle}"${st.busy ? " disabled" : ""}>${st.armed === `no:${key}` ? "Click again to reject" : "Reject"}</button></div>
+      </article>`;
+    }
     function preview(t) {
       const p = st.preview;
       if (!p || p.tag !== t.tag) return "";
@@ -158,6 +176,8 @@
           </div>
         </div>
         <div class="sws-stack">
+          <div><div class="sws-k">Waiting for your OK <span class="n">${d.pending.length}</span> <span class="dim">· signed and sent only when you approve</span></div>
+            <div class="sws-list">${d.pending.map((w) => waiting(w, team)).join("") || '<p class="sws-quiet">Nothing waits. Lessons on the topics you share wait here for your OK; none goes out without it.</p>'}</div></div>
           <div><div class="sws-k">Topics and their circle</div>
             <div class="sws-tblwrap"><table class="sws-tbl"><thead><tr><th>Topic</th><th class="n">Facts</th><th>Circle</th><th class="n">Shared</th><th class="n">Left out</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>
           <div><div class="sws-k">Left out, and why <span class="dim">· last 30 days</span></div><div class="sws-list">${left}</div></div>
@@ -228,6 +248,16 @@
         await act("rules", { sources: next }, { reload: "share" }); return;
       }
       if (ds.unnever) { await act("rules", { neverShare: st.data.share.rules.neverShare.filter((w) => w !== ds.unnever) }, { reload: "share" }); return; }
+      // Approve and reject each take a second click; a refusal or a relay that confirms nothing shows on the lesson too.
+      if (ds.approve || ds.reject) {
+        const key = `${ds.approve ? "ok" : "no"}:${ds.circle}:${ds.approve ?? ds.reject}`;
+        if (st.armed !== key) { st.armed = key; draw(); setTimeout(() => { if (st.armed === key) { st.armed = null; draw(); } }, 4000); return; }
+        st.armed = null;
+        const r = await act(ds.approve ? "approve" : "reject", { memoryId: Number(ds.approve ?? ds.reject), circle: ds.circle },
+          { reload: "share", done: ds.approve ? "Published: signed and sent to the relays." : "Rejected: this fact is never offered again." });
+        if (!r) load("share");
+        return;
+      }
       if (ds.revoke) {
         const key = `${ds.circle}:${ds.revoke}`;
         if (st.armed !== key) { st.armed = key; draw(); setTimeout(() => { if (st.armed === key) { st.armed = null; draw(); } }, 4000); return; }

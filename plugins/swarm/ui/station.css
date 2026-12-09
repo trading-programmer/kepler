@@ -18,11 +18,13 @@
 .sws-circ.off { border-style: dashed; color: var(--mute); }
 .sws-tally { margin-left: auto; font: 500 12px var(--mono); color: var(--mute); }
 .sws-tally b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.sws-tally b.wait { color: var(--amber); }
 .sws-tabs { display: flex; gap: 4px; padding: 12px 22px 0; border-bottom: 1px solid var(--line); }
 .sws .sws-tab { position: relative; height: 36px; padding: 0 14px; border: 0; background: none; color: var(--mute); font-weight: 500; }
 .sws .sws-tab[aria-selected="true"] { color: var(--ink); }
 .sws .sws-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ice); }
 .sws-tab .n { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--ice-soft); color: var(--ice); font: 600 10.5px var(--mono); }
+.sws-tab .n.wait { background: var(--amber-soft); color: var(--amber); }
 .sws-view { padding: 18px 22px 26px; }
 
 /* shared bits */
@@ -77,7 +79,7 @@
 .sws-stats b { color: var(--ink); font-weight: 600; }
 .sws-stats .fresh { color: var(--green); }
 .sws-stats .team { color: var(--ice); }
-.sws-sample { margin: 0; padding: 9px 11px; border-radius: 9px; background: var(--sunk); border: 1px solid var(--line); color: var(--said); font-size: 12.5px; line-height: 1.45; }
+.sws-sample { margin: 0; min-width: 0; padding: 9px 11px; border-radius: 9px; background: var(--sunk); border: 1px solid var(--line); color: var(--said); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; } /* a long name (ServicePointManager.ServerCertificateValidationCallback) breaks, never pushes the card wider */
 .sws-sample span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .sws-sample.none { color: var(--dim); font-style: italic; }
 
@@ -132,6 +134,22 @@
 .sws-shr .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--said); }
 .sws-shr.gone .tx { text-decoration: line-through; color: var(--dim); }
 .sws-shr time { font: 500 11px var(--mono); color: var(--dim); }
+/* a lesson waiting for the owner's OK: every field as it would be signed */
+.sws-ok { display: grid; gap: 10px; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--amber-edge); background: var(--card); }
+.sws-ok.team { border-color: var(--ice-edge); }
+.sws-ok .m { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 500 11.5px var(--mono); color: var(--mute); }
+.sws-ok .m .sp { flex: 1; }
+.sws-ok .m .sgn { color: var(--amber); }
+.sws-ok time { font: 500 11px var(--mono); color: var(--dim); }
+.sws-ev { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 12.5px; }
+.sws-ev dt { padding-top: 2px; font: 600 10.5px var(--mono); letter-spacing: .4px; text-transform: uppercase; color: var(--dim); }
+.sws-ev dd { margin: 0; min-width: 0; color: var(--soft); overflow-wrap: anywhere; }
+.sws-ev dd.tx { color: var(--ink); font-size: 13.5px; line-height: 1.55; }
+.sws-ev dd.tg { display: flex; flex-wrap: wrap; gap: 4px; }
+.sws-ev code { padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); font: 500 11px var(--mono); color: var(--said); overflow-wrap: anywhere; }
+.sws-fact summary { cursor: pointer; font: 500 11.5px var(--mono); color: var(--mute); }
+.sws-fact p { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--sunk); color: var(--said); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sws-ok .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* inbox */
 .sws-feed { display: grid; gap: 12px; max-width: 880px; }
@@ -155,7 +173,7 @@
   .sws-cats { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
   .sws-cats hr { display: none; }
   .sws-tally { margin-left: 0; }
-  .sws-pvi { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sws-pvi, .sws-ev { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .sws-shr { grid-template-columns: auto minmax(0, 1fr) auto; }
   .sws-shr time { display: none; }
 }

@@ -22,14 +22,19 @@ const nowSec = (now) => Math.floor(now / 1000);
 const tagOf = (ev, name) => ev.tags.find((t) => t[0] === name)?.[1] ?? null;
 const tagsOf = (ev, name) => ev.tags.filter((t) => t[0] === name).map((t) => t[1]);
 
-// A lesson: its text, the topics it is tagged with, the version it speaks of. Its `d` is its text's hash: the same lesson
-// written again replaces itself.
-export function lessonEvent({ text, topics, version = null }, skHex, now = Date.now(), label = LABEL) {
+// A lesson's tags as Kepler writes them: the topics it is tagged with, the version it speaks of. Its `d` is its text's
+// hash: the same lesson written again replaces itself.
+export function lessonTags({ text, topics, version = null }, label = LABEL) {
   const d = crypto.createHash("sha256").update(text).digest("hex").slice(0, 32);
   const tags = [["d", d], ["L", label], ["l", "lesson", label], ...topics.map((t) => ["t", t])];
   if (version) tags.push(["v", String(version).slice(0, 40)]);
-  return finalizeEvent({ kind: KIND_LESSON, created_at: nowSec(now), tags, content: text }, hexToBytes(skHex));
+  return tags;
 }
+// A lesson signed from its fields exactly as given — what the owner approved is what is signed.
+export const signLesson = ({ content, tags }, skHex, now = Date.now()) =>
+  finalizeEvent({ kind: KIND_LESSON, created_at: nowSec(now), tags, content }, hexToBytes(skHex));
+export const lessonEvent = ({ text, topics, version = null }, skHex, now = Date.now(), label = LABEL) =>
+  signLesson({ content: text, tags: lessonTags({ text, topics, version }, label) }, skHex, now);
 
 // "It worked for me" (+) or "it is wrong" (-) about another instance's lesson (NIP-25).
 export function reactionEvent(target, up, skHex, now = Date.now(), label = LABEL) {
@@ -38,9 +43,10 @@ export function reactionEvent(target, up, skHex, now = Date.now(), label = LABEL
 }
 
 // The revocation of one's own lesson (NIP-09): a request every relay and every instance may honour — not a deletion.
-export function deletionEvent(target, skHex, now = Date.now(), label = LABEL) {
+// ids: every event ever sent for it; ds: their addresses' `d`.
+export function deletionEvent({ ids, pubkey, ds }, skHex, now = Date.now(), label = LABEL) {
   return finalizeEvent({ kind: KIND_DELETE, created_at: nowSec(now), content: "revoked by its author",
-    tags: [["e", target.id], ["a", `${KIND_LESSON}:${target.pubkey}:${target.d}`], ["k", String(KIND_LESSON)], ["L", label], ["l", "deletion", label]] }, hexToBytes(skHex));
+    tags: [...ids.map((id) => ["e", id]), ...ds.map((d) => ["a", `${KIND_LESSON}:${pubkey}:${d}`]), ["k", String(KIND_LESSON)], ["L", label], ["l", "deletion", label]] }, hexToBytes(skHex));
 }
 
 // An event as it came off the wire, or null. Parsed fresh — nostr-tools keeps a verification's outcome on the object (a

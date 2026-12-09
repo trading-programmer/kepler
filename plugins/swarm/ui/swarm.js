@@ -1,5 +1,6 @@
-// The Swarm widget, a summary: the relays per circle, what this Kepler shared and took in, the topics shared per circle,
-// and the lesson shared last. Topics, sharing and revocation are the station's (its "open").
+// The Swarm widget, a summary: the relays per circle, what this Kepler shared and took in, the lessons waiting for the
+// owner's OK, the topics shared per circle, and the lesson shared last. Topics, the OK, sharing and revocation are the
+// station's (its "open").
 (() => {
   const K = window.KeplerOrbit;
   if (!K) return;
@@ -17,7 +18,7 @@
       const topics = [pub ? `${pub} public` : "", tm ? `${tm} ${esc(team ?? "team")}` : ""].filter(Boolean).join(" · ");
       const last = data.recent.find((r) => !r.revoked);
       return `<div class="swm">
-        <div class="swm-s">${relaysLine("public", data.relays.public)}${relaysLine(team ?? "team", data.relays.team)}<span><b>${data.shared}</b> shared · <b>${data.received}</b> in${data.receivedToday ? ` (+${data.receivedToday} today)` : ""}</span>${topics ? `<span>topics: ${topics}</span>` : ""}</div>
+        <div class="swm-s">${relaysLine("public", data.relays.public)}${relaysLine(team ?? "team", data.relays.team)}<span><b>${data.shared}</b> shared · <b>${data.received}</b> in${data.receivedToday ? ` (+${data.receivedToday} today)` : ""}</span>${data.pending ? `<span class="wait"><b>${data.pending}</b> waiting for your OK</span>` : ""}${topics ? `<span>topics: ${topics}</span>` : ""}</div>
         ${last ? `<div class="swm-r"><b class="${last.circle}">${last.circle === "team" ? esc(team ?? "team") : "public"}</b><span title="${esc(last.lesson)}">${esc(last.lesson)}</span></div>` : ""}</div>`;
     },
   });

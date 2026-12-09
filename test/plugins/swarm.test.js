@@ -1,15 +1,18 @@
 // The swarm plugin (plugins/swarm): the filters a lesson passes in each circle, which topics may go out publicly, its
-// events and their check off the wire, what comes in, a share round from fact to relay, a revocation, and the lessons in
-// knowledge_search.
+// events and their check off the wire, what comes in, a share round from fact to the owner's OK, the OK itself (signed
+// once, sent, sent again unchanged), a revocation, and the lessons in knowledge_search.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { checkLesson, publicTopicRule, topicTag } from "../../plugins/swarm/lib/sanitize.js";
-import { newSecretKey, publicKeyOf, lessonEvent, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
-import { SCHEMA, STATION_V3, TEXT_TOPICS_V5, createStore } from "../../plugins/swarm/lib/store.js";
+import { checkLesson, publicTopicRule, topicTag, normalise, denyList, hostsIn, checkEvent, versionTag } from "../../plugins/swarm/lib/sanitize.js";
+import { newSecretKey, publicKeyOf, lessonEvent, lessonTags, reactionEvent, deletionEvent, eventFromWire, createPool, LABEL, TEAM_LABEL } from "../../plugins/swarm/lib/nostr.js";
+import { SCHEMA, STATION_V3, TEXT_TOPICS_V5, PENDING_V6, createStore } from "../../plugins/swarm/lib/store.js";
 import { tally, catalogFilters } from "../../plugins/swarm/lib/catalog.js";
 import { ingest, subscriptionFilters } from "../../plugins/swarm/lib/receive.js";
-import { candidates, shareRound, previewRound, revoke, parseAnswer, topicSuggestions, parseVerdicts, judgeTopics, publicTopic, classifyFacts, parseTextTopics } from "../../plugins/swarm/lib/share.js";
+import {
+  candidates, shareRound, previewRound, approve, reject, revoke, parseAnswer, parseJudgement, topicSuggestions, parseVerdicts, judgeTopics, publicTopic,
+  classifyFacts, parseTextTopics, netNames,
+} from "../../plugins/swarm/lib/share.js";
 import { swarmSection } from "../../mcp/knowledgeTools.mjs";
 
 function dbWith() {
@@ -17,14 +20,18 @@ function dbWith() {
   db.exec(SCHEMA);
   db.exec(STATION_V3);
   db.exec(TEXT_TOPICS_V5);
+  db.exec(PENDING_V6);
   db.exec(`CREATE TABLE memories (id INTEGER PRIMARY KEY, content TEXT, entities TEXT, source TEXT, archived_at TEXT, valid_until TEXT,
     evaluation_status TEXT, created_at TEXT, confirmed_at TEXT)`);
+  // Kepler's own tables the deny list reads: the entity registry (the tickets' projects), the atlas's units.
+  db.exec("CREATE TABLE entities (key TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL); CREATE TABLE atlas_nodes (key TEXT PRIMARY KEY, name TEXT NOT NULL)");
   return db;
 }
 const fact = (db, id, content, entities, source = "session") => db.prepare("INSERT INTO memories (id, content, entities, source, created_at) VALUES (?, ?, ?, ?, ?)")
   .run(id, content, JSON.stringify(entities), source, new Date(Date.now() - (100 - id) * 1000).toISOString());
 const wire = (ev) => JSON.parse(JSON.stringify(ev));
 const ok = async () => ({ ok: ["wss://a"], failed: [] });
+const clean = async () => '{"clean": true, "why": "general technology"}';
 
 test("the public filters refuse names, places and secrets, and let a plain technical lesson through", () => {
   const plain = "Azure Functions on the Flex Consumption plan need the storage account's identity, not a connection string; UTF-8 and SHA-256 are fine.";
@@ -40,7 +47,7 @@ test("the public filters refuse names, places and secrets, and let a plain techn
     ["Use AccountKey=abcdefgh12345 in the string", "a connection string's secret"], // gitleaks:allow (made up)
     ["billing-service retries twice", "a repository's name (billing-service)"],
     ["Sam Rivera found that", "a person's name (Sam Rivera)"],
-    ["Acme's gateway needs it", "a word never to share (Acme)"],
+    ["Acme's gateway needs it", "a word never to share (acme)"],
   ];
   for (const [text, reason] of cases) {
     const r = checkLesson(text, { repos: ["billing-service"], people: ["Sam Rivera"], never: ["Acme"] });
@@ -134,8 +141,8 @@ test("what comes in: a followed lesson is kept in its circle, an unfollowed or o
   assert.deepEqual(db.prepare("SELECT up, down FROM swarm_lessons WHERE event_id = ?").get(l1.id), { up: 1, down: 1 }, "its own reaction is left out with its own events");
 
   const d = l1.tags.find((t) => t[0] === "d")[1];
-  assert.equal(ingest(wire(deletionEvent({ id: l1.id, pubkey: publicKeyOf(other), d }, other)), opts), null, "a stranger cannot revoke it");
-  assert.equal(ingest(wire(deletionEvent({ id: l1.id, pubkey: publicKeyOf(them), d }, them)), opts), "revoked");
+  assert.equal(ingest(wire(deletionEvent({ ids: [l1.id], pubkey: publicKeyOf(other), ds: [d] }, other)), opts), null, "a stranger cannot revoke it");
+  assert.equal(ingest(wire(deletionEvent({ ids: [l1.id], pubkey: publicKeyOf(them), ds: [d] }, them)), opts), "revoked");
   assert.equal(store.counts().received, 1);
 
   assert.deepEqual(subscriptionFilters({ label: TEAM_LABEL, topics, since: 5 })[0], { kinds: [30078], "#L": [TEAM_LABEL], "#t": ["node", "terraform"], since: 5 });
@@ -157,42 +164,61 @@ test("candidates per circle: the circle's topics, only the owner's own work, not
   assert.deepEqual(topicSuggestions(db).map((t) => t.tag), ["azure-functions", "terraform"]);
 });
 
-test("a share round: the model's lesson filtered, signed and published; a skip, a refusal and a relay that takes nothing", async () => {
-  const db = dbWith(), store = createStore(db), sk = newSecretKey();
+test("a share round only queues: the lesson as the event it would be, checked, judged a second time — nothing signed or sent", async () => {
+  const db = dbWith(), store = createStore(db);
+  store.setVerdict("azure-functions", true, "Cloud");
   fact(db, 1, "Flex note", ["service:Azure Functions"]);
   fact(db, 2, "Internal note", ["service:Azure Functions"]);
   fact(db, 3, "Leaky note", ["service:Azure Functions"]);
+  fact(db, 4, "Telling note", ["service:Azure Functions"]);
+  fact(db, 5, "Broken judge note", ["service:Azure Functions"]);
   const answers = {
-    "Flex note": '{"lesson": "Azure Functions Flex Consumption needs the storage identity.", "version": "4.x"}',
+    "Flex note": '{"lesson": "Azure Functions Flex Consumption needs the storage identity.", "version": "Azure Functions 4.x"}',
     "Internal note": '{"skip": "about an internal system"}',
     "Leaky note": '{"lesson": "Ask ops@example.com", "version": null}',
+    "Telling note": '{"lesson": "Flex apps scale out per region.", "version": null}',
+    "Broken judge note": '{"lesson": "Another plain lesson.", "version": null}',
+    "Bare version note": '{"lesson": "Flex apps need an identity on the storage account.", "version": "4.x"}',
   };
-  const sent = [];
-  const r = await shareRound({
-    db, store, topics: ["azure-functions"], maxPerDay: 20, secretKey: sk, filters: {},
-    generalise: async (note) => answers[note], publish: async (ev) => { sent.push(ev); return ok(); },
-  });
-  assert.deepEqual(r, { shared: 1, skipped: 2, failed: 0, capped: false });
-  assert.equal(sent.length, 1);
-  assert.ok(eventFromWire(wire(sent[0])), "what went out is a valid signed public lesson");
-  assert.deepEqual(sent[0].tags.filter((t) => t[0] === "t" || t[0] === "v"), [["t", "azure-functions"], ["v", "4.x"]]);
-  const skipped = db.prepare("SELECT memory_id, reason FROM swarm_skipped ORDER BY memory_id").all();
-  assert.match(skipped[0].reason, /^model: about an internal system/);
-  assert.match(skipped[1].reason, /^filter: an e-mail address/);
+  const asked = [];
+  const judge = async (q) => {
+    asked.push(q);
+    if (q.includes("Broken judge note")) throw new Error("model down");
+    return q.includes("Telling note") ? '{"clean": false, "why": "it names the client\'s region"}' : '{"clean": true, "why": "general"}';
+  };
+  const round = (opts = {}) => shareRound({ db, store, topics: ["azure-functions"], maxPerDay: 20, filters: {}, generalise: async (note) => answers[note], judge, ...opts });
+  assert.deepEqual(await round(), { queued: 1, skipped: 4, capped: false });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM swarm_events").get().n + db.prepare("SELECT COUNT(*) n FROM swarm_shared").get().n, 0, "nothing signed, nothing sent");
 
-  // No relay takes it: tried again, and after three rounds left out with the relays' words.
-  fact(db, 4, "Retry note", ["service:Azure Functions"]);
-  answers["Retry note"] = '{"lesson": "A plain lesson.", "version": null}';
-  const tries = new Map(), down = async () => ({ ok: [], failed: ["wss://a: blocked"] });
-  for (let i = 0; i < 3; i++) await shareRound({ db, store, topics: ["azure-functions"], maxPerDay: 20, secretKey: sk, filters: {}, generalise: async (n) => answers[n], publish: down, tries, log: { warn() {} } });
-  assert.match(db.prepare("SELECT reason FROM swarm_skipped WHERE memory_id = 4").get().reason, /^no relay accepted it: wss:\/\/a: blocked/);
+  // The event as it would be signed waits: its text, every tag, its circle, and the second judge's verdict.
+  const [w] = store.pending();
+  assert.deepEqual([w.memory_id, w.circle, w.content, w.fact], [1, "public", "Azure Functions Flex Consumption needs the storage identity.", "Flex note"]);
+  assert.deepEqual(JSON.parse(w.tags), lessonTags({ text: w.content, topics: ["azure-functions"], version: "Azure Functions 4.x" }));
+  assert.deepEqual(JSON.parse(w.judge), { clean: true, why: "general" });
+  const q = asked.find((x) => x.includes("Flex note"));
+  assert.match(q, /<note>\nFlex note\n<\/note>/);
+  assert.match(q, /text: Azure Functions Flex Consumption needs the storage identity\.\ntopics: azure-functions\nversion: Azure Functions 4\.x/);
+  assert.ok(!asked.some((x) => x.includes("Internal note") || x.includes("Leaky note")), "the judge only sees what passed the filters");
 
-  // The day's limit holds, per circle.
-  fact(db, 5, "Fifth note", ["service:Azure Functions"]);
-  answers["Fifth note"] = '{"lesson": "Another plain lesson.", "version": null}';
-  const r2 = await shareRound({ db, store, topics: ["azure-functions"], maxPerDay: 1, secretKey: sk, filters: {}, generalise: async (n) => answers[n], publish: ok });
-  assert.deepEqual(r2, { shared: 0, skipped: 0, failed: 0, capped: true }, "one shared today already: the day's limit, no fact looked at");
+  const skipped = Object.fromEntries(db.prepare("SELECT memory_id, reason FROM swarm_skipped").all().map((r) => [r.memory_id, r.reason]));
+  assert.match(skipped[2], /^model: about an internal system/);
+  assert.match(skipped[3], /^filter: an e-mail address/);
+  assert.equal(skipped[4], "judge: it names the client's region");
+  assert.equal(skipped[5], "judge: the check failed (model down)", "a judge that fails leaves the fact out");
+  assert.deepEqual(candidates(db, store, ["azure-functions"]), [], "each fact looked at once, the waiting one too");
+
+  // A version is kept only as a public product's: "4.x" alone is dropped.
+  fact(db, 6, "Bare version note", ["service:Azure Functions"]);
+  assert.deepEqual(await round(), { queued: 1, skipped: 0, capped: false });
+  assert.deepEqual(JSON.parse(store.pendingOne(6, "public").tags).filter((t) => t[0] === "v"), []);
+
+  // The day's limit counts what waits: two wait, a limit of two looks at nothing more.
+  fact(db, 7, "Fifth note", ["service:Azure Functions"]);
+  assert.deepEqual(await round({ maxPerDay: 2 }), { queued: 0, skipped: 0, capped: true });
+  await assert.rejects(round({ judge: null }), /second judge/, "a public round never runs without its judge");
   assert.deepEqual(parseAnswer("no json here"), { skip: "the model answered no JSON" });
+  assert.deepEqual(parseJudgement('{"clean": "yes"}'), { clean: false, why: "no reason given" }, "only clean: true is clean");
+  assert.deepEqual(parseJudgement("sure"), { clean: false, why: "the check answered no JSON" });
 });
 
 test("a team round keeps the project's words, refuses an address, and signs under the team's label", async () => {
@@ -203,12 +229,11 @@ test("a team round keeps the project's words, refuses an address, and signs unde
     "Gateway note": '{"lesson": "billing-service needs the retry header since PROJ-1234 (https://wiki.acme.internal/retry).", "version": null}',
     "Contact note": '{"lesson": "Ask ops@acme.internal before a restart.", "version": null}',
   };
-  const sent = [];
-  const r = await shareRound({
-    db, store, circle: "team", topics: ["gateway"], maxPerDay: 20, secretKey: sk, label: TEAM_LABEL, filters: { repos: ["billing-service"] },
-    generalise: async (note) => answers[note], publish: async (ev) => { sent.push(ev); return ok(); },
-  });
-  assert.deepEqual(r, { shared: 1, skipped: 1, failed: 0, capped: false }, "the address refused");
+  const sent = [], filters = { repos: ["billing-service"] };
+  const r = await shareRound({ db, store, circle: "team", topics: ["gateway"], maxPerDay: 20, label: TEAM_LABEL, filters, generalise: async (note) => answers[note] });
+  assert.deepEqual(r, { queued: 1, skipped: 1, capped: false }, "the address refused; no second judge in the team");
+  assert.equal(store.pendingOne(1, "team").judge, null);
+  await approve({ store, memoryId: 1, circle: "team", filters, label: TEAM_LABEL, secretKey: sk, publish: async (ev) => { sent.push(ev); return ok(); } });
   assert.ok(eventFromWire(wire(sent[0]), Date.now(), TEAM_LABEL));
   assert.equal(eventFromWire(wire(sent[0])), null, "never readable as a public lesson");
   assert.deepEqual(db.prepare("SELECT memory_id, circle FROM swarm_shared").all(), [{ memory_id: 1, circle: "team" }]);
@@ -275,7 +300,7 @@ async function activated(settings) {
     "core/secrets.js": { setSecret: () => { throw new Error("a test must not write a secret"); } },
     "core/embeddings.js": { embed: async (t) => t.map(() => [1, 0, 0]), isLocalVector: () => false },
     "core/llm.js": { fastModel: () => "fast" },
-    "assistant/people.js": { peopleInText: () => [] },
+    "assistant/people.js": { peopleInText: () => [], rosterNames: () => [] },
     "git/repoRegistry.js": { listRepos: () => [{ name: "billing-api" }, { name: "billing-web" }] },
     "assistant/memoryStore.js": { addMemory: async (text, context, _, opts) => { if (stored.none) return null; added.push({ text, context, ...opts }); return { lastInsertRowid: 99 }; } },
   };
@@ -286,7 +311,9 @@ async function activated(settings) {
     task: (t) => { tasks[t.name] = t; }, onStart() {}, onStop() {},
     orbit: { on: (type, fn) => { on[type] = fn; } },
     llm: async ({ systemInstruction, question }) => (asked.push({ systemInstruction, question }), { text: /sort topic names/.test(systemInstruction) ? '{"public": ["Terraform", "Billing"], "categories": {"Terraform": "DevOps & CI", "Kafka": "Data"}}'
-      : /Kafka note/.test(question) ? '{"lesson": "Kafka consumers rebalance on every join.", "version": null}' : '{"skip": "test"}' }),
+      : /last check before a lesson/.test(systemInstruction) ? '{"clean": true, "why": "general technology"}'
+      : /Kafka note/.test(question) ? '{"lesson": "Kafka consumers rebalance on every join.", "version": null}'
+      : /Terraform note/.test(question) ? '{"lesson": "Terraform plans before it applies.", "version": "Terraform 1.9"}' : '{"skip": "test"}' }),
     identity: { ownerName: () => "Pat Owner" }, log: { info() {}, warn() {} },
   };
   const { default: activate } = await import("../../plugins/swarm/server.js");
@@ -380,17 +407,18 @@ test("what may go out: the sources picked, and only checked facts — the owner'
 
 test("a preview writes the next lessons as they would go out and keeps nothing", async () => {
   const db = dbWith(), store = createStore(db);
+  store.setVerdict("terraform", true, "DevOps & CI");
   fact(db, 1, "Good note", ["topic:Terraform"]);
   fact(db, 2, "Leaky note", ["topic:Terraform"]);
   fact(db, 3, "Skip note", ["topic:Terraform"]);
   const answers = { "Good note": '{"lesson": "Plan before apply.", "version": "1.9"}', "Leaky note": '{"lesson": "Ask ops@example.com", "version": null}', "Skip note": '{"skip": "about a team"}' };
-  const items = await previewRound({ db, store, topic: "terraform", generalise: async (n) => answers[n], filters: {} });
+  const items = await previewRound({ db, store, topic: "terraform", generalise: async (n) => answers[n], judge: clean, filters: {} });
   assert.deepEqual(items.map(({ memoryId, go, lesson, reason }) => ({ memoryId, go, lesson, reason })), [
     { memoryId: 3, go: false, lesson: null, reason: "model: about a team" },
     { memoryId: 2, go: false, lesson: "Ask ops@example.com", reason: "filter: an e-mail address; a host name" },
     { memoryId: 1, go: true, lesson: "Plan before apply.", reason: null },
   ]);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM swarm_skipped").get().n + db.prepare("SELECT COUNT(*) n FROM swarm_shared").get().n, 0);
+  assert.equal(["swarm_skipped", "swarm_shared", "swarm_pending", "swarm_events"].reduce((n, t) => n + db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0), 0);
 });
 
 test("the topic check files each topic in a category; one it does not know is Other", async () => {
@@ -446,7 +474,8 @@ test("the station: the catalog by category, follows saved and seeded once, the r
 
   p.on.rules({ sources: ["session"] });
   const pv = await p.on.preview({ tag: "kafka" });
-  assert.deepEqual(pv.items.map(({ go, lesson, source }) => ({ go, lesson, source })), [{ go: true, lesson: "Kafka consumers rebalance on every join.", source: "Sessions" }]);
+  assert.deepEqual(pv.items.map(({ go, lesson, source }) => ({ go, lesson, source })), [{ go: false, lesson: "Kafka consumers rebalance on every join.", source: "Sessions" }]);
+  assert.equal(pv.items[0].reason, "filter: topic kafka: not judged public technology", "a topic judged internal never goes out as a tag (its name, public technology, stays off the deny list)");
 
   const store = createStore(p.db);
   store.recordSkipped(1, "public", "filter: a URL; a host name", ["terraform"]);
@@ -640,4 +669,305 @@ test("the topics task and the share round look again only once the net, its topi
   p.rows.fixed = 2;
   await p.tasks.topics.run();
   assert.equal(reads(), 2, "a new fact: read");
+});
+
+// ── the hardening: what a read-only audit got through, and the owner's OK before anything is signed ──
+
+const bs = "\\";
+const NEVER = ["ACM", "acmgroup", "Cluster Consultix", "Consultix", "AutoLink", "XKPM"];
+const AUDIT_REPOS = ["zephyx", "zephyx-api", "zephyx-infrastructure", "kora-ai", "kora-backend", "kora-ops-infra", "kora-ops-devops-router-function",
+  "APM_Metrics_Cloud", "ovra-zephyx-migration-documentation", "Jarvis", "Kepler"];
+// The owner's world as the plugin reads it (server.js denySources): repositories, atlas units, topics judged internal, the
+// net's Jira projects, the roster, the owner, the hosts in the settings.
+const auditFilters = () => ({
+  // The employer's and the client's names are the owner's own "Never share" list (settings), never the code's.
+  people: ["Alex Kowalczyk"], repos: AUDIT_REPOS, never: NEVER,
+  deny: denyList({
+    repos: AUDIT_REPOS, units: ["Kora.Backend.CaseService", "Vexor.Indexer", "Vexor.Gateway"], internal: ["vexor", "qwmx", "plkd"], ticketKeys: ["OVRA"],
+    people: ["Priya Ramanathan", "Lukas Becker", "Lukas Weber"], owner: { name: "Alex Kowalczyk", aliases: [] }, hosts: ["atc.acmgroup.net"],
+    publicTags: new Set(["azure", "grafana"]),
+  }),
+});
+
+test("every case the audit got through is refused: internal names, places, tickets, IDs, secrets and people", () => {
+  const f = auditFilters();
+  const cases = [
+    "KORA's APIM in Azure China serves an expired cert.",
+    "VEXOR and OVRA use ACM's Diagtool; Consultix runs QWMX and PLKD.",
+    "Storage account stzephyxprodoppublic holds the patches.",
+    "Use rg-zephyx-prod-weu and kv-kora-prod-weu.",
+    "The kora-backend-prod container app crashes.",
+    "Host xkpm-jenkins01 and ovra-sql02 are slow.",
+    "Call kora-apim.azure-api.cn or foo.chinacloudapi.cn.",
+    "The service my-svc.kora.svc.cluster resolves.",
+    // As the audit's script ran it (its backslashes were string escapes) and as it was meant.
+    "Open `C:Usersa.kowalczyksecrets.txt`.",
+    "Open `C:" + bs + "Users" + bs + "a.kowalczyk" + bs + "secrets.txt`.",
+    "Path C:/Users/a.kowalczyk/.claude is wrong.",
+    "See `/home/alex/kora` for it.",
+    "Ticket ovra-78286 and OVRA 78286 and OVRA\u201178286 and INC0012345 and MY_PROJ-12 and AB#1234 and KB-4711 and ARM-12.",
+    "Subscription 0f1e2d3c4b5a69788796a5b4c3d2e1f0 is prod.",
+    "IP 0x0A000001, 10.20.x.y, fe80::1, 10.20/16, 167772161.",
+    "Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=",
+    "Client secret abc8Q~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "Jenkins token 11a1b2c3d4e5f60718293a4b5c6d7e8f9a.",
+    "password: abc12",
+    "pw=Sommer2026!",
+    "alex dot kowalczyk at consultix dot de, q123456",
+    "Alex found it; Kowalczyk fixed it.",
+    "Priya and Ramanathan reviewed it.",
+    "Ask Lukas.",
+    "Use https\u200b://atc.acmgroup\u200b.net/jira.",
+    "atc.acmgroup.net",
+    "Kepler and Jarvis are ok.",
+    "/subscriptions/x/resourceGroups/rg-kora-prod/providers/Microsoft.Web/sites/fa-kora-router",
+    // the second list
+    "Open C:" + bs + "Users" + bs + "a.kowalczyk" + bs + "x.txt.",
+    "Open (C:" + bs + "Git" + bs + "Consultix" + bs + "KORA).",
+    "AccountKey=abc\ndef123456789",
+    "OVRA-78286 is open.",
+    "ACMGroup and acm-ovra and ACM's portal",
+    "ACMGroup runs it.",
+    "The zephyx-prod resource and Zephyx's API",
+    "Version 4.52.30 of OVRA",
+  ];
+  for (const text of cases) assert.equal(checkLesson(text, f).ok, false, JSON.stringify(text));
+  for (const name of ["ovra", "vexor", "qwmx", "acm", "cluster-consultix", "zephyx-prod", "kora"]) assert.equal(publicTopicRule(name, f).ok, false, name);
+  assert.deepEqual(publicTopicRule("sessions", f), { ok: true, why: null }, "a plain word stays a topic");
+});
+
+test("the patterns alone, on normalised text: hosts, paths, tickets, addresses, secrets and people's ids", () => {
+  const cases = [
+    ["Call kora-apim.azure-api.cn or foo.chinacloudapi.cn.", "a host name"],
+    ["The service my-svc.kora.svc.cluster resolves.", "a host name"],
+    ["The service web.shop.svc answers.", "a host name"],
+    ["See atc.example\u00ad.net for it.", "a host name"],
+    ["Host xkpm-jenkins01 is slow.", "a machine's name (a name and a number)"],
+    ["Host jenkins01 is slow.", "a machine's name (a name and a number)"],
+    ["Open `C:" + bs + "Users" + bs + "a.kowalczyk" + bs + "x.txt`.", "a Windows path"],
+    ["Path C:/Users/a.kowalczyk/.claude is wrong.", "a Windows path"],
+    ["See `/home/alex/kora` for it.", "a home or server path"],
+    ["Scope: /subscriptions/x/resourceGroups/rg-prod/providers/Microsoft.Web/sites/fa", "an Azure resource path"],
+    ["Ticket ovra-78286 is open.", "a ticket id"],
+    ["Ticket OVRA 78286 is open.", "a ticket id"],
+    ["Ticket OVRA\u201178286 is open.", "a ticket id"],
+    ["Ticket \uFF29\uFF33\uFF34\uFF21\uFF0D\uFF17\uFF18\uFF12\uFF18\uFF16 is open.", "a ticket id"],
+    ["INC0012345 was raised.", "a ticket id"],
+    ["MY_PROJ-12 tracks it.", "a ticket id"],
+    ["AB#1234 tracks it.", "a ticket id"],
+    ["KB-4711 says so.", "a ticket id"],
+    ["ARM-12 says so.", "a ticket id"],
+    ["Subscription 0f1e2d3c4b5a69788796a5b4c3d2e1f0 is prod.", "a long hex string (a key, a hash or an ID)"],
+    ["Jenkins token 11a1b2c3d4e5f60718293a4b5c6d7e8f9a.", "a long hex string (a key, a hash or an ID)"],
+    ["The gateway is 0x0A000001.", "an IP address"],
+    ["Use 10.20.x.y there.", "an IP address"],
+    ["fe80::1 answers.", "an IPv6 address"],
+    ["Route 10.20/16 through it.", "an IP address range"],
+    ["It listens on 167772161.", "a long number (an ID, an account or an address)"],
+    ["Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=", "a base64 string (a key or a token)"],
+    ["Use Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFiQ2RFZkdo as the key.", "a base64 string (a key or a token)"],
+    ["Client secret abc8Q~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "a client secret"],
+    ["password: abc12", "an assigned secret"],
+    ["pw=Sommer2026!", "an assigned secret"],
+    ["Das Passwort lautet Sommer2026!", "a password in words"],
+    ["The password is Sommer2026! for now.", "a password in words"],
+    ["AccountKey=abc\ndef123456789", "a connection string's secret"],
+    ["Use https\u200b://atc.example\u200b.net/jira.", "a URL"],
+    ["Ask q123456 about it.", "a personal id (a q-number)"],
+    ["Ping @a.kowalczyk about it.", "a user's handle"],
+  ];
+  for (const [text, reason] of cases) {
+    const r = checkLesson(text, {});
+    assert.ok(r.reasons.includes(reason), `${JSON.stringify(text)} → ${r.reasons.join("; ") || "passed"}`);
+  }
+  assert.equal(normalise("OVRA\u2011786\u200b28\u00ad6 \uFF21"), "OVRA-786286 A");
+
+  // What the old filters let through on purpose still passes, with the deny list of the audit's world too.
+  const f = auditFilters();
+  for (const text of [
+    "Azure Functions on the Flex Consumption plan need the storage account's identity, not a connection string; UTF-8 and SHA-256 are fine.",
+    "Kafka consumers rebalance on every join.",
+    "Terraform moved blocks keep state.",
+    "Node 22 has a global WebSocket.",
+    "ServicePointManager.ServerCertificateValidationCallback is global to the process.",
+    "RFC 7231 and ISO 8601 define it; HTTP 404 is no error here.",
+    "Windows Server 2019 needs TLS 1.2 switched on for it.",
+    "An HRESULT of 0x80070005 means access denied.",
+    "Grafana dashboards can be provisioned from JSON files.",
+    "Set the timeout to 120000 ms and retry with jitter.",
+    "C# 12 has primary constructors; @Override and @types/node are no handles.",
+    "The password is stored in a key vault, never in the code.",
+  ]) assert.deepEqual(checkLesson(text, f), { ok: true, reasons: [] }, text);
+});
+
+test("the deny list: repositories and their distinctive parts, units, internal topics, Jira keys, people's names one by one, the owner, hosts — never a common word", () => {
+  const deny = denyList({
+    repos: ["kora-backend", "kora-ai", "web-api", "flyway-migrations", "pulumi-stacks", "Orbitron"],
+    units: ["Kora.Backend.CaseService", "WebApi", "UnitTests", "apim", "git", "nostr", "HttpClient", "modules/apim (terraform)", "Qwmx.Client.Retry (instances)"],
+    internal: ["case-service", "vexor", "it"],
+    ticketKeys: ["OVRA", "IT"],
+    people: ["Lukas Müller", "Lukas Becker", "Priya Ramanathan"],
+    owner: { name: "Alex Kowalczyk", aliases: ["a.kowalczyk", "alex.kowalczyk@corp.example"] },
+    hosts: ["atc.acmgroup.net"],
+    publicTags: new Set(["pulumi", "apim"]),
+  });
+  for (const term of ["kora", "kora backend", "kora ai", "flyway", "flyway migrations", "pulumi stacks", "orbitron", "kora backend case service", "case service", "vexor",
+    "ovra", "kowalczyk", "a kowalczyk", "alex kowalczyk", "corp example", "atc acmgroup net", "acmgroup net"]) {
+    assert.ok(deny.terms.includes(term), term);
+  }
+  assert.ok(deny.terms.includes("qwmx client retry"), "a unit's own name, without what the atlas adds in parentheses");
+  for (const term of ["web api", "web", "api", "it", "pulumi", "unit tests", "apim", "migrations", "backend", "git", "nostr", "http client", "modules apim", "instances"]) {
+    assert.ok(!deny.terms.includes(term), `${term}: a plain word, or a unit of one or two words`);
+  }
+  assert.deepEqual([...deny.names].sort(), ["Alex", "Becker", "Kowalczyk", "Lukas", "Muller", "Priya", "Ramanathan"]);
+
+  const out = (text, circle) => checkLesson(text, { deny }, circle).reasons;
+  assert.deepEqual(out("Lukas fixed it."), ["a person's name (Lukas)"], "a first name two colleagues share");
+  assert.deepEqual(out("Müller reviewed it."), ["a person's name (Muller)"]);
+  assert.deepEqual(out("thomas is no name here; it works."), [], "names by their case; a plain word is no internal name");
+  assert.deepEqual(out("Storage account storbitronprodweu holds it."), ["an internal name (orbitron)"], "a part inside a word, from six letters");
+  assert.deepEqual(out("Use kv-kora-prod-weu for it."), ["an internal name (kora)"], "a short one as a part between separators");
+  assert.deepEqual(out("An ankorage holds the boat."), [], "a short one inside another word is none: \"nova\" is in \"innovation\"");
+  assert.deepEqual(checkLesson("The ACMGroup portal.", { deny, never: ["ACM"] }).reasons, ["a word never to share (acm)"], "the owner's own list: a short word as a word of a compound");
+  assert.ok(out("The CaseService answers.").includes("an internal name (case service)"), "separators and humps aside");
+  assert.ok(out("The case_service answers.").includes("an internal name (case service)"));
+  assert.deepEqual(out("Lukas knows kora-backend.", "team"), ["a person's name (Lukas)"], "the team keeps its names, never people");
+
+  assert.deepEqual(hostsIn({ jira: { url: "https://atc.example.net/jira" }, list: ["wss://relay.one.org", "plain words", "http://localhost:8081", "http://10.0.0.1/x"] },
+    { PROXY: "http://proxy.corp.example:8080" }).sort(), ["atc.example.net", "proxy.corp.example", "relay.one.org"]);
+  const db = dbWith();
+  db.prepare("INSERT INTO entities (key, kind, name) VALUES ('ticket:OVRA-78286', 'ticket', 'OVRA-78286'), ('ticket:OVRA-1', 'ticket', 'OVRA-1'), ('ticket:OPS-7', 'ticket', 'OPS-7'), ('service:Kafka', 'service', 'Kafka')").run();
+  db.prepare("INSERT INTO atlas_nodes (key, name) VALUES ('code:kora-backend/src/Case', 'Kora.Backend.Case'), ('code:kora-backend/src/Fdl', 'Kora.Backend.Fdl')").run();
+  assert.deepEqual(netNames(db), { units: ["Kora.Backend.Case", "Kora.Backend.Fdl"], ticketKeys: ["OPS", "OVRA"] });
+});
+
+test("checkEvent: every field that goes out — the text, each topic, the version, the tags' shape — before it waits and before it is signed", () => {
+  const verdicts = { "azure-functions": true, terraform: true, kafka: false };
+  const f = { verdict: (tag) => verdicts[tag] ?? null, repos: ["billing-api", "billing-web"], deny: denyList({ internal: ["vexor"] }) };
+  const fields = (content, topics, version = null, circle = "public") => {
+    const label = circle === "team" ? TEAM_LABEL : LABEL;
+    return { circle, label, content, tags: lessonTags({ text: content, topics, version }, label) };
+  };
+  assert.deepEqual(checkEvent(fields("Plan before apply.", ["terraform"], "Terraform 1.9"), f), { ok: true, reasons: [] });
+
+  assert.equal(versionTag("4.x", f), null, "a number alone says nothing of what it is");
+  assert.equal(versionTag("Terraform 1.9", f), "Terraform 1.9");
+  assert.equal(versionTag("Azure Functions 4.x", f), "Azure Functions 4.x");
+  assert.equal(versionTag("VEXOR 4.52.30", f), null, "no public technology");
+  assert.equal(versionTag("Kafka 3.7", f), null, "judged internal");
+  assert.equal(versionTag("Billing 2.0", f), null, "a project's name");
+  assert.equal(versionTag("Terraform 1.9 on 10.0.0.1", f), null);
+  assert.equal(versionTag("VEXOR 4.52.30", f, "team"), "VEXOR 4.52.30", "the team may name its systems");
+
+  const bad = (x) => checkEvent(x, f).reasons.join("; ");
+  assert.match(bad(fields("Plan before apply.", ["terraform"], "VEXOR 4.52")), /a version tag that is no public product's version \(VEXOR 4\.52\)/);
+  assert.match(bad(fields("Plan before apply.", ["kafka"])), /topic kafka: not judged public technology/);
+  assert.match(bad(fields("Plan before apply.", ["billing"])), /topic billing: a project's name/);
+  assert.match(bad(fields("Plan before apply.", ["vexor"])), /topic vexor: an internal name \(vexor\)/);
+  assert.match(bad(fields("Plan before apply.", ["Not A Tag"])), /a topic not in Kepler's form/);
+  assert.match(bad(fields("Plan\u200b before apply.", ["terraform"])), /invisible or look-alike characters/);
+  assert.match(bad(fields("Plan before apply.", [])), /no topic, or more than eight/);
+  const good = fields("Plan before apply.", ["terraform"]);
+  assert.match(bad({ ...good, tags: [...good.tags, ["r", "https://x.example.com"]] }), /tags not as Kepler writes them/);
+  assert.match(bad({ ...good, tags: good.tags.map((t) => (t[0] === "d" ? ["d", "0f1e2d3c4b5a69788796a5b4c3d2e1f0"] : t)) }), /tags not as Kepler writes them/, "a d that is no hash of the text");
+  assert.match(bad({ ...good, label: TEAM_LABEL }), /tags not as Kepler writes them/, "the circle's own label");
+
+  assert.ok(checkEvent(fields("VEXOR needs the retry header.", ["vexor"], null, "team"), f).ok, "the team's own names");
+  assert.match(checkEvent(fields("Ask ops@example.com.", ["vexor"], null, "team"), f).reasons.join(), /an e-mail address/);
+  assert.throws(() => checkEvent(fields("x", ["terraform"]), { repos: [] }), /verdicts/);
+});
+
+test("the owner's OK: checked again on the exact fields, signed once and kept as sending before it goes out; no confirmation sends the same event again", async () => {
+  const db = dbWith(), store = createStore(db), sk = newSecretKey();
+  store.setVerdict("terraform", true, "DevOps & CI");
+  fact(db, 1, "Plan note", ["topic:Terraform"]);
+  fact(db, 2, "Moved note", ["topic:Terraform"]);
+  const answers = { "Plan note": '{"lesson": "Terraform plans before it applies.", "version": "Terraform 1.9"}', "Moved note": '{"lesson": "Moved blocks keep the state of a renamed resource.", "version": null}' };
+  await shareRound({ db, store, topics: ["terraform"], maxPerDay: 20, filters: {}, generalise: async (n) => answers[n], judge: clean });
+  assert.equal(store.pendingCount(), 2);
+  const sent = [], events = () => db.prepare("SELECT event_id, state FROM swarm_events").all();
+  const go = (memoryId, publish, opts = {}) => approve({ store, memoryId, circle: "public", filters: {}, label: LABEL, secretKey: sk, publish, ...opts });
+
+  // A name on the deny list since it was queued: the same fields fail now, nothing is signed, the error stays with it.
+  await assert.rejects(go(2, async (e) => { sent.push(e); return ok(); }, { filters: { deny: denyList({ internal: ["moved-blocks"] }) } }), /^Error: Not published: an internal name \(moved blocks\)/);
+  assert.deepEqual([sent.length, events().length], [0, 0], "nothing signed, nothing sent");
+  assert.match(store.pendingOne(2, "public").error, /moved blocks/);
+
+  // No relay confirms it: signed and kept as sending; approved again, the same signed event goes out.
+  await assert.rejects(go(1, async (e) => { sent.push(e); return { ok: [], failed: ["wss://a: blocked"] }; }), /No relay confirmed it: wss:\/\/a: blocked/);
+  const first = sent.at(-1);
+  assert.deepEqual(events(), [{ event_id: first.id, state: "sending" }], "recorded before it was sent");
+  assert.equal(store.pendingOne(1, "public").event_id, first.id);
+  assert.deepEqual(first.tags.filter((t) => t[0] === "t" || t[0] === "v"), [["t", "terraform"], ["v", "Terraform 1.9"]]);
+  await assert.rejects(go(1, async () => { throw new Error("socket closed"); }), /socket closed/);
+  assert.match(store.pendingOne(1, "public").error, /socket closed/, "a send that throws stays waiting with its error");
+  const r = await go(1, async (e) => { sent.push(e); return ok(); }, { now: Date.now() + 60_000 });
+  assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify(first), "the same signed event, never written anew");
+  assert.ok(eventFromWire(wire(sent.at(-1))));
+  assert.deepEqual(r, { relays: 1, eventId: first.id });
+  assert.equal(store.pendingOne(1, "public"), undefined);
+  assert.equal(store.sharedOne(1, "public").event_id, first.id);
+  assert.deepEqual(events(), [{ event_id: first.id, state: "sent" }]);
+  await assert.rejects(go(1, ok), /no public lesson waits for fact 1/);
+});
+
+test("the owner's no: the fact is never offered again; a lesson signed without a confirmation is revoked first", async () => {
+  const db = dbWith(), store = createStore(db), sk = newSecretKey(), pk = publicKeyOf(sk);
+  store.setVerdict("terraform", true, "DevOps & CI");
+  fact(db, 1, "One note", ["topic:Terraform"]);
+  fact(db, 2, "Two note", ["topic:Terraform"]);
+  await shareRound({ db, store, topics: ["terraform"], maxPerDay: 20, filters: {}, generalise: async (n) => `{"lesson": "${n} says plan first.", "version": null}`, judge: clean });
+  const keys = { secretKey: sk, publicKey: pk, label: LABEL };
+  assert.deepEqual(await reject({ store, memoryId: 1, circle: "public", ...keys, publish: async () => assert.fail("nothing went out: nothing to revoke") }), { rejected: true });
+  assert.equal(db.prepare("SELECT reason FROM swarm_skipped WHERE memory_id = 1").get().reason, "owner: rejected");
+  assert.deepEqual(candidates(db, store, ["terraform"]), []);
+
+  await assert.rejects(approve({ store, memoryId: 2, circle: "public", filters: {}, label: LABEL, secretKey: sk, publish: async () => ({ ok: [], failed: ["timeout"] }) }));
+  const id = store.pendingOne(2, "public").event_id;
+  await assert.rejects(reject({ store, memoryId: 2, circle: "public", ...keys, publish: async () => ({ ok: [], failed: ["down"] }) }), /No relay took the revocation: down/);
+  assert.ok(store.pendingOne(2, "public"), "it stays waiting");
+  const dels = [];
+  await reject({ store, memoryId: 2, circle: "public", ...keys, publish: async (e) => { dels.push(e); return ok(); } });
+  assert.deepEqual(eventFromWire(wire(dels[0])).tags.filter((t) => t[0] === "e"), [["e", id]]);
+  assert.deepEqual([store.pendingCount(), store.counts().pending], [0, 0]);
+});
+
+test("a revocation covers every event ever sent for a fact, and the store keeps them all", async () => {
+  const db = dbWith(), store = createStore(db), sk = newSecretKey(), pk = publicKeyOf(sk);
+  const a = lessonEvent({ text: "First words", topics: ["node"] }, sk, Date.now() - 60_000), b = lessonEvent({ text: "Second words", topics: ["node"] }, sk);
+  store.recordShared({ memoryId: 3, circle: "public", event: a, lesson: "First words", topics: ["node"], relays: 1 });
+  store.recordShared({ memoryId: 3, circle: "public", event: b, lesson: "Second words", topics: ["node"], relays: 2 });
+  assert.deepEqual(store.eventsOf(3, "public").map((e) => e.event_id).sort(), [a.id, b.id].sort(), "no id lost");
+  const sent = [];
+  await revoke({ store, memoryId: 3, circle: "public", secretKey: sk, publicKey: pk, label: LABEL, publish: async (e) => { sent.push(e); return ok(); } });
+  const del = eventFromWire(wire(sent[0]));
+  assert.deepEqual(del.tags.filter((t) => t[0] === "e").map((t) => t[1]).sort(), [a.id, b.id].sort());
+  assert.equal(del.tags.filter((t) => t[0] === "a").length, 2, "both addresses");
+});
+
+test("the plugin: the share task only queues; the station shows each waiting lesson whole, with its fact; approve and reject; the widget counts them", async (t) => {
+  const keys = { SWARM_NOSTR_SECRET: newSecretKey() };
+  Object.assign(process.env, keys);
+  t.after(() => { for (const k of Object.keys(keys)) delete process.env[k]; });
+  const p = await activated({ relays: ["ws://public"], onlyChecked: false, sharedTopics: ["terraform"] });
+  await p.tasks.judge.run();
+  await p.tasks.share.run();
+  assert.equal(p.db.prepare("SELECT COUNT(*) n FROM swarm_events").get().n, 0, "nothing signed by the task");
+  const [w] = p.on.share().pending;
+  assert.deepEqual([w.memoryId, w.circle, w.content, w.fact, w.source, w.judge, w.signed, w.error], [1, "public", "Terraform plans before it applies.", "Terraform note", "Sessions", { clean: true, why: "general technology" }, false, null]);
+  assert.deepEqual(w.tags, lessonTags({ text: w.content, topics: ["terraform"], version: "Terraform 1.9" }));
+  assert.equal(p.on.summary().pending, 1, "the widget's count");
+  assert.equal(p.on.share().pending.length, p.on.catalog().pending, "and the station's head");
+  assert.ok(p.asked.some((a) => /last check before a lesson/.test(a.systemInstruction) && /<note>\nTerraform note\n<\/note>/.test(a.question)), "the second judge saw the note and the fields");
+
+  // No relay is connected here: the OK signs it, nothing is confirmed, it stays waiting with the error.
+  await assert.rejects(p.on.approve({ memoryId: 1, circle: "public" }), /No relay confirmed it: the public relays are not connected/);
+  assert.deepEqual([p.on.share().pending[0].signed, /not connected/.test(p.on.share().pending[0].error)], [true, true]);
+
+  fact(p.db, 4, "Terraform note again", ["topic:Terraform"]);
+  await p.tasks.share.run();
+  assert.equal(p.on.share().pending.length, 2);
+  await p.on.reject({ memoryId: 4, circle: "public" });
+  assert.deepEqual(p.on.share().pending.map((x) => x.memoryId), [1]);
+  assert.ok(p.on.share().leftOut.some((g) => g.reason === "You: rejected"));
 });

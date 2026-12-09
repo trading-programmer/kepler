@@ -1,18 +1,18 @@
 // The swarm: what all the Keplers learn, shared as lessons over Nostr — publicly, and with the owner's team over the
-// team's own relay. This instance shares lessons on the topics the owner picked per circle (generalised, filtered,
-// signed — lib/share.js), follows lessons on its topics from each circle's relays (lib/receive.js), keeps a catalog of
-// what the relays carry (lib/catalog.js), and knowledge_search finds the lessons in sections of their own, as others'
-// words (mcp/knowledgeTools.mjs swarmSection). Nobody is asked anything live: each instance keeps what it follows and
-// searches it locally. The widget (ui/swarm.js) shows the state; the station (ui/station.js) is where the owner browses,
-// picks and judges.
-import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, TEXT_TOPICS_V5, createStore } from "./lib/store.js";
+// team's own relay. This instance writes lessons on the topics the owner picked per circle (generalised, filtered, judged
+// a second time — lib/share.js), signs and sends each only on the owner's OK in the station, follows lessons on its
+// topics from each circle's relays (lib/receive.js), keeps a catalog of what the relays carry (lib/catalog.js), and
+// knowledge_search finds the lessons in sections of their own, as others' words (mcp/knowledgeTools.mjs swarmSection).
+// Nobody is asked anything live: each instance keeps what it follows and searches it locally. The widget (ui/swarm.js)
+// shows the state; the station (ui/station.js) is where the owner browses, picks, judges and approves.
+import { SCHEMA, RESHAPE_V2, STATION_V3, AUTHOR_INDEX_V4, TEXT_TOPICS_V5, PENDING_V6, createStore } from "./lib/store.js";
 import { createPool, newSecretKey, publicKeyOf, reactionEvent, LABEL, TEAM_LABEL } from "./lib/nostr.js";
 import { ingest, subscriptionFilters } from "./lib/receive.js";
 import { catalogFilters, tally } from "./lib/catalog.js";
-import { topicTag } from "./lib/sanitize.js";
+import { topicTag, denyList, hostsIn } from "./lib/sanitize.js";
 import {
-  shareRound, previewRound, revoke, topicSuggestions, judgeTopics, publicTopic, classifyFacts,
-  GENERALISE, GENERALISE_TEAM, JUDGE, TOPICS_FROM_TEXT, SOURCES, SOURCE_NAMES, CATEGORIES,
+  shareRound, previewRound, approve, reject, revoke, topicSuggestions, judgeTopics, publicTopic, classifyFacts, netNames,
+  GENERALISE, GENERALISE_TEAM, JUDGE, JUDGE_LESSON, TOPICS_FROM_TEXT, SOURCES, SOURCE_NAMES, CATEGORIES,
 } from "./lib/share.js";
 
 const SINCE_DAYS = 30;
@@ -32,7 +32,7 @@ export default async function activate(ctx) {
   const { setSecret } = await ctx.import("core/secrets.js");
   const { embed, isLocalVector } = await ctx.import("core/embeddings.js");
   const { fastModel } = await ctx.import("core/llm.js");
-  const { peopleInText } = await ctx.import("assistant/people.js");
+  const { peopleInText, rosterNames } = await ctx.import("assistant/people.js");
   const { listRepos } = await ctx.import("git/repoRegistry.js");
   const { memoryRowsVersion } = await ctx.import("core/db/knowledge.js");
   await ctx.migrate(1, SCHEMA);
@@ -40,6 +40,7 @@ export default async function activate(ctx) {
   await ctx.migrate(3, STATION_V3);
   await ctx.migrate(4, AUTHOR_INDEX_V4);
   await ctx.migrate(5, TEXT_TOPICS_V5);
+  await ctx.migrate(6, PENDING_V6);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
@@ -62,8 +63,8 @@ export default async function activate(ctx) {
   const teamInfo = () => (circles.team.relays.length ? { name: String(settings().teamName ?? "").trim() || "Team" } : null);
 
   // What the hard filters look for comes from the owner's world — the roster's names (and the owner's own), the
-  // repositories, the owner's words never to share. pick: where lessons may come from.
-  const filters = () => ({ people: [ctx.identity.ownerName()], peopleIn: peopleInText, repos: listRepos().map((x) => x.name), never: settings().neverShare ?? [] });
+  // repositories, the owner's words never to share, the deny list. pick: where lessons may come from.
+  const filters = () => ({ people: [ctx.identity.ownerName()], peopleIn: peopleInText, repos: listRepos().map((x) => x.name), never: settings().neverShare ?? [], deny: deny() });
   const pick = () => ({ sources: settings().sources ?? SOURCES, onlyChecked: settings().onlyChecked ?? true });
   // The net's topics, counted again only when the facts or the topics read from them changed: counting reads every live
   // fact's entities, a scan of memories — 15 ms warm, up to 30.5 s while the PC paged (2026-12-01: the day's longest
@@ -83,6 +84,29 @@ export default async function activate(ctx) {
     return tags.filter((tag, i) => publicTopic(names[i], { store, filters: f }).ok);
   };
   const stateOf = (tag) => (settings().sharedTopics ?? []).includes(tag) ? "public" : (settings().teamTopics ?? []).includes(tag) ? "team" : "off";
+
+  // The deny list (lib/sanitize.js denyList) from the owner's world: the repositories, the atlas's units and the net's
+  // Jira projects (netNames, and the projects the settings name), the owner's own topics judged internal (never a
+  // stranger's: a stranger's tag would deny-list whatever it says), the roster, the owner's names and aliases, the hosts
+  // in the settings and the environment. Read once per share round and for the owner's OK and preview — a few queries
+  // and the roster's list — and kept for the views in between.
+  let denyKept = null;
+  const refreshDeny = () => {
+    const s = settings(), cfg = getConfig(), verdicts = store.verdicts(), net = netNames(db);
+    const own = new Set([...netTopics(Infinity).map((t) => t.tag), ...(s.sharedTopics ?? []), ...(s.teamTopics ?? []), ...(s.receiveTopics ?? [])]);
+    denyKept = denyList({
+      repos: listRepos().map((x) => x.name),
+      units: net.units,
+      internal: verdicts.filter((v) => !v.public && own.has(v.tag)).map((v) => v.tag),
+      ticketKeys: [...net.ticketKeys, ...(cfg.memory?.ticketProjects ?? []), ...(cfg.plugins?.atlassian?.projects ?? [])],
+      people: rosterNames(),
+      owner: { name: ctx.identity.ownerName(), aliases: cfg.identity?.aliases ?? [] },
+      hosts: hostsIn(cfg, process.env),
+      publicTags: new Set(verdicts.filter((v) => v.public).map((v) => v.tag)),
+    });
+    return denyKept;
+  };
+  const deny = () => denyKept ?? refreshDeny();
 
   // What it follows, in both circles: the owner's list — at the first start with topics in the net, the net's own.
   const followed = () => new Set(settings().receiveTopics ?? []);
@@ -185,13 +209,16 @@ export default async function activate(ctx) {
     },
   });
 
-  const tries = new Map(), nothingNew = new Map(); // circle → the state a round last found nothing in
+  // The share round writes, checks and judges lessons; they wait for the owner's OK in the station — nothing is signed
+  // or sent here.
+  const nothingNew = new Map(); // circle → the state a round last found nothing in
   ctx.task({
     name: "share",
     every: 1800,
     delay: 120,
     requiresClaude: true,
     run: async () => {
+      refreshDeny();
       for (const [name, c] of active()) {
         const topics = topicsOf(name);
         if (!topics.length) continue;
@@ -199,11 +226,11 @@ export default async function activate(ctx) {
         const key = `${memoryRowsVersion()}|${store.textTopicsVersion()}|${topics}|${JSON.stringify(pick())}`;
         if (nothingNew.get(name) === key) continue;
         const r = await shareRound({
-          db, store, circle: name, topics, maxPerDay: Number(settings().maxPerDay ?? 20), publish: publish(name), secretKey: c.secretKey, label: c.label,
-          generalise: generaliseWith(name), filters: filters(), pick: pick(), tries, log: ctx.log,
+          db, store, circle: name, topics, maxPerDay: Number(settings().maxPerDay ?? 20), label: c.label,
+          generalise: generaliseWith(name), judge: name === "public" ? llm(JUDGE_LESSON) : null, filters: filters(), pick: pick(),
         });
-        if (r.shared || r.failed) ctx.log.info(`${name}: shared ${r.shared}, left out ${r.skipped}, not published ${r.failed}`);
-        if (r.shared || r.skipped || r.failed || r.capped) nothingNew.delete(name); else nothingNew.set(name, key);
+        if (r.queued) ctx.log.info(`${name}: ${r.queued} lesson(s) wait for your OK, left out ${r.skipped}`);
+        if (r.queued || r.skipped || r.capped) nothingNew.delete(name); else nothingNew.set(name, key);
       }
     },
   });
@@ -273,7 +300,8 @@ export default async function activate(ctx) {
     const groups = new Map();
     for (const r of store.skippedSince(new Date(Date.now() - 30 * 86_400_000).toISOString())) {
       const reasons = r.reason.startsWith("filter: ") ? r.reason.slice(8).split("; ").map((x) => `Filter: ${x}`)
-        : r.reason.startsWith("model: ") ? [`Model: ${r.reason.slice(7)}`] : [r.reason.startsWith("no relay") ? "No relay accepted it" : r.reason];
+        : r.reason.startsWith("model: ") ? [`Model: ${r.reason.slice(7)}`] : r.reason.startsWith("judge: ") ? [`Second check: ${r.reason.slice(7)}`]
+        : r.reason.startsWith("owner: ") ? [`You: ${r.reason.slice(7)}`] : [r.reason.startsWith("no relay") ? "No relay accepted it" : r.reason];
       for (const reason of reasons) {
         const g = groups.get(reason) ?? { reason, count: 0, example: null };
         g.count++;
@@ -294,6 +322,12 @@ export default async function activate(ctx) {
       sourceNames: SOURCE_NAMES,
       topics: topicRows([...tags], net, filters()),
       leftOut: leftOut(),
+      // What waits for the owner's OK: the event exactly as it would be signed, the second judge's verdict, and the fact
+      // it came from (shown here only).
+      pending: store.pending().map((p) => ({
+        memoryId: p.memory_id, circle: p.circle, content: p.content, tags: JSON.parse(p.tags), judge: p.judge ? JSON.parse(p.judge) : null,
+        fact: p.fact ?? null, source: SOURCE_NAMES[p.source] ?? p.source ?? null, queuedAt: p.queued_at, signed: !!p.event_id, error: p.error,
+      })),
       sharedLessons: store.shared(50).map((r) => ({ memoryId: r.memory_id, circle: r.circle, lesson: r.lesson, topics: JSON.parse(r.topics), at: r.shared_at, revoked: !!r.revoked_at })),
     };
   };
@@ -361,9 +395,27 @@ export default async function activate(ctx) {
     const tag = String(d?.tag ?? ""), circle = d?.circle === "team" ? "team" : "public";
     if (!tag) throw new Error("preview: a topic");
     if (circle === "team" && !circles.team.relays.length) throw new Error("No team relay connected.");
-    const items = await previewRound({ db, store, circle, topic: tag, generalise: generaliseWith(circle, true), filters: filters(), pick: pick() });
+    refreshDeny();
+    const items = await previewRound({
+      db, store, circle, topic: tag, label: circles[circle].label, generalise: generaliseWith(circle, true), judge: circle === "public" ? llm(JUDGE_LESSON, true) : null,
+      filters: filters(), pick: pick(),
+    });
     return { tag, circle, items: items.map((i) => ({ ...i, source: SOURCE_NAMES[i.source] ?? i.source })) };
   });
+  // The owner's OK on a waiting lesson: checked again on its exact fields, the deny list read anew, then signed and sent
+  // (or, signed before and not confirmed, sent again unchanged). An error leaves it waiting, with the error shown.
+  const waiting = (d) => {
+    const circle = d?.circle === "team" ? "team" : "public", c = circles[circle];
+    if (!c.secretKey) throw new Error(`the ${circle} circle has no relay`);
+    return { store, memoryId: Number(d?.memoryId), circle, label: c.label, secretKey: c.secretKey, publicKey: c.publicKey, publish: publish(circle) };
+  };
+  ctx.orbit.on("approve", async (d) => {
+    const w = waiting(d);
+    refreshDeny();
+    return approve({ ...w, filters: filters() });
+  });
+  // The owner's no: never offered again (a lesson signed and not confirmed is revoked first).
+  ctx.orbit.on("reject", async (d) => reject(waiting(d)));
   ctx.orbit.on("revoke", async (d) => {
     const circle = d?.circle === "team" ? "team" : "public", c = circles[circle];
     if (!c.secretKey) throw new Error(`the ${circle} circle has no relay`);

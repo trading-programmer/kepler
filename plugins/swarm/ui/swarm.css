@@ -5,6 +5,7 @@
 .swm-s i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .swm-s i.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
 .swm-s b { color: var(--ink); font-weight: 600; }
+.swm-s .wait b { color: var(--amber); }
 .swm-r { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .swm-r b { flex: none; font: 600 9px var(--mono); letter-spacing: .4px; text-transform: uppercase; color: var(--amber); }
 .swm-r b.team { color: var(--ice); }
