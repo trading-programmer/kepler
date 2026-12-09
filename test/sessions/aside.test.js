@@ -89,7 +89,10 @@ test("a question beside the session: answered from the transcript, kept with the
 
   const told = fakes({ json: { answer: "Done, I told it.", tell: "Please also add a test for the backoff." } });
   s = await told.aside.ask("k1", "Tell it to add a test");
-  assert.deepEqual(told.sent, [{ key: "k1", t: "Please also add a test for the backoff.", o: { from: "kepler" } }]);
+  assert.deepEqual(told.sent.map((x) => [x.key, x.t, x.o.from]), [["k1", "Please also add a test for the backoff.", "kepler"]]);
+  // the session reads a note as the assistant's, never as a new task of the owner's, and with the lines a task from Kepler gets
+  assert.match(told.sent[0].o.context, /not a new task/);
+  assert.match(told.sent[0].o.context, /Do not push, merge, deploy/);
   assert.equal(s.chat[0].told, "Please also add a test for the backoff.");
   await told.aside.ask("k1", "And now?");
   assert.match(told.asked[1].question, /Your conversation with .* so far:\n.*Tell it to add a test\n.*Done, I told it\.\n.*told the session: Please also add a test/s);
@@ -100,7 +103,8 @@ test("a question beside the session: answered from the transcript, kept with the
 test("a hint's note the owner sends goes into the session as the assistant's and shows in the conversation", () => {
   const { aside, sent } = fakes();
   const s = aside.tell("k1", "Tom Berg reviews charge changes.");
-  assert.deepEqual(sent, [{ key: "k1", t: "Tom Berg reviews charge changes.", o: { from: "kepler" } }]);
+  assert.deepEqual(sent.map((x) => [x.key, x.t, x.o.from]), [["k1", "Tom Berg reviews charge changes.", "kepler"]]);
+  assert.match(sent[0].o.context, /not a new task.*Do not push, merge, deploy/s);
   assert.equal(s.chat.at(-1).told, "Tom Berg reviews charge changes.");
   assert.throws(() => aside.tell("k1", " "), { status: 400 });
 });

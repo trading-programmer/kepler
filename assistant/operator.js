@@ -35,6 +35,8 @@ const PHRASES = {
 };
 
 const CONTEXT_CHARS = 6000;
+// The line on what a session may not do on its own: a task's and a note's (assistant/sessionAside.js).
+export const NOTHING_IRREVERSIBLE = "Do not push, merge, deploy, release or apply infrastructure, and do nothing irreversible or outward-facing, unless the task says so — ask with AskUserQuestion instead.";
 // What the session is told besides the task: the owner's lines for work they do not watch.
 export const rules = () => {
   const owner = ownerFirstName(), name = assistantName();
@@ -42,7 +44,7 @@ export const rules = () => {
     // Both count as the owner's: a session told only that the assistant answers doubts the owner's own answer and asks
     // for confirmation before acting on it.
     `${owner} gave this task to ${name}, their assistant, who passes it on. An answer to your questions comes from ${owner} or from ${name} on their behalf: either is ${owner}'s decision — act on it, do not ask for confirmation.`,
-    "Do not push, merge, deploy, release or apply infrastructure, and do nothing irreversible or outward-facing, unless the task says so — ask with AskUserQuestion instead.",
+    NOTHING_IRREVERSIBLE,
     "End with a short summary: what you changed, what you verified, what is open.",
   ].join(" ");
 };

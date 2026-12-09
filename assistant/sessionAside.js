@@ -6,7 +6,9 @@
 //     knowledge net's facts, and what the atlas says usually changes with the files it changed but was not touched;
 //   - a conversation about the session beside it, which the session never sees (a question there costs it no context);
 //   - a note into the session: the assistant may put one in itself (asked to by the owner, or because a fact changes
-//     what the session does), or the owner sends a hint's note with a click. It arrives as the assistant's, "for you".
+//     what the session does), or the owner sends a hint's note with a click. It arrives as the assistant's, "for you",
+//     with a context that says it is a note and no new task, and the line a task from Kepler gets (nothing
+//     irreversible): the session would read the bare text as the owner's own prompt.
 // Kept in memory per session; a restart of Kepler forgets it.
 
 import { getConfig } from "../core/config.js";
@@ -14,6 +16,10 @@ import { assistantName, ownerFirstName, languageName } from "../core/identity.js
 import { fastModel } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
 import * as sessions from "./sessionHost.js";
+import { NOTHING_IRREVERSIBLE } from "./operator.js";
+
+// What goes with a note into the session: whose it is, that it is no task, and what the session may not do on its own.
+const noteContext = () => `(${assistantName()}'s note for ${ownerFirstName()}, not a new task: weigh it in what you are doing. ${NOTHING_IRREVERSIBLE})`;
 
 // The transcript the model reads: the newest part of a long session, its first prompt (what it is for) always.
 const TRANSCRIPT_CHARS = 60_000, ITEM_CHARS = 1_500;
@@ -136,7 +142,7 @@ export function createAside({ llm, search, hints, host, model }) {
       if (!answer) throw new Error("No answer came back — try again");
       const tell = String(r.json?.tell ?? "").trim();
       let told = null;
-      if (tell) { host.send(key, tell, { from: "kepler" }); told = tell; }
+      if (tell) { host.send(key, tell, { from: "kepler", context: noteContext() }); told = tell; }
       k.chat.push({ q, a: answer, told, at: new Date().toISOString() });
       k.chat.splice(0, Math.max(0, k.chat.length - CHAT_KEPT));
       return this.state(key);
@@ -146,7 +152,7 @@ export function createAside({ llm, search, hints, host, model }) {
       const t = String(text ?? "").trim();
       if (!t) throw fail(400, "the note to send");
       sessionOf(key);
-      host.send(key, t, { from: "kepler" });
+      host.send(key, t, { from: "kepler", context: noteContext() });
       of(key).chat.push({ q: null, a: null, told: t, at: new Date().toISOString() });
       return this.state(key);
     },
