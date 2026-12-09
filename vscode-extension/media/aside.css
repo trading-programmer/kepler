@@ -83,3 +83,11 @@ li.ka-writing { padding: 8px 0; }
 .ka-ask button { width: 32px; height: 32px; border-radius: 10px; border: 0; background: var(--ice); color: var(--on-ice); font-weight: 700; cursor: pointer; }
 .ka-ask :disabled { opacity: .5; cursor: default; }
 .h-tog.ka-btn[aria-pressed="true"] { color: var(--ice-hi); text-shadow: 0 0 8px rgba(124, 200, 255, .6); }
+
+/* what the next question is about: the owner's selection in the session's log */
+.ka-quote { display: flex; align-items: flex-start; gap: 6px; margin: 0 12px; padding: 6px 8px 6px 10px; border-left: 2px solid var(--ice); border-radius: 0 8px 8px 0; background: var(--ice-soft); color: var(--soft); font-size: 12px; line-height: 1.4; }
+.ka-quote[hidden] { display: none; }
+.ka-quote-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ka-quote-x { flex: none; padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: 14px; cursor: pointer; }
+.ka-quote-x:hover { color: var(--ink); }
+.ka-quoted { align-self: flex-end; max-width: 88%; padding: 4px 8px; border-left: 2px solid var(--ice); color: var(--dim); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

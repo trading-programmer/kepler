@@ -5,7 +5,9 @@
 // has a button that sends its note into the session; an answer that put a note into the session says so. While the pane
 // is open and its tab shown it asks again every 15 s — Kepler reads the session only while it is asked so —, sooner as
 // the chat gets items and while the timeline is being written. Where the chat has no room beside it (a phone, a narrow
-// tab), the pane lies over the log.
+// tab), the pane lies over the log. What the owner marks in the session's log is what a question is about: it shows over
+// the composer ("About: «…»", × lets it go) and goes with the next question — the pane's reader gets a long reply cut
+// short, and reads the session's files besides.
 //   mount({ chat, log, post, touch, name, jump, onShow }) — chat: the chat's element; log: its log; post: to its host
 // (orbitHost sessionBridge "aside" { req, op: state | ask | tell, body }: answered with the pane's whole state); name():
 // the assistant's name; jump(id): to a chat item. → { setKey, toggle, open, close, onMessage, takesEscape, refresh }
@@ -29,6 +31,7 @@
     el.innerHTML = `<div class="ka-head"><span class="ka-mark" aria-hidden="true">✦</span><b class="ka-name"></b><span class="ka-sub">beside this session</span>
         <button type="button" class="ka-x" title="Close (Esc)" aria-label="Close">×</button></div>
       <div class="ka-body"><section class="ka-top"></section><ol class="ka-line" aria-live="polite"></ol></div>
+      <div class="ka-quote" hidden><span class="ka-quote-t"></span><button type="button" class="ka-quote-x" title="Not about this" aria-label="Not about this">×</button></div>
       <form class="ka-ask"><textarea rows="1" placeholder="Ask about this session…" aria-label="Ask about this session"></textarea><button type="submit" aria-label="Ask">↑</button></form>`;
     const splitter = document.createElement("div");
     splitter.className = "ka-split";
@@ -40,6 +43,21 @@
     const body = $(".ka-body"), topEl = $(".ka-top"), lineEl = $(".ka-line"), form = $(".ka-ask"), input = $(".ka-ask textarea");
 
     let key = null, data = null, reqN = 0, error = null, asking = null, docked = false, grown = 0, again = null, againAt = 0;
+    let pointed = null; // what the owner marked in the session's log, for the next question
+    const QUOTE_MAX = 3000;
+    function drawQuote() {
+      const q = $(".ka-quote");
+      q.hidden = !pointed;
+      if (pointed) $(".ka-quote-t").textContent = `About: «${pointed.length > 160 ? `${pointed.slice(0, 160)}…` : pointed}»`;
+    }
+    // A selection made in the session's log (not one in the pane, nor elsewhere): kept when the click into the composer
+    // takes it away.
+    document.addEventListener("selectionchange", () => {
+      const sel = document.getSelection(), t = sel?.toString().trim();
+      if (!t || t.length < 3 || !sel.anchorNode || !log.contains(sel.anchorNode)) return;
+      pointed = t.slice(0, QUOTE_MAX);
+      drawQuote();
+    });
     const reqs = new Map(); // req → op
     const sent = new Set(); // hint notes sent from this pane (text)
     let w = W;
@@ -120,6 +138,7 @@
         <div class="ka-e-body"><b>${inline(e.title)}</b>${e.detail ? `<p>${inline(e.detail)}</p>` : ""}${tell}</div></li>`;
     }
     const talkRow = (c) => `<li class="ka-talk">${[
+      c.quote ? `<div class="ka-quoted">«${esc(c.quote.length > 280 ? `${c.quote.slice(0, 280)}…` : c.quote)}»</div>` : "",
       c.q ? `<div class="ka-q">${esc(c.q)}</div>` : "",
       c.a ? `<div class="ka-a">${paras(c.a)}</div>` : "",
       c.told ? `<div class="ka-told"><span>✦ Told the session</span>${inline(c.told)}</div>` : "",
@@ -151,6 +170,7 @@
     el.addEventListener("click", (e) => {
       const b = e.target.closest("[data-ka], .ka-x");
       if (b?.classList.contains("ka-x")) { close(); return; }
+      if (e.target.closest(".ka-quote-x")) { pointed = null; drawQuote(); input.focus({ preventScroll: true }); return; }
       if (b?.dataset.ka === "tell") {
         const h = data?.entries?.find((x) => String(x.id) === b.dataset.e);
         if (!h?.message) return;
@@ -173,7 +193,9 @@
       error = null;
       input.value = "";
       grow();
-      ask("ask", { question: q });
+      ask("ask", { question: q, ...(pointed && { quote: pointed }) });
+      pointed = null;
+      drawQuote();
       draw();
       body.scrollTop = body.scrollHeight;
     }
@@ -207,7 +229,8 @@
       setKey(k) {
         if (k === key) return;
         key = k;
-        data = null; error = null; asking = null;
+        data = null; error = null; asking = null; pointed = null;
+        drawQuote();
         sent.clear();
         if (!key) { close(); return; }
         if (!el.hidden) { ask("state"); draw(); }

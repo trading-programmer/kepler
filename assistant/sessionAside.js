@@ -13,11 +13,15 @@
 //     what the session does), or the owner sends a hint's note with a click. It arrives as the assistant's, "for you",
 //     with a context that says it is a note and no new task, and the line a task from Kepler gets (nothing
 //     irreversible): the session would read the bare text as the owner's own prompt.
-// The conversation is kept in memory per session; a restart of Kepler forgets it.
+// The conversation is kept in memory per session; a restart of Kepler forgets it. A question may point at a part of the
+// session's words (the owner's selection in its chat: quote) — the transcript cuts a long reply short —, and the
+// assistant reads the session's files to answer it (Read, Grep, Glob: nothing that writes or runs; not on Copilot, whose
+// calls take no tools).
 
 import { getConfig } from "../core/config.js";
 import { assistantName, ownerFirstName, languageName } from "../core/identity.js";
 import { fastModel, DEFAULT_MODELS } from "../core/llm.js";
+import { chatProvider, modelChoice } from "../core/providers.js";
 import { forOwner } from "./claudeReserve.js";
 import * as sessions from "./sessionHost.js";
 import { NOTHING_IRREVERSIBLE } from "./operator.js";
@@ -29,6 +33,8 @@ const noteContext = () => `(${assistantName()}'s note for ${ownerFirstName()}, n
 // The transcript the model reads: the newest part of a long session, its first prompt (what it is for) always.
 const TRANSCRIPT_CHARS = 60_000, SEGMENT_CHARS = 24_000, ITEM_CHARS = 1_500;
 const CHAT_KEPT = 40, HISTORY_SENT = 6, FACTS = 8, SEGMENT_FACTS = 5, ATLAS_HINTS = 5, ENTRIES_SENT = 12;
+// A question's quote at most; the turns a question may take to read the session's files.
+const QUOTE_CHARS = 3_000, READ_TURNS = 12, READ_TOOLS = ["Read", "Grep", "Glob"];
 // When the timeline reads on: interim words after MIN_TOOLS calls, or MAX_TOOLS calls without any, at most once a
 // GAP_MS; a question or a turn's end at once. Only what comes live (a resume reads its history back as items too), and
 // only while the pane looks: it asked within WATCH_MS (media/aside.js asks every 15 s while shown).
@@ -118,8 +124,9 @@ const ASK_SYSTEM = () => {
 
 // llm: brain/llm.js callBrainLlm's arguments → { json, text }, the owner's; search(text, n) →
 // facts; hints(key) → the atlas's untouched partners of the session's last round; host: the session host's list,
-// itemsAfter, asksOf, send, onChange; store: the timelines (core/db/timeline.js); later(fn, ms): a timer.
-export function createAside({ llm, search, hints, host, model, timelineModel, store, later = (fn, ms) => setTimeout(fn, ms).unref?.(), now = Date.now }) {
+// itemsAfter, asksOf, send, onChange; store: the timelines (core/db/timeline.js); later(fn, ms): a timer; reads(): whether
+// a question may read the session's files (false where the model runs on Copilot).
+export function createAside({ llm, search, hints, host, model, timelineModel, store, reads = () => true, later = (fn, ms) => setTimeout(fn, ms).unref?.(), now = Date.now }) {
   const kept = new Map(); // key → { chat: [{ q, a, told, at }] }
   const of = (key) => { if (!kept.has(key)) kept.set(key, { chat: [] }); return kept.get(key); };
   // key → what the timeline's reading does: looked (when the pane last asked), due (when the next read runs), running,
@@ -237,24 +244,30 @@ The JSON object — in ${languageName()}.`,
         asks: host.asksOf(key).map((it) => ({ id: it.id, text: cut(askText(it), 300) })), chat: of(key).chat,
       };
     },
-    async ask(key, question) {
+    async ask(key, question, { quote = null } = {}) {
       const q = String(question ?? "").trim();
       if (!q) throw fail(400, "a question about the session");
+      const pointed = String(quote ?? "").trim().slice(0, QUOTE_CHARS) || null;
       const meta = metaOf(key), k = of(key), items = host.itemsAfter(key, null);
       const facts = await search(`${q}\n${meta.title ?? ""}`, FACTS).catch(() => []);
       // The conversation so far; a note the owner sent with a click is in it as sent.
       const before = k.chat.slice(-HISTORY_SENT).map((c) => [c.q && `${ownerFirstName()}: ${c.q}`, c.a && `${assistantName()}: ${c.a}`,
         c.told && `(${assistantName()} told the session: ${c.told})`].filter(Boolean).join("\n")).join("\n\n");
+      const files = reads();
       const r = await llm({
         caller: "session-aside", model: model(), systemInstruction: ASK_SYSTEM(), disableThinking: true,
-        question: `${material(meta, items, knownOf(facts, []), meta.sessionId ? store.of(meta.sessionId)?.entries : null)}${before ? `\n\nYour conversation with ${ownerFirstName()} about it so far:\n${before}` : ""}\n\n${ownerFirstName()} asks: ${q}\n\n(The JSON object; the answer in ${languageName()}.)`,
+        ...(files && { allowedTools: READ_TOOLS, maxTurns: READ_TURNS }),
+        question: `${material(meta, items, knownOf(facts, []), meta.sessionId ? store.of(meta.sessionId)?.entries : null)}${before ? `\n\nYour conversation with ${ownerFirstName()} about it so far:\n${before}` : ""}`
+          + `${files ? `\n\nYou can read the session's files with Read, Grep and Glob (absolute paths; it works in ${meta.cwd ?? "?"}, and its tool lines name the files it touched): when the question is about its code or its changes, look at them rather than guess.` : ""}`
+          + `${pointed ? `\n\n${ownerFirstName()} points at this part of the session's words:\n«${pointed}»` : ""}`
+          + `\n\n${ownerFirstName()} asks: ${q}\n\n(The JSON object; the answer in ${languageName()}.)`,
       });
       const answer = String(r.json?.answer ?? "").trim() || String(r.text ?? "").trim();
       if (!answer) throw new Error("No answer came back — try again");
       const tell = String(r.json?.tell ?? "").trim();
       let told = null;
       if (tell) { host.send(key, tell, { from: "kepler", context: noteContext() }); told = tell; }
-      k.chat.push({ q, a: answer, told, at: new Date(now()).toISOString() });
+      k.chat.push({ q, quote: pointed, a: answer, told, at: new Date(now()).toISOString() });
       k.chat.splice(0, Math.max(0, k.chat.length - CHAT_KEPT));
       return this.state(key);
     },
@@ -286,6 +299,8 @@ export const aside = createAside({
   hints: (key) => atlasHintsOf(sessions, key),
   host: sessions,
   model: () => getConfig().sessions?.asideModel || fastModel(),
+  // Tools run on Claude only: the aside's model named on Copilot, or the owner's chat on Copilot, reads no files.
+  reads: () => modelChoice(getConfig().sessions?.asideModel || fastModel()).provider !== "copilot" && chatProvider() !== "copilot",
   timelineModel: () => getConfig().sessions?.timelineModel || DEFAULT_MODELS.fast,
   store: { of: timelineOf, add: addToTimeline },
 });

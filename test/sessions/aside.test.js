@@ -19,7 +19,7 @@ const ITEMS = [
 
 let sid = 0;
 // replies: the model's answers in turn ({ json } or { text } or an Error to throw).
-function fakes({ replies = [], facts = [], hints = [], items = ITEMS, status = "waiting" } = {}) {
+function fakes({ replies = [], facts = [], hints = [], items = ITEMS, status = "waiting", reads = undefined } = {}) {
   const asked = [], sent = [], searched = [], timers = [], hinted = [];
   const clock = { t: T0 + 60_000 };
   const s = { items: [...items], meta: { key: "k1", sessionId: `s${++sid}`, title: "Retry failed charges", cwd: "C:/repo", status } };
@@ -41,6 +41,7 @@ function fakes({ replies = [], facts = [], hints = [], items = ITEMS, status = "
     },
     model: () => "claude-haiku-test",
     timelineModel: () => "claude-timeline-test",
+    ...(reads && { reads }),
     store: { of: timelineOf, add: addToTimeline },
     later: (fn, ms) => timers.push({ fn, ms }),
     now: () => clock.t,
@@ -259,6 +260,20 @@ test("a question beside the session: answered from the transcript and the timeli
   assert.match(told.asked[1].question, /Your conversation with .* so far:\n.*Tell it to add a test\n.*Done, I told it\.\n.*told the session: Please also add a test/s);
 
   await assert.rejects(f.aside.ask("k1", "  "), { status: 400 });
+});
+
+test("a question may point at a part of the session's words, and reads the session's files — not where the model takes no tools", async () => {
+  const f = fakes({ replies: [{ json: { answer: "The source is now the event's account." } }] });
+  const s = await f.aside.ask("k1", "Explain this", { quote: "Quelle ist jetzt der Account aus dem Event (EventInfo.StorageAccount)." });
+  assert.deepEqual([f.asked[0].allowedTools, f.asked[0].maxTurns], [["Read", "Grep", "Glob"], 12], "Read, Grep and Glob: nothing that writes or runs");
+  assert.match(f.asked[0].question, /You can read the session's files with Read, Grep and Glob \(absolute paths; it works in C:\/repo/);
+  assert.match(f.asked[0].question, /points at this part of the session's words:\n«Quelle ist jetzt der Account aus dem Event \(EventInfo\.StorageAccount\)\.»\n\n.* asks: Explain this/);
+  assert.equal(s.chat[0].quote, "Quelle ist jetzt der Account aus dem Event (EventInfo.StorageAccount).");
+
+  const plain = fakes({ replies: [{ json: { answer: "ok" } }], reads: () => false });
+  await plain.aside.ask("k1", "Why?");
+  assert.equal(plain.asked[0].allowedTools, undefined, "on Copilot: no tools");
+  assert.doesNotMatch(plain.asked[0].question, /read the session's files|points at/);
 });
 
 test("a hint's note the owner sends goes into the session as the assistant's and shows in the conversation", () => {
