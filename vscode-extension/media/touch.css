@@ -192,10 +192,9 @@ html[data-device=phone] .tl-acts button { min-height: 44px; border-radius: 22px;
 /* the reply chips in his voice: big enough for a thumb */
 html[data-device=phone] .tl-chip { min-height: 40px; padding: 8px 14px; border-radius: 20px; font-size: 14px; }
 html[data-device=phone] .tl-head .tl-av { display: none; }
-/* For you on the phone: a chip over the list (orbit.js drawTeamsList), its cards in the list's place */
-html[data-device] .tl-inbox.t-inbox { display: grid; gap: 10px; padding: 0 2px 24px; }
-html[data-device] .t-inbox .tl-ib { padding: 13px 14px; border-radius: 14px; }
-html[data-device] .t-inbox .tl-ib .q { font-size: 14.5px; }
+/* the stories: over the list, not over a chat or its context (each its own screen) */
+html[data-device=phone] .o-teams:is(.chat-open, .ctx-phone) .tl-stories { display: none; }
+html[data-device] .tl-stories { gap: 12px; padding: 10px 14px 8px; }
 /* the context: over the chat when its head's Context asks (Back closes it), never beside it */
 html[data-device=phone] .o-teams.ctx-phone .tl-chat { display: none !important; }
 html[data-device=phone] .o-teams.ctx-phone .tl-ctx { display: grid !important; border-left: 0; padding: 0 14px 24px; }

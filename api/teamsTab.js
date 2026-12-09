@@ -33,7 +33,7 @@ import { getToken, pendingLogin, ownerUserId } from '../core/auth.js';
 import { restartBackgroundTask } from '../background.js';
 import { findSimilarReplies, upsertEntry as upsertLearningEntry, compareDraftToActual } from '../assistant/learningStore.js';
 import { searchMemories, cachedFacts } from '../assistant/memoryStore.js';
-import { createInsights, rankInbox, waitsForOwner, threadLanguage, INBOX_INSIGHTS } from '../assistant/teamsInsight.js';
+import { createInsights, threadLanguage } from '../assistant/teamsInsight.js';
 import { assembleContext, createRefs, personStats, MAX_KEYS, MAX_PRS } from '../assistant/teamsContext.js';
 import { atlasOn, nodesInText, codeOf, displayOf, nodeRecord } from '../assistant/atlas/index.js';
 import { dispatchChat, fastModel } from '../core/llm.js';
@@ -343,7 +343,7 @@ const insights = createInsights({
     question,
     model: fastModel(),
     caller: 'teams-insight',
-    interactive: true, // the owner looks at the chat or the inbox
+    interactive: true, // the owner looks at the chat
     useCase: 'teams-insight',
     claudeContext: { bare: true, disableThinking: true, maxTurns: 1 },
   }),
@@ -612,8 +612,8 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
 
   // GET /api/teams/insight?chatId=X[&lastTs=ISO] — the station's read of a chat as it stands (assistant/teamsInsight.js):
   // its topic, whether it wants the owner's answer and why, three replies in their voice. One fast-model call per last
-  // message, on the owner's behalf (never held by the background budget); the station asks it only for the chat it shows
-  // and the inbox's top chats. lastTs (the list's time of the last message) spares the thread's read when it is known.
+  // message, on the owner's behalf (never held by the background budget); the station asks it only for the chat it shows.
+  // lastTs (the list's time of the last message) spares the thread's read when it is known.
   router.get('/teams/insight', async (req, res) => {
     const chatId = String(req.query.chatId ?? '');
     if (!chatId) return res.status(400).json({ error: 'chatId required' });
@@ -643,28 +643,6 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
       contexts.set(chatId, { key, at: Date.now(), data });
       if (contexts.size > 100) contexts.delete(contexts.keys().next().value);
       res.json({ context: data });
-    } catch (e) {
-      res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
-    }
-  });
-
-  // GET /api/teams/inbox — the owner's "For you": every chat that waits for them, the most urgent first
-  // (assistant/teamsInsight.js rankInbox). The top INBOX_INSIGHTS are read for their replies and whether they want one at
-  // all, kept per last message; what is not read yet is asked for behind the answer and named in `reading`, so the page
-  // asks again shortly.
-  router.get('/teams/inbox', async (req, res) => {
-    try {
-      const waiting = (await allChats()).filter((c) => waitsForOwner(c));
-      const read = new Map(), reading = [];
-      for (const it of rankInbox(waiting).slice(0, INBOX_INSIGHTS)) {
-        const kept = insights.peek(it.chatId, it.ts);
-        if (kept?.insight) { read.set(it.chatId, kept.insight); continue; }
-        if (kept?.error) continue; // a failed read holds a while: no replies for it meanwhile
-        reading.push(it.chatId);
-        if (!kept?.busy) insights.insightFor(it.chatId, { lastTs: it.ts, chat: chatOf(it.chatId) })
-          .catch((e) => console.warn(`[teams] a chat not read for the inbox: ${e.message}`));
-      }
-      res.json({ items: rankInbox(waiting, read), reading });
     } catch (e) {
       res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
     }

@@ -1,7 +1,7 @@
-// The Teams station's new paths through the orbit's host (assistant/orbitHost.js) and the send route (api/teamsTab.js):
-// a reply chip sent from the "For you" inbox goes the composer's way — /teams/send with the reply as its draft, so the
-// coaching counts it — and then marks the chat read; the station's read of a chat, its context, the references and the
-// inbox are asked only when the page asks. A Kepler of their own, made-up chats; nothing reaches Teams.
+// The Teams station's paths through the orbit's host (assistant/orbitHost.js) and the send route (api/teamsTab.js): a
+// message from the composer goes to /teams/send with the reply chip it came from as its draft, so the coaching counts it,
+// and the thread is read again; the station's read of a chat, its context and the references are asked only when the
+// page asks. A Kepler of their own, made-up chats; nothing reaches Teams.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -36,7 +36,6 @@ app.post("/api/teams/session-brief", (req, res) => (req.body.repo === "C:/nowher
   : res.json({ cwd: "C:/code/platform-infra", prompt: `${req.body.task}\n\n<teams_chat name="Ops">…</teams_chat>`, title: "Review PR #879" })));
 app.post("/api/sessions", (req, res) => { started.push(["start", req.body]); res.json({ key: "k-new", kind: "kepler", provider: req.body.provider, cwd: req.body.cwd, status: "starting" }); });
 app.post("/api/sessions/:key/title", (req, res) => { started.push(["title", req.params.key, req.body.title]); res.json({ ok: true }); });
-app.get("/api/teams/inbox", (req, res) => res.json({ items: [{ chatId: "19:a@thread.v2", title: "Ops", isGroup: true, from: "Dana", text: "can you?", ts: "2026-11-30T10:00:00Z", tier: 0, low: false, reasons: [], insight: null }], reading: [] }));
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 const base = `http://127.0.0.1:${server.address().port}`;
 after(() => { server.closeAllConnections(); server.close(); });
@@ -55,45 +54,39 @@ async function until(cond, ms = 3000) {
 }
 const DRAFT = { draftReplyId: "r1", draftOriginal: "Not yet, chasing it today", draftIncoming: "Do you have the approval yet?", draftIncomingSender: "Lea" };
 
-test("a reply sent from the inbox: /teams/send with its draft, then the chat read up to its last message, then the page told", async (t) => {
-  const { host, got } = orbitHost(t);
+test("a message from the composer: /teams/send with its draft, then its thread read again; nothing marked read", async (t) => {
+  const { host } = orbitHost(t);
   asked.length = 0;
-  await host.handle({ type: "orbit:teamsSend", chatId: "19:lea", text: "Not yet, chasing it today", via: "inbox", seenTs: "2026-11-30T12:00:00Z", draft: DRAFT });
-  await until(() => got.some((m) => m.type === "orbit:teamsSent"));
+  await host.handle({ type: "orbit:teamsSend", chatId: "19:lea", text: "Not yet, chasing it today", draft: DRAFT });
+  await until(() => asked.some(([m, p, q]) => m === "GET" && p === "/api/teams/messages" && q.chatId === "19:lea"));
   const send = asked.find(([m, p]) => m === "POST" && p === "/api/teams/send");
   assert.deepEqual(send[2], { chatId: "19:lea", text: "Not yet, chasing it today", ...DRAFT });
-  const seen = asked.findIndex(([m, p]) => m === "POST" && p === "/api/teams/mark-seen");
-  assert.ok(seen > asked.indexOf(send), "read once it went");
-  assert.deepEqual(asked[seen][2], { chatId: "19:lea", ts: "2026-11-30T12:00:00Z" });
-  assert.deepEqual(got.find((m) => m.type === "orbit:teamsSent"), { type: "orbit:teamsSent", chatId: "19:lea", text: "Not yet, chasing it today", via: "inbox" });
-  assert.ok(!asked.some(([, p]) => p === "/api/teams/inbox"), "the inbox is not read while the page does not show it");
+  assert.ok(asked.findIndex(([m, p]) => m === "GET" && p === "/api/teams/messages") > asked.indexOf(send), "read once it went");
+  assert.ok(!asked.some(([, p]) => p === "/api/teams/mark-seen"));
 });
 
-test("a send that fails: the page hears it with where it came from, and the chat is not marked read", async (t) => {
+test("a send that fails: the page hears it, and its words come back to the composer", async (t) => {
   const { host, got } = orbitHost(t);
   asked.length = 0;
   sendFails = true;
   try {
-    await host.handle({ type: "orbit:teamsSend", chatId: "19:lea", text: "Yes", via: "inbox", seenTs: "2026-11-30T12:00:00Z", draft: DRAFT });
+    await host.handle({ type: "orbit:teamsSend", chatId: "19:lea", text: "Yes", draft: DRAFT });
     await until(() => got.some((m) => m.type === "orbit:teamsSendFailed"));
   } finally { sendFails = false; }
-  assert.equal(got.find((m) => m.type === "orbit:teamsSendFailed").via, "inbox");
-  assert.ok(!asked.some(([, p]) => p === "/api/teams/mark-seen"));
-  assert.ok(!got.some((m) => m.type === "orbit:teamsSent"));
+  assert.deepEqual(got.find((m) => m.type === "orbit:teamsSendFailed"), { type: "orbit:teamsSendFailed", chatId: "19:lea", text: "Yes" });
+  assert.ok(!asked.some(([m, p]) => m === "GET" && p === "/api/teams/messages"));
 });
 
-test("the read of a chat, its context, its references and the inbox: asked only when the page asks", async (t) => {
+test("the read of a chat, its context and its references: asked only when the page asks", async (t) => {
   const { host, got } = orbitHost(t);
   await new Promise((r) => setTimeout(r, 100));
-  assert.ok(!asked.some(([, p]) => ["/api/teams/insight", "/api/teams/context", "/api/teams/refs", "/api/teams/inbox"].includes(p)), "nothing on its own");
+  assert.ok(!asked.some(([, p]) => ["/api/teams/insight", "/api/teams/context", "/api/teams/refs"].includes(p)), "nothing on its own");
   await host.handle({ type: "orbit:teamsInsight", chatId: "19:a@thread.v2" });
   await host.handle({ type: "orbit:teamsContext", chatId: "19:a@thread.v2" });
   await host.handle({ type: "orbit:teamsRefs", keys: ["PROJ-1", 7], prs: ["https://git.example.test/o/r/pull/3"] });
-  await host.handle({ type: "orbit:teamsInboxOpen" });
-  await until(() => ["orbit:teamsInsight", "orbit:teamsContext", "orbit:teamsRefs", "orbit:teamsInbox"].every((k) => got.some((m) => m.type === k)));
+  await until(() => ["orbit:teamsInsight", "orbit:teamsContext", "orbit:teamsRefs"].every((k) => got.some((m) => m.type === k)));
   assert.equal(got.find((m) => m.type === "orbit:teamsInsight").insight.replies[0].text, "On it");
   assert.deepEqual(got.find((m) => m.type === "orbit:teamsRefs"), { type: "orbit:teamsRefs", jira: { "PROJ-1": null }, prs: { "https://git.example.test/o/r/pull/3": null } });
-  assert.equal(got.find((m) => m.type === "orbit:teamsInbox").items[0].chatId, "19:a@thread.v2");
   assert.deepEqual(asked.find(([, p]) => p === "/api/teams/refs")[2], { keys: "PROJ-1", pr: "https://git.example.test/o/r/pull/3" }, "a key that is no text is left out");
 });
 

@@ -1037,22 +1037,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     }
     const teamsTimer = every(() => { if (shown) teamsChats(true); }, 20_000);
     const threadTimer = every(() => { if (shown && teamsOpen) teamsThread(teamsOpen, true); }, 10_000);
-    // The "For you" inbox (api/teamsTab.js /teams/inbox): every minute while the page shows it, sooner while its top chats
-    // are still being read (their replies). The station's read of a chat, its context panel and the issues a thread
-    // names are asked by the page for what it shows — nothing on a timer.
-    let inboxOpen = false, inboxSoon = null;
-    async function teamsInbox(onlyNew) {
-      if (!active("teams") || !inboxOpen) return;
-      try {
-        const r = await api("/api/teams/inbox", { timeout: 45000 });
-        postPolled({ type: "orbit:teamsInbox", items: r.items, reading: r.reading }, onlyNew);
-        if (r.reading.length && !inboxSoon) {
-          inboxSoon = setTimeout(() => { inboxSoon = null; if (shown) teamsInbox(true); }, 4000);
-          inboxSoon.unref?.();
-        }
-      } catch (e) { post({ type: "orbit:teamsInbox", error: e.message }); }
-    }
-    const inboxTimer = every(() => { if (shown && inboxOpen) teamsInbox(true); }, 60_000);
+    // The station's read of a chat, its context panel and the issues a thread names are asked by the page for what it
+    // shows — nothing on a timer.
     // The Teams sign-in Microsoft waits for (core/auth.js): its code, every 5 s while the orbit shows, only when it changed
     // — the page shows it until the owner signed in. orbit:teamsSignIn copies the code and opens Microsoft's page.
     async function teamsLogin() {
@@ -1224,7 +1210,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       teamsChats(true);
       teamsLogin();
       if (teamsOpen) teamsThread(teamsOpen, true);
-      teamsInbox(true);
       board(true);
       keplerProactive();
     }
@@ -1242,7 +1227,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           knowledgeOpen = false; // nor the Knowledge station: it asks again (orbit:knowledgeOpen)
           settingsOpen = false; // nor Settings (orbit:settingsOpen)
           marketOpen = false; // nor the Marketplace (orbit:marketOpen)
-          inboxOpen = false; // nor the Teams inbox (orbit:teamsInboxOpen)
           proactiveSince = new Date().toISOString(); // nor the assistant's thread: it asks for it on the panel's first opening
           if (jRecording || jDictating) keplerDictate("cancel"); // nor the bar's dictation
           post({ type: "orbit:visible", visible: shown });
@@ -1274,9 +1258,9 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           if (msg.ts) api("/api/teams/mark-seen", { method: "POST", body: { chatId: msg.chatId, ts: msg.ts } }).then(() => teamsChats()).catch(() => {});
           api("/api/teams/sync-now", { method: "POST" }).catch(() => {});
           break;
-        case "orbit:teamsClose": teamsOpen = null; inboxOpen = false; break;
+        case "orbit:teamsClose": teamsOpen = null; break;
         // The station's read of the chat it shows (its reply chips and topic), the context beside it, the Jira issues and
-        // pull requests its thread names, the inbox shown or left.
+        // pull requests its thread names.
         case "orbit:teamsInsight":
           api(`/api/teams/insight?chatId=${encodeURIComponent(msg.chatId)}${msg.lastTs ? `&lastTs=${encodeURIComponent(msg.lastTs)}` : ""}`, { timeout: 120000 })
             .then((r) => post({ type: "orbit:teamsInsight", chatId: msg.chatId, insight: r.insight }))
@@ -1299,8 +1283,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "orbit:teamsRefs", failed: { keys, prs }, error: e.message }));
           break;
         }
-        case "orbit:teamsInboxOpen": inboxOpen = true; teamsInbox(); break;
-        case "orbit:teamsInboxClose": inboxOpen = false; break;
         // A Claude session from a chat: the popover's offer (its task, the checkouts, the likely one), then the start —
         // the brief read (where it works, its first prompt, its name), the session started as New session starts one
         // (the owner's last model, effort and mode), named, and the page into its chat. A failure is the popover's to say.
@@ -1370,18 +1352,15 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         case "orbit:deskSave": keep({ desk: deskOf(msg.desk) }); break;
         // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
         case "orbit:themeSet": toEveryPage({ type: "orbit:theme", theme: keep({ theme: themeOf(msg.theme) }).theme }); break;
-        // Text, with pasted screenshots as the endpoint's multipart `images` (Graph hosted contents, ≤ 6). From the inbox
-        // (via "inbox": a reply chip sent there) the chat is marked read up to seenTs once it went, and the page told.
+        // Text, with pasted screenshots as the endpoint's multipart `images` (Graph hosted contents, ≤ 6); then its thread
+        // and the chats read again.
         case "orbit:teamsSend":
           (msg.images?.length ? teamsSendImages(msg) : api("/api/teams/send", { method: "POST", body: { chatId: msg.chatId, text: msg.text, ...(msg.draft ?? {}) }, timeout: 30000 }))
-            .then(async () => {
-              if (msg.seenTs) await api("/api/teams/mark-seen", { method: "POST", body: { chatId: msg.chatId, ts: msg.seenTs } }).catch(() => {});
-              post({ type: "orbit:teamsSent", chatId: msg.chatId, text: msg.text, via: msg.via ?? null });
-              if (teamsOpen === msg.chatId || !msg.via) teamsThread(msg.chatId);
+            .then(() => {
+              teamsThread(msg.chatId);
               teamsChats();
-              teamsInbox();
             })
-            .catch((e) => { post({ type: "orbit:teamsSendFailed", chatId: msg.chatId, text: msg.text, via: msg.via ?? null }); post({ type: "orbit:error", error: "Teams: not sent — " + e.message }); });
+            .catch((e) => { post({ type: "orbit:teamsSendFailed", chatId: msg.chatId, text: msg.text }); post({ type: "orbit:error", error: "Teams: not sent — " + e.message }); });
           break;
         case "orbit:teamsDraft":
           api("/api/teams/draft", { method: "POST", body: { chatId: msg.chatId }, timeout: 120000 })
@@ -1736,8 +1715,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       clearInterval(teamsTimer);
       clearInterval(teamsLoginTimer);
       clearInterval(threadTimer);
-      clearInterval(inboxTimer);
-      clearTimeout(inboxSoon);
       clearInterval(boardTimer);
       bridges.forEach((b) => b.dispose());
       clearInterval(proactiveTimer);

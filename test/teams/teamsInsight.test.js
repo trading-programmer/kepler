@@ -1,8 +1,8 @@
 // The Teams station's read of a chat (assistant/teamsInsight.js): one model call per chat state, kept by the chat's last
-// message; the model's answer checked; the thread handed over as data; the "For you" inbox ranked. Made-up chats.
+// message; the model's answer checked; the thread handed over as data. Made-up chats.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createInsights, parseInsight, threadBlock, rankInbox, waitsForOwner, threadLanguage } from "../../assistant/teamsInsight.js";
+import { createInsights, parseInsight, threadBlock, threadLanguage } from "../../assistant/teamsInsight.js";
 
 const msg = (id, sender, text, extra = {}) => ({ id, ts: `2026-11-30T10:${String(id).padStart(2, "0")}:00Z`, sender, mine: sender === "me", text, mentionsMe: false, ...extra });
 const ANSWER = JSON.stringify({ topic: "Queue upgrade", needsReply: true, why: "blocks PROJ-150", replies: ["On it", "Done by 4 pm", "Can you take it?"] });
@@ -99,44 +99,6 @@ test("a reply needs nothing: no replies offered", async () => {
   const i = await insights.insightFor("c1");
   assert.equal(i.needsReply, false);
   assert.deepEqual(i.replies, []);
-});
-
-const NOW = Date.parse("2026-11-30T15:00:00Z");
-const chat = (chatId, o) => ({ chatId, title: chatId, isGroup: false, lastAction: "skipped-manual", lastTs: "2026-11-30T12:00:00Z", lastSeenTs: null, lastMessage: "", ...o });
-
-test("what waits for the owner: someone else's message of the last day, not seen, not muted", () => {
-  assert.equal(waitsForOwner(chat("a", {}), NOW), true);
-  assert.equal(waitsForOwner(chat("a", { lastAction: "owner-replied" }), NOW), false);
-  assert.equal(waitsForOwner(chat("a", { muted: true }), NOW), false);
-  assert.equal(waitsForOwner(chat("a", { lastSeenTs: "2026-11-30T12:00:00Z" }), NOW), false);
-  assert.equal(waitsForOwner(chat("a", { lastTs: "2026-11-28T12:00:00Z" }), NOW), false);
-});
-
-test("the inbox: mentions first, then questions in a 1:1, then questions to a group, the rest; no reply needed last", () => {
-  const chats = [
-    chat("rest-new", { isGroup: true, lastAction: "group-message", lastMessage: "fyi the slides are up", lastTs: "2026-11-30T14:00:00Z" }),
-    chat("group-q", { isGroup: true, lastAction: "group-message", lastMessage: "who signs off 1.32?", lastTs: "2026-11-30T13:00:00Z" }),
-    chat("dm-q", { lastMessage: "do you have the approval yet?", lastTs: "2026-11-30T11:00:00Z" }),
-    chat("mention", { isGroup: true, lastAction: "group-mention", lastMessage: "@Alex can you kick it off", lastTs: "2026-11-30T10:00:00Z" }),
-    chat("thanks", { lastMessage: "thanks!", lastTs: "2026-11-30T14:30:00Z" }),
-    chat("dm-plain", { lastMessage: "pushed the fix", lastTs: "2026-11-30T09:00:00Z" }),
-  ];
-  const read = new Map([
-    ["thanks", { needsReply: false, why: null, mentionsYou: false, question: false, replies: [], incoming: { sender: "Tom", message: "thanks!" } }],
-    ["group-q", { needsReply: true, why: "you signed off the last one", mentionsYou: false, question: true, replies: [{ id: "r1", text: "I'll take it" }], incoming: { sender: "Jonas", message: "who signs off 1.32?" } }],
-  ]);
-  const items = rankInbox(chats, read);
-  assert.deepEqual(items.map((i) => i.chatId), ["mention", "dm-q", "group-q", "rest-new", "dm-plain", "thanks"]);
-  const mention = items[0];
-  assert.deepEqual(mention.reasons, [{ text: "mentions you", hot: true }]);
-  assert.deepEqual(items.find((i) => i.chatId === "dm-q").reasons.map((r) => r.text), ["a question to you", "1:1"]);
-  const g = items.find((i) => i.chatId === "group-q");
-  assert.deepEqual(g.reasons.map((r) => r.text), ["a question to the group", "you signed off the last one"]);
-  assert.equal(g.from, "Jonas");
-  assert.deepEqual(g.insight.replies, [{ id: "r1", text: "I'll take it" }]);
-  const t = items.at(-1);
-  assert.equal(t.low, true);
-  assert.deepEqual(t.reasons, [{ text: "no reply needed", hot: false }]);
 });
 
 test("the replies' language is the others' — set in the request, not left to the model or the owner's profile", async () => {

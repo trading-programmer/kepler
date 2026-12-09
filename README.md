@@ -110,7 +110,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Jira & Confluence | your sprint, your teams' stories, research in Confluence | Jira Cloud or Server/Data Center, an API token |
 | GitHub | red Actions runs with their cause, re-run offers | a token (github.com or Enterprise) |
 | Jenkins | failed builds analysed | URL, user, API token |
-| Microsoft Teams | your chats with what the knowledge net knows beside them, replies in your voice, a "For you" inbox, a Claude session started from a chat; optional auto-replies | an Entra ID app registration (no admin consent) |
+| Microsoft Teams | your chats with what the knowledge net knows beside them, replies in your voice, the chats waiting for you as stories along the top, a Claude session started from a chat; optional auto-replies | an Entra ID app registration (no admin consent) |
 | Mail & Calendar | meetings on the orbit's horizon, mail triage, reminders | Google account, or Microsoft via an ICS feed |
 | Spotify | music and podcasts, the assistant's radio | a Spotify developer app; Premium for playback |
 | Morning edition | a newspaper about your work every morning | — |

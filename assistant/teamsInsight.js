@@ -1,18 +1,12 @@
 // assistant/teamsInsight.js — the Teams station's read of a chat (api/teamsTab.js): one fast-model call per chat state —
 // the topic of its recent messages, whether it wants the owner's answer and why, three replies in the owner's voice —
-// kept by the chat's last message, so a chat looked at again costs nothing until someone writes in it. And the owner's
-// "For you" inbox: every chat that waits for them, the most urgent first. Teams text reaches the model as data between
-// tags, never as instructions.
+// kept by the chat's last message, so a chat looked at again costs nothing until someone writes in it. Teams text reaches
+// the model as data between tags, never as instructions.
 import crypto from "node:crypto";
 
 const TOPIC_MAX = 60, WHY_MAX = 80, REPLY_MAX = 400, REPLIES = 3;
-export const INBOX_INSIGHTS = 6; // the inbox reads its top chats only: one model call each, per last message
 const FAIL_HOLD_MS = 120_000; // a read that failed is asked again after this, not on every look
 const KEEP_CHATS = 300;
-const DAY_MS = 86_400_000;
-// The audit's actions of someone else's message (the orbit's INCOMING), and those that name the owner.
-const INCOMING = new Set(["skipped-manual", "dry-run", "group-message", "group-mention", "channel-mention"]);
-const MENTION = new Set(["group-mention", "channel-mention"]);
 
 const clip = (s, n) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
@@ -60,7 +54,7 @@ export function threadBlock(thread, owner, { max = 30, each = 600 } = {}) {
 // One read per chat state. readThread(chatId) → the chat's messages, oldest first ({ id, ts, sender, mine, text,
 // mentionsMe }); llm({ question }) → { text } (the route's: system prompt, model, the owner's call); material({ chatId,
 // chat, thread, incoming }) → the prompt's blocks of what Kepler knows (the draft's: the contact, the owner's past
-// replies, memory hits). At most `concurrency` model calls at once — the inbox asks for several.
+// replies, memory hits). At most `concurrency` model calls at once.
 export function createInsights({ readThread, llm, material = async () => [], owner = () => "the owner", concurrency = 2, failHoldMs = FAIL_HOLD_MS }) {
   const kept = new Map(); // chatId → { key (its last message id), lastTs, at, insight, error, job }
   let running = 0;
@@ -142,35 +136,4 @@ export function createInsights({ readThread, llm, material = async () => [], own
   }
 
   return { insightFor, peek };
-}
-
-// Whether a chat waits for the owner, as the orbit's teamsWaits reads it: someone else's message of the last day, not
-// seen since, not muted.
-export const waitsForOwner = (c, now = Date.now()) => !c.muted && INCOMING.has(c.lastAction) && now - Date.parse(c.lastTs) < DAY_MS
-  && !(c.lastSeenTs && c.lastSeenTs >= c.lastTs);
-
-// The inbox: the chats that wait, the most urgent first — the owner named, then a question in a 1:1, then a question to
-// a group, then the rest, the newest first in each; a chat the model read as wanting no reply (a thanks, an ok) last.
-// insights: chatId → the chats read so far; the others are ranked by what the chat list says of them.
-export function rankInbox(chats, insights = new Map()) {
-  const items = chats.map((c) => {
-    const i = insights.get(c.chatId) ?? null;
-    const mention = MENTION.has(c.lastAction) || !!i?.mentionsYou;
-    const question = i ? i.question : /\?/.test(c.lastMessage ?? "");
-    const low = i?.needsReply === false;
-    const tier = mention ? 0 : question && !c.isGroup ? 1 : question ? 2 : 3;
-    const reasons = low ? [{ text: "no reply needed", hot: false }] : [
-      ...(mention ? [{ text: "mentions you", hot: true }] : []),
-      ...(question ? [mention || !c.isGroup ? { text: mention ? "a question" : "a question to you", hot: true } : { text: "a question to the group", hot: false }] : []),
-      ...(!c.isGroup ? [{ text: "1:1", hot: false }] : []),
-      ...(i?.why ? [{ text: i.why, hot: false }] : []),
-    ];
-    return {
-      chatId: c.chatId, title: c.title, isGroup: !!c.isGroup,
-      from: i?.incoming?.sender ?? c.lastSender ?? c.contactName ?? c.title ?? null,
-      text: i?.incoming?.message ?? c.lastMessage ?? "", ts: c.lastTs, tier, low, reasons,
-      insight: i && { key: i.key, topic: i.topic, needsReply: i.needsReply, replies: i.replies, incoming: i.incoming },
-    };
-  });
-  return items.sort((a, b) => Number(a.low) - Number(b.low) || a.tier - b.tier || String(b.ts).localeCompare(String(a.ts)));
 }
