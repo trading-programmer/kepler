@@ -17,9 +17,11 @@ import { setFeature, setSilentMode } from "./system.js";
 import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
-// fresh by the plugin (ctx.settings()), so none waits for a restart.
-export function pluginSettingEntries(summaries) {
-  return summaries.flatMap((p) => (p.settings ?? []).map((s) => {
+// fresh by the plugin (ctx.settings()), so none waits for a restart. One kept at a path the schema has (a built-in
+// plugin's own switch, as mail-calendar's provider) is the schema's: listed once, in the schema's place — its copy here
+// saved plugins.<id>.<key>, which the plugin never read while the path held a value.
+export function pluginSettingEntries(summaries, { schemaPaths = new Set() } = {}) {
+  return summaries.flatMap((p) => (p.settings ?? []).filter((s) => !(s.path && schemaPaths.has(s.path))).map((s) => {
     const options = s.options?.map((o) => (o !== null && typeof o === "object" ? o : { value: o, label: String(o) }));
     if (s.type === "select" && !options?.length) throw new Error(`plugin ${p.id}: setting "${s.key}" is a select without options`);
     // Shown only while a model setting of the plugin's that offers Copilot is the provider's (a budget in its unit).
@@ -43,7 +45,7 @@ export function pluginSettingEntries(summaries) {
 
 // The entries Settings has now: the schema's and the plugins' (discovered once, at start).
 function allEntries() {
-  return [...SETTINGS, ...pluginSettingEntries(pluginSummaries())];
+  return [...SETTINGS, ...pluginSettingEntries(pluginSummaries(), { schemaPaths: new Set(SETTINGS.map((e) => e.path)) })];
 }
 const byPathOf = (entries) => new Map(entries.map((e) => [e.path, e]));
 

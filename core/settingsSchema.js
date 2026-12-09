@@ -305,15 +305,16 @@ export const SETTINGS = [
 
   ...pluginSection("mail-calendar", "Provider", [
     {
-      path: "mailCalendar.provider", label: "Mail and calendar from", help: "Where the assistant reads your mail and calendar.", type: "select", default: "off",
-      options: [{ value: "off", label: "Off" }, { value: "microsoft", label: "Microsoft (Outlook drop folder and ICS feed)" }, { value: "google", label: "Google" }],
+      path: "mailCalendar.provider", label: "Mail and calendar from", type: "select", default: "off",
+      help: "Microsoft: your Outlook calendar through its published ICS link and mail through a Power Automate drop folder. Google: Gmail and Google Calendar through your own Google OAuth client.",
+      options: [{ value: "off", label: "Off" }, { value: "microsoft", label: "Microsoft (Outlook ICS link and mail drop)" }, { value: "google", label: "Google (Gmail and Google Calendar)" }],
     },
   ]),
   ...pluginSection("mail-calendar", "Mail", [
     // integrations/google/gmail.js DEFAULT_QUERY (the schema test holds them equal); an empty filter takes it too.
     { path: "mail.gmailQuery", label: "Gmail filter", help: "The Gmail search that picks the mail the assistant reads.", type: "text", default: "in:inbox -category:promotions -category:social" },
     { path: "mail.triageModel", label: "Triage model", help: "The model that reads new mail and flags what needs you; empty, the fast model.", type: "model", copilot: true, default: null, defaultFrom: "fastModel", advanced: true },
-    { path: "mail.dropDirs", label: "Outlook drop folders", help: "Folders the Outlook rule saves mail into; empty, the mail folder in your OneDrive.", type: "list", default: [], advanced: true },
+    { path: "mail.dropDirs", label: "Outlook drop folders", help: "Microsoft only: the folders your Power Automate flow saves mail into, as absolute paths. Empty: every OneDrive - <organization>/Kepler/mail folder found.", type: "list", default: [], advanced: true },
   ]),
   ...pluginSection("mail-calendar", "Calendar", [
     { path: "calendar.googleCalendars", label: "Google calendars", help: "The Google calendars the assistant reads; empty, your primary one.", type: "list", default: ["primary"] },
