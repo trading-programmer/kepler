@@ -107,13 +107,23 @@ test("the replies' language is the others' — set in the request, not left to t
   // Too little to tell (an ok, an emoji) or the owner's own words: none named, the prompt's rule decides.
   assert.equal(threadLanguage([msg(1, "Tom", "ok")]), null);
   assert.equal(threadLanguage([msg(1, "me", "Kannst du bitte mal schauen, ob das geht?")]), null);
+  // The message answered decides when it tells, one marker word enough: a German team's group, an English question.
+  const team = [msg(1, "Lena", "Der Build auf QA ist wieder rot, ich schau mal"), msg(2, "Jonas", "Ja, das war die Pipeline von heute morgen"),
+    msg(3, "Kim", "Andre, can you approve PR 312?")];
+  assert.equal(threadLanguage(team), "German");
+  assert.equal(threadLanguage(team, team[2]), "English");
+  assert.equal(threadLanguage([], { text: "schau ich mir in QA an" }), "German"); // "in" and "an" mark no English
+  assert.equal(threadLanguage(team, { text: "PR 312?" }), "German"); // the question tells nothing: the others' language
   const { insights, threads, calls } = fixture();
   threads.set("en", [msg(1, "Kim", "Its not possible to create case on QA due to billing timeout. Does anyone know sth about this issue?")]);
   threads.set("short", [msg(1, "Tom", "ok?")]);
+  threads.set("team", team);
   await insights.insightFor("en", { chat: { isGroup: true, title: "Dev" } });
   await insights.insightFor("short", { chat: { isGroup: true, title: "Dev" } });
+  await insights.insightFor("team", { chat: { isGroup: true, title: "Dev" } });
   assert.match(calls[0], /Reply language: English — the topic and every reply in English/);
   assert.doesNotMatch(calls[1], /Reply language/);
+  assert.match(calls[2], /Reply language: English/);
 });
 
 test("the replies' material: the context panel's facts with their trust, the code with who changes it, the issues and PRs", async () => {

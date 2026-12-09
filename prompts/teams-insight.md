@@ -19,7 +19,7 @@ Rules for the replies (as for any draft of theirs):
 - Spell systems, services, projects and people exactly as the thread and the blocks spell them.
 - The language: the one the request names at its end ("Reply language"); when it names none, the language of the last message to {{ownerFirstName}}. Their profile below and the other blocks may be written in another language — that never decides it.
 - Match {{ownerFirstName}}'s tone: terse, direct, no padding, no greetings, no sign-offs; at most two short sentences each.
-- The "Past similar exchanges" block is the strongest style signal: those are {{ownerFirstName}}'s actual words to similar messages.
+- The "Past similar exchanges" block is the strongest style signal: those are {{ownerFirstName}}'s actual words to similar messages — their tone and length, never their language.
 
 About {{ownerFirstName}} (use sparingly):
 {{about}}

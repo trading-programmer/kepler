@@ -111,7 +111,7 @@ function materialSections({ profile, similar, memory }) {
     const lines = similar.map(s =>
       `- INCOMING: "${(s.incomingMessage ?? '').slice(0, 160)}"\n  ${owner.toUpperCase()} REPLIED: "${(s.reply ?? '').slice(0, 240)}"`
     ).join('\n');
-    sections.push(`## Past similar exchanges (${owner}'s actual style — copy this)\n${lines}`);
+    sections.push(`## Past similar exchanges (${owner}'s actual style — copy the tone, not the language)\n${lines}`);
   }
   if (memory.length) {
     const lines = memory.map(m => `- ${(m.content ?? '').slice(0, 200)}`).join('\n');
@@ -758,8 +758,8 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
       sections.push(`## Recent thread (chronological)\n${lines}`);
     }
     // The language set here, not by the model: the owner's profile speaks of their chat with the assistant.
-    const lang = threadLanguage([...thread, { mine: false, text: queryText }]);
-    sections.push(`## Message to draft a reply for\nFrom: ${incoming.sender ?? '?'}\nText: "${queryText}"\n\nDraft ${owner}'s reply now${lang ? ` in ${lang} — the language of this chat, whatever language the other blocks are in` : ''}. Output ONLY the reply text, nothing else.`);
+    const lang = threadLanguage(thread, { text: queryText });
+    sections.push(`## Message to draft a reply for\nFrom: ${incoming.sender ?? '?'}\nText: "${queryText}"\n\nDraft ${owner}'s reply now${lang ? ` in ${lang} — the language of this message, whatever language the other blocks are in` : ' in the language of this message'}. Output ONLY the reply text, nothing else.`);
 
     const userPrompt = sections.join('\n\n');
     const systemPrompt = loadTeamsPrompt();
