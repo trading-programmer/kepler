@@ -2099,6 +2099,19 @@
         + `<span class="ring">${avatar(name, "lg")}${at ? "<i>@</i>" : ""}</span><span class="nm">${esc(x.isGroup ? name : name.split(/\s+/)[0])}</span></button>`;
     };
     setHTML($("oTStories"), waits.map(story).join(""));
+    readAhead(waits);
+  }
+  // The first stories' reply chips read ahead while the station shows, once per chat and last message: opened, a chat
+  // that waits has them at once, not after the model's 5–40 s.
+  const READ_AHEAD = 6, readAsked = new Set();
+  function readAhead(waits) {
+    if (!stationOpen("teams")) return;
+    for (const c of waits.slice(0, READ_AHEAD)) {
+      const k = `${c.chatId} ${c.lastTs}`;
+      if (readAsked.has(k) || teamsInsights.get(c.chatId)?.busy) continue;
+      readAsked.add(k);
+      vscode.postMessage({ type: "orbit:teamsInsight", chatId: c.chatId, lastTs: c.lastTs });
+    }
   }
   // The Context column by the pane's width unless the owner chose (its button), on the phone over the chat when asked.
   const ctxShown = () => (device === "phone" ? teamsCtxPhone : teamsCtxPref ?? teamsWide);
@@ -2609,7 +2622,8 @@
       case "orbit:teamsInsight":
       case "orbit:teamsContext": {
         const map = m.type === "orbit:teamsInsight" ? teamsInsights : teamsContexts, asked = map.get(m.chatId)?.key ?? null;
-        map.set(m.chatId, m.error ? { key: asked, error: m.error, at: Date.now() } : { key: asked, [m.type === "orbit:teamsInsight" ? "insight" : "context"]: m.insight ?? m.context });
+        // A read ahead was asked with no key: the insight names the last message it read.
+        map.set(m.chatId, m.error ? { key: asked, error: m.error, at: Date.now() } : { key: m.insight?.key ?? asked, [m.type === "orbit:teamsInsight" ? "insight" : "context"]: m.insight ?? m.context });
         if (m.chatId !== teamsSel) break;
         drawTeamsChips();
         drawTeamsCtx();
