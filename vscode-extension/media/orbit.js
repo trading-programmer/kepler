@@ -1032,7 +1032,7 @@
   }
   function paintSky() {
     const c = $("oSky"), W = stage.clientWidth, H = stage.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (!W || !H) return;
+    if (!W || !H || device) return; // the app has a plain background (touch.css): no photo to decode
     c.width = Math.round(W * dpr);
     c.height = Math.round(H * dpr);
     const g = c.getContext("2d"), r = rng(20261030), M = Math.min(W, H);

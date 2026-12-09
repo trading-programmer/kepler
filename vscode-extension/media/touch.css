@@ -8,6 +8,8 @@
 html[data-device] { -webkit-tap-highlight-color: transparent; }
 html[data-device] body { overscroll-behavior: none; background: #05070D; }
 html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
+/* A plain app background: the sky's photo and the glow at the orbit's centre are the PC's (orbit.js paints none here) */
+html[data-device] .o-sky, html[data-device] .stage::after { display: none; }
 html[data-device] :is(.o-keys, #oReload, .o-stations, .o-sat, .o-bust, .o-horizon, .o-comets, .o-undock, .o-brand) { display: none !important; }
 html[data-device] .o-ghead { margin-top: 10px; padding: 0 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 
@@ -30,7 +32,7 @@ html[data-device] .t-back { flex: none; width: 44px; height: 44px; padding: 0; b
 html[data-device] .t-back::before { content: ""; width: 11px; height: 11px; margin-left: 5px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: 45deg; }
 
 /* ── the list (the phone, the tablet upright) ── */
-html[data-device] .o-orbit.list { padding: 6px 14px 170px; gap: 8px; } /* the last card clear of New session and Kepler's bar */
+html[data-device] .o-orbit.list { padding: 6px 14px 96px; gap: 8px; } /* the last card clear of New session */
 html[data-device] .t-top { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
 /* you: the sun small, what waits, the quotas */
 html[data-device] .stage.list .t-top .o-core { position: static; translate: none; width: auto; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto;
@@ -88,21 +90,12 @@ html[data-device] .o-orbit.list .ocard.dormant { min-height: 52px; background: r
 html[data-device] .o-orbit.list .ocard.dormant .o-dot { opacity: .55; }
 html[data-device] .o-orbit.list .ocard.dormant .o-title { font-size: 14.5px; color: var(--said); }
 
-/* New session floats over the list, above Kepler's bar */
-html[data-device] .t-fab { position: absolute; right: 16px; bottom: 80px; z-index: 4; height: 54px; padding: 0 20px 0 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px;
+/* New session floats over the list's bottom right */
+html[data-device] .t-fab { position: absolute; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 4; height: 54px; padding: 0 20px 0 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px;
   font: 600 15px var(--sans); box-shadow: 0 12px 28px rgba(0,0,0,.55), 0 0 0 1px rgba(159,214,255,.4); }
 html[data-device] .stage.zoomed .t-fab { display: none; }
-/* Kepler's bar (orbit.js): along the list's bottom, his thread over the list when it opens; a detail (a chat,
-   Teams, a sheet) has a composer of its own, so the bar goes */
-html[data-device] .o-ask { left: 12px; right: 12px; bottom: 12px; translate: none; width: auto; }
-html[data-device].t-detail .o-ask { display: none; }
-html[data-device] .o-ask textarea#oAkMsg { min-height: 40px; padding: 9px 0; font-size: 15px; line-height: 22px; }
-html[data-device] .ak-row .icon { width: 40px; height: 40px; border-radius: 12px; }
-html[data-device] .ak-row .icon svg { width: 18px; height: 18px; }
-html[data-device] .ak-row .mic.recording, html.t-dictating[data-device] .ak-mic { background: var(--red); color: #0A0E18; }
-html[data-device] .ak-panel { max-height: 64vh; }
-html[data-device] .o-ask.open ~ .t-fab { display: none; } /* his thread open: New session waits under it */
-html[data-device] .ak-x { width: 40px; height: 40px; font-size: 20px; }
+/* Kepler's bar is the PC's: in the app he is talked to in its own Kepler tab */
+html[data-device] .o-ask { display: none !important; }
 
 /* a sheet (the panel's session, Kepler's questions): from below, full width */
 html[data-device=phone] .o-sheet { left: 0; right: 0; top: auto; bottom: 0; translate: none; width: auto; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0;
