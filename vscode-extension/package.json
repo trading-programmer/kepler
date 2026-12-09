@@ -2,7 +2,7 @@
   "name": "kepler-vscode",
   "displayName": "Kepler",
   "description": "Kepler in VS Code: the orbit of your sessions, Claude session tabs driven by your Kepler server, the knowledge net and the Deep Space theme.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "kepler",
   "icon": "media/app-icon.png",
   "license": "Apache-2.0",
