@@ -608,7 +608,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS calendar_reminder_log (
 // The inbox from the provider of Settings › Mail & Calendar (the Power
 // Automate drop folder, or Gmail): headers, preview and the plain-text body —
 // never attachments. A mail the owner drops as a file (assistant/mailFiles.js:
-// droppedAt, files) keeps its attachments on disk, data/mail-files/<id>/.
+// droppedAt, files) keeps its attachments on disk, data/mail-files/<id>/. bodyText: what is new in the mail (the
+// triage's); fullText: the whole of it, the quoted history too (the Mail station's, a session's brief).
 db.exec(`CREATE TABLE IF NOT EXISTS mail_messages (
   id TEXT PRIMARY KEY,
   account TEXT NOT NULL,
@@ -629,7 +630,7 @@ CREATE INDEX IF NOT EXISTS idx_mail_received ON mail_messages(receivedAt);`);
 for (const col of [
   "bodyText TEXT", "relevance TEXT", "summary TEXT", "action TEXT", "due TEXT",
   "notify INTEGER NOT NULL DEFAULT 0", "triagedAt TEXT", "triageAttempts INTEGER NOT NULL DEFAULT 0", "notifiedAt TEXT",
-  "dismissedAt TEXT", "droppedAt TEXT", "files TEXT",
+  "dismissedAt TEXT", "droppedAt TEXT", "files TEXT", "fullText TEXT",
 ]) {
   try { db.exec(`ALTER TABLE mail_messages ADD COLUMN ${col}`); } catch { /* exists */ }
 }

@@ -96,7 +96,7 @@
         ${files}
         <div class="ml-row"><button type="button" class="ml-pri" data-ml="session">Session</button><button type="button" class="ml-pri" data-ml="takecare">Take care of it</button><button type="button" data-ml="done">Done</button></div>
         ${v.note ? `<p class="ml-err">${esc(v.note)}</p>` : ""}${goHTML()}${triage}
-        <div class="ml-text">${esc(m.text ?? "(no text)")}</div>`;
+        <div class="ml-text">${esc(m.text ?? "(no text)")}</div>${m.history ? `<div class="ml-hist"><p class="ml-histhead">Earlier in the thread</p><div class="ml-text">${esc(m.history)}</div></div>` : ""}`;
     }
     function draw() {
       if (!v.list) { el.innerHTML = '<p class="ml-none">Loading…</p>'; return; }

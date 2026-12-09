@@ -61,6 +61,7 @@ export default async function activate(ctx) {
   // ── The Mail station (ui/mail.js): the list, a mail with its text and files, Done, and a Claude session from a mail —
   // started by the owner (Session) or given to the operator (Take care of it), its attachments as files. ──
   const { stationMail } = await import("../../assistant/mail.js");
+  const { splitQuoted } = await import("../../assistant/mailText.js");
   const { mailDraft, mailBrief } = await import("../../assistant/mailSession.js");
   const { sessionRepos } = await import("../../assistant/teamsSession.js");
   const { listRepos } = await import("../../git/repoRegistry.js");
@@ -95,7 +96,9 @@ export default async function activate(ctx) {
   ctx.orbit.on("list", () => ({ mails: stationMail().map(row), dropDir: downloadsDir() }));
   ctx.orbit.on("open", (d) => {
     const m = mailOf(d?.id);
-    return { ...row(m), to: m.toAddrs, text: m.bodyText ?? m.preview ?? null, files: m.droppedAt ? m.files : [], account: m.account };
+    // The whole mail: what is new, and below it the history it quotes (a forwarded mail's point is often down there).
+    const { text, history } = splitQuoted(m.fullText ?? m.bodyText ?? m.preview);
+    return { ...row(m), to: m.toAddrs, text, history, files: m.droppedAt ? m.files : [], account: m.account };
   });
   ctx.orbit.on("done", (d) => { store.dismissMail(String(d?.id ?? "")); changed(); return { ok: true }; });
   ctx.orbit.on("draft", (d) => { const r = mailDraft({ mail: mailOf(d?.id), repos: sessionRepos(listRepos()) }); return { task: r.task, repo: r.repo, repos: r.repos }; });

@@ -4,8 +4,8 @@
 // client syncs it to this machine, and this module ingests the files into
 // mail_messages and deletes them (the DB is the copy). No Graph permission is
 // involved, so it works where a tenant grants no mail consent. Headers, preview
-// and the HTML body (turned into plain text, quoted history cut off) — never
-// attachments.
+// and the HTML body as plain text: what is new in it, and the whole with its
+// quoted history — never attachments.
 //
 // File shape (the flow's addProperty() expression):
 //   { id, from, to, subject, receivedAt, importance, hasAttachments,
@@ -16,7 +16,7 @@ import path from "node:path";
 import os from "node:os";
 import { getConfig } from "../core/config.js";
 import { upsertMail, touchEntities } from "../core/db.js";
-import { htmlToText, EXTERNAL_BANNER_RE } from "./mailText.js";
+import { htmlToText, EXTERNAL_BANNER_RE, FULL_TEXT_MAX } from "./mailText.js";
 import { ticketKeysIn } from "./memoryStore.js";
 
 // Configured drop folders that do not exist (yet) — warned about once each.
@@ -62,6 +62,7 @@ function normalize(raw) {
     conversationId: s(raw.conversationId),
     preview: s(s(raw.preview)?.replace(/\s+/g, " ").replace(EXTERNAL_BANNER_RE, ""))?.slice(0, 400) ?? null,
     bodyText: htmlToText(raw.body),
+    fullText: htmlToText(raw.body, { quoted: true, max: FULL_TEXT_MAX }),
   };
 }
 

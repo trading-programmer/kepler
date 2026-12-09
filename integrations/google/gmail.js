@@ -3,7 +3,7 @@
 // Automate drop delivers).
 
 import { googleFetch } from "./client.js";
-import { htmlToText, cleanBodyText } from "../../assistant/mailText.js";
+import { htmlToText, cleanBodyText, FULL_TEXT_MAX } from "../../assistant/mailText.js";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -127,5 +127,6 @@ export function normalizeGmail(msg, account) {
     conversationId: msg.threadId ?? null,
     preview: msg.snippet ? decodeEntities(msg.snippet).replace(/\s+/g, " ").trim().slice(0, 400) || null : null,
     bodyText: plain ? cleanBodyText(decodeBody(plain)) : html ? htmlToText(decodeBody(html)) : null,
+    fullText: plain ? cleanBodyText(decodeBody(plain), { quoted: true, max: FULL_TEXT_MAX }) : html ? htmlToText(decodeBody(html), { quoted: true, max: FULL_TEXT_MAX }) : null,
   };
 }

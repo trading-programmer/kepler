@@ -140,11 +140,11 @@ export const pruneReminderLog = (beforeIso) => pruneReminderLogStmt.run(beforeIs
 
 // A mail delivered twice (flow re-run) keeps its first ingest and triage.
 const insertMailStmt = db.prepare(`
-  INSERT OR IGNORE INTO mail_messages (id, account, fromAddr, toAddrs, subject, receivedAt, importance, hasAttachments, conversationId, preview, bodyText, ingestedAt)
-  VALUES (@id, @account, @fromAddr, @toAddrs, @subject, @receivedAt, @importance, @hasAttachments, @conversationId, @preview, @bodyText, @ingestedAt)
+  INSERT OR IGNORE INTO mail_messages (id, account, fromAddr, toAddrs, subject, receivedAt, importance, hasAttachments, conversationId, preview, bodyText, fullText, ingestedAt)
+  VALUES (@id, @account, @fromAddr, @toAddrs, @subject, @receivedAt, @importance, @hasAttachments, @conversationId, @preview, @bodyText, @fullText, @ingestedAt)
 `);
 export function upsertMail(m) {
-  insertMailStmt.run({ bodyText: null, ...m, hasAttachments: m.hasAttachments ? 1 : 0, ingestedAt: new Date().toISOString() });
+  insertMailStmt.run({ bodyText: null, fullText: null, ...m, hasAttachments: m.hasAttachments ? 1 : 0, ingestedAt: new Date().toISOString() });
 }
 // A mail the owner dropped as a file (assistant/mailFiles.js): in, or — dropped again — back on his list, its text and
 // files as now. files: [{ name, bytes, type }], the attachments kept on disk.
@@ -209,7 +209,7 @@ export function dismissMail(id) {
   return dismissMailStmt.run(new Date().toISOString(), id).changes > 0;
 }
 // A dropped mail counts from its drop: one from last year dropped today keeps its text as long as any new one.
-const pruneMailBodiesStmt = db.prepare(`UPDATE mail_messages SET bodyText = NULL WHERE bodyText IS NOT NULL AND receivedAt < @before AND (droppedAt IS NULL OR droppedAt < @before)`);
+const pruneMailBodiesStmt = db.prepare(`UPDATE mail_messages SET bodyText = NULL, fullText = NULL WHERE (bodyText IS NOT NULL OR fullText IS NOT NULL) AND receivedAt < @before AND (droppedAt IS NULL OR droppedAt < @before)`);
 export function pruneMailBodies(beforeIso) {
   return pruneMailBodiesStmt.run({ before: beforeIso }).changes;
 }

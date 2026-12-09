@@ -33,6 +33,15 @@ export function htmlToText(html, opts) {
 
 /** Plain text as stored: whitespace tidied, quoted history and banner cut, capped. quoted: the history stays (a mail
  *  the owner hands over, whose point is often the forwarded mail below), max: the cap. */
+export const FULL_TEXT_MAX = 40000;
+
+/** A whole mail text as its new part and the quoted history below it (from the first reply header on; null when none). */
+export function splitQuoted(text) {
+  const t = String(text ?? "").trim();
+  const at = t.search(QUOTE_START_RE);
+  return at > 0 ? { text: t.slice(0, at).trim(), history: t.slice(at).trim() } : { text: t || null, history: null };
+}
+
 export function cleanBodyText(text, { quoted = false, max = BODY_MAX_CHARS } = {}) {
   if (!text) return null;
   let t = String(text).replace(/\r\n?/g, "\n").replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
