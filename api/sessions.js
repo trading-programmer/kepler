@@ -260,11 +260,10 @@ export default function createSessionsRouter() {
     if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
     return readout(turnText(req.params.key, id));
   }));
-  // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): what it has so far; the state of
-  // things, on the owner's click; a question about the session (its answer may put a note into it); a note the owner
-  // sends into it. Each answered with the pane's whole state.
+  // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): its timeline and conversation; a
+  // question about the session (its answer may put a note into it); a note the owner sends into it. Each answered with
+  // the pane's whole state.
   router.get("/sessions/:key/aside", handle((req) => aside.state(req.params.key)));
-  router.post("/sessions/:key/aside/situation", handle((req) => aside.situation(req.params.key)));
   router.post("/sessions/:key/aside/ask", handle((req) => aside.ask(req.params.key, req.body?.question)));
   router.post("/sessions/:key/aside/tell", handle((req) => aside.tell(req.params.key, req.body?.text)));
 

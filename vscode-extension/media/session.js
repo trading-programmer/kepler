@@ -35,7 +35,7 @@ function mountChat(root, pane) {
   });
   // The assistant beside the session (media/aside.js): ✦ in the head, closed until clicked.
   const aside = window.KeplerAside.mount({
-    chat: $("chat"), log, post, touch, name: AName, steps: () => items.size,
+    chat: $("chat"), log, post, touch, name: AName, jump: (id) => jump(id),
     onShow: (on) => $("asideView").setAttribute("aria-pressed", String(on)),
   });
   let meta = pane == null ? vscode.getState()?.meta ?? null : null;
