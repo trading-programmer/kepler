@@ -7,7 +7,7 @@ Your calendar and mail in Kepler, from Google or from Microsoft.
 - Your meetings on the orbit's horizon.
 - Mail sorted into what needs you, what is information and what is noise, by your own words on what matters.
 - Reminders of your events.
-- The Mail station: your mail to read, and a Claude session from any mail: you drive it (**Session**) or Kepler does and reports back (**Take care of it**).
+- The Mail station: your mail to read, and a Claude session from any mail: you drive it (**Session**) or Kepler does and reports back (**Take care of it**). **Reply**: a draft in your voice, then Outlook's compose window with it — you send it there, from either mailbox.
 
 ## Two ways in
 

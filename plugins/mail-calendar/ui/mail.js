@@ -49,7 +49,7 @@
   setInterval(() => { if (!document.hidden) readWanted(); }, 60_000);
 
   function mount(root, api) {
-    const v = { list: null, dropDir: null, m: null, go: null, note: "", busy: false };
+    const v = { list: null, dropDir: null, m: null, go: null, reply: null, note: "", busy: false };
     root.innerHTML = '<div class="ml"></div>';
     const el = root.firstChild;
     const typing = () => el.contains(document.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
@@ -59,7 +59,7 @@
         const r = await api.send("list");
         v.list = r.mails; v.dropDir = r.dropDir;
         if (!v.list.some((m) => m.id === pick)) pick = v.list[0]?.id ?? null;
-        if (pick && v.m?.id !== pick) { v.m = await api.send("open", { id: pick }); v.go = null; }
+        if (pick && v.m?.id !== pick) { v.m = await api.send("open", { id: pick }); v.go = null; v.reply = null; }
         if (!pick) v.m = null;
       } catch (e) { v.note = e.message; }
       if (!typing()) draw();
@@ -83,6 +83,48 @@
         <button type="button" class="${g.mode === "handle" ? "ml-pri" : ""}" data-ml="handle"${v.busy ? " disabled" : ""} title="Kepler drives the session, answers what he is sure of, asks you the rest and reports back">Hand to Kepler</button>
         <button type="button" data-ml="cancel">Cancel</button></div></div>`;
     }
+    // The reply, sent by the owner's Outlook: to, Reply all, subject, the text — a few words of what to say make ✦ Draft
+    // write it in their voice —, then Outlook's compose window with it (the PC's: a phone cannot open it there).
+    function replyHTML() {
+      const r = v.reply;
+      if (!r) return "";
+      if (r.loading) return '<div class="ml-go"><p class="ml-none">Getting the reply ready…</p></div>';
+      return `<div class="ml-go ml-reply"><label>To<input type="text" class="ml-to" value="${esc(r.to)}"></label>
+        ${r.ccAll.length ? `<label class="ml-check"><input type="checkbox" class="ml-all"${r.all ? " checked" : ""}> Reply all (${r.ccAll.length} more)</label>` : ""}
+        ${r.all || r.cc ? `<label>Cc<input type="text" class="ml-cc" value="${esc(r.cc)}"></label>` : ""}
+        <label>Subject<input type="text" class="ml-subject" value="${esc(r.subject)}"></label>
+        <label>Text<textarea class="ml-body" rows="9" placeholder="A few words of what to say, then ✦ Draft — or write it yourself">${esc(r.body)}</textarea></label>
+        <div class="ml-row"><button type="button" data-ml="write"${r.busy ? " disabled" : ""} title="Writes the reply in your voice — from your words in the text, else what you would most likely answer">${r.busy ? "Writing…" : "✦ Draft"}</button>
+        <button type="button" class="ml-pri" data-ml="compose"${device || r.busy ? " disabled" : ""} title="${device ? "Outlook opens on the PC" : "Outlook opens with it — you send it there"}">Open in Outlook</button>
+        <button type="button" data-ml="cancel">Cancel</button></div></div>`;
+    }
+    async function openReply() {
+      v.note = ""; v.go = null;
+      v.reply = { loading: true };
+      draw();
+      try {
+        const h = await api.send("reply", { id: v.m.id });
+        v.reply = { to: h.to.join(", "), cc: "", ccAll: h.ccAll, all: false, subject: h.subject, body: "", busy: false };
+      } catch (e) { v.reply = null; v.note = e.message; }
+      draw();
+      el.querySelector(".ml-body")?.focus();
+    }
+    async function write() {
+      const r = v.reply;
+      r.busy = true; v.note = ""; draw();
+      try { r.body = (await api.send("write", { id: v.m.id, note: r.body })).body; } catch (e) { v.note = e.message; }
+      r.busy = false;
+      draw();
+    }
+    async function compose() {
+      const r = v.reply;
+      try {
+        const c = await api.send("compose", { to: r.to, cc: r.cc, subject: r.subject, body: r.body });
+        v.reply = null;
+        v.note = c.clipboard ? "Outlook is open. The text was too long for its link: it is on the clipboard — paste it there (Ctrl+V)." : "Outlook is open with your reply — send it there.";
+      } catch (e) { v.note = e.message; }
+      draw();
+    }
     function detailHTML(m) {
       if (!m) {
         return `<div class="ml-empty"><p><b>No mail here.</b></p><p>Hand one over from Outlook: open it, then <b>… → Save as</b>. It lands in ${esc(v.dropDir ?? "Downloads")} and shows up here within seconds, its attachments with it.</p></div>`;
@@ -94,8 +136,8 @@
           ${m.to ? `<p class="ml-meta">to ${esc(m.to)}</p>` : ""}
           <p class="ml-meta">${esc(longWhen(m.receivedAt))}${m.importance === "high" ? " · <span class=\"ml-high\">important</span>" : ""}${m.dropped ? " · handed over" : ""}</p></header>
         ${files}
-        <div class="ml-row"><button type="button" class="ml-pri" data-ml="session">Session</button><button type="button" class="ml-pri" data-ml="takecare">Take care of it</button><button type="button" data-ml="done">Done</button></div>
-        ${v.note ? `<p class="ml-err">${esc(v.note)}</p>` : ""}${goHTML()}${triage}
+        <div class="ml-row"><button type="button" class="ml-pri" data-ml="reply">Reply</button><button type="button" class="ml-pri" data-ml="session">Session</button><button type="button" class="ml-pri" data-ml="takecare">Take care of it</button><button type="button" data-ml="done">Done</button></div>
+        ${v.note ? `<p class="ml-err">${esc(v.note)}</p>` : ""}${goHTML()}${replyHTML()}${triage}
         <div class="ml-text">${esc(m.text ?? "(no text)")}</div>${m.history ? `<div class="ml-hist"><p class="ml-histhead">Earlier in the thread</p><div class="ml-text">${esc(m.history)}</div></div>` : ""}`;
     }
     function draw() {
@@ -139,25 +181,35 @@
       if (f && v.m) { try { await api.send("openFile", { id: v.m.id, name: f.dataset.mlFile }); } catch (err) { v.note = err.message; draw(); } return; }
       const a = e.target.closest("[data-ml]")?.dataset.ml;
       if (!a || !v.m) return;
-      if (a === "session" || a === "takecare") return openGo(a === "session" ? "session" : "handle");
+      if (a === "session" || a === "takecare") { v.reply = null; return openGo(a === "session" ? "session" : "handle"); }
+      if (a === "reply") return openReply();
+      if (a === "write") return write();
+      if (a === "compose") return compose();
       if (a === "start") return go("session");
       if (a === "handle") return go("handle");
-      if (a === "cancel") { v.go = null; draw(); return; }
+      if (a === "cancel") { v.go = null; v.reply = null; draw(); return; }
       if (a === "done") {
-        try { await api.send("done", { id: v.m.id }); pick = null; v.m = null; v.go = null; v.note = ""; } catch (err) { v.note = err.message; }
+        try { await api.send("done", { id: v.m.id }); pick = null; v.m = null; v.go = null; v.reply = null; v.note = ""; } catch (err) { v.note = err.message; }
         load();
       }
+    });
+    // What he types in the reply stays through a redraw.
+    el.addEventListener("input", (e) => {
+      const r = v.reply;
+      if (!r) return;
+      for (const [cls, key] of [["ml-to", "to"], ["ml-cc", "cc"], ["ml-subject", "subject"], ["ml-body", "body"]]) if (e.target.classList.contains(cls)) r[key] = e.target.value;
+      if (e.target.classList.contains("ml-all")) { r.all = e.target.checked; r.cc = r.all ? r.ccAll.join(", ") : ""; draw(); }
     });
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("[data-ml-pick]")) e.target.click();
       else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.matches(".ml-task")) go(v.go?.mode ?? "session");
     });
     K.on(PLUGIN, "changed", () => { if (api.active()) load(); });
-    const timer = setInterval(() => { if (api.active() && !typing() && !v.go) load(); }, 60_000);
+    const timer = setInterval(() => { if (api.active() && !typing() && !v.go && !v.reply) load(); }, 60_000);
     load();
     return {
       render: () => load(),
-      escape: () => { if (v.go) { v.go = null; draw(); return true; } return false; },
+      escape: () => { if (v.go || v.reply) { v.go = null; v.reply = null; draw(); return true; } return false; },
       close: () => clearInterval(timer),
     };
   }

@@ -119,6 +119,48 @@ export default async function activate(ctx) {
     return { ok: true };
   });
 
+  // ── Reply: the owner's own Outlook sends (where the tenant grants Kepler no mail access, it is the only way out of either
+  // mailbox) — whom to, the subject, a draft in their voice, and Outlook's compose window opened with it; a text too long
+  // for the link goes onto the clipboard instead. ──
+  const { replyHeaders, mailtoUrl, draftQuestion, addressesIn } = await import("../../assistant/mailReply.js");
+  const { threadLanguage } = await import("../../assistant/teamsInsight.js");
+  const { ownerName } = await import("../../core/identity.js");
+  const langOf = (m) => threadLanguage([], { text: String(m.fullText ?? m.bodyText ?? m.preview ?? "").slice(0, 3000) });
+  ctx.orbit.on("reply", (d) => { const m = mailOf(d?.id); return replyHeaders(m, { ownerName: ownerName(), lang: langOf(m) }); });
+  ctx.orbit.on("write", async (d) => {
+    const m = mailOf(d?.id);
+    const { dispatchChat, fastModel } = await import("../../core/llm.js");
+    const { readPrompt } = await import("../../core/workspace.js");
+    const r = await dispatchChat({
+      systemInstruction: readPrompt("mail-draft.md"), question: draftQuestion({ mail: m, note: d?.note, owner: ownerFirstName(), when: mailWhen, lang: langOf(m) }),
+      model: fastModel(), caller: "mail-draft", interactive: true, maxTurns: 1, useCase: "mail-draft",
+    });
+    const body = String(r?.text ?? "").trim();
+    if (!body) throw new Error("the model wrote no draft");
+    return { body };
+  });
+  ctx.orbit.on("compose", async (d) => {
+    const to = addressesIn(d?.to), cc = addressesIn(d?.cc);
+    if (!to.length) throw new Error("say whom the mail goes to");
+    const body = String(d?.body ?? "");
+    const { url, bodyInUrl } = mailtoUrl({ to, cc, subject: String(d?.subject ?? ""), body });
+    const { spawn } = await import("node:child_process");
+    if (!bodyInUrl) {
+      await new Promise((resolve, reject) => {
+        const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd())"],
+          { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+        let err = "";
+        ps.stderr.on("data", (c) => { err += c; });
+        ps.on("error", reject);
+        ps.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`the clipboard took nothing: ${err.trim().slice(0, 200)}`))));
+        ps.stdin.end(body, "utf8");
+      });
+    }
+    // The default mail program's compose window (New Outlook), by the shell's own handler — no shell parses the link.
+    spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], { detached: true, stdio: "ignore" }).on("error", (e) => ctx.log.warn(`[mail] cannot open Outlook: ${e.message}`)).unref();
+    return { clipboard: !bodyInUrl };
+  });
+
   // A reminder's open question ("are you going?"), so the owner's answer in any channel finds its event.
   ctx.chatContext(async () => (await import("../../assistant/calendarReminders.js")).openQuestionsBlock() || null);
 

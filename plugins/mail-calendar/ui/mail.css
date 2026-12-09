@@ -45,3 +45,6 @@
 .ml-hist { display: grid; gap: 6px; }
 .ml-histhead { margin: 0; font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .ml-hist .ml-text { color: var(--soft); border-left: 2px solid var(--edge); border-radius: 0 10px 10px 0; }
+/* the reply */
+.ml-go input[type="text"] { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk, rgba(255,255,255,.04)); color: var(--ink); font: 13px var(--sans); letter-spacing: 0; text-transform: none; }
+.ml-go .ml-check { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font: 12px var(--sans); color: var(--soft); }
