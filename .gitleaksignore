@@ -1,3 +1,6 @@
 # Findings that are no secrets (gitleaks fingerprints: commit:file:rule:line).
 # A made-up key a test sends to the faked Voyage check; marked gitleaks:allow since.
 e754606bd7d0134807b019410eb7def206362020:test/setup/setupApi.test.js:generic-api-key:251
+# The swarm filter's made-up base64 key (the audit's case it must refuse); marked gitleaks:allow since.
+8758f94b75d63d802b235f03c3a2480202378a65:test/plugins/swarm.test.js:generic-api-key:711
+8758f94b75d63d802b235f03c3a2480202378a65:test/plugins/swarm.test.js:generic-api-key:767

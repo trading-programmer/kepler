@@ -711,7 +711,7 @@ test("every case the audit got through is refused: internal names, places, ticke
     "Ticket ovra-78286 and OVRA 78286 and OVRA\u201178286 and INC0012345 and MY_PROJ-12 and AB#1234 and KB-4711 and ARM-12.",
     "Subscription 0f1e2d3c4b5a69788796a5b4c3d2e1f0 is prod.",
     "IP 0x0A000001, 10.20.x.y, fe80::1, 10.20/16, 167772161.",
-    "Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=",
+    "Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=", // gitleaks:allow — a made-up key the filter must refuse
     "Client secret abc8Q~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
     "Jenkins token 11a1b2c3d4e5f60718293a4b5c6d7e8f9a.",
     "password: abc12",
@@ -767,7 +767,7 @@ test("the patterns alone, on normalised text: hosts, paths, tickets, addresses, 
     ["fe80::1 answers.", "an IPv6 address"],
     ["Route 10.20/16 through it.", "an IP address range"],
     ["It listens on 167772161.", "a long number (an ID, an account or an address)"],
-    ["Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=", "a base64 string (a key or a token)"],
+    ["Key: dGhpcyBpcyBhIHNlY3JldCBrZXkgdGhhdCBpcyBsb25nIGVub3VnaCB0byBtYXR0ZXI=", "a base64 string (a key or a token)"], // gitleaks:allow — a made-up key the filter must refuse
     ["Use Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFiQ2RFZkdo as the key.", "a base64 string (a key or a token)"],
     ["Client secret abc8Q~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "a client secret"],
     ["password: abc12", "an assigned secret"],
