@@ -73,13 +73,13 @@ export default async function activate(ctx) {
     changed();
     try {
       const r = await startRecorder({
-        dir, role: settings().device === "default" ? 0 : 2,
+        dir, role: settings().device === "default" ? 0 : 2, cache: path.join(root, "recorder"),
         onLevel: (l) => { if (rec?.id === id) { rec.levels = l; ctx.orbit.broadcast("level", { id, ...l }).catch(() => {}); } },
         onExit: (done) => finished(id, done),
       });
       if (rec?.id === id) { rec.stop = r.stop; rec.devices = r.started; }
       if (r.started.system?.error && r.started.mic?.error) { await r.stop(); throw new Error(`no device could be opened: ${r.started.mic.error}`); }
-      ctx.log.info(`[meeting-notes] recording "${title}" (${trigger}): mic ${r.started.mic?.device ?? r.started.mic?.error}, sound ${r.started.system?.device ?? r.started.system?.error}`);
+      ctx.log.info(`[meeting-notes] recording "${title}" (${trigger}): mic ${r.started.mic?.device ?? r.started.mic?.error}, sound ${r.started.system?.device ?? r.started.system?.error}, ready in ${(r.readyMs / 1000).toFixed(1)} s`);
       changed();
       return { id };
     } catch (e) {

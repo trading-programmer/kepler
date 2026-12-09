@@ -1,9 +1,11 @@
 # The meeting recorder: the system's sound (WASAPI loopback of the playback device) and the microphone, each to its own
-# 16-bit mono WAV in -Out (system.wav, mic.wav), both on one clock. No install: C# through Add-Type.
-# Prints JSON lines: {"started":…} once both devices are open (or failed), {"level":…} every 5 s, {"done":…} at the end.
+# 16-bit mono WAV in -Out (system.wav, mic.wav), both on one clock. No install: C# through Add-Type, compiled once per
+# version of it into -Cache (csc.exe on a PC that pages in a call took longer than the start may take).
+# Prints JSON lines: {"phase":…} as it gets ready (launched, loaded), {"started":…} once both devices are open (or
+# failed), {"level":…} every 5 s, {"done":…} at the end.
 # Stops on a line on stdin, or when stdin closes (Kepler gone): the files are finished either way.
 # -Role 2 records the communications devices (a headset in a call), 0 the default devices.
-param([Parameter(Mandatory = $true)][string]$Out, [int]$Role = 2)
+param([Parameter(Mandatory = $true)][string]$Out, [int]$Role = 2, [string]$Cache)
 $ErrorActionPreference = "Stop"
 
 $code = @"
@@ -24,9 +26,19 @@ namespace KeplerMeetingRec {
   [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDevice {
     int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-    int OpenPropertyStore(int access, out IntPtr props);
+    int OpenPropertyStore(int access, out IPropertyStore props);
     int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     int GetState(out int state);
+  }
+
+  [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid FormatId; public int PropertyId; }
+  [StructLayout(LayoutKind.Explicit, Size = 24)] struct PropVariant { [FieldOffset(0)] public ushort Type; [FieldOffset(8)] public IntPtr Value; }
+
+  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPropertyStore {
+    int GetCount(out int count);
+    int GetAt(int index, out PropertyKey key);
+    int GetValue(ref PropertyKey key, out PropVariant value);
   }
 
   [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -53,7 +65,7 @@ namespace KeplerMeetingRec {
   }
 
   public class Track {
-    public string Name, Path, DeviceId, Format, Error;
+    public string Name, Path, DeviceId, DeviceName, Format, Error;
     public int InRate, OutRate, Channels;
     public long Frames, Padded, Packets;
     public long Start100ns;
@@ -68,6 +80,19 @@ namespace KeplerMeetingRec {
     }
 
     static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+
+    // The endpoint's name as Windows shows it ("Headset (Jabra …)"), from its property store: well under a second, where
+    // asking PnP through WMI took 7-8 s and, on a PC that pages in a call, longer than the start may take.
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant v);
+    static string FriendlyName(IMMDevice dev) {
+      try { return ReadFriendlyName(dev); } catch { return null; } // only shown: the id stands in, the recording goes on
+    }
+    static string ReadFriendlyName(IMMDevice dev) {
+      IPropertyStore props; Check(dev.OpenPropertyStore(0, out props));
+      var key = new PropertyKey { FormatId = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), PropertyId = 14 };
+      PropVariant v; Check(props.GetValue(ref key, out v));
+      try { return v.Type == 31 ? Marshal.PtrToStringUni(v.Value) : null; } finally { PropVariantClear(ref v); }
+    }
 
     public static long Now100ns() { return (long)(global::System.Diagnostics.Stopwatch.GetTimestamp() * (10000000.0 / global::System.Diagnostics.Stopwatch.Frequency)); }
 
@@ -127,7 +152,7 @@ namespace KeplerMeetingRec {
       try {
         var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
         IMMDevice dev; Check(en.GetDefaultAudioEndpoint(flow, role, out dev));
-        string id; Check(dev.GetId(out id)); DeviceId = id;
+        string id; Check(dev.GetId(out id)); DeviceId = id; DeviceName = FriendlyName(dev);
         Guid iid = typeof(IAudioClient).GUID; object o; Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
         var ac = (IAudioClient)o;
         Check(ac.GetMixFormat(out fmt));
@@ -215,17 +240,29 @@ namespace KeplerMeetingRec {
 
 function Write-Line($obj) { [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush() }
 
+# The recorder's types: from the DLL this version of the code was compiled to, else compiled now and kept there.
+function Import-Recorder {
+  if (-not $Cache) { Add-Type -TypeDefinition $code -Language CSharp; return }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($code))[0..7] | ForEach-Object { $_.ToString("x2") })
+  $dll = Join-Path $Cache "record-$hash.dll"
+  if (Test-Path $dll) { Add-Type -Path $dll; return }
+  New-Item -ItemType Directory -Force $Cache | Out-Null
+  $tmp = Join-Path $Cache "record-$hash.$PID.dll"
+  Add-Type -TypeDefinition $code -Language CSharp -OutputAssembly $tmp -OutputType Library
+  Move-Item -Force $tmp $dll
+  Get-ChildItem $Cache -Filter "record-*.dll" | Where-Object { $_.Name -ne "record-$hash.dll" } | Remove-Item -ErrorAction SilentlyContinue # an older version's
+  if (-not ([Management.Automation.PSTypeName]"KeplerMeetingRec.Recorder").Type) { Add-Type -Path $dll }
+}
+function Get-TrackInfo($t) { @{ device = $(if ($t.DeviceName) { $t.DeviceName } else { $t.DeviceId }); format = $t.Format; error = $t.Error } }
+
 try {
-  Add-Type -TypeDefinition $code -Language CSharp
+  Write-Line @{ phase = "launched" }
+  Import-Recorder
+  Write-Line @{ phase = "loaded" }
   New-Item -ItemType Directory -Force $Out | Out-Null
   $rec = New-Object KeplerMeetingRec.Recorder($Out, $Role)
   $rec.Start()
-  $names = @{}
-  Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | ForEach-Object {
-    if ($_.InstanceId -match 'MMDEVAPI\\(.+)$') { $names[$Matches[1].ToLower()] = $_.FriendlyName }
-  }
-  function Get-DeviceName($id) { if (-not $id) { return $null }; $n = $names[$id.ToLower()]; if ($n) { $n } else { $id } }
-  function Get-TrackInfo($t) { @{ device = (Get-DeviceName $t.DeviceId); format = $t.Format; error = $t.Error } }
 
   $wait = [Diagnostics.Stopwatch]::StartNew()
   while (-not $rec.Settled() -and $wait.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 100 }
@@ -238,7 +275,7 @@ try {
   $rec.Stop()
   $done = @{}
   foreach ($t in $rec.System, $rec.Mic) {
-    $done[$t.Name] = @{ device = (Get-DeviceName $t.DeviceId); seconds = $(if ($t.OutRate) { [math]::Round($t.Frames / $t.OutRate, 1) } else { 0 }); padded = $(if ($t.OutRate) { [math]::Round($t.Padded / $t.OutRate, 1) } else { 0 }); packets = $t.Packets; error = $t.Error }
+    $done[$t.Name] = @{ device = $(if ($t.DeviceName) { $t.DeviceName } else { $t.DeviceId }); seconds = $(if ($t.OutRate) { [math]::Round($t.Frames / $t.OutRate, 1) } else { 0 }); padded = $(if ($t.OutRate) { [math]::Round($t.Padded / $t.OutRate, 1) } else { 0 }); packets = $t.Packets; error = $t.Error }
   }
   Write-Line @{ done = $done }
 } catch {

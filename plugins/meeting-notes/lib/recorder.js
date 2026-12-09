@@ -1,6 +1,6 @@
 // One recording: lib/record.ps1 as a child process — the system's sound and the microphone into two WAVs in a folder.
-// It answers once both devices are open (or failed), reports levels every 5 s, and stops on a line on its stdin; when
-// Kepler goes down it goes with it and leaves its files unfinished (sealWav).
+// It says how far it got (launched, loaded), answers once both devices are open (or failed), reports levels every 5 s,
+// and stops on a line on its stdin; when Kepler goes down it goes with it and leaves its files unfinished (sealWav).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,16 +31,22 @@ export function sealWav(file) {
   }
 }
 
-// dir: where the WAVs go; role: 2 the communications devices (a headset in a call), 0 the default ones.
-// onLevel({ system, mic }) in dBFS; onExit(done) once it ended, stopped or not. Resolves to { started, stop, pid }.
-export function startRecorder({ dir, role = 2, onLevel = () => {}, onExit = () => {}, spawnImpl = spawn, script = RECORD_SCRIPT }) {
-  const child = spawnImpl("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Out", dir, "-Role", String(role)],
-    { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-  let buf = "", err = "", done = null, started = null;
+// dir: where the WAVs go; role: 2 the communications devices (a headset in a call), 0 the default ones; cache: where
+// the recorder keeps its compiled code. onLevel({ system, mic }) in dBFS; onExit(done) once it ended, stopped or not.
+// Resolves to { started, stop, pid, readyMs }.
+export function startRecorder({ dir, role = 2, cache = null, onLevel = () => {}, onExit = () => {}, spawnImpl = spawn, script = RECORD_SCRIPT, startTimeoutMs = START_TIMEOUT_MS }) {
+  const child = spawnImpl("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Out", dir, "-Role", String(role),
+    ...(cache ? ["-Cache", cache] : [])], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const t0 = Date.now(), secs = (ms) => `${Math.round(ms / 1000)} s`;
+  let buf = "", err = "", done = null, started = null, phase = null; // phase: { name, ms } — how far it got
   let onStarted, onDone;
   const startedP = new Promise((res, rej) => { onStarted = { res, rej }; });
   const doneP = new Promise((res) => { onDone = res; });
-  const startTimer = setTimeout(() => { onStarted.rej(new Error("the recorder did not open the devices in time")); child.kill(); }, START_TIMEOUT_MS);
+  const startTimer = setTimeout(() => {
+    const where = phase ? `it was ${phase.name} after ${secs(phase.ms)}` : "PowerShell never answered";
+    onStarted.rej(new Error(`the recorder did not open the devices in ${secs(startTimeoutMs)} (${where})`));
+    child.kill();
+  }, startTimeoutMs);
 
   child.stdout.on("data", (d) => {
     buf += d;
@@ -48,7 +54,8 @@ export function startRecorder({ dir, role = 2, onLevel = () => {}, onExit = () =
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line) continue;
       let m; try { m = JSON.parse(line); } catch { continue; }
-      if (m.started) { started = m.started; clearTimeout(startTimer); onStarted.res(m.started); }
+      if (m.phase) phase = { name: m.phase, ms: Date.now() - t0 };
+      else if (m.started) { started = m.started; clearTimeout(startTimer); onStarted.res(m.started); }
       else if (m.level) onLevel(m.level);
       else if (m.done) done = m.done;
     }
@@ -76,5 +83,5 @@ export function startRecorder({ dir, role = 2, onLevel = () => {}, onExit = () =
     })();
     return stopping;
   };
-  return startedP.then((s) => ({ started: s, stop, pid: child.pid }), async (e) => { await stop(); throw e; });
+  return startedP.then((s) => ({ started: s, stop, pid: child.pid, readyMs: Date.now() - t0 }), async (e) => { await stop(); throw e; });
 }

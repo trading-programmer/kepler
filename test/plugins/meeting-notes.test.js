@@ -59,11 +59,15 @@ function fakeChild() {
 test("the recorder answers once its devices are open, reports levels, and stops on a line", async () => {
   const child = fakeChild(), levels = [], exits = [];
   let args;
-  const p = startRecorder({ dir: "C:/x", spawnImpl: (cmd, a) => { args = a; return child; }, onLevel: (l) => levels.push(l), onExit: (d) => exits.push(d) });
+  const p = startRecorder({ dir: "C:/x", cache: "C:/x-cache", spawnImpl: (cmd, a) => { args = a; return child; }, onLevel: (l) => levels.push(l), onExit: (d) => exits.push(d) });
   assert.ok(args.includes("-Out") && args.includes("C:/x") && args[args.indexOf("-Role") + 1] === "2");
+  assert.equal(args[args.indexOf("-Cache") + 1], "C:/x-cache", "its compiled code kept where the plugin says");
+  child.say({ phase: "launched" });
+  child.say({ phase: "loaded" });
   child.say({ started: { mic: { device: "Headset" }, system: { device: "Headphones" } } });
   const r = await p;
   assert.equal(r.started.mic.device, "Headset");
+  assert.ok(Number.isInteger(r.readyMs) && r.readyMs >= 0, "how long it took to be ready, for the log");
   child.say({ level: { mic: -20, system: -35 } });
   assert.deepEqual(levels, [{ mic: -20, system: -35 }]);
   const done = await r.stop();
@@ -78,6 +82,15 @@ test("a recorder that ends before its devices open fails the start with its reas
   child.say({ done: { error: "Add-Type failed" } });
   child.emit("close", 1);
   await assert.rejects(p, /Add-Type failed/);
+});
+
+test("a recorder that does not open its devices in time is ended, and the error says how far it got", async () => {
+  const stuck = fakeChild();
+  const p = startRecorder({ dir: "C:/x", spawnImpl: () => stuck, startTimeoutMs: 60 });
+  stuck.say({ phase: "launched" });
+  await assert.rejects(p, /did not open the devices in 0 s \(it was launched after 0 s\)/);
+  const mute = fakeChild();
+  await assert.rejects(startRecorder({ dir: "C:/x", spawnImpl: () => mute, startTimeoutMs: 60 }), /\(PowerShell never answered\)/);
 });
 
 test("a WAV whose recorder died with Kepler gets its sizes from its length, whole samples; a finished one stays as it is", (t) => {
