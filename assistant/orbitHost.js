@@ -1290,7 +1290,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         case "orbit:pluginSession":
           (async () => {
             if (!msg.cwd || !String(msg.prompt ?? "").trim()) throw new Error("a session needs a folder and a task");
-            const m = await api("/api/sessions", { method: "POST", body: Object.assign(startSettings(), { cwd: String(msg.cwd), prompt: String(msg.prompt) }), timeout: 60000 });
+            const files = Array.isArray(msg.files) ? msg.files.map(String) : [];
+            const m = await api("/api/sessions", { method: "POST", body: Object.assign(startSettings(), { cwd: String(msg.cwd), prompt: String(msg.prompt), files }), timeout: 60000 });
             const title = msg.title ? String(msg.title).slice(0, 80) : null;
             if (title) await api("/api/sessions/" + encodeURIComponent(m.key) + "/title", { method: "POST", body: { title } })
               .catch((e) => console.warn(`[orbit] a plugin's session was not named: ${e.message}`));
@@ -1594,12 +1595,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           break;
         // A link: the web's, or the server's own ("/api/…": the client resolves it against the server's address).
         case "orbit:openLink": if (/^(https?:\/\/|\/(?!\/))/.test(String(msg.url))) ui.tell("open", { url: msg.url }); break;
-        // A mail done from its comet: off the cockpit, the comet with it.
-        case "orbit:mailDone":
-          api("/api/cockpit/mail/dismiss", { method: "POST", body: { id: msg.id } })
-            .then(() => cockpit())
-            .catch((e) => post({ type: "orbit:error", error: e.message }));
-          break;
         // The refresh button: the page again, with the media files as they are now.
         case "orbit:reload": ui.tell("reload", {}); break;
         // The assistant itself (the bar at the orbit's bottom): the owner's thread, a question with its screenshots, a reply read

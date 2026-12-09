@@ -58,11 +58,12 @@ export default function createSessionsRouter() {
   }));
 
   router.post("/sessions", handle(async (req) => {
-    const { cwd, provider, model, permissionMode, effort, resume, chrome, prompt, force } = req.body ?? {};
+    const { cwd, provider, model, permissionMode, effort, resume, chrome, prompt, files, force } = req.body ?? {};
     // The deck sees Claude Code's sessions only: a Copilot session is not checked.
     if (resume && !force && (provider ?? "claude") === "claude" && openElsewhere(resume)) throw Object.assign(new Error("Claude Code has this session open: two drivers would interleave its transcript"), { status: 409 });
     const meta = await start({ cwd, provider, model, permissionMode, effort, resume, chrome: chrome === true });
-    if (prompt) send(meta.key, prompt);
+    // files: absolute paths the first prompt hands over (a mail's attachments), as "Attached files".
+    if (prompt) send(meta.key, prompt, { files: Array.isArray(files) ? files.map(String) : [] });
     return meta;
   }));
 

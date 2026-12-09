@@ -146,6 +146,26 @@ const insertMailStmt = db.prepare(`
 export function upsertMail(m) {
   insertMailStmt.run({ bodyText: null, ...m, hasAttachments: m.hasAttachments ? 1 : 0, ingestedAt: new Date().toISOString() });
 }
+// A mail the owner dropped as a file (assistant/mailFiles.js): in, or — dropped again — back on his list, its text and
+// files as now. files: [{ name, bytes, type }], the attachments kept on disk.
+const upsertDroppedMailStmt = db.prepare(`
+  INSERT INTO mail_messages (id, account, fromAddr, toAddrs, subject, receivedAt, importance, hasAttachments, preview, bodyText, ingestedAt, droppedAt, files)
+  VALUES (@id, @account, @fromAddr, @toAddrs, @subject, @receivedAt, @importance, @hasAttachments, @preview, @bodyText, @droppedAt, @droppedAt, @files)
+  ON CONFLICT(id) DO UPDATE SET droppedAt = excluded.droppedAt, dismissedAt = NULL, bodyText = excluded.bodyText, files = excluded.files,
+    hasAttachments = excluded.hasAttachments
+`);
+export function upsertDroppedMail(m) {
+  upsertDroppedMailStmt.run({ ...m, hasAttachments: m.files.length ? 1 : 0, droppedAt: new Date().toISOString(), files: JSON.stringify(m.files) });
+}
+const mailRow = (r) => r && { ...r, hasAttachments: !!r.hasAttachments, files: r.files ? JSON.parse(r.files) : [] };
+const readMailByIdStmt = db.prepare(`SELECT * FROM mail_messages WHERE id = ?`);
+export const readMailById = (id) => mailRow(readMailByIdStmt.get(id)) ?? null;
+// The dropped mails still on his list, the newest drop first.
+const readDroppedMailStmt = db.prepare(`SELECT * FROM mail_messages WHERE droppedAt IS NOT NULL AND dismissedAt IS NULL ORDER BY droppedAt DESC LIMIT ?`);
+export const readDroppedMail = (limit = 20) => readDroppedMailStmt.all(limit).map(mailRow);
+// The ids of dropped mails whose text is still kept — their files' folders stay, the others' go.
+const keptDroppedIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE droppedAt IS NOT NULL AND bodyText IS NOT NULL`);
+export const keptDroppedMailIds = () => new Set(keptDroppedIdsStmt.all().map((r) => r.id));
 const knownMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE id IN (SELECT value FROM json_each(?))`);
 /** The ids among `ids` already in the inbox. */
 export function knownMailIds(ids) {
@@ -188,17 +208,18 @@ const dismissMailStmt = db.prepare(`UPDATE mail_messages SET dismissedAt = ? WHE
 export function dismissMail(id) {
   return dismissMailStmt.run(new Date().toISOString(), id).changes > 0;
 }
-const pruneMailBodiesStmt = db.prepare(`UPDATE mail_messages SET bodyText = NULL WHERE bodyText IS NOT NULL AND receivedAt < ?`);
+// A dropped mail counts from its drop: one from last year dropped today keeps its text as long as any new one.
+const pruneMailBodiesStmt = db.prepare(`UPDATE mail_messages SET bodyText = NULL WHERE bodyText IS NOT NULL AND receivedAt < @before AND (droppedAt IS NULL OR droppedAt < @before)`);
 export function pruneMailBodies(beforeIso) {
-  return pruneMailBodiesStmt.run(beforeIso).changes;
+  return pruneMailBodiesStmt.run({ before: beforeIso }).changes;
 }
 const readMailSinceStmt = db.prepare(`SELECT * FROM mail_messages WHERE receivedAt >= ? ORDER BY receivedAt DESC LIMIT ?`);
 export function readMailSince(sinceIso, limit = 50) {
   return readMailSinceStmt.all(sinceIso, limit).map(r => ({ ...r, hasAttachments: !!r.hasAttachments }));
 }
-const pruneMailStmt = db.prepare(`DELETE FROM mail_messages WHERE receivedAt < ?`);
+const pruneMailStmt = db.prepare(`DELETE FROM mail_messages WHERE receivedAt < @before AND (droppedAt IS NULL OR droppedAt < @before)`);
 export function pruneMail(beforeIso) {
-  return pruneMailStmt.run(beforeIso).changes;
+  return pruneMailStmt.run({ before: beforeIso }).changes;
 }
 
 // Raw rows in window — the ranking endpoint groups them in JS using the

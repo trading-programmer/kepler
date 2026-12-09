@@ -114,8 +114,9 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
   const repoOfSession = (x) => norm(x.repo ?? (x.cwd ? path.basename(x.cwd.replace(/[\\/]+$/, "")) : null));
   const latest = (xs) => [...xs].sort((a, b) => String(b.lastAt ?? b.startedAt ?? "").localeCompare(String(a.lastAt ?? a.startedAt ?? "")))[0] ?? null;
 
-  // The session for a task: the one named, else a new one in its repository. Returns { how, key | sessionId | cwd, … }.
-  function choose({ session, repo }) {
+  // The session for a task: the one named, else a new one in its repository, else a new one in the folder given (a task
+  // about no code: a mail to answer). Returns { how, key | sessionId | cwd, … }.
+  function choose({ session, repo, cwd = null }) {
     const live = host.overview().filter((x) => x.status !== "ended" && !x.owner);
     const free = live.filter((x) => x.status === "idle" && !jobs.has(x.key));
     const asleep = host.dormant().filter((k) => !k.owner);
@@ -131,18 +132,20 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
       if (busy && !repo) throw Object.assign(new Error(`${busy.title ?? busy.key} is ${jobs.has(busy.key) ? `on another task of Kepler's ("${jobs.get(busy.key).title}")` : busy.status} — not given; wait until it is free`), { status: 409 });
       if (!repo) throw Object.assign(new Error(`no session named "${session}"`), { status: 404 });
     }
+    if (!repo && cwd) return { how: "new", cwd, repo: path.basename(String(cwd).replace(/[\\/]+$/, "")) };
     const r = resolveRepo(repo);
     if (!r) throw Object.assign(new Error(`no repository "${repo}"`), { status: 404 });
     return { how: "new", cwd: r.path, repo: r.name };
   }
 
   // the owner's task into a session: the session it went to and how it got there (free, woken, new).
-  async function assign({ task, title, session = null, repo = null }) {
+  // files: absolute paths that go along with the task (a mail's attachments).
+  async function assign({ task, title, session = null, repo = null, cwd = null, files = [] }) {
     const t = String(task ?? "").trim();
     if (!t) throw Object.assign(new Error("a task needs words"), { status: 400 });
-    if (!session && !repo) throw Object.assign(new Error("name a session or a repository"), { status: 400 });
+    if (!session && !repo && !cwd) throw Object.assign(new Error("name a session or a repository"), { status: 400 });
     const name = clip(title || t, 80);
-    const c = choose({ session, repo });
+    const c = choose({ session, repo, cwd });
     let key = c.key, sessionTitle = c.title;
     if (c.how === "woken") {
       const m = await host.wake(c.sessionId);
@@ -154,7 +157,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
       key = m.key;
       sessionTitle = m.title;
     }
-    const sentId = host.send(key, t, { from: "kepler", context: `(${rules()})` });
+    const sentId = host.send(key, t, { from: "kepler", context: `(${rules()})`, files });
     jobs.set(key, { key, title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
     unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
     return { key, session: sessionTitle ?? name, repo: c.repo, how: c.how };

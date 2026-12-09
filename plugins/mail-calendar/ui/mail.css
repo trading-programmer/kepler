@@ -1,0 +1,39 @@
+/* The Mail station (ui/mail.js) under .ml — the orbit's colours: ice for what the owner can do, amber for a mail that
+   needs him, red only for what failed. */
+.ml { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); align-items: start; gap: 18px; padding: 14px 18px; font-size: 13px; color: var(--said); }
+.ml p { margin: 0; line-height: 1.45; }
+.ml button { border: 1px solid var(--edge); background: var(--card2); color: var(--soft); padding: 4px 11px; border-radius: 8px; font: 12px var(--sans); cursor: pointer; }
+.ml button:hover:not(:disabled) { color: var(--ink); border-color: var(--ice-edge, rgba(124,200,255,.32)); }
+.ml button:disabled { opacity: .5; cursor: default; }
+.ml button.ml-pri { color: var(--ink); border-color: var(--ice-edge, rgba(124,200,255,.32)); background: var(--ice-soft, rgba(124,200,255,.10)); }
+.ml .ml-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ml .ml-none { color: var(--dim); }
+.ml .ml-err { color: var(--soft); font-size: 12px; padding: 6px 9px; border-radius: 8px; background: var(--sunk, rgba(255,255,255,.04)); }
+.ml aside { position: sticky; top: 0; max-height: calc(100vh - 160px); overflow: auto; }
+.ml-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ml-list li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; border-left: 2px solid transparent; cursor: pointer; min-width: 0; }
+.ml-list li:hover, .ml-list li.on { background: var(--card2); }
+.ml-list li.you { border-left-color: var(--amber, #ffb86b); }
+.ml-top { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.ml-top b { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-when { flex: none; font: 10.5px var(--mono); color: var(--dim); }
+.ml-subj { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-sum { font-size: 11.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-tag { font: normal 600 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ice); margin-right: 6px; }
+.ml-clip { font-style: normal; color: var(--dim); margin-right: 5px; }
+.ml section { display: grid; gap: 10px; min-width: 0; }
+.ml header h3 { margin: 0 0 4px; font: 600 17px var(--display, var(--sans)); color: var(--ink); }
+.ml-meta { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.ml-meta b { color: var(--soft); font-weight: 600; }
+.ml-high { color: var(--amber, #ffb86b); }
+.ml-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.ml button.ml-file { color: var(--ink); }
+.ml-file span { color: var(--dim); font: 10.5px var(--mono); margin-left: 4px; }
+.ml-triage { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--card2); color: var(--soft); }
+.ml-next { color: var(--ink); }
+.ml-go { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--ice-edge, rgba(124,200,255,.32)); background: var(--ice-soft, rgba(124,200,255,.06)); }
+.ml-go label { display: grid; gap: 4px; font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.ml-go textarea, .ml-go select { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk, rgba(255,255,255,.04)); color: var(--ink); font: 13px var(--sans); letter-spacing: 0; text-transform: none; resize: vertical; }
+.ml-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--said); padding: 12px 14px; border-radius: 10px; background: var(--sunk, rgba(255,255,255,.03)); }
+.ml-empty { display: grid; gap: 8px; max-width: 520px; padding: 20px 0; color: var(--soft); }
+@media (max-width: 760px) { .ml { grid-template-columns: 1fr; } .ml aside { position: static; max-height: none; } }

@@ -2,7 +2,7 @@
   "id": "mail-calendar",
   "name": "Mail & Calendar",
   "version": "0.1.0",
-  "description": "Your calendar and mail (Google, or Microsoft via an ICS feed and a mail drop): meetings on the orbit's horizon, mail triaged, reminders.",
+  "description": "Your calendar and mail (Google, or Microsoft via an ICS feed and a mail drop): meetings on the orbit's horizon, mail triaged, reminders. A mail Outlook saves as a file (.eml into Downloads) comes in with its attachments, to read in the Mail station and to hand to a Claude session.",
   "author": "Kepler contributors",
   "license": "Apache-2.0",
   "kepler": ">=0.1.0",
@@ -11,6 +11,7 @@
   "readme": "README.md",
   "defaultEnabled": false,
   "server": "server.js",
+  "ui": { "scripts": ["ui/mail.js"], "styles": ["ui/mail.css"] },
   "settings": [
     {
       "key": "provider",

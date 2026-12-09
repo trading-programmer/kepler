@@ -14,7 +14,8 @@ function decodeEntity(code) {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
 }
 
-export function htmlToText(html) {
+// opts: as cleanBodyText's.
+export function htmlToText(html, opts) {
   if (!html) return null;
   const t = String(html)
     .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, " ")
@@ -27,14 +28,15 @@ export function htmlToText(html) {
     .replace(/&#(\d+);/g, (_, n) => decodeEntity(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => decodeEntity(parseInt(h, 16)))
     .replace(/&amp;/gi, "&");
-  return cleanBodyText(t);
+  return cleanBodyText(t, opts);
 }
 
-/** Plain text as stored: whitespace tidied, quoted history and banner cut, capped. */
-export function cleanBodyText(text) {
+/** Plain text as stored: whitespace tidied, quoted history and banner cut, capped. quoted: the history stays (a mail
+ *  the owner hands over, whose point is often the forwarded mail below), max: the cap. */
+export function cleanBodyText(text, { quoted = false, max = BODY_MAX_CHARS } = {}) {
   if (!text) return null;
   let t = String(text).replace(/\r\n?/g, "\n").replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  const cut = t.search(QUOTE_START_RE);
+  const cut = quoted ? -1 : t.search(QUOTE_START_RE);
   if (cut > 0) t = t.slice(0, cut).trim();
-  return t.replace(EXTERNAL_BANNER_RE, "").slice(0, BODY_MAX_CHARS) || null;
+  return t.replace(EXTERNAL_BANNER_RE, "").slice(0, max) || null;
 }

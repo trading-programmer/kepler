@@ -94,7 +94,6 @@
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
   const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`; };
   const ago = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-  const hash = (t) => [...String(t)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   // A repo keeps its colour: one of six hues that are not the states' amber, green and red, handed out in the order
   // the repos come (by hash two of three repos shared one).
   const HUES = ["#8EA2FF", "#C59CFF", "#F28FB8", "#6FD6D0", "#9FD6FF", "#E6EBF2"];
@@ -703,13 +702,6 @@
   }
   sheet.addEventListener("click", (e) => {
     if (sheetKind === "kepler" && asideClick(e)) return;
-    const done = e.target.closest("[data-done]");
-    if (done) {
-      vscode.postMessage({ type: "orbit:mailDone", id: done.dataset.done });
-      done.disabled = true;
-      done.closest(".o-mail").classList.add("done");
-      return;
-    }
     const act = e.target.closest("[data-sheet]")?.dataset.sheet, s = byKey(sheetKey);
     if (!act) return;
     if (act === "panel" && s) vscode.postMessage({ type: "orbit:panel", sessionId: s.sessionId });
@@ -907,9 +899,8 @@
         if (needs(cockpit) !== was) { if (visible) show(); else missed = true; }
         if (JSON.stringify(cockpit?.githubMuted ?? []) !== mutedWas) settingsStation.render(); // its muted pipelines
         drawDay();
-        drawComets();
+        drawMailChip();
         drawAside();
-        if (!sheet.hidden && sheetKind === "mail") openMailSheet(sheetKey);
         break;
       }
       case "orbit:oncall":
@@ -1274,46 +1265,16 @@
     svg.innerHTML = out;
   }
 
-  // ── the mails waiting for the owner: comets in the sky's upper corners, clear of the orbits; a comet's tail points away
-  // from the sun; one with a due date or pinned burns amber, an important one red. A click opens them as a sheet,
-  // Done takes one off (the cockpit's dismiss) ──
-  const urgency = (m) => (m.importance === "high" ? 2 : m.pinned || m.due ? 1 : 0);
-  const mails = () => (cockpit?.mail ?? []).slice().sort((a, b) => urgency(b) - urgency(a) || Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
-  const SLOTS = [[0.06, 0.12], [0.94, 0.12], [0.15, 0.22], [0.85, 0.22], [0.05, 0.34], [0.95, 0.34], [0.22, 0.07], [0.78, 0.07]];
-  function drawComets() {
-    const list = mails(), box = $("oComets"), W = box.clientWidth, H = box.clientHeight;
-    setHTML(box, list.slice(0, SLOTS.length).map((m, i) => {
-      const [fx, fy] = SLOTS[i], x = fx * W, y = fy * H, angle = (Math.atan2(y - H / 2, x - W / 2) * 180) / Math.PI;
-      const cls = ["", "due", "high"][urgency(m)], right = fx > 0.5;
-      return `<button type="button" class="o-comet ${cls}" style="left: ${x.toFixed(0)}px; top: ${y.toFixed(0)}px" data-mail="${esc(m.id)}" aria-label="${esc(`Mail from ${m.from}: ${m.subject}`)}">`
-        + `<i class="tail" style="width: ${70 + (hash(m.id) % 50)}px; rotate: ${angle.toFixed(1)}deg"></i><i class="head"></i>`
-        + `<span class="tip"${right ? ' style="left: auto; right: 22px; text-align: right"' : ""}>${esc(cut(m.subject, 60))}</span></button>`;
-    }).join(""));
-    const chip = $("oMail");
+  // ── the mails waiting for the owner: a chip in the bar ("2 mails for you"; amber with a deadline, one handed over or an
+  // important one); a click opens the Mail station (the mail-calendar plugin's) ──
+  const MAIL_STATION = "plugin:mail-calendar:mail";
+  function drawMailChip() {
+    const list = cockpit?.mail ?? [], chip = $("oMail");
     chip.hidden = !list.length;
-    chip.classList.toggle("urgent", list.some((m) => urgency(m) > 0));
+    chip.classList.toggle("urgent", list.some((m) => m.importance === "high" || m.pinned || m.due));
     chip.textContent = `${list.length} ${list.length === 1 ? "mail" : "mails"} for you`;
   }
-  const dueText = (d) => (Date.parse(d) ? new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : d);
-  function openMailSheet(id) {
-    const list = mails();
-    if (!list.length) { closeSheet(); return; }
-    const first = list.find((m) => m.id === id) ?? list[0];
-    sheetKey = first.id;
-    sheetKind = "mail";
-    sheet.setAttribute("aria-label", "Mails waiting for you");
-    sheet.innerHTML = `<h2>${list.length === 1 ? "A mail waits for you" : `${list.length} mails wait for you`}</h2><div class="o-mails">${[first, ...list.filter((m) => m !== first)].map((m) => `
-      <div class="o-mail${m === first ? " on" : ""}">
-        <div class="row"><span class="from">${esc([m.from, ago(Date.now() - Date.parse(m.receivedAt)), m.hasAttachments ? "attachment" : null].filter(Boolean).join(" · "))}</span>${m.due ? `<span class="act">due ${esc(dueText(m.due))}</span>` : ""}</div>
-        <div class="subj">${esc(m.subject)}</div>
-        ${m.summary ? `<div class="sum">${esc(m.summary)}</div>` : ""}${m.action ? `<div class="act">Next: ${esc(m.action)}</div>` : ""}
-        <div class="row"><span></span><button type="button" data-done="${esc(m.id)}">Done</button></div>
-      </div>`).join("")}</div>
-      <div class="o-acts"><button type="button" data-sheet="close">Close</button></div>`;
-    sheet.hidden = false;
-  }
-  $("oComets").addEventListener("click", (e) => { const c = e.target.closest("[data-mail]"); if (c) openMailSheet(c.dataset.mail); });
-  $("oMail").addEventListener("click", () => openMailSheet(null));
+  $("oMail").addEventListener("click", () => { if (pluginStations.has(MAIL_STATION)) zoomPluginStation(MAIL_STATION); });
 
   // ── His VPN (; assistant/vpn.js): a chip in the bar — until when the VPN gateway lets the session run,
   // the login under way, or off: a click logs in (FortiClient's SAML Login; Duo's push on the owner's phone). The phone and the
@@ -3918,7 +3879,7 @@
     // The owner's question, written into the assistant's bar and sent (its thread unfolds).
     ask: (text) => pluginAsk(text),
     // A new session — { prompt, cwd, title? } — with the owner's last picks (model, effort, mode), opened as a chat.
-    startSession: ({ prompt, cwd, title = null } = {}) => vscode.postMessage({ type: "orbit:pluginSession", prompt: String(prompt ?? ""), cwd: cwd ?? null, title }),
+    startSession: ({ prompt, cwd, title = null, files = [] } = {}) => vscode.postMessage({ type: "orbit:pluginSession", prompt: String(prompt ?? ""), cwd: cwd ?? null, title, files }),
     // A web address in the owner's browser (http and https only).
     open: (url) => { if (/^https?:\/\//.test(String(url ?? ""))) vscode.postMessage({ type: "orbit:openLink", url: String(url) }); },
     // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?, escape?, close? } } → { open() }
@@ -3975,7 +3936,7 @@
   stir();
   keplerNow();
   setInterval(times, 1000);
-  new ResizeObserver(() => { relayout(); desk.fit(); repaintSky(); drawDay(); drawComets(); keplerNow(); }).observe(stage);
+  new ResizeObserver(() => { relayout(); desk.fit(); repaintSky(); drawDay(); keplerNow(); }).observe(stage);
   setInterval(() => { if (visible) drawDay(); }, 30_000); // "now" moves along the horizon, the countdown counts down
   // The list as the cache kept it, at once (keepSessions): Kepler's own replaces it as it comes.
   const listKept = cache?.get("sessions");

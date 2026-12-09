@@ -3,7 +3,7 @@
 // tools read. mailTriage.js reads each mail once it is in.
 
 import { getConfig } from "../core/config.js";
-import { upsertMail, readMailSince, readOpenMailTasks, pruneMail, pruneMailBodies, touchEntities, knownMailIds, getGoogleTokens } from "../core/db.js";
+import { upsertMail, readMailSince, readOpenMailTasks, readDroppedMail, pruneMail, pruneMailBodies, touchEntities, knownMailIds, getGoogleTokens } from "../core/db.js";
 import { formatLocalDayTime, formatLocalIsoDate } from "../core/localTime.js";
 import { mailCalendarProvider } from "./mailCalendar.js";
 import { ingestMailDrop, resolveDropDirs } from "./mailDrop.js";
@@ -77,16 +77,27 @@ export function recentMail({ hours = 24, query, limit = 30, includeNoise = false
     .slice(0, limit);
 }
 
-/** Cockpit inbox: the last 24h plus open "needs you" mail whose deadline is
- *  still ahead (pinned: true) — those stay until the due date has passed or
- *  the owner dismisses them. Dismissing hides mail here only; lookups still find it. */
+/** Cockpit inbox: the mails the owner handed over as files first (pinned until Done), then the last 24h plus open
+ *  "needs you" mail whose deadline is still ahead (pinned: true) — those stay until the due date has passed or the
+ *  owner dismisses them. Dismissing hides mail here only; lookups still find it. */
 export function cockpitMail({ limit = 6 } = {}) {
-  const recent = recentMail({ hours: 24 }).filter(m => !m.dismissedAt);
-  const seen = new Set(recent.map(m => m.id));
+  const dropped = readDroppedMail(limit).map(m => ({ ...m, pinned: true }));
+  const seen = new Set(dropped.map(m => m.id));
+  const recent = recentMail({ hours: 24 }).filter(m => !m.dismissedAt && !seen.has(m.id));
+  for (const m of recent) seen.add(m.id);
   const pinned = readOpenMailTasks(formatLocalIsoDate(), limit)
     .filter(m => !seen.has(m.id))
     .map(m => ({ ...m, pinned: true }));
-  return [...recent, ...pinned].sort(byRelevance).slice(0, limit);
+  return [...dropped, ...[...recent, ...pinned].sort(byRelevance)].slice(0, limit);
+}
+
+/** The Mail station's list: the mails handed over as files (until Done), then the last `days` of mail not done and
+ *  not noise, "needs you" first. */
+export function stationMail({ days = 14, limit = 100 } = {}) {
+  const dropped = readDroppedMail(50);
+  const seen = new Set(dropped.map(m => m.id));
+  const rest = recentMail({ hours: days * 24, limit: 300 }).filter(m => !m.dismissedAt && !seen.has(m.id));
+  return [...dropped, ...rest].slice(0, limit);
 }
 
 /** Prompt/tool view. withBody adds the (quote-stripped) text — for the few

@@ -36,6 +36,86 @@ export default async function activate(ctx) {
     },
   });
 
+  // ── Mail handed over as a file (assistant/mailFiles.js), whatever the provider: a .eml Outlook saved into Downloads,
+  // taken within seconds (watched; a look every minute as well), its folder gone with its text. ──
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { DATA_DIR } = await import("../../core/firstRun.js");
+  const store = await import("../../core/db.js");
+  const { createMailFiles, downloadsDir, mailFilePath } = await import("../../assistant/mailFiles.js");
+  const filesRoot = path.join(DATA_DIR, "mail-files");
+  // Only files that appear after the first start: the .eml already in Downloads are the owner's.
+  let since = Number(store.getMeta("mailFiles:since"));
+  if (!since) { since = Date.now(); store.setMeta("mailFiles:since", since); }
+  const mailFiles = createMailFiles({
+    root: filesRoot, dirs: () => [downloadsDir()].filter((d) => fs.existsSync(d)), since: () => since, upsert: store.upsertDroppedMail, log: ctx.log,
+  });
+  const changed = () => ctx.orbit.broadcast("changed", {}).catch(() => {});
+  // A mail handed over: the pages hear which (the PC's opens the station on it).
+  const took = (rows) => { if (rows.length) ctx.orbit.broadcast("changed", { took: rows.at(-1).id }).catch(() => {}); };
+  let unwatch = null;
+  ctx.onStart(() => { unwatch = mailFiles.watch(took); });
+  ctx.onStop(() => { unwatch?.(); unwatch = null; });
+  ctx.task({ name: "mail-files", every: 60, delay: 20, run: async () => { took(await mailFiles.scan()); mailFiles.prune(store.keptDroppedMailIds()); } });
+
+  // ── The Mail station (ui/mail.js): the list, a mail with its text and files, Done, and a Claude session from a mail —
+  // started by the owner (Session) or given to the operator (Take care of it), its attachments as files. ──
+  const { stationMail } = await import("../../assistant/mail.js");
+  const { mailDraft, mailBrief } = await import("../../assistant/mailSession.js");
+  const { sessionRepos } = await import("../../assistant/teamsSession.js");
+  const { listRepos } = await import("../../git/repoRegistry.js");
+  const { repoRoots } = await import("../../core/workspace.js");
+  const { ownerFirstName } = await import("../../core/identity.js");
+  const row = (m) => ({
+    id: m.id, from: m.fromAddr, subject: m.subject, receivedAt: m.receivedAt, importance: m.importance, relevance: m.relevance,
+    summary: m.summary, action: m.action, due: m.due, dropped: !!m.droppedAt, hasAttachments: !!m.hasAttachments,
+  });
+  const mailWhen = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: timezone() });
+  const mailOf = (id) => {
+    const m = store.readMailById(String(id ?? ""));
+    if (!m) throw Object.assign(new Error("no such mail"), { status: 404 });
+    return m;
+  };
+  // Where the session works: a local checkout by its path or name; none picked, the first repository root.
+  const where = (repo) => {
+    if (!repo) {
+      const root = repoRoots()[0];
+      if (!root) throw new Error("no repository root is set (Settings › Workspace): pick a repository");
+      return { cwd: root, isRepo: false };
+    }
+    const r = sessionRepos(listRepos()).find((x) => x.path === repo || x.name.toLowerCase() === String(repo).toLowerCase());
+    if (!r) throw new Error(`no such repository here: ${repo}`);
+    return { cwd: r.path, isRepo: true };
+  };
+  const sessionOf = ({ id, task, repo }) => {
+    const m = mailOf(id), w = where(repo);
+    const { prompt, title } = mailBrief({ mail: m, task, owner: ownerFirstName(), when: mailWhen });
+    return { cwd: w.cwd, isRepo: w.isRepo, prompt, title, files: m.droppedAt ? m.files.map((f) => mailFilePath(filesRoot, m.id, f.name)) : [] };
+  };
+  ctx.orbit.on("list", () => ({ mails: stationMail().map(row), dropDir: downloadsDir() }));
+  ctx.orbit.on("open", (d) => {
+    const m = mailOf(d?.id);
+    return { ...row(m), to: m.toAddrs, text: m.bodyText ?? m.preview ?? null, files: m.droppedAt ? m.files : [], account: m.account };
+  });
+  ctx.orbit.on("done", (d) => { store.dismissMail(String(d?.id ?? "")); changed(); return { ok: true }; });
+  ctx.orbit.on("draft", (d) => { const r = mailDraft({ mail: mailOf(d?.id), repos: sessionRepos(listRepos()) }); return { task: r.task, repo: r.repo, repos: r.repos }; });
+  // The session the owner starts (the page hands it to the host: orbit:pluginSession).
+  ctx.orbit.on("session", (d) => { const s = sessionOf(d ?? {}); return { cwd: s.cwd, prompt: s.prompt, title: s.title, files: s.files }; });
+  // Kepler at the wheel: the operator takes the task, answers what it is sure of, asks the owner the rest, reports back.
+  ctx.orbit.on("handle", async (d) => {
+    const s = sessionOf(d ?? {});
+    const { assign } = await import("../../assistant/operator.js");
+    const r = await assign({ task: s.prompt, title: s.title, ...(s.isRepo ? { repo: s.cwd } : { cwd: s.cwd }), files: s.files });
+    return { session: r.session, how: r.how };
+  });
+  // An attachment in its program (Excel for an .xlsx): the PC's own, so only where Kepler runs.
+  ctx.orbit.on("openFile", async (d) => {
+    const file = mailFilePath(filesRoot, String(d?.id ?? ""), String(d?.name ?? ""));
+    const { spawn } = await import("node:child_process");
+    spawn("explorer.exe", [file], { detached: true, stdio: "ignore", windowsHide: false }).on("error", (e) => ctx.log.warn(`[mail-files] cannot open ${file}: ${e.message}`)).unref();
+    return { ok: true };
+  });
+
   // A reminder's open question ("are you going?"), so the owner's answer in any channel finds its event.
   ctx.chatContext(async () => (await import("../../assistant/calendarReminders.js")).openQuestionsBlock() || null);
 

@@ -92,6 +92,15 @@ test("a repository gets a new session, never one of the owner's idle there; a bu
   await assert.rejects(op.assign({ task: "y", title: "y", session: "billing main" }), (e) => e.status === 409 && !/repository|new one/i.test(e.message));
 });
 
+test("a task about no code (a mail to answer) gets a new session in the folder given; files go along with it", async () => {
+  const { op, calls } = rig();
+  const r = await op.assign({ task: "Answer the LDAP mail", title: "Mail: LDAP", cwd: "C:/code/", files: ["C:/data/mail-files/ab/list.xlsx"] });
+  assert.deepEqual([r.how, r.repo], ["new", "code"]);
+  assert.equal(calls.started[0].cwd, "C:/code/");
+  assert.deepEqual(calls.sent[0].opts.files, ["C:/data/mail-files/ab/list.xlsx"]);
+  await assert.rejects(op.assign({ task: "x", title: "x" }), { status: 400, message: /name a session or a repository/ });
+});
+
 test("the owner's assistant session is no session for a task, named or not", async () => {
   const { op, calls } = rig({ sessions: [{ key: "own", title: "Assistant", owner: true, repo: "Kepler", lastAt: "2026-12-05T10:00:00Z" }] });
   await assert.rejects(op.assign({ task: "x", title: "x", session: "Assistant" }), { status: 404 });

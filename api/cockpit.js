@@ -5,7 +5,7 @@
 import express from "express";
 import {
   readCalendarEvents, readRecentGithubFailures, readPendingOffer,
-  acknowledgeGithubRun, dismissMail, setPipelineMuted, mutedPipelines,
+  acknowledgeGithubRun, dismissMail, setPipelineMuted, mutedPipelines, readDroppedMail,
 } from "../core/db.js";
 import { isPluginActive } from "../core/plugins.js";
 import { getKeplerState } from "../core/keplerState.js";
@@ -64,7 +64,8 @@ export default function createCockpitRouter() {
       githubMuted: github ? mutedPipelines() : null,
       offer: pending ? { id: pending.id, message: pending.message, action: pending.offer.action, expiresAt: pending.expiresAt } : null,
       // null = no mail provider connected (the view hides the section)
-      mail: calendar && mailConnected()
+      // a mail handed over as a file counts without a provider
+      mail: calendar && (mailConnected() || readDroppedMail(1).length > 0)
         ? cockpitMail().map(m => ({
             id: m.id, pinned: !!m.pinned, from: m.fromAddr, subject: m.subject, receivedAt: m.receivedAt,
             importance: m.importance, hasAttachments: m.hasAttachments, account: m.account,

@@ -184,7 +184,7 @@
   .stage.zoomed .o-orbit, .stage.zoomed .o-rings, .stage.zoomed .o-core { opacity: .55; filter: blur(1.5px); scale: .94; pointer-events: none; }
   .stage.zoomed .o-sky { opacity: 1; }
   /* the day as the horizon of a planet below (orbit.js drawHorizon): the hours along its rim, the meetings on it, "now"
-     a light on it; the mails waiting for the owner as comets in the sky, their tails away from the sun (drawComets) */
+     a light on it */
   .stage { --horizon: 92px; }
   .stage.list { --horizon: 0px; }
   .o-horizon { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; z-index: 1; pointer-events: none; overflow: visible; transition: opacity .45s, filter .45s; }
@@ -205,38 +205,14 @@
   .o-horizon .nowdot { fill: #fff; }
   .o-horizon .nowglow { fill: rgba(159,214,255,.3); }
   .o-horizon .nowline { stroke: rgba(159,214,255,.4); stroke-width: 1; }
-  .o-comets { position: absolute; left: 0; right: 0; top: 0; bottom: var(--horizon); z-index: 1; pointer-events: none; transition: opacity .45s, filter .45s; }
-  .o-comet { position: absolute; width: 24px; height: 24px; translate: -12px -12px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; cursor: pointer; }
-  .o-comet:hover { background: none; }
-  .o-comet .tail { position: absolute; left: 12px; top: 10.5px; height: 3px; transform-origin: 0 50%; border-radius: 2px; pointer-events: none;
-    background: linear-gradient(90deg, rgba(205,228,255,.7), rgba(205,228,255,.12) 55%, rgba(205,228,255,0)); }
-  .o-comet .head { position: absolute; left: 8px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 3px rgba(190,220,255,.6); transition: scale .2s; }
-  .o-comet.due .head { background: #FFE6C2; box-shadow: 0 0 10px 4px rgba(255,184,107,.65); }
-  .o-comet.due .tail { background: linear-gradient(90deg, rgba(255,200,140,.75), rgba(255,184,107,.14) 55%, rgba(255,184,107,0)); }
-  .o-comet.high .head { background: #FFD0D0; box-shadow: 0 0 10px 4px rgba(255,107,107,.65); }
-  .o-comet.high .tail { background: linear-gradient(90deg, rgba(255,150,150,.75), rgba(255,107,107,.14) 55%, rgba(255,107,107,0)); }
-  .o-comet:hover .head, .o-comet:focus-visible .head { scale: 1.5; }
-  .o-comet .tip { position: absolute; left: 22px; top: 18px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
-    font: 500 11px var(--sans); color: var(--said); text-shadow: 0 1px 4px #000, 0 0 8px #000; opacity: 0; transition: opacity .2s; }
-  .o-comet:hover .tip, .o-comet:focus-visible .tip { opacity: 1; }
-  .stage.zoomed .o-comets { opacity: .3; filter: blur(1.5px); pointer-events: none; }
   /* Zoomed, the day stays in full sight below the chat. */
-  .stage.list .o-horizon, .stage.list .o-comets { display: none; }
+  .stage.list .o-horizon { display: none; }
   .o-meet { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px var(--sans); color: var(--said); white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
   .o-meet::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: rgba(197,156,255,.9); flex: none; }
   .o-meet.soon { color: var(--amber); } .o-meet.soon::before { background: var(--amber); }
   .o-meet.now { color: var(--ice); } .o-meet.now::before { background: var(--ice); }
   .o-chip.mail { cursor: pointer; }
   .o-chip.mail.urgent { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
-  .o-mails { display: grid; gap: 10px; max-height: 58vh; overflow-y: auto; }
-  .o-mail { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--line); transition: opacity .3s; }
-  .o-mail.on { border-color: var(--ice-edge); }
-  .o-mail.done { opacity: .35; }
-  .o-mail .from { font: 500 10.5px var(--mono); color: var(--mute); }
-  .o-mail .subj { font: 600 13px/1.3 var(--display); color: var(--ink); }
-  .o-mail .sum { color: var(--said); font-size: 12px; }
-  .o-mail .act { color: var(--amber); font-size: 12px; }
-  .o-mail .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .o-empty { position: absolute; inset: auto 0 18%; z-index: 4; text-align: center; color: var(--mute); padding: 0 24px; }
 
   .ocard { --c: var(--ice); position: relative; display: grid; gap: 7px; padding: 11px 13px 10px; border-radius: 14px; cursor: pointer;
@@ -1049,7 +1025,6 @@
     <canvas class="o-sky" id="oSky" aria-hidden="true" data-desk="{{skyDesk}}" data-wide="{{skyWide}}" data-phone="{{skyPhone}}"></canvas>
     <svg class="o-rings" id="oRings" aria-hidden="true"></svg>
     <svg class="o-horizon" id="oHorizon" aria-label="Today's meetings"></svg>
-    <div class="o-comets" id="oComets"></div>
     <div class="o-bust" id="oBust"><canvas class="o-kepler" id="oKepler" role="button" tabindex="0" aria-label="The assistant: the watchdog and its questions" data-name-label="{name}: the watchdog and its questions"></canvas></div>
     <div class="o-stations">
       <button type="button" class="o-station" id="oStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Teams</span><span class="o-badge" hidden></span></button>
