@@ -56,7 +56,11 @@ export default async function activate(ctx) {
   let unwatch = null;
   ctx.onStart(() => { unwatch = mailFiles.watch(took); });
   ctx.onStop(() => { unwatch?.(); unwatch = null; });
-  ctx.task({ name: "mail-files", every: 60, delay: 20, run: async () => { took(await mailFiles.scan()); mailFiles.prune(store.keptFileMailIds()); } });
+  ctx.task({ name: "mail-files", every: 60, delay: 20, run: async () => {
+    const { mailTextCutoff } = await import("../../assistant/mail.js");
+    took(await mailFiles.scan());
+    mailFiles.prune(store.keptFileMailIds(mailTextCutoff()));
+  } });
 
   // ── The Mail station (ui/mail.js): the list, a mail with its text and files, Done, and a Claude session from a mail —
   // started by the owner (Session) or given to the operator (Take care of it), its attachments as files. ──

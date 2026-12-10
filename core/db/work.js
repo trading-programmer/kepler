@@ -163,10 +163,15 @@ export const readMailById = (id) => mailRow(readMailByIdStmt.get(id)) ?? null;
 // The dropped mails still on his list, the newest drop first.
 const readDroppedMailStmt = db.prepare(`SELECT * FROM mail_messages WHERE droppedAt IS NOT NULL AND dismissedAt IS NULL ORDER BY droppedAt DESC LIMIT ?`);
 export const readDroppedMail = (limit = 20) => readDroppedMailStmt.all(limit).map(mailRow);
-// The ids of mails with files whose text is still kept (handed over, or delivered with attachments) — their files'
-// folders stay, the others' go.
-const keptFileMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE files IS NOT NULL AND bodyText IS NOT NULL`);
-export const keptFileMailIds = () => new Set(keptFileMailIdsStmt.all().map((r) => r.id));
+// The ids of mails with files kept as long as their text would be (handed over, or delivered with attachments) — their
+// files' folders stay, the others' go. By the text's own rule (pruneMailBodies' cutoff), not by a text being there: a
+// mail with files and no text (a scanner's PDF) lost its files at the next minute's prune (2026-12-10).
+const keptFileMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE files IS NOT NULL
+  AND (bodyText IS NOT NULL OR fullText IS NOT NULL OR receivedAt >= @before OR droppedAt >= @before)`);
+export function keptFileMailIds(beforeIso) {
+  if (!beforeIso) throw new Error("keptFileMailIds needs the text's cutoff (mailTextCutoff)");
+  return new Set(keptFileMailIdsStmt.all({ before: beforeIso }).map((r) => r.id));
+}
 const knownMailIdsStmt = db.prepare(`SELECT id FROM mail_messages WHERE id IN (SELECT value FROM json_each(?))`);
 /** The ids among `ids` already in the inbox. */
 export function knownMailIds(ids) {

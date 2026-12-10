@@ -44,7 +44,12 @@ test("a mail handed over: on the list first until Done, whatever its date; dropp
   const cut = new Date(Date.now() - 30 * 86_400_000).toISOString();
   pruneMailBodies(cut); pruneMail(cut);
   assert.ok(readMailById("eml:old")?.bodyText, "kept: it counts from its drop, not from 2025");
-  assert.ok(keptFileMailIds().has("eml:old"));
+  assert.ok(keptFileMailIds(cut).has("eml:old"));
+  // A mail with files and no text (a scanner's PDF): its files are kept as long as a text would be, not deleted at once
+  upsertDroppedMail({ ...old, id: "eml:pdf-only", bodyText: null, files: [{ name: "scan.pdf", bytes: 9, type: "application/pdf" }] });
+  assert.ok(keptFileMailIds(cut).has("eml:pdf-only"), "dropped now: its files stay");
+  assert.ok(!keptFileMailIds(new Date(Date.now() + 86_400_000).toISOString()).has("eml:pdf-only"), "past the text's time: they go");
+  assert.throws(() => keptFileMailIds(), /cutoff/);
   dismissMail("eml:old");
   assert.ok(!readDroppedMail().some((x) => x.id === "eml:old"));
   assert.ok(!cockpitMail().some((x) => x.id === "eml:old"));

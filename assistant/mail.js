@@ -13,6 +13,8 @@ import { ticketKeysIn } from "./memoryStore.js";
 
 const RETENTION_DAYS = 90;
 const BODY_RETENTION_DAYS = 30;   // afterwards only the triage + remembered facts stay
+// Before this a mail's text is let go — and its files with it (keptFileMailIds).
+export const mailTextCutoff = () => new Date(Date.now() - BODY_RETENTION_DAYS * 86400_000).toISOString();
 
 // The inbox of the last two days (config mail.gmailQuery narrows it), only
 // the mail not yet in — a mail is fetched once. Not connected yet: nothing to
@@ -40,7 +42,7 @@ export async function syncMail() {
   if (provider === "microsoft") ingestMailDrop();
   if (provider === "google") await ingestGmail();
   pruneMail(new Date(Date.now() - RETENTION_DAYS * 86400_000).toISOString());
-  pruneMailBodies(new Date(Date.now() - BODY_RETENTION_DAYS * 86400_000).toISOString());
+  pruneMailBodies(mailTextCutoff());
 }
 
 /** Connected = the provider can deliver mail (microsoft: a drop folder exists,
