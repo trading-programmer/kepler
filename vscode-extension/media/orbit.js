@@ -2093,7 +2093,7 @@
     const c = chatOf(teamsSel);
     const ctxBtn = `<button type="button" class="tl-ctxbtn" data-ctx aria-pressed="${ctxShown()}" title="What ${esc(Who())} knows about this chat: its topic, facts, code, the issues it names, the person">Context</button>`;
     $("oTHead").innerHTML = (device === "phone" ? '<button type="button" class="t-back" data-tback aria-label="Back to the chats"></button>' : "")
-      + (c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>`
+      + (c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span title="${esc(c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${c.contactRole}` : ""}`)}">${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>`
           + (device === "phone" ? '<button type="button" class="tl-more" data-tmore aria-label="More: context, session, mute, hide">⋯</button>' : "")
           + `<div class="tl-hbtns">${ctxBtn}`
           + `<button type="button" class="tl-sessbtn" data-tsession title="A Claude session on this chat: its messages go along">Session</button>`
