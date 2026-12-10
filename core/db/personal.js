@@ -286,6 +286,11 @@ export function readMusicRecs({ sinceIso = null } = {}) {
     : db.prepare(`SELECT * FROM music_recs ORDER BY id DESC`).all();
 }
 
+// The picks the owner rated (newest first), each with what its batch was asked for: the taste profile's material.
+export function readRatedMusicRecs() {
+  return db.prepare(`SELECT r.*, b.kind AS batchKind, b.request AS batchRequest FROM music_recs r JOIN music_batches b ON b.id = r.batchId WHERE r.rating IS NOT NULL ORDER BY r.id DESC`).all();
+}
+
 // The picks without a verdict yet, each with its batch's kind.
 export function readOpenMusicRecs() {
   return db.prepare(`SELECT r.*, b.kind AS batchKind FROM music_recs r JOIN music_batches b ON b.id = r.batchId WHERE r.verdict IS NULL ORDER BY r.id`).all();

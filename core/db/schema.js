@@ -793,7 +793,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS music_recs (
   albumImageUrl TEXT,
   reason TEXT,                    -- one line: why it fits them
   via TEXT,                       -- the artist of the owner's it comes from
-  source TEXT,                    -- colisten (fans of the owner's artists also play it) | curator (the model's own pick)
+  source TEXT,                    -- colisten (fans of the owner's artists also play it) | lastfm (listeners of a song of theirs) | curator (the model's own pick)
   createdAt TEXT NOT NULL,
   plays INTEGER NOT NULL DEFAULT 0, -- the owner's plays of it since (Spotify lists a play from 30 s)
   playDays INTEGER NOT NULL DEFAULT 0,

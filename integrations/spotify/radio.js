@@ -12,12 +12,12 @@ import { createPlaylist, listMyPlaylists, getPlaylistTracks, getPlaylistPage, ad
 // Named after the assistant when it is made; found again by its id (meta), not its name.
 export const radioName = () => `${assistantName()} Radio`;
 export const RADIO_GENRES = ["Pop", "Rock", "Hip-Hop", "Electronic", "Country", "Indie", "Jazz", "Metal", "R&B", "Classical"];
-const META = "music:radio"; // { playlist, on, last, genres, custom }
+const META = "music:radio"; // { playlist, on, last, genres, custom, lane }
 const LOW = 3;              // fewer ahead than this: the curator picks again,
 const FULL = 8;             // up to this many ahead — a list that visibly runs on, in fewer, larger picks
 const BEHIND = 5;           // the played ones kept for previous
 
-const read = () => ({ playlist: null, on: false, last: null, genres: [], custom: [], ...JSON.parse(getMeta(META) ?? "null") });
+const read = () => ({ playlist: null, on: false, last: null, genres: [], custom: [], lane: null, ...JSON.parse(getMeta(META) ?? "null") });
 const write = (patch) => { const next = { ...read(), ...patch }; setMeta(META, JSON.stringify(next)); return next; };
 
 let picking = null;
@@ -62,16 +62,22 @@ async function position(playlist, state) {
   return { tracks, at, ahead: at < 0 ? tracks.length : tracks.length - at - 1 };
 }
 
-// count more picks onto its end; one pick at a time, a second asker shares it. Picks made for genres the owner changed meanwhile
-// are dropped: the next tick picks for the new ones.
+// The lane after `last` among the genres picked, in their order: each round of picks stays in one, the next round moves on
+// (2026-12-10: several genres in one round changed from one to the next song by song).
+export const nextLane = (genres, last) => (genres.length ? genres[(genres.indexOf(last) + 1) % genres.length] : null);
+
+// count more picks onto its end, all in the next lane; one pick at a time, a second asker shares it. Picks made for genres the
+// owner changed meanwhile are dropped: the next tick picks for the new ones.
 function fill(playlist, count, pick) {
   return (picking ??= (async () => {
-    const { genres } = read();
-    const batch = await pick({ kind: "radio", count, genres });
+    const { genres, lane: last } = read();
+    const lane = nextLane(genres, last);
+    const batch = await pick({ kind: "radio", count, genres: lane ? [lane] : [] });
     if (String(read().genres) !== String(genres)) return 0;
     await add(playlist.id, batch.recs.map((r) => r.uri));
     setMusicBatchPlaylist(batch.id, { playlistId: playlist.id, playlistUrl: playlist.url });
-    console.log(`[radio] ${batch.recs.length} picked ahead${genres.length ? ` (${genres.join(", ")})` : ""}`);
+    write({ lane });
+    console.log(`[radio] ${batch.recs.length} picked ahead${lane ? ` (${lane})` : ""}`);
     return batch.recs.length;
   })().finally(() => { picking = null; }));
 }

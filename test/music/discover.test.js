@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import db, { insertMusicBatch, getMusicBatch, insertSpotifyListensMany } from "../../core/db.js";
-import { batchPicker, verdictOf, verdictSummary, seedArtists, settleRecs, discoverStats } from "../../integrations/spotify/discover.js";
+import { batchPicker, verdictOf, verdictSummary, seedArtists, settleRecs, discoverStats, colistenCandidates, lastfmCandidates, lastfmSeeds } from "../../integrations/spotify/discover.js";
 import { extractJsonArray } from "../../integrations/spotify/recommender.js";
 
 const DAY = 86_400_000;
@@ -108,4 +108,42 @@ test("a curator's reply that corrects itself — a draft, its prose, the answer 
   assert.equal(extractJsonArray(reply)[0].reason, "Nah an „Simple Man“, die er hoch bewertet.");
   assert.deepEqual(extractJsonArray('Here: [{"artist":"A","title":"a"}]').map((p) => p.title), ["a"]);
   assert.throws(() => extractJsonArray('[{"artist":"A","title":}]'), /no valid JSON/);
+});
+
+// Candidates: Deezer's radio of each seed artist (no key) and, with the owner's own key, Last.fm's neighbours song by song.
+test("candidates: a seed's Deezer radio without the seed and the artists he plays, two a new artist at most", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/search/artist")) return Response.json({ data: [{ id: 7, name: "Seed One" }] });
+    if (u.includes("/artist/7/radio")) return Response.json({ data: [
+      { title: "Own", artist: { name: "Seed One" } }, { title: "Known", artist: { name: "Played Before" } },
+      { title: "A1", artist: { name: "New A" } }, { title: "A2", artist: { name: "New A" } }, { title: "A3", artist: { name: "New A" } },
+      { title_short: "B1", title: "B1 (Radio Edit)", artist: { name: "New B" } }] });
+    throw new Error(`no stub for ${u}`);
+  };
+  try {
+    const c = await colistenCandidates(["Seed One"], { knownNames: new Set(["played before"]) });
+    assert.deepEqual(c.map((x) => `${x.artist}|${x.title}|${x.via}`).sort(), ["New A|A1|Seed One", "New A|A2|Seed One", "New B|B1|Seed One"]);
+  } finally { globalThis.fetch = real; }
+});
+
+test("Last.fm: seeds are the songs he rated 7 or more, then his recent favourites of the seed artists; neighbours name their song", async () => {
+  const seeds = lastfmSeeds(
+    { profile: { topTracks: { short_term: [{ artistName: "Seed One, Guest", name: "Fav" }, { artistName: "Other", name: "Elsewhere" }] } } },
+    [{ rating: 9, artistName: "Rated High", name: "Nine" }, { rating: 3, artistName: "Rated Low", name: "Three" }, { verdict: "hit", artistName: "Saved", name: "Kept" }],
+    ["Seed One"]);
+  assert.deepEqual(seeds, [{ artist: "Rated High", track: "Nine" }, { artist: "Saved", track: "Kept" }, { artist: "Seed One", track: "Fav" }]);
+
+  const real = globalThis.fetch, key = process.env.LASTFM_API_KEY, asked = [];
+  process.env.LASTFM_API_KEY = "test-key";
+  globalThis.fetch = async (url) => {
+    asked.push(new URL(String(url)).searchParams);
+    return Response.json({ similartracks: { track: [{ name: "Near", artist: { name: "Neighbour" } }, { name: "Old", artist: { name: "Played Before" } }] } });
+  };
+  try {
+    const c = await lastfmCandidates([{ artist: "Rated High", track: "Nine" }], { knownNames: new Set(["played before"]) });
+    assert.deepEqual(c, [{ artist: "Neighbour", title: "Near", via: "Rated High", seedTrack: "Nine" }]);
+    assert.deepEqual([asked[0].get("method"), asked[0].get("artist"), asked[0].get("track"), asked[0].get("api_key")], ["track.getSimilar", "Rated High", "Nine", "test-key"]);
+  } finally { globalThis.fetch = real; if (key === undefined) delete process.env.LASTFM_API_KEY; else process.env.LASTFM_API_KEY = key; }
 });

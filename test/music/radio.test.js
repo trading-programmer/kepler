@@ -4,7 +4,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { upsertSpotifyTokens, insertMusicBatch, getMusicBatch, deleteMeta } from "../../core/db.js";
-import { startRadio, radioTick, setRadioGenres, radioView, moreRadio, freshRadio } from "../../integrations/spotify/radio.js";
+import { startRadio, radioTick, setRadioGenres, radioView, moreRadio, freshRadio, nextLane } from "../../integrations/spotify/radio.js";
 
 upsertSpotifyTokens({ accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), scope: "playlist-modify-private" });
 
@@ -106,8 +106,18 @@ test("new genres: the next song stays, the rest ahead make way, and the next pic
   assert.deepEqual([view.genres, view.custom, view.fixed.includes("Country")], [["Country", "Sea shanties"], ["Sea shanties"], true]);
   await new Promise((r) => setTimeout(r, 20)); // the nudge it left running
   assert.equal(spotify.tracks[1], next);
-  assert.deepEqual(asked.at(-1), { kind: "radio", count: 7, genres: ["Country", "Sea shanties"] });
+  assert.deepEqual(asked.at(-1), { kind: "radio", count: 7, genres: ["Country"] }); // one lane a round, the first first
   assert.equal(spotify.tracks.length, 9);
+});
+
+test("each round of picks stays in one of his genres, the next round moves on to the next", async () => {
+  await startRadio({ pick });
+  await setRadioGenres({ genres: ["Country", "Sea shanties", "Jazz"], custom: ["Sea shanties"] }, { pick });
+  await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 3; i++) await moreRadio({ count: 5, pick });
+  assert.deepEqual(asked.slice(-4).map((a) => a.genres), [["Country"], ["Sea shanties"], ["Jazz"], ["Country"]]);
+  assert.equal(nextLane([], "Jazz"), null, "no genres: his taste, as before");
+  assert.equal(nextLane(["Pop", "Rock"], "Jazz"), "Pop", "a lane he dropped: the first again");
 });
 
 test("picks made for genres he changed meanwhile are dropped: started, it picks once more for his new ones", async () => {

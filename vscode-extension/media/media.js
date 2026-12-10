@@ -466,7 +466,7 @@ function mountMedia({ root, post, active, setUp }) {
     const picked = radio.genres.length ? radio.genres.join(" · ") : "your taste — none picked";
     return `<div class="ms-vhead">${keplerCover(150, ic("radio", 64))}<div><div class="ms-k ms-jv">✦ ${K()}</div><h2>${K()} Radio</h2>
         <div class="ms-meta"><span>${radio.on ? "On" : "Off"}</span>${music?.state?.deviceName ? `<span>on ${esc(music.state.deviceName)}</span>` : ""}${radio.picking ? "<span>picking now</span>" : ""}</div>
-        <div class="ms-from">${K()} picks songs to your genres as it plays: new ones come in ahead, the played ones drop off. It learns from what you skip, like and rate.</div>
+        <div class="ms-from">${K()} picks songs to your genres as it plays: new ones come in ahead, the played ones drop off. It learns from what you like and rate.</div>
         <div class="ms-acts">${radio.on ? `<button type="button" class="pri" data-act="ctl" data-v="${playing ? "pause" : "play"}">${ic(playing ? "pause" : "play", 13)}${playing ? "Pause" : "Play"}</button>` : `<button type="button" class="pri" data-act="ctl" data-v="radio">${ic("play", 13)}Start ${K()} Radio</button>`}
           ${radioPicksButtons()}</div></div></div>
       ${tracks}

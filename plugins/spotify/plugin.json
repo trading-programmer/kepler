@@ -26,6 +26,13 @@
       "help": "The Client secret shown in the same app's settings.",
       "url": "https://developer.spotify.com/dashboard",
       "required": true
+    },
+    {
+      "env": "LASTFM_API_KEY",
+      "label": "Last.fm API key",
+      "help": "Optional. The radio then also finds songs that listeners of your favourites play, song by song. Free for non-commercial use: log in at last.fm, then create an API account (the page sends you to the login first).",
+      "url": "https://www.last.fm/api/account/create",
+      "required": false
     }
   ],
   "setup": {

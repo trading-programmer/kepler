@@ -1,10 +1,11 @@
 // The assistant's discoveries: new songs from the owner's taste of the last years, months and weeks (the radio,
 // integrations/spotify/radio.js, picks the next ones as the owner listens). Spotify's own recommendations are closed
 // to dev-mode apps, and a model on its own recommends the canonical and the known. So the candidates come from real
-// co-listening — Deezer's related artists: what fans of the owner's artists also play — a curator model picks from
-// them in the lanes of the owner's taste and says why, and every pick is verified on Spotify. What becomes of each
-// pick (rating, played, saved, played again, skipped) goes into the next one: the selection comes from the owner's
-// listening, not from the model agreeing with itself.
+// co-listening — Deezer's artist radio: what fans of the owner's artists also play; with the owner's Last.fm key also
+// what listeners of the owner's favourite songs play — a curator model picks from them in the lanes of the owner's taste
+// and says why, and every pick is verified on Spotify. What becomes of each pick (rating, played, saved, played again,
+// skipped) goes into the next one — the radio's ratings also as a written taste profile (tasteProfile.js): the selection
+// comes from the owner's listening, not from the model agreeing with itself.
 
 import {
   getLatestSpotifyTaste, readRecentSpotifyListens, readMusicRecs, readOpenMusicRecs, listensOfTrackSince, listenedMusic,
@@ -15,6 +16,7 @@ import { spotifyFetch } from "./client.js";
 import { getConnectionStatus } from "./oauth.js";
 import { findTrack, findArtistTrack } from "./search.js";
 import { askCuratorModel, buildTasteSummary, extractJsonArray, mapLimit } from "./recommender.js";
+import { currentProfile } from "./tasteProfile.js";
 
 const SETTLE_DAYS = 7;                 // a pick nobody decided on is judged a week after it came
 const KNOWN_ARTIST_SHARE = 0.2;        // at most this much of a batch from artists he already plays
@@ -55,22 +57,57 @@ export function seedArtists(taste, recs, genres = []) {
   return names.slice(0, SEEDS);
 }
 
-async function colistenCandidates(seeds, { knownNames }) {
-  const related = new Map();
+// Deezer's radio of each seed artist: its tracks and those of the artists its fans also play, deeper than their best-known
+// three (each related artist's top tracks before, 2026-12-10). Never the seed's own or an artist the owner plays; two a
+// new artist at most.
+export async function colistenCandidates(seeds, { knownNames }) {
+  const tracks = new Map(), perArtist = new Map();
   await mapLimit(seeds, 4, async (seed) => {
     const found = (await deezer(`/search/artist?q=${encodeURIComponent(seed)}&limit=3`)).data ?? [];
     const artist = found.find((a) => norm(a.name) === norm(seed));
     if (!artist) return;
-    for (const r of (await deezer(`/artist/${artist.id}/related?limit=15`)).data ?? []) {
-      const key = norm(r.name);
-      if (knownNames.has(key) || related.has(key)) continue;
-      related.set(key, { id: r.id, name: r.name, via: seed });
+    for (const t of (await deezer(`/artist/${artist.id}/radio?limit=25`)).data ?? []) {
+      const name = t.artist?.name, title = t.title_short || t.title, key = norm(name);
+      if (!name || !title || knownNames.has(key) || key === norm(seed) || (perArtist.get(key) ?? 0) >= 2) continue;
+      const k = `${key}|${norm(title)}`;
+      if (tracks.has(k)) continue;
+      tracks.set(k, { artist: name, title, via: seed });
+      perArtist.set(key, (perArtist.get(key) ?? 0) + 1);
     }
   });
-  const artists = shuffle([...related.values()]).slice(0, 30);
-  const tracks = await mapLimit(artists, 5, async (a) =>
-    ((await deezer(`/artist/${a.id}/top?limit=3`)).data ?? []).map((t) => ({ artist: a.name, title: t.title_short || t.title, via: a.via })));
-  return tracks.flat();
+  return shuffle([...tracks.values()]);
+}
+
+// Last.fm, with the owner's own key only (LASTFM_API_KEY, optional in the Spotify plugin's settings): what listeners of a
+// song also play, song by song — from the songs the owner rated 7 or more and the owner's own recent favourites.
+async function lastfm(params) {
+  const query = new URLSearchParams({ ...params, api_key: process.env.LASTFM_API_KEY, format: "json", autocorrect: "1" });
+  const res = await fetch(`https://ws.audioscrobbler.com/2.0/?${query}`, { headers: { "User-Agent": "Kepler" }, signal: AbortSignal.timeout(8000) });
+  const j = await res.json().catch(() => null);
+  if (!res.ok || j?.error) throw new Error(`Last.fm ${j?.error ?? res.status}: ${j?.message ?? res.statusText}`);
+  return j;
+}
+
+export function lastfmSeeds(taste, recs, seedArtistNames) {
+  const loved = recs.filter((r) => r.rating >= 7 || r.verdict === "hit").slice(0, 5).map((r) => ({ artist: primary(r.artistName), track: r.name }));
+  const wanted = new Set(seedArtistNames.map(norm));
+  const own = (taste?.profile?.topTracks?.short_term ?? []).filter((t) => wanted.has(norm(primary(t.artistName)))).slice(0, 5).map((t) => ({ artist: primary(t.artistName), track: t.name }));
+  const seen = new Set();
+  return [...loved, ...own].filter((s) => { const k = `${norm(s.artist)}|${norm(s.track)}`; return !seen.has(k) && seen.add(k); });
+}
+
+export async function lastfmCandidates(seeds, { knownNames }) {
+  const tracks = new Map();
+  await mapLimit(seeds, 3, async (seed) => {
+    const similar = (await lastfm({ method: "track.getSimilar", artist: seed.artist, track: seed.track, limit: "15" }))?.similartracks?.track ?? [];
+    for (const t of similar) {
+      const name = t.artist?.name, key = norm(name);
+      if (!name || !t.name || knownNames.has(key)) continue;
+      const k = `${key}|${norm(t.name)}`;
+      if (!tracks.has(k)) tracks.set(k, { artist: name, title: t.name, via: seed.artist, seedTrack: seed.track });
+    }
+  });
+  return shuffle([...tracks.values()]);
 }
 
 // ---- the curator ---------------------------------------------------------------------------------------------------
@@ -87,7 +124,8 @@ const systemInstruction = () => [
   "- Their ratings (1 to 10) weigh most: more like what they rated 8 to 10, away from the sound of what they rated 1 to 3. A song they did not rate says nothing.",
   "- Follow the request (genres, their words) when there is one. Without one, spread over several lanes of their taste instead of ten of one kind.",
   `- reason: one short line in ${languageName()}, why it fits them — name the artist or track of theirs it is close to. via: that artist.`,
-  "- Only real, released tracks, the exact official title and the primary artist as listed on Spotify. No karaoke, covers, live recordings, DJ-mix or radio-show cuts.",
+  "- Only real, released tracks, the exact official title and the primary artist as listed on Spotify. No karaoke, tribute or sound-alike uploads, live recordings, DJ-mix or radio-show cuts.",
+  "- A rework of a classic by another artist — a sax or acoustic version, a stripped cover — is welcome where their taste points there: a real release, named as Spotify lists it, its version in the title as listed (\"… - Acoustic\").",
   "- One track per artist, and at most two via the same artist of theirs.",
 ].join("\n");
 
@@ -111,15 +149,16 @@ function recentSummary(listens, n = 60) {
   return seen.size ? `Recently played (newest first): ${[...seen].join("; ")}` : "";
 }
 
-async function askCurator({ count, request, taste, recs, candidates, missed, avoid = [], caller }) {
+async function askCurator({ count, request, taste, recs, candidates, missed, avoid = [], profile = null, caller }) {
   const parts = [
     request ? `The request: ${request}` : "No request: from their taste.",
+    profile ? `What they love and avoid, written from their ratings — pick by this first:\n${profile}` : "",
     "Their listening data:",
     buildTasteSummary(taste),
     recentSummary(readRecentSpotifyListens(300)),
     verdictSummary(recs),
     candidates.length
-      ? `Candidates (what fans of their artists also play; "fans of" names their artist):\n${candidates.slice(0, 90).map((c) => `${c.artist} — ${c.title} (fans of ${c.via})`).join("\n")}`
+      ? `Candidates (what fans of their artists, or listeners of their songs, also play):\n${candidates.slice(0, 90).map((c) => `${c.artist} — ${c.title} (${c.seedTrack ? `listeners of ${c.via} — ${c.seedTrack}` : `fans of ${c.via}`})`).join("\n")}`
       : "No co-listening candidates this time: pick from your own knowledge, in the lanes of their taste.",
     missed.length ? `Not found on Spotify or already known to them, suggest none of these again: ${missed.map((m) => `${m.artist} — ${m.title}`).join("; ")}` : "",
     // The radio's last artists are taken: unsaid, the curator chases what was rated high to them, and most picks would
@@ -183,10 +222,19 @@ export async function discover({ kind = "more", count = 10, genres = [], words =
   const knownTracks = new Set([...heard.tracks, ...recs.map((r) => r.trackId)]);
   const knownNames = new Set([...heard.artistNames].map(norm));
 
-  let candidates = [];
-  try { candidates = await colistenCandidates(seedArtists(taste, recs, genres), { knownNames }); }
+  const seeds = seedArtists(taste, recs, genres);
+  let candidates = [], similar = [];
+  try { candidates = await colistenCandidates(seeds, { knownNames }); }
   catch (e) { console.warn(`[discover] no co-listening candidates this time: ${e.message}`); }
-  const candidateArtists = new Set(candidates.map((c) => norm(c.artist)));
+  if (process.env.LASTFM_API_KEY?.trim()) {
+    try { similar = await lastfmCandidates(lastfmSeeds(taste, recs, seeds), { knownNames }); }
+    catch (e) { console.warn(`[discover] no Last.fm candidates this time: ${e.message}`); }
+  }
+  const candidateArtists = new Set(candidates.map((c) => norm(c.artist))), similarArtists = new Set(similar.map((c) => norm(c.artist)));
+  // Last.fm's song-by-song neighbours first where there are any: the closer kind.
+  const shown = [...similar.slice(0, 45), ...candidates];
+  // The radio's picks go by the taste profile its ratings wrote (integrations/spotify/tasteProfile.js).
+  const profile = kind === "radio" ? await currentProfile() : null;
   const request = [genres.length ? `genres ${genres.join(", ")}` : "", String(words ?? "").trim() ? `in their words: "${String(words).trim()}"` : ""].filter(Boolean).join("; ");
 
   // The radio's few at a time: one artist each over its last picks too, or the same artist came every third song.
@@ -195,11 +243,11 @@ export async function discover({ kind = "more", count = 10, genres = [], words =
   const missed = [];
   // Twice the gap and up to three rounds: known tracks, the caps and missing titles drop many (8 of 10 once).
   for (let round = 0; round < 3 && picker.tracks.length < target; round++) {
-    const picks = await askCurator({ count: Math.ceil((target - picker.tracks.length) * 2), request, taste, recs, candidates, missed, avoid,
-      caller: kind === "radio" ? "spotify-radio" : "spotify-discover" });
+    const picks = await askCurator({ count: Math.ceil((target - picker.tracks.length) * 2), request, taste, recs, candidates: shown, missed, avoid,
+      profile, caller: kind === "radio" ? "spotify-radio" : "spotify-discover" });
     const hits = await mapLimit(picks, 6, findTrack);
     for (const [i, pick] of picks.entries()) {
-      const source = candidateArtists.has(norm(pick.artist)) ? "colisten" : "curator";
+      const source = similarArtists.has(norm(pick.artist)) ? "lastfm" : candidateArtists.has(norm(pick.artist)) ? "colisten" : "curator";
       if (picker.take(hits[i], pick, source)) continue;
       // Right artist, wrong title: that artist's best-known track the owner has not heard stands in.
       const standIn = hits[i] ? null : await findArtistTrack(pick.artist, new Set([...picker.seen, ...knownTracks]));
@@ -207,7 +255,7 @@ export async function discover({ kind = "more", count = 10, genres = [], words =
     }
   }
   if (!picker.tracks.length) throw new Error("the curator found nothing new that is on Spotify");
-  console.log(`[discover] ${kind}: ${picker.tracks.length}/${target} tracks, ${candidates.length} co-listening candidates, ${missed.length} dropped`);
+  console.log(`[discover] ${kind}: ${picker.tracks.length}/${target} tracks, ${candidates.length} co-listening and ${similar.length} Last.fm candidates, ${missed.length} dropped`);
   return getMusicBatch(insertMusicBatch({ kind, request: request || null, recs: picker.tracks }));
 }
 
@@ -269,5 +317,5 @@ export function discoverStats({ now = Date.now() } = {}) {
     const judged = t.hit + t.played + t.skipped + t.disliked;
     return { ...t, judged, hitRate: judged ? t.hit / judged : null };
   };
-  return { ...tally(recs), bySource: { colisten: tally(recs.filter((r) => r.source === "colisten")), curator: tally(recs.filter((r) => r.source === "curator")) } };
+  return { ...tally(recs), bySource: Object.fromEntries(["colisten", "lastfm", "curator"].map((s) => [s, tally(recs.filter((r) => r.source === s))])) };
 }

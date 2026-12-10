@@ -13,6 +13,7 @@ Music and podcasts in the orbit.
 - An app you create yourself in Spotify's developer dashboard (its client ID and secret, and Kepler's redirect URI — the setup steps name it).
 - Then you connect your account once: **Connect** in Settings › Connections, on the Music widget or in the Media station.
 - Spotify Premium to control playback.
+- Optional: a Last.fm API key (free for non-commercial use; log in at last.fm, then create an API account). The radio then also finds songs that listeners of your favourites play, song by song.
 
 ## Cost
 
