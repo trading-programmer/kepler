@@ -796,8 +796,6 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
       sources: {
         profileUsed: !!profile,
         profileName: profile?.displayName ?? null,
-        similarCount: similar.length,
-        memoryCount: memory.length,
         threadCount: recentThread.length,
       },
       incoming: {
