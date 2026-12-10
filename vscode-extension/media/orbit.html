@@ -672,6 +672,8 @@
   .tl-head span { display: block; font: 500 10.5px var(--mono); color: var(--mute); }
   .tl-head { display: flex; align-items: center; gap: 12px; }
   .tl-ht { flex: 1; min-width: 0; }
+  .tl-hbtns { display: contents; }
+  .tl-sendi { display: none; }
   .tl-rm { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
   .tl-rm:hover { color: var(--red); border-color: rgba(255,107,107,.45); }
   .tl-mute { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
@@ -1058,7 +1060,7 @@
             <div class="tl-chips" id="oTChips" hidden></div>
             <div class="tl-tray" id="oTTray" hidden></div>
             <textarea id="oTMsg" rows="2" placeholder="Message… (Enter sends, Shift+Enter new line, Ctrl+V pastes a screenshot)"></textarea>
-            <div class="tl-acts"><button type="button" class="tl-emo" id="oTEmoji" title="Emoji" aria-label="Emoji">☺</button><button type="button" id="oTDraft" title="A draft of a reply in your voice; you edit and send it">✦ Draft</button><span class="tl-note" id="oTNote"></span><button type="button" class="go" id="oTSend">Send</button></div>
+            <div class="tl-acts"><button type="button" class="tl-emo" id="oTEmoji" title="Emoji" aria-label="Emoji">☺</button><button type="button" id="oTDraft" title="A draft of a reply in your voice; you edit and send it">✦<span class="tl-blabel"> Draft</span></button><span class="tl-note" id="oTNote"></span><button type="button" class="go" id="oTSend"><span class="tl-sendi" aria-hidden="true">➤</span><span class="tl-blabel">Send</span></button></div>
           </div>
           <div class="tl-pick" id="oTPick" role="dialog" aria-label="Emoji" hidden></div>
         </div>

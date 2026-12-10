@@ -411,3 +411,39 @@ html[data-device] .t-swipe .ice { background: var(--ice); color: var(--on-ice); 
   html[data-device=tablet] .o-focus .chat { grid-column: 1; }
   html[data-device=tablet] .chat .t-back { display: grid; }
 }
+
+/* ── The Teams chat on a phone: the head one line, its buttons under ⋯; the composer one line, as a messenger's; the
+   reply cards a row to swipe, aside while he writes himself — the keyboard takes half the screen, the chat keeps the rest. ── */
+/* the chat's column never wider than the screen: a one-line subtitle, a row of cards would widen it to their own length */
+html[data-device=phone] :is(.tl-chat, .tl-comp, .tl-head, .tl-log) { min-width: 0; }
+html[data-device=phone] .tl-head { position: relative; min-height: 52px; padding: 4px 6px 4px 2px; gap: 6px; }
+html[data-device=phone] .tl-head .tl-ht b { display: block; font-size: 16px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-device=phone] .tl-head .tl-ht span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-device=phone] .tl-more { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 20px; background: none; color: var(--soft); font-size: 22px; line-height: 1; }
+html[data-device=phone] .tl-head.more .tl-more { background: rgba(200,215,255,.12); color: var(--ink); }
+html[data-device=phone] .tl-hbtns { display: none; }
+html[data-device=phone] .tl-head.more .tl-hbtns { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 8px; top: calc(100% + 4px); z-index: 30; min-width: 170px; padding: 6px;
+  border: 1px solid var(--edge); border-radius: 14px; background: rgba(12,16,28,.98); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+html[data-device=phone] .tl-head.more .tl-hbtns button { width: 100%; min-height: 42px; padding: 0 14px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14.5px; color: var(--ink); }
+html[data-device=phone] .tl-head.more .tl-hbtns button:active { background: rgba(200,215,255,.1); }
+
+html[data-device=phone] .tl-comp { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: end; gap: 6px; padding: 8px 8px 10px; }
+html[data-device=phone] .tl-comp > :is(.tl-chips, .tl-tray) { grid-column: 1 / -1; }
+html[data-device=phone] .tl-acts { display: contents; }
+html[data-device=phone] .tl-acts .tl-emo { grid-row: 3; grid-column: 1; width: 40px; height: 40px; }
+html[data-device=phone] .tl-comp textarea { grid-row: 3; grid-column: 2; height: 40px; min-height: 40px; max-height: 120px; padding: 9px 14px; border-radius: 20px; font-size: 15.5px; line-height: 1.35; resize: none; }
+html[data-device=phone] .tl-acts [id="oTDraft"] { grid-row: 3; grid-column: 3; width: 40px; height: 40px; padding: 0; justify-content: center; font-size: 17px; }
+html[data-device=phone] .tl-acts .t-mic { grid-row: 3; grid-column: 4; }
+html[data-device=phone] .tl-acts .go { grid-row: 3; grid-column: 5; width: 40px; height: 40px; padding: 0; border-radius: 20px; font-size: 17px; }
+html[data-device=phone] .tl-acts .tl-note { grid-row: 4; grid-column: 1 / -1; font-size: 12px; }
+html[data-device=phone] .tl-acts .tl-note:empty { display: none; }
+html[data-device=phone] .tl-blabel { display: none; }
+html[data-device=phone] .tl-sendi { display: inline; }
+
+html[data-device=phone] .tl-comp.typing > .tl-chips { display: none; }
+html[data-device=phone] .tl-chips .lbl { display: none; }
+html[data-device=phone] .tl-rhead .who { font-size: 12px; }
+html[data-device=phone] .tl-cards { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -8px; padding: 0 8px 2px; }
+html[data-device=phone] .tl-cards::-webkit-scrollbar { display: none; }
+html[data-device=phone] .tl-card { flex: 0 0 76%; scroll-snap-align: start; padding: 8px 12px; border-radius: 14px; }
+html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 2; font-size: 14px; }

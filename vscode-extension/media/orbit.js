@@ -2093,10 +2093,12 @@
     const c = chatOf(teamsSel);
     const ctxBtn = `<button type="button" class="tl-ctxbtn" data-ctx aria-pressed="${ctxShown()}" title="What ${esc(Who())} knows about this chat: its topic, facts, code, the issues it names, the person">Context</button>`;
     $("oTHead").innerHTML = (device === "phone" ? '<button type="button" class="t-back" data-tback aria-label="Back to the chats"></button>' : "")
-      + (c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>${ctxBtn}`
+      + (c ? `${avatar(chatName(c), "lg")}<div class="tl-ht"><b>${esc(chatName(c))}</b><span>${c.isGroup ? "Group chat" : `1:1${c.contactRole ? ` · ${esc(c.contactRole)}` : ""}`}</span></div>`
+          + (device === "phone" ? '<button type="button" class="tl-more" data-tmore aria-label="More: context, session, mute, hide">⋯</button>' : "")
+          + `<div class="tl-hbtns">${ctxBtn}`
           + `<button type="button" class="tl-sessbtn" data-tsession title="A Claude session on this chat: its messages go along">Session</button>`
           + `<button type="button" class="tl-mute${c.muted ? " on" : ""}" data-mute title="${c.muted ? "Muted: it never waits for you and wakes nothing. Click to hear it again" : "Mute: it stays here, but never waits for you and wakes nothing"}">${c.muted ? "Muted" : "Mute"}</button>`
-          + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button>` : "<b>Teams</b>");
+          + `<button type="button" class="tl-rm" data-remove title="${c.isGroup ? "Hide the chat in Teams, or leave it" : "Hide the chat in Teams"}">${c.isGroup ? "Hide / leave…" : "Hide…"}</button></div>` : "<b>Teams</b>");
   }
   // The day over a run: today, yesterday, else its date.
   function dayLabel(iso) {
@@ -2244,6 +2246,7 @@
     const st = teamsInsights.get(teamsSel), r = st?.insight?.replies?.[i];
     if (!r || st.busy) return false;
     $("oTMsg").value = r.text;
+    composed();
     $("oTMsg").focus();
     teamsDraftMeta = { draftReplyId: r.id, draftOriginal: r.text, draftIncoming: st.insight.incoming?.message ?? "", draftIncomingSender: st.insight.incoming?.sender ?? null };
     $("oTNote").textContent = "In your voice — edit it if you like, then send";
@@ -2395,7 +2398,7 @@
   function openTeamsChat(id) { pickChat(id); $("oTeams").classList.add("chat-open"); reportChrome(); teamsWant(); }
   const closeTeamsChat = () => { $("oTeams").classList.remove("chat-open"); teamsCtxPhone = false; layoutTeams(); closePicker(); document.activeElement?.blur?.(); drawTeamsList(); reportChrome(); };
   function pickChat(id) {
-    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); if (sess) closeSession(); teamsPinned = true; }
+    if (teamsSel !== id) { teamsDraftMeta = null; $("oTNote").textContent = ""; teamsImages = []; drawTray(); closePicker(); if (sess) closeSession(); teamsPinned = true; $("oTHead").classList.remove("more"); }
     teamsSel = id;
     save();
     const c = chatOf(id);
@@ -2429,6 +2432,7 @@
     teamsImages = [];
     drawTray();
     box.value = "";
+    composed();
     teamsDraftMeta = null;
     $("oTNote").textContent = "";
     teamsPinned = true; // what he sent, in sight
@@ -2566,8 +2570,19 @@
   });
   document.addEventListener("click", (e) => { if (!$("oTPick").hidden && !e.target.closest("#oTPick, [data-react-more]")) closePicker(); });
   $("oTMsg").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); teamsSend(); } });
+  // What the composer holds: while he writes himself (or took a reply in), the reply cards step aside on the phone — the
+  // keyboard leaves room for the chat or the cards, not both —, and there the field grows with its lines, up to five.
+  function composed() {
+    const box = $("oTMsg");
+    box.closest(".tl-comp").classList.toggle("typing", !!box.value.trim());
+    if (device === "phone") { box.style.height = "0px"; box.style.height = `${Math.max(40, Math.min(120, box.scrollHeight + 2))}px`; } // from nothing: "auto" would measure its two rows
+  }
+  $("oTMsg").addEventListener("input", composed);
   $("oTSend").addEventListener("click", teamsSend);
   $("oTHead").addEventListener("click", (e) => {
+    // The phone's ⋯: the head's buttons under it; any of them, or back, folds them away again.
+    if (e.target.closest("[data-tmore]")) { $("oTHead").classList.toggle("more"); return; }
+    $("oTHead").classList.remove("more");
     if (e.target.closest("[data-tback]")) { closeTeamsChat(); return; }
     if (e.target.closest("[data-tsession]")) { openSession(); return; }
     // Context: what the assistant knows beside the chat — on or off (the PC keeps the choice), on the phone over it.
@@ -2620,7 +2635,7 @@
       case "orbit:teamsSendFailed": {
         const lost = teamsSending.find((p) => p.chatId === m.chatId && p.message === m.text);
         teamsSending = teamsSending.filter((p) => p !== lost);
-        if (m.chatId === teamsSel && !$("oTMsg").value.trim()) $("oTMsg").value = m.text;
+        if (m.chatId === teamsSel && !$("oTMsg").value.trim()) { $("oTMsg").value = m.text; composed(); }
         if (m.chatId === teamsSel && lost?.images?.length && !teamsImages.length) { teamsImages = lost.images; drawTray(); }
         drawTeamsThread();
         break;
@@ -2671,6 +2686,7 @@
         if (m.chatId !== teamsSel) break;
         if (m.error) { $("oTNote").textContent = `No draft: ${m.error}`; break; }
         $("oTMsg").value = m.draft;
+        composed();
         $("oTMsg").focus();
         teamsDraftMeta = { draftReplyId: m.draftReplyId, draftOriginal: m.draft, draftIncoming: m.incoming?.message ?? "", draftIncomingSender: m.incoming?.sender ?? null };
         $("oTNote").textContent = `The draft to ${m.incoming?.sender ?? "the last message"} — edit it, then send`;
