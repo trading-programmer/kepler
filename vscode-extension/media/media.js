@@ -65,7 +65,7 @@ function mountMedia({ root, post, active, setUp }) {
   const search = { q: "", filter: "all", data: null, loading: false, error: null };
   const form = { genres: new Set(), own: [], count: 30, words: "", name: "" };
   let draft = null, draftPoll = null;
-  let radioQ = null, upNext = null, upNextFor = null;
+  let radioQ = null, upNext = null, upNextFor = null, genresOpen = false;
   let music = null;
   // The assistant's name, as the server says it (the library and the player carry it).
   const who = () => lib?.assistant ?? music?.assistant ?? "…";
@@ -170,17 +170,16 @@ function mountMedia({ root, post, active, setUp }) {
       loadLib().then(() => { if (lib?.scopes.modifyPublic) toast("Spotify reconnected"); });
     }, 10_000);
   }
-  // fresh: read again from the start, the tracks shown kept until the new ones are in (no "Loading" in between).
-  async function loadPage(key, more = false, fresh = false) {
+  async function loadPage(key, more = false) {
     const p = pages.get(key);
-    if (p?.loading || (p && !more && !fresh)) return;
+    if (p?.loading || (p && !more)) return;
     const offset = more ? p.next : 0;
     if (more && offset == null) return;
     const kind = key === "liked" ? null : plOf(key)?.kind;
     pages.set(key, { ...(p ?? { tracks: [] }), loading: true, error: null });
     if (more) drawMain();
     try {
-      const d = await call("GET", key === "liked" ? q("/spotify/liked/tracks", { offset }) : q(`/spotify/playlists/${encodeURIComponent(key)}/tracks`, { offset, kepler: kind === "kepler" || kind === "radio" ? 1 : 0 }));
+      const d = await call("GET", key === "liked" ? q("/spotify/liked/tracks", { offset }) : q(`/spotify/playlists/${encodeURIComponent(key)}/tracks`, { offset, kepler: kind === "kepler" ? 1 : 0 }));
       pages.set(key, { total: d.total, next: d.next, tracks: [...(more ? p.tracks : []), ...d.tracks], loading: false, error: null });
     } catch (e) { pages.set(key, { ...(p ?? { tracks: [] }), loading: false, error: e.message }); }
     if ((view === "playlist" && plId === key) || view === "liked") drawMain();
@@ -189,14 +188,9 @@ function mountMedia({ root, post, active, setUp }) {
     try { radioQ = await call("GET", "/spotify/radio/queue"); } catch (e) { radioQ = { error: e.message }; }
     if (view === "radio") drawMain();
   }
-  // The radio changed its playlist on its own (picks in, played ones out): what shows of it read again in place.
-  async function rereadRadio() {
+  // The radio changed its playlist on its own (picks in, played ones out): its view read again in place.
+  function rereadRadio() {
     if (view === "radio") loadRadioQ();
-    const rp = lib?.playlists.find((p) => p.kind === "radio");
-    if (!rp || !pages.has(rp.id)) return;
-    await loadPage(rp.id, false, true);
-    const total = pages.get(rp.id)?.total;
-    if (total != null && total !== rp.trackCount) { rp.trackCount = total; drawNav(); }
   }
   // While the radio picks: placeholder rows where the next ones will land.
   const radioPending = (row) => (music?.radio?.picking ? row(`✦ ${K()} picks the next ones…`) + row("") : "");
@@ -250,6 +244,8 @@ function mountMedia({ root, post, active, setUp }) {
 
   const plOf = (id) => lib?.playlists.find((p) => p.id === id) ?? strays.get(id) ?? null;
   function go(v, id) {
+    // The radio's own playlist is the radio: it opens there, with its tracks, wherever it is picked.
+    if (v === "playlist" && id !== undefined && plOf(id)?.kind === "radio") { v = "radio"; id = undefined; }
     view = v; keep.set("view", v);
     if (POD_VIEWS.has(v)) tab = "podcasts"; else if (v !== "search") tab = "music";
     if (v !== "search") lastView[tab] = v;
@@ -281,9 +277,9 @@ function mountMedia({ root, post, active, setUp }) {
   }
   function drawNav() {
     if (tab === "podcasts") return navPods();
-    const radio = music?.radio, pls = lib?.playlists ?? [];
+    const radio = music?.radio, pls = (lib?.playlists ?? []).filter((p) => p.kind !== "radio");
     const genres = radio?.genres?.length ? `${radio.genres.slice(0, 2).join(", ")}${radio.genres.length > 2 ? ` +${radio.genres.length - 2}` : ""}` : "your taste";
-    const list = pls.map((p) => `<button type="button" class="ms-ni" data-act="pl" data-v="${esc(p.id)}" aria-current="${view === "playlist" && plId === p.id}">${plCover(p, 30)}<span class="tx"><b>${esc(p.name)}</b><span>${p.kind === "kepler" || p.kind === "radio" ? `✦ ${K()}` : p.kind === "mine" ? "Playlist" : esc(p.ownerName)} · ${p.trackCount}</span></span></button>`).join("");
+    const list = pls.map((p) => `<button type="button" class="ms-ni" data-act="pl" data-v="${esc(p.id)}" aria-current="${view === "playlist" && plId === p.id}">${plCover(p, 30)}<span class="tx"><b>${esc(p.name)}</b><span>${p.kind === "kepler" ? `✦ ${K()}` : p.kind === "mine" ? "Playlist" : esc(p.ownerName)} · ${p.trackCount}</span></span></button>`).join("");
     redraw(".ms-nav", `<div class="ms-sec"><div class="ms-k">${K()}</div>
         ${navItem("view", "radio", ic("radio"), `${K()} Radio`, `${radio?.on ? "On" : "Off"} · ${esc(genres)}`, radio?.on ? '<span class="ms-pill ice">on</span>' : "", view === "radio")}
         ${navItem("view", "create", "✦", "New playlist", `Genres + count → ${K()} picks`, draft?.status === "picking" ? '<span class="ms-pill ice">…</span>' : "", view === "create")}
@@ -311,7 +307,7 @@ function mountMedia({ root, post, active, setUp }) {
     const now = isNow(t.uri);
     return `<div class="ms-tr${now ? " playing" : ""}${now && !music?.state?.isPlaying ? " paused" : ""}" data-uri="${esc(t.uri)}" data-i="${i}">
       <span class="ms-num"><span class="i">${i + 1}</span><span class="ms-eq"><i></i><i></i><i></i></span><button type="button" class="ms-plb" data-act="playRow" title="Play" aria-label="Play">${ic("play", 13)}</button></span>
-      <span class="ms-t">${cover(t.imageUrl, t.albumName || t.artistName, 36)}<span class="tt"><b title="${esc(t.name)}">${esc(t.name)}</b><span>${esc(t.artistName)}</span></span></span>
+      <span class="ms-t">${cover(t.imageUrl, t.albumName || t.artistName, 36)}<span class="tt"><b title="${esc(t.name)}">${esc(t.name)}</b><span>${esc(t.artistName)}</span>${why && t.reason ? `<span class="ms-why2">${esc(t.reason)}</span>` : ""}</span></span>
       ${why ? `<span class="ms-why" title="${esc(t.reason ?? "")}">${t.reason ? esc(t.reason) : ""}</span>` : `<span class="ms-al" title="${esc(t.albumName)}">${t.reason ? `<span class="ms-jv" title="${esc(t.reason)}">✦ </span>` : ""}${esc(t.albumName)}</span>`}
       <button type="button" class="ms-ib${t.liked ? " liked" : ""}" data-act="like" title="${t.liked ? "In your liked songs" : "Save to your liked songs"}" aria-label="Like">${ic("heart", 14)}</button>
       <span class="ms-dur">${t.durationMs ? mmss(t.durationMs) : ""}</span>
@@ -339,20 +335,18 @@ function mountMedia({ root, post, active, setUp }) {
   function vPlaylist() {
     const p = plOf(plId);
     if (!p) return lib ? '<div class="ms-empty">That playlist is gone.</div>' : '<div class="ms-empty">Loading…</div>';
-    const pg = pages.get(p.id), mine = own(p), kepler = p.kind === "kepler" || p.kind === "radio";
+    const pg = pages.get(p.id), mine = own(p), kepler = p.kind === "kepler";
     const total = pg?.tracks?.length && pg.next == null ? pg.tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) : 0;
     const from = p.kind === "kepler" ? p.description.replace(/^Kepler-curated playlist\s*—?\s*/, "") : "";
-    const kick = p.kind === "radio" ? `<span class="ms-jv">✦ ${K()} Radio's playlist</span>` : p.kind === "kepler" ? `<span class="ms-jv">✦ Playlist by ${K()}</span>` : p.kind === "mine" ? "Your playlist" : `Playlist by ${esc(p.ownerName || "Spotify")}`;
+    const kick = p.kind === "kepler" ? `<span class="ms-jv">✦ Playlist by ${K()}</span>` : p.kind === "mine" ? "Your playlist" : `Playlist by ${esc(p.ownerName || "Spotify")}`;
     const title = renaming && mine
       ? `<input class="ms-rename" data-k="rename" value="${esc(p.name)}" aria-label="Playlist name — Enter saves, Esc cancels">`
       : `<h2>${esc(p.name)}</h2>`;
-    const radioOn = p.kind === "radio" && music?.radio?.on;
     const acts = `<button type="button" class="pri" data-act="playPl">${ic("play", 13)}Play</button>
       <button type="button" data-act="shufflePl">${ic("shuffle", 14)}Shuffle</button>
-      ${mine && p.kind !== "radio" ? `<button type="button" data-act="more" ${busy === "more" ? "disabled" : ""}><span class="ms-jv">✦</span>${busy === "more" ? `${K()} picks…` : "10 more like these"}</button>` : ""}
-      ${mine && p.kind !== "radio" ? `<button type="button" class="ms-ghost" data-act="rename">${ic("pen", 13)}Rename</button>` : ""}
-      ${p.kind === "radio" ? `<button type="button" data-act="view" data-v="radio">${ic("radio", 14)}${K()} Radio</button>${radioPicksButtons(false)}` : ""}
-      ${radioOn ? "" : `<button type="button" class="ms-ghost danger" data-act="delOne" data-v="${esc(p.id)}">${ic("trash", 14)}${mine || p.kind === "radio" ? "Delete" : "Unfollow"}</button>`}`;
+      ${mine ? `<button type="button" data-act="more" ${busy === "more" ? "disabled" : ""}><span class="ms-jv">✦</span>${busy === "more" ? `${K()} picks…` : "10 more like these"}</button>` : ""}
+      ${mine ? `<button type="button" class="ms-ghost" data-act="rename">${ic("pen", 13)}Rename</button>` : ""}
+      <button type="button" class="ms-ghost danger" data-act="delOne" data-v="${esc(p.id)}">${ic("trash", 14)}${mine ? "Delete" : "Unfollow"}</button>`;
     const head = `<div class="ms-vhead">${plCover(p, 150)}<div><div class="ms-k">${kick}</div>${title}
       <div class="ms-meta"><span>${pg?.total ?? p.trackCount} tracks</span>${total ? `<span>${hmin(total)}</span>` : ""}<span>${p.isPublic ? "public" : "private"}</span></div>
       ${from ? `<div class="ms-from">From: ${esc(from)}</div>` : ""}
@@ -360,8 +354,7 @@ function mountMedia({ root, post, active, setUp }) {
     if (!pg || (pg.loading && !pg.tracks.length)) return head + '<div class="ms-empty">Loading the tracks…</div>';
     if (pg.error && !pg.tracks.length) return head + `<div class="ms-notice">${esc(pg.error)}</div>`;
     if (!pg.tracks.length) return head + `<div class="ms-notice">Empty. Add tracks with ＋ on any track${mine ? ", or delete it" : ""}.</div>`;
-    const pending = p.kind === "radio" ? radioPending((text) => `<div class="ms-tr pending"><span></span><span class="ms-jv">${text || '<span class="ms-skel" style="width:55%"></span>'}</span><span class="ms-skel"></span><span></span><span></span><span></span></div>`) : "";
-    return head + `<div class="ms-tracks">${thead(kepler ? `Why ${K()} picked it` : "Album")}${pg.tracks.map((t, i) => trow(t, i, { why: kepler, removable: mine })).join("")}${pending}</div>
+    return head + `<div class="ms-tracks">${thead(kepler ? `Why ${K()} picked it` : "Album")}${pg.tracks.map((t, i) => trow(t, i, { why: kepler, removable: mine })).join("")}</div>
       ${pg.next != null ? `<button type="button" class="ms-more" data-act="morePage" ${pg.loading ? "disabled" : ""}>${pg.loading ? "Loading…" : `${pg.tracks.length} of ${pg.total} — load more`}</button>` : ""}`;
   }
   function vLiked() {
@@ -449,28 +442,37 @@ function mountMedia({ root, post, active, setUp }) {
     if (b) b.disabled = !(form.genres.size || form.words.trim()) || draft?.status === "picking";
     drawNav();
   }
+  // The radio: what plays and what comes, as one list — the played ones it keeps for ⏮, the one on, the ones ahead (also
+  // while it does not play: a track starts it there) —; the genres it picks to, folded to a line below them.
   function vRadio() {
     const radio = music?.radio;
     if (!radio) return '<div class="ms-empty">Loading…</div>';
     const chip = (g, own) => `<button type="button" data-act="rg" data-v="${esc(g)}" aria-pressed="${radio.genres.includes(g)}">${esc(g)}${own ? `<span class="x" data-act="rgDrop" data-v="${esc(g)}" title="Remove ${esc(g)}">×</span>` : ""}</button>`;
-    const row = (t, cls = "") => `<div class="ms-qi ${cls}" data-uri="${esc(t.uri)}">${cover(t.imageUrl, t.albumName || t.artistName, 34)}<span class="tt"><b>${esc(t.name)}</b><span>${esc(t.artistName)}${t.reason ? ` — <span class="ms-jv">✦</span> ${esc(t.reason)}` : ""}</span></span></div>`;
     const playing = radio.on && music?.state?.isPlaying;
     const rate = (t) => `<div class="ms-rate"><span class="ms-hint">Rate this pick</span>${Array.from({ length: 10 }, (_, i) => `<button type="button" data-act="rate" data-v="${i + 1}" aria-pressed="${(music?.pick?.rating ?? t.rating) === i + 1}">${i + 1}</button>`).join("")}</div>`;
-    let queue = '<div class="ms-empty">Loading the queue…</div>';
-    if (radioQ?.error) queue = `<div class="ms-notice">${esc(radioQ.error)}</div>`;
-    else if (radioQ && !radioQ.on) queue = `<div class="ms-notice">${K()} Radio is not playing.${radioQ.ahead.length ? ` ${radioQ.ahead.length} picks wait in its playlist.` : ""}</div>`;
-    else if (radioQ) queue = `<div class="ms-rq">${radioQ.behind.length ? `<div class="ms-k">Played · kept for previous</div>${radioQ.behind.map((t) => row(t, "past")).join("")}` : ""}
-        <div class="ms-k">Now</div>${row(radioQ.now, "nowrow")}${music?.pick ? rate(radioQ.now) : ""}
-        <div class="ms-k">Ahead · ${K()} picks again below ${radio.low}</div>${radioQ.ahead.map((t) => row(t)).join("")}${radioPending((text) => `<div class="ms-qi pending"><span class="ms-skel" style="height:34px"></span><span class="tt">${text ? `<b class="ms-jv">${text}</b>` : '<span class="ms-skel" style="width:55%"></span>'}</span></div>`)
-          || (radioQ.ahead.length ? "" : '<div class="ms-empty">Nothing waits yet.</div>')}</div>`;
+    const sec = (label) => `<div class="ms-rsec">${label}</div>`;
+    let tracks = '<div class="ms-empty">Loading the tracks…</div>';
+    if (radioQ?.error) tracks = `<div class="ms-notice">${esc(radioQ.error)}</div>`;
+    else if (radioQ) {
+      const behind = radioQ.on ? radioQ.behind : [], now = radioQ.on ? radioQ.now : null, ahead = radioQ.ahead;
+      let n = 0;
+      const rows = (list, cls = "") => `<div class="${cls}">${list.map((t) => trow(t, n++, { why: true })).join("")}</div>`;
+      const pending = radioPending((text) => `<div class="ms-tr pending"><span></span><span class="ms-jv">${text || '<span class="ms-skel" style="width:55%"></span>'}</span><span class="ms-skel"></span><span></span><span></span><span></span></div>`);
+      tracks = `<div class="ms-tracks ms-radio">${thead(`Why ${K()} picked it`)}
+        ${behind.length ? `${sec("Played")}${rows(behind, "ms-past")}` : ""}
+        ${now ? `${sec("Now")}${rows([now])}${music?.pick ? rate(now) : ""}` : ""}
+        ${sec(`Up next${radio.on ? ` · ${K()} picks again below ${radio.low}` : ""}`)}${rows(ahead)}${pending || (ahead.length ? "" : `<div class="ms-empty">Nothing waits yet — ✦ 5 more asks ${K()} for some.</div>`)}</div>`;
+    }
+    const picked = radio.genres.length ? radio.genres.join(" · ") : "your taste — none picked";
     return `<div class="ms-vhead">${keplerCover(150, ic("radio", 64))}<div><div class="ms-k ms-jv">✦ ${K()}</div><h2>${K()} Radio</h2>
         <div class="ms-meta"><span>${radio.on ? "On" : "Off"}</span>${music?.state?.deviceName ? `<span>on ${esc(music.state.deviceName)}</span>` : ""}${radio.picking ? "<span>picking now</span>" : ""}</div>
-        <div class="ms-from">One playlist that runs on: ${K()} picks to the genres below and learns from what you skip, like and rate.</div>
+        <div class="ms-from">${K()} picks songs to your genres as it plays: new ones come in ahead, the played ones drop off. It learns from what you skip, like and rate.</div>
         <div class="ms-acts">${radio.on ? `<button type="button" class="pri" data-act="ctl" data-v="${playing ? "pause" : "play"}">${ic(playing ? "pause" : "play", 13)}${playing ? "Pause" : "Play"}</button>` : `<button type="button" class="pri" data-act="ctl" data-v="radio">${ic("play", 13)}Start ${K()} Radio</button>`}
-          ${lib?.playlists.some((p) => p.kind === "radio") ? `<button type="button" data-act="pl" data-v="${esc(lib.playlists.find((p) => p.kind === "radio").id)}">${ic("lists", 14)}Its playlist</button>` : ""}${radioPicksButtons()}</div></div></div>
-      <div class="ms-sect"><h3>Genres</h3><span class="ms-hint">A change keeps the next song and picks the rest ahead again.</span></div>
-      <div class="ms-chips">${radio.fixed.map((g) => chip(g, false)).join("")}${radio.custom.map((g) => chip(g, true)).join("")}<input class="own" data-k="rgOwn" placeholder="+ own" aria-label="Your own genre — Enter adds it" autocomplete="off"></div>
-      ${queue}`;
+          ${radioPicksButtons()}</div></div></div>
+      ${tracks}
+      <div class="ms-sect"><h3>Genres</h3><span class="ms-hint">${esc(picked)}</span><button type="button" class="ms-ghost ms-gtoggle" data-act="rgToggle" aria-expanded="${genresOpen}">${genresOpen ? "Done" : "Change"}</button></div>
+      ${genresOpen ? `<div class="ms-hint" style="margin:0 0 6px">A change keeps the next song and picks the rest ahead again.</div>
+      <div class="ms-chips">${radio.fixed.map((g) => chip(g, false)).join("")}${radio.custom.map((g) => chip(g, true)).join("")}<input class="own" data-k="rgOwn" placeholder="+ own" aria-label="Your own genre — Enter adds it" autocomplete="off"></div>` : ""}`;
   }
   function vSearch() {
     const d = search.data, f = search.filter;
@@ -824,12 +826,12 @@ function mountMedia({ root, post, active, setUp }) {
   }
   // The radio by hand: five more picks
   // onto its end, or new picks for what waits (playing, the song on and the next stay). Each about half a minute.
-  function radioPicksButtons(fresh = true) {
+  function radioPicksButtons() {
     // The radio picking on its own counts as busy: a click then would only share its pick.
     const at = busy ?? (music?.radio?.picking ? "radioMore" : null);
     const b = (act, label, title) => `<button type="button" data-act="${act}" ${at ? "disabled" : ""} title="${title}"><span class="ms-jv">✦</span>${at === act ? `${K()} picks…` : label}</button>`;
     return b("radioMore", "5 more", `Five more picks onto ${K()} Radio's playlist`)
-      + (fresh ? b("radioFresh", "New picks", "What waits picked anew — playing, the song on and the next stay") : "");
+      + b("radioFresh", "New picks", "What waits picked anew — playing, the song on and the next stay");
   }
   async function radioPicks(act) {
     if (busy) return;
@@ -843,7 +845,6 @@ function mountMedia({ root, post, active, setUp }) {
     busy = null;
     loadRadioQ();
     drawMain(); drawNav();
-    if (view === "playlist" && plOf(plId)?.kind === "radio") loadPage(plId);
   }
   async function moreLikeThese() {
     const p = plOf(plId);
@@ -918,6 +919,7 @@ function mountMedia({ root, post, active, setUp }) {
       case "connect": connecting = true; post({ type: "orbit:mediaConnect" }); drawSignIn(); setTimeout(() => { connecting = false; if (signedOut() && active()) drawSignIn(); }, 180_000); break;
       case "view": go(v); break;
       case "pl": go("playlist", v); break;
+      case "rgToggle": genresOpen = !genresOpen; drawMain(); break;
       case "openPl": { const x = search.data?.playlists.find((p) => p.id === v); if (x && !plOf(v)) strays.set(v, { ...x, kind: "followed", description: "", isPublic: true }); go("playlist", v); break; }
       case "plf": plf = v; drawMain(); break;
       case "sf": search.filter = v; drawMain(); break;
@@ -1048,7 +1050,7 @@ function mountMedia({ root, post, active, setUp }) {
       if (radioBefore && radio && radio.rev !== radioBefore.rev) rereadRadio();
       else if (uri !== before && view === "radio") loadRadioQ();
       // Its picking began or ended: the placeholder rows and the buttons follow.
-      if (radioBefore && radio && radio.picking !== radioBefore.picking && (view === "radio" || (view === "playlist" && plOf(plId)?.kind === "radio"))) drawMain();
+      if (radioBefore && radio && radio.picking !== radioBefore.picking && view === "radio") drawMain();
       if (view === "radio" || view === "create") drawNav();
       // An episode's row shows it playing (its button Pause); the tab's count follows the widget's until the owner's shows are read.
       const sig = `${uri}|${!!music?.state?.isPlaying}`;

@@ -480,11 +480,13 @@ export default function createSpotifyRouter({ cfg }) {
     try { res.json((await getQueue(5)).map((t) => ({ ...trackOf(t), reason: pickOfTrack(t.id)?.reason ?? null }))); } catch (e) { fail(res, e); }
   });
 
-  // GET /api/spotify/radio/queue — the radio's played, playing and waiting tracks, each with why and the owner's rating.
+  // GET /api/spotify/radio/queue — the radio's played, playing and waiting tracks, each with why, the owner's rating and
+  // whether it is among his liked songs.
   router.get("/spotify/radio/queue", async (req, res) => {
     try {
       const q = await radioQueue();
-      const why = (t) => { if (!t) return null; const pick = pickOfTrack(t.id); return { ...t, reason: pick?.reason ?? null, rating: pick?.rating ?? null }; };
+      const liked = await likedAmong([...q.behind, ...(q.now ? [q.now] : []), ...q.ahead].map((t) => t.id));
+      const why = (t) => { if (!t) return null; const pick = pickOfTrack(t.id); return { ...t, reason: pick?.reason ?? null, rating: pick?.rating ?? null, liked: liked.has(t.id) }; };
       res.json({ on: q.on, behind: q.behind.map(why), now: why(q.now), ahead: q.ahead.map(why) });
     } catch (e) { fail(res, e); }
   });

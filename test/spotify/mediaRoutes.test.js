@@ -34,6 +34,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (path.startsWith("/playlists/j1/tracks") && method === "GET") return Response.json({ total: 2, next: null, items: [{ track: track("t1", "September") }, { track: track("t2", "Africa") }] });
   if (path.startsWith("/playlists/") && method === "POST") return Response.json({ snapshot_id: "s" });
   if (path.startsWith("/playlists/") && path.endsWith("/followers") && method === "DELETE") return new Response(null, { status: 200 });
+  if (path.startsWith("/playlists/radio1/tracks") && method === "GET") return Response.json({ total: 3, next: null, items: [{ track: track("t1", "September") }, { track: track("t2", "Africa") }, { track: track("t3", "Rosanna") }] });
+  if (path === "/me/player?additional_types=episode") return Response.json({ is_playing: true, context: { uri: "spotify:playlist:radio1" }, item: track("t1", "September"), device: { id: "d1", name: "PC" } });
   if (path === "/me/player/devices") return Response.json({ devices: [{ id: "d1", name: "PC", is_active: true }] });
   if (path.startsWith("/me/player/play") || path.startsWith("/me/player/shuffle")) return new Response(null, { status: 204 });
   if (path.startsWith("/search")) return Response.json({ tracks: { items: [track("t9", "One More Time")] }, artists: { items: [] }, albums: { items: [] }, playlists: { items: [null, { id: "p9", uri: "spotify:playlist:p9", name: "This Is Daft Punk", owner: { display_name: "Spotify" }, tracks: { total: 50 }, images: [] }] } });
@@ -112,4 +114,11 @@ test("a draft needs a genre or words, and 5 to 100 tracks; an unknown one is gon
   assert.equal((await ask("POST", "drafts", { genres: ["Pop"], count: 3 })).status, 400);
   assert.equal((await ask("POST", "drafts", { genres: ["Pop"], count: 101 })).status, 400);
   assert.equal((await ask("GET", "drafts/nope")).status, 404);
+});
+
+test("the radio's queue: the one on and the ones ahead, each with his like", async () => {
+  const q = await (await ask("GET", "radio/queue")).json();
+  assert.equal(q.on, true);
+  assert.equal(q.now.uri, "spotify:track:t1");
+  assert.deepEqual(q.ahead.map((t) => [t.uri, t.liked]), [["spotify:track:t2", true], ["spotify:track:t3", false]]);
 });
