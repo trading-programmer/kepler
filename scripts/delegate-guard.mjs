@@ -193,9 +193,12 @@ function commandOutside(seg, raw, at = {}) {
   const held = /^\$(\w+)/.exec(s)?.[1];
   if (held && !at.ps && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
   const assign = ASSIGN.exec(s);
-  if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), at) : null;
+  if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), { ...at, rhs: true }) : null;
   const words = s.split(/\s+/), first = words[0], name = first.toLowerCase().replace(/\.exe$/, "");
   if (KEYWORD_ALONE.test(first) && (words.length === 1 || /^\d?</.test(words[1]))) return null; // `done < list` reads it
+  // A quoted word or a variable first in a command is PowerShell's value but bash's program ("./deploy.sh", "$R"): a
+  // value only in PowerShell, in a block bash cannot parse, or as what a PowerShell assignment gives ($r = "C:/x").
+  if (!at.ps && !at.psBlock && !at.rhs && /^["'$]/.test(first)) return first;
   if (isValue(first)) return valueOnly(words.slice(1)) ? null : first;
   if (!READ_COMMANDS.has(name)) return first;
   const args = words.slice(1);
@@ -256,7 +259,11 @@ export function strictOutside(command, { shell = null } = {}) {
   for (const m of [...s.matchAll(/&&|\|\||[;\n|(){}]/g), { index: s.length, 0: "" }]) {
     const top = blocks.at(-1);
     const psBlock = top !== undefined && close.has(top) && !/;|\n|&&|\|\|/.test(s.slice(top + 1, close.get(top)));
-    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock, ps });
+    // A bracket right after a word is a call's arguments or foreach's condition (ReadAllText("a"), foreach ($f in $x)):
+    // values, and in bash a syntax error, nothing run. One opening a command is bash's subshell, judged as any.
+    const opener = at > 0 && s[at - 1] === "(" ? s.slice(0, at - 1) : null;
+    const rhs = opener !== null && (/[\w\]]$/.test(opener) || /\b(foreach|elseif|switch)\s*$/i.test(opener));
+    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock, ps, rhs });
     if (off) return off;
     if (m[0] === "{") blocks.push(m.index); else if (m[0] === "}") blocks.pop();
     at = m.index + m[0].length;

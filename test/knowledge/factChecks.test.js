@@ -419,7 +419,9 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     // a bash variable is data, never the command; one a program reads (a pager, a diff driver, the path) is not set at all
     "c=\"rm -rf src\"; $c", "GIT_PAGER=\"rm -rf src\" git log", "GIT_EXTERNAL_DIFF=rm git diff", "PATH=. ls", "git config user.email x@y.z",
     // a read's own option that runs a program on each file
-    "rg --pre \"rm -f\" port src", "rg --pre=sh port", "sort --compress-program=rm a.txt", "RIPGREP_CONFIG_PATH=x rg port"]) {
+    "rg --pre \"rm -f\" port src", "rg --pre=sh port", "sort --compress-program=rm a.txt", "RIPGREP_CONFIG_PATH=x rg port",
+    // bash runs a quoted word or a variable first in a command as a program (2026-12-10: a script in the checkout)
+    "\"./deploy.sh\"", "'./x.sh'", "R=./x.sh; \"$R\"", "for c in ./x.sh; do \"$c\"; done", "$EDITOR"]) {
     assert.match(strict(bad) ?? "", /reads the owner's own checkouts/, bad);
   }
   for (const ok of ["git diff -u HEAD~1 -- a.cs", "git --no-pager log -5", "rg \"a|b\" src", "[ -f x ] && cat x", "git ls-files | xargs grep -n port",
