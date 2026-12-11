@@ -2,12 +2,37 @@
 // to GitHub Copilot where the owner picked it (core/providers.js, core/acpLlm.js).
 // Records usage with distinct callers so background costs can be broken out.
 
+import fs from "node:fs";
+import path from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { recordUsage } from "../core/usage.js";
 import { SDK_HOME_DIR, claudeEnv, fastModel } from "../core/llm.js";
 import { holdForReserve, refusalOf, refusalOfError, noteRefusal, claudeReserve, ClaudeReserved, byOwner } from "../assistant/claudeReserve.js";
 import { chatProvider, backgroundProvider, copilotModel, copilotFastModel, modelChoice } from "../core/providers.js";
 import { askCopilot } from "../core/acpLlm.js";
+
+// A call that reads files reads them in one folder (readRoot: the session the ✦ question is about): Read, Grep and Glob
+// only below its real path (symlinks and .. resolved), never a file that holds secrets — 2026-12-10 it could read
+// Kepler's data (msal_cache.json, config) and ~/.ssh, and a session's words could ask it to. → (tool, input) → why not, or null.
+const SECRET = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|credentials[^\\/]*|\.ssh|\.aws|\.azure|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+export function readGuard(root) {
+  const base = realOf(root);
+  const outside = (p) => { const rel = path.relative(base, realOf(path.resolve(base, p))); return rel.startsWith("..") || path.isAbsolute(rel); };
+  const climbs = (pattern) => /(^|[\\/])\.\.([\\/]|$)/.test(pattern ?? "");
+  return (tool, input = {}) => {
+    if (!["Read", "Grep", "Glob"].includes(tool)) return `${tool} is no read of the session's folder`;
+    const where = tool === "Read" ? input.file_path : input.path ?? ".";
+    // a pattern that starts at a drive or a root names its own folder: up to its first wildcard
+    const fixed = tool === "Glob" && /^([a-z]:)?[\\/]/i.test(input.pattern ?? "") ? input.pattern.replace(/[*?[{].*$/, "") || "/" : null;
+    if (climbs(input.pattern) || climbs(input.glob)) return "nothing above the session's folder";
+    for (const p of [where, fixed].filter((x) => x != null)) {
+      if (outside(p)) return `only the session's folder (${root})`;
+      if (SECRET.test(p)) return "no file that holds secrets";
+    }
+    return null;
+  };
+}
 
 /**
  * Single-shot JSON-returning LLM call.
@@ -23,11 +48,13 @@ import { askCopilot } from "../core/acpLlm.js";
  * @param {string} params.question
  * @param {number} [params.maxTurns=1]
  * @param {string[]} [params.allowedTools=[]]  — subset of SDK tools to allow
+ * @param {string} [params.readRoot]  — with file tools: the one folder they may read (readGuard); a call with tools needs it
  * @returns {Promise<{json: any, text: string, stopReason: string, tokensIn: number,
  *                   tokensOut: number, cacheReadTokens: number, costUsd: number,
  *                   durationMs: number}>}
  */
-export async function callBrainLlm({ caller, model, systemInstruction, question, maxTurns = 1, allowedTools = [], disableThinking = false, interactive = false }) {
+export async function callBrainLlm({ caller, model, systemInstruction, question, maxTurns = 1, allowedTools = [], readRoot = null, disableThinking = false, interactive = false }) {
+  if (allowedTools.length && !readRoot) throw new Error(`${caller}: a brain call with tools needs the folder they may read (readRoot)`);
   // A module's setting may name one of Copilot's own models ("copilot:<id>"): the call goes there, whatever the providers
   // are. The brain is background work: it waits while background work is held (assistant/claudeReserve.js) — on Copilot
   // the day's Copilot requests; interactive: the owner started it.
@@ -73,6 +100,15 @@ export async function callBrainLlm({ caller, model, systemInstruction, question,
     env: claudeEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }),
   };
   if (disableThinking) sdkOptions.thinking = { type: "disabled" };
+  if (allowedTools.length) {
+    // It works in the folder it reads, and a hook — the one limit bypassPermissions still asks — keeps every read there.
+    const why = readGuard(readRoot);
+    sdkOptions.cwd = readRoot;
+    sdkOptions.hooks = { PreToolUse: [{ hooks: [async (input) => {
+      const no = why(input.tool_name, input.tool_input);
+      return no ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: no } } : {};
+    }] }] };
+  }
 
   const response = query({
     prompt: question,
