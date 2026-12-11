@@ -10,6 +10,8 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { parseEml } from "./eml.js";
 import { htmlToText, cleanBodyText, EXTERNAL_BANNER_RE } from "./mailText.js";
+import { addressesIn } from "./mailReply.js";
+import { isOwner } from "../core/identity.js";
 
 export const DROPPED_TEXT_MAX = 40_000;
 const SETTLE_MS = 1500; // a file younger than this may still be being written
@@ -58,9 +60,11 @@ export function keepMail(bytes, { root }) {
   const id = mailFileId(mail, bytes);
   const files = keepFiles(root, id, mail.attachments, { eml: bytes });
   const text = mail.text ? cleanBodyText(mail.text, { quoted: true, max: DROPPED_TEXT_MAX }) : htmlToText(mail.html, { quoted: true, max: DROPPED_TEXT_MAX });
-  const address = (s) => String(s ?? "").match(/<([^>]+)>/)?.[1] ?? String(s ?? "").trim();
+  // The mailbox is the owner's own address among its recipients (their aliases in Settings): the first To was someone
+  // else's as often, and Reply all then left that person out. Not among them: no mailbox claimed.
+  const own = addressesIn([mail.to, mail.cc].filter(Boolean).join(", ")).find((a) => isOwner(a));
   return {
-    id, account: address(mail.to?.split(",")[0]).toLowerCase() || "file",
+    id, account: own ?? "file",
     fromAddr: mail.from, toAddrs: [mail.to, mail.cc && `cc: ${mail.cc}`].filter(Boolean).join("; ") || null,
     subject: mail.subject, receivedAt: mail.date ?? new Date().toISOString(), importance: mail.importance,
     preview: text ? text.replace(/\s+/g, " ").replace(EXTERNAL_BANNER_RE, "").slice(0, 400) : null,

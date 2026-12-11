@@ -13,7 +13,8 @@ export const addressesIn = (s) => [...new Set((String(s ?? "").match(ADDRESS) ??
 export function replyHeaders(mail, { ownerName = "", lang = null } = {}) {
   const from = addressesIn(mail.fromAddr)[0] ?? null;
   const surname = String(ownerName).trim().split(/\s+/).pop()?.toLowerCase() ?? "";
-  const mine = (a) => a === String(mail.account ?? "").toLowerCase() || (surname.length > 2 && a.split("@")[0].includes(surname));
+  // the surname as a whole part of the address's name (a.ott, ott.a), never inside another one (scott)
+  const mine = (a) => a === String(mail.account ?? "").toLowerCase() || (surname.length > 2 && a.split("@")[0].split(/[._-]+/).includes(surname));
   const ccAll = addressesIn(mail.toAddrs).filter((a) => a !== from && !mine(a));
   const subject = String(mail.subject ?? "").replace(/^\s*((re|aw|wg|fw|fwd|antw)\s*:\s*)+/i, "").trim();
   return { to: from && !mine(from) ? [from] : [], ccAll, subject: `${lang === "German" ? "AW" : "Re"}: ${subject}` };

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { getConfig } from "../../core/config.js";
 import { createMailFiles, keepMail, keepFiles, folderOf, openableFile, mailFilePath, safeName } from "../../assistant/mailFiles.js";
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-mailfiles-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
@@ -32,7 +33,7 @@ test("a new .eml is taken: its files kept, its row with the whole text (the quot
   const r = rows[0];
   assert.match(r.id, /^eml:[0-9a-f]{16}$/);
   assert.equal(r.fromAddr, "Jana <jana@example.test>");
-  assert.equal(r.account, "alex@example.test");
+  assert.equal(r.account, "file", "no address of the owner's known here: no mailbox claimed (see the test below)");
   assert.match(r.bodyText, /Please check the list\.[\s\S]*cleartext LDAP/, "the quoted history stays");
   assert.deepEqual(r.files, [{ name: "list.xlsx", bytes: 4, type: "application/octet-stream" }]);
   assert.equal(fs.readFileSync(mailFilePath(root, r.id, "list.xlsx"), "utf8"), "XLSX");
@@ -94,3 +95,12 @@ test("a file opens only as one of its mail's, and never one Windows would run", 
   assert.throws(() => openableFile(root, null, "report.xlsx"), { status: 404 }, "an id the page made up: no mail, nothing opened");
 });
 
+test("a dropped mail's mailbox is the owner's address among its recipients, never simply its first To", (t) => {
+  const root = tmp(t), cfg = getConfig(), before = cfg.identity;
+  cfg.identity = { ...(before ?? {}), name: "Alex Owner", aliases: ["alex@example.test"] };
+  t.after(() => { cfg.identity = before; });
+  const two = EML("r").replace("To: Alex <alex@example.test>", `To: "Doe, Alice" <alice@example.test>, Alex <alex@example.test>`);
+  assert.equal(keepMail(Buffer.from(two), { root }).account, "alex@example.test");
+  const none = EML("s").replace("To: Alex <alex@example.test>", "To: Team <team@example.test>");
+  assert.equal(keepMail(Buffer.from(none), { root }).account, "file", "the owner not among them: no mailbox claimed");
+});

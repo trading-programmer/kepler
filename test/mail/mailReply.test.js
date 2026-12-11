@@ -17,6 +17,9 @@ test("the sender gets it; Reply all adds the others, never the owner — by the 
   assert.deepEqual(h.ccAll, ["karla.stern@partner.example.test", "heinz.ford@example.test"]);
   assert.equal(h.subject, "Re: Remediation of LDAP clients", "the run of WG:/AW: goes");
   assert.equal(replyHeaders(MAIL, { ownerName: "Alex Owner", lang: "German" }).subject, "AW: Remediation of LDAP clients");
+  // the surname as a whole part of an address, not inside another name (Ott is not in scott)
+  const ott = { ...MAIL, account: "file", toAddrs: "scott.m@example.test, a.ott@example.test" };
+  assert.deepEqual(replyHeaders(ott, { ownerName: "Alex Ott" }).ccAll, ["scott.m@example.test"]);
   assert.deepEqual(addressesIn("A <a@x.test>, b@y.test; A <A@x.test>"), ["a@x.test", "b@y.test"]);
 });
 
