@@ -30,6 +30,12 @@ export function safeName(name, taken) {
   return out;
 }
 
+// A file from a mail marked as Outlook marks it — from the internet (the Mark of the Web): Office opens it in Protected
+// View, a macro stays blocked, Windows warns before running it. NTFS only; Windows only.
+function markFromInternet(file) {
+  if (process.platform === "win32") fs.writeFileSync(`${file}:Zone.Identifier`, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
 // A mail's attachments ([{ name, type, bytes: Buffer }]) written into its folder, as it is now (what was there goes),
 // names made safe and unique; eml: the mail itself, kept beside them as mail.eml. → [{ name, bytes, type }].
 export function keepFiles(root, id, attachments, { eml = null } = {}) {
@@ -37,10 +43,11 @@ export function keepFiles(root, id, attachments, { eml = null } = {}) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const taken = new Set();
-  if (eml) { fs.writeFileSync(path.join(dir, "mail.eml"), eml); taken.add("mail.eml"); }
+  if (eml) { fs.writeFileSync(path.join(dir, "mail.eml"), eml); markFromInternet(path.join(dir, "mail.eml")); taken.add("mail.eml"); }
   return attachments.map((a) => {
     const name = safeName(a.name, taken);
     fs.writeFileSync(path.join(dir, name), a.bytes);
+    markFromInternet(path.join(dir, name));
     return { name, bytes: a.bytes.length, type: a.type };
   });
 }
@@ -59,6 +66,18 @@ export function keepMail(bytes, { root }) {
     preview: text ? text.replace(/\s+/g, " ").replace(EXTERNAL_BANNER_RE, "").slice(0, 400) : null,
     bodyText: text, files,
   };
+}
+
+// What Outlook blocks as an attachment because Windows would run it (its Level-1 types): never opened from a mail.
+const RUNS = /\.(exe|com|bat|cmd|scr|pif|cpl|msc|msi|msp|mst|msu|js|jse|vbs|vbe|vb|wsf|wsh|ws|wsc|hta|lnk|url|scf|inf|reg|ps1|ps1xml|ps2|psc1|psm1|psd1|jar|jnlp|application|appref-ms|gadget|chm|hlp|sct|shb|shs|xll|xbap|website|settingcontent-ms|diagcab|appx|appxbundle|msix|msixbundle|iso|img|vhd|vhdx)$/i;
+
+// The file of a mail to open in its program: one of that mail's own (mail: its row, looked up by the id the page sent —
+// never the page's id alone), and none Windows would run. → its absolute path.
+export function openableFile(root, mail, name) {
+  const n = String(name ?? "");
+  if (!mail || !(n === "mail.eml" || (mail.files ?? []).some((f) => f.name === n))) throw Object.assign(new Error(`no file "${n}" with this mail`), { status: 404 });
+  if (RUNS.test(n)) throw Object.assign(new Error(`"${n}" is a program Windows would run: not opened from a mail (Outlook blocks its ${path.extname(n)} too)`), { status: 403 });
+  return mailFilePath(root, mail.id, n);
 }
 
 // The absolute path of a dropped mail's file, by its name — only one of its own (a name from the row, never a path).

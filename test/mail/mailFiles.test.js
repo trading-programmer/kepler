@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createMailFiles, keepMail, mailFilePath, safeName } from "../../assistant/mailFiles.js";
+import { createMailFiles, keepMail, keepFiles, folderOf, openableFile, mailFilePath, safeName } from "../../assistant/mailFiles.js";
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-mailfiles-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const EML = (id, extra = "") => [
@@ -75,3 +75,22 @@ test("names a file may have on Windows, each once", () => {
   assert.equal(safeName("Report.pdf", taken), "Report (2).pdf");
   assert.equal(safeName("  ..  ", taken), "attachment");
 });
+
+test("a mail's files are marked as from the internet, as Outlook's are: Office opens them protected", { skip: process.platform !== "win32" }, (t) => {
+  const root = tmp(t);
+  const [f] = keepFiles(root, "eml:abc", [{ name: "plan.xlsm", type: "x", bytes: Buffer.from("PK") }], { eml: Buffer.from("From: a") });
+  const dir = folderOf(root, "eml:abc");
+  assert.match(fs.readFileSync(path.join(dir, `${f.name}:Zone.Identifier`), "utf8"), /ZoneId=3/);
+  assert.match(fs.readFileSync(path.join(dir, "mail.eml:Zone.Identifier"), "utf8"), /ZoneId=3/);
+});
+
+test("a file opens only as one of its mail's, and never one Windows would run", (t) => {
+  const root = tmp(t);
+  keepFiles(root, "eml:abc", [{ name: "report.xlsx", type: "x", bytes: Buffer.from("PK") }, { name: "invoice.js", type: "x", bytes: Buffer.from("x") }]);
+  const mail = { id: "eml:abc", files: [{ name: "report.xlsx" }, { name: "invoice.js" }] };
+  assert.equal(openableFile(root, mail, "report.xlsx"), path.join(folderOf(root, "eml:abc"), "report.xlsx"));
+  assert.throws(() => openableFile(root, mail, "invoice.js"), (e) => e.status === 403 && /\.js/.test(e.message));
+  assert.throws(() => openableFile(root, mail, "other.pdf"), { status: 404 });
+  assert.throws(() => openableFile(root, null, "report.xlsx"), { status: 404 }, "an id the page made up: no mail, nothing opened");
+});
+

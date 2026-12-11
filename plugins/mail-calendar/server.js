@@ -42,7 +42,7 @@ export default async function activate(ctx) {
   const path = await import("node:path");
   const { DATA_DIR } = await import("../../core/firstRun.js");
   const store = await import("../../core/db.js");
-  const { createMailFiles, downloadsDir, mailFilePath } = await import("../../assistant/mailFiles.js");
+  const { createMailFiles, downloadsDir, mailFilePath, openableFile } = await import("../../assistant/mailFiles.js");
   const filesRoot = path.join(DATA_DIR, "mail-files");
   // Only files that appear after the first start: the .eml already in Downloads are the owner's.
   let since = Number(store.getMeta("mailFiles:since"));
@@ -117,7 +117,7 @@ export default async function activate(ctx) {
   });
   // An attachment in its program (Excel for an .xlsx): the PC's own, so only where Kepler runs.
   ctx.orbit.on("openFile", async (d) => {
-    const file = mailFilePath(filesRoot, String(d?.id ?? ""), String(d?.name ?? ""));
+    const file = openableFile(filesRoot, mailOf(String(d?.id ?? "")), String(d?.name ?? ""));
     const { spawn } = await import("node:child_process");
     spawn("explorer.exe", [file], { detached: true, stdio: "ignore", windowsHide: false }).on("error", (e) => ctx.log.warn(`[mail-files] cannot open ${file}: ${e.message}`)).unref();
     return { ok: true };
