@@ -1,6 +1,8 @@
 /* The Mail station (ui/mail.js) under .ml — the orbit's colours: ice for what the owner can do, amber for a mail that
    needs him, red only for what failed. */
-.ml { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); align-items: start; gap: 18px; padding: 14px 18px; font-size: 13px; color: var(--said); }
+/* A wide station scrolls itself (orbit.html: .o-pstation[data-wide] hides what overflows) — a long mail to its end. */
+.ml { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); align-items: start; gap: 18px; padding: 14px 18px; font-size: 13px; color: var(--said);
+  height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
 .ml p { margin: 0; line-height: 1.45; }
 .ml button { border: 1px solid var(--edge); background: var(--card2); color: var(--soft); padding: 4px 11px; border-radius: 8px; font: 12px var(--sans); cursor: pointer; }
 .ml button:hover:not(:disabled) { color: var(--ink); border-color: var(--ice-edge, rgba(124,200,255,.32)); }

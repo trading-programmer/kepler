@@ -112,7 +112,7 @@ html[data-device] .stage { grid-row: 2; } /* its row whether the bar shows or no
 html[data-device=phone] .stage.list .o-focus { inset: 0; display: flex; flex-direction: column; background: #05070D; }
 html[data-device=phone] .o-focus > :is(.o-rail, .o-aside) { display: none !important; }
 html[data-device=phone] .o-focus .chat,
-html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-oncall) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-oncall, .o-pstation) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 html[data-device=phone] .o-oncall { padding: 4px 14px 24px; }
 /* the On-call tab's open cards (orbit.js ocAsk): over its station, answered there */
 html[data-device] .o-focus .t-ocask { display: none; }
@@ -151,6 +151,11 @@ html[data-device] .e.tool .t-body { margin-top: 8px; }
 html[data-device] .e:is(.thinking, .note, .result, .answered) { font-size: 12.5px; }
 /* what waits for him stays above the composer while he scrolls */
 html[data-device] .c-log > .e.ask { position: sticky; bottom: 0; z-index: 2; }
+/* … and taller than the log shows, it scrolls in itself with its answer row at its foot (2026-12-11: three questions
+   stood under the head, out of reach — stuck to the bottom, the log scrolled away beneath it). */
+html[data-device] .c-log > .e.ask > .ask { max-height: 64dvh; overflow-y: auto; overscroll-behavior: contain; }
+html[data-device] .c-log > .e.ask > .ask > .opts { position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 10px 14px 14px;
+  background: linear-gradient(rgba(255,184,107,.04), rgba(255,184,107,.04)), #0D1220; box-shadow: 0 -10px 16px #10141F; }
 html[data-device] .e > .ask { gap: 10px; padding: 14px; border-radius: 18px; border-color: rgba(255,184,107,.45);
   background: linear-gradient(180deg, rgba(255,184,107,.10), rgba(255,184,107,.04)), #0D1220; box-shadow: 0 -12px 28px rgba(5,7,13,.85); }
 html[data-device] .ask-h { font-size: 16px; }
