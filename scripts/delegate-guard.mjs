@@ -100,7 +100,7 @@ export function strictWrites(segment) {
 const READ_COMMANDS = new Set([
   "rg", "grep", "egrep", "fgrep", "findstr", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "nl", "tac", "comm", "column",
   "ls", "dir", "pwd", "cd", "pushd", "popd", "echo", "printf", "file", "stat", "du", "which", "where", "jq", "diff", "cmp", "basename",
-  "dirname", "realpath", "test", "[", "true", "false", ":", "tree", "curl", "find", "sed", "xargs", "timeout", "terraform", "terragrunt", "git", "gh",
+  "dirname", "realpath", "test", "[", "true", "false", ":", "exit", "tree", "curl", "find", "sed", "xargs", "timeout", "terraform", "terragrunt", "git", "gh",
   "get-content", "gc", "type", "select-string", "sls", "get-childitem", "gci", "get-item", "gi", "get-itemproperty", "gp", "test-path",
   "resolve-path", "split-path", "join-path", "get-location", "gl", "set-location", "sl", "select-object", "select", "where-object", "?",
   "foreach-object", "%", "sort-object", "group-object", "group", "measure-object", "measure", "format-table", "ft", "format-list", "fl",
@@ -322,6 +322,11 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
       return "no releases, workflow runs or repository settings";
     }
     if (/\bgh(?:\.exe)?\s+api\b/i.test(s) && ghApiWrites(s)) return "no GitHub API writes";
+  }
+  // Cloud CLIs, judged on the command with its quoted text blanked and split there: "func azure" in a search term is
+  // text, and a | inside one is no pipe (2026-12-11: `git grep -E "zip|func azure"` was refused as a deployment).
+  for (const part of (blankQuotes(cmd) ?? cmd).split(/&&|\|\||;|\r?\n|\|/)) {
+    const s = part.trim();
     if ((/^(az|swa|terraform|terragrunt|wrangler)(?:\.cmd|\.exe)?\s/i.test(s) && !IAC_OFFLINE.test(s)) || /\bfunc(?:\.exe)?\s+azure\b/i.test(s) || /\bnpx\s+(swa|wrangler)\b/i.test(s)) {
       return "no cloud CLIs or deployments; the pipeline deploys what the owner merges";
     }

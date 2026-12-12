@@ -439,9 +439,12 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     // the fact checks' reads refused on 2026-12-08: a > before a | in one search term, two sed ranges, bash's no-op,
     // a read under timeout, a variable exported for git
     "git grep -h -E \"TargetFramework>|dotnet-version\" origin/HEAD | sort | uniq -c", "git show HEAD:a.groovy | sed -n '770,845p;1200,1214p'",
-    "for r in a b; do :; done", "timeout 60 git grep -n port origin/HEAD", "export MSYS_NO_PATHCONV=1; git show HEAD:/src/a.cs"]) {
+    "for r in a b; do :; done", "timeout 60 git grep -n port origin/HEAD", "export MSYS_NO_PATHCONV=1; git show HEAD:/src/a.cs",
+    // 2026-12-11: a run that leaves when its checkout is missing; a cloud CLI's name inside a search term is text
+    "cd C:/Git/Work/billing 2>/dev/null || exit 1; git log -1", "git grep -n -i -E \"zip zipFile|config-zip|func azure\" origin/HEAD -- Pipelines | head -30"]) {
     assert.equal(strict(ok), null, ok);
   }
+  assert.match(guard("func azure functionapp publish billing-api", null, {}) ?? "", /no cloud CLIs/, "the CLI itself, in any run");
   for (const bad of ["git log > out.txt", "rg port src >> found.txt", "curl -o out https://x", "timeout 60 rm -rf src",
     "export GIT_PAGER='rm -rf src'; git log", "sed -n '1p;1e rm x' f"]) assert.ok(strict(bad), bad);
 });
