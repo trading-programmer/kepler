@@ -23,7 +23,8 @@ test("a read stays in the session's folder, away from secrets", (t) => {
   for (const [tool, input] of [["Read", { file_path: path.join(repo, "..", "msal_cache.json") }], ["Read", { file_path: path.join(top, "msal_cache.json") }],
     ["Read", { file_path: path.join(os.homedir(), ".ssh", "id_rsa") }], ["Read", { file_path: path.join(repo, ".env") }],
     ["Read", { file_path: path.join(repo, "config", "secrets.env") }], ["Grep", { pattern: "key", path: top }],
-    ["Glob", { pattern: "../**/*.json" }], ["Glob", { pattern: "C:/Users/**/.ssh/*" }], ["Grep", { pattern: "x", glob: "../*" }],
+    // an absolute pattern on this system (C:/Users/… is one only on Windows; CI runs Linux and macOS too)
+    ["Glob", { pattern: "../**/*.json" }], ["Glob", { pattern: `${os.homedir().replace(/\\/g, "/")}/**/.ssh/*` }], ["Grep", { pattern: "x", glob: "../*" }],
     ["Bash", { command: "cat x" }]]) {
     assert.ok(why(tool, input), `${tool} ${JSON.stringify(input)}`);
   }
