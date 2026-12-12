@@ -57,12 +57,22 @@ export function seedArtists(taste, recs, genres = []) {
   return names.slice(0, SEEDS);
 }
 
+// Each seed on its own: one the service does not know ("Track not found" for a "- 2013 Remaster") or that times out costs
+// its own candidates, said, not the round's (mapLimit is all or nothing). Every seed failing is the round's failure.
+async function eachSeed(seeds, limit, service, fn) {
+  const failed = [];
+  await mapLimit(seeds, limit, async (seed) => {
+    try { await fn(seed); } catch (e) { failed.push(e); console.warn(`[radio] ${service}: a seed left out (${e.message})`); }
+  });
+  if (seeds.length && failed.length === seeds.length) throw failed[0];
+}
+
 // Deezer's radio of each seed artist: its tracks and those of the artists its fans also play, deeper than their best-known
 // three (each related artist's top tracks before, 2026-12-10). Never the seed's own or an artist the owner plays; two a
 // new artist at most.
 export async function colistenCandidates(seeds, { knownNames }) {
   const tracks = new Map(), perArtist = new Map();
-  await mapLimit(seeds, 4, async (seed) => {
+  await eachSeed(seeds, 4, "Deezer", async (seed) => {
     const found = (await deezer(`/search/artist?q=${encodeURIComponent(seed)}&limit=3`)).data ?? [];
     const artist = found.find((a) => norm(a.name) === norm(seed));
     if (!artist) return;
@@ -98,8 +108,9 @@ export function lastfmSeeds(taste, recs, seedArtistNames) {
 
 export async function lastfmCandidates(seeds, { knownNames }) {
   const tracks = new Map();
-  await mapLimit(seeds, 3, async (seed) => {
-    const similar = (await lastfm({ method: "track.getSimilar", artist: seed.artist, track: seed.track, limit: "15" }))?.similartracks?.track ?? [];
+  await eachSeed(seeds, 3, "Last.fm", async (seed) => {
+    // one neighbour comes as an object, not a list
+    const similar = [].concat((await lastfm({ method: "track.getSimilar", artist: seed.artist, track: seed.track, limit: "15" }))?.similartracks?.track ?? []);
     for (const t of similar) {
       const name = t.artist?.name, key = norm(name);
       if (!name || !t.name || knownNames.has(key)) continue;

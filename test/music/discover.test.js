@@ -147,3 +147,24 @@ test("Last.fm: seeds are the songs he rated 7 or more, then his recent favourite
     assert.deepEqual([asked[0].get("method"), asked[0].get("artist"), asked[0].get("track"), asked[0].get("api_key")], ["track.getSimilar", "Rated High", "Nine", "test-key"]);
   } finally { globalThis.fetch = real; if (key === undefined) delete process.env.LASTFM_API_KEY; else process.env.LASTFM_API_KEY = key; }
 });
+
+test("a seed Last.fm or Deezer does not know costs only its own candidates, not the round's; every seed failing fails", async (t) => {
+  const real = globalThis.fetch, key = process.env.LASTFM_API_KEY, warn = console.warn;
+  process.env.LASTFM_API_KEY = "test-key";
+  console.warn = () => {};
+  t.after(() => { globalThis.fetch = real; console.warn = warn; if (key === undefined) delete process.env.LASTFM_API_KEY; else process.env.LASTFM_API_KEY = key; });
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.searchParams.get("track") === "Nine - 2013 Remaster") return Response.json({ error: 6, message: "Track not found" });
+    if (u.searchParams.get("track")) return Response.json({ similartracks: { track: { name: "Near", artist: { name: "Neighbour" } } } }); // one: an object
+    if (u.pathname.includes("/search/artist") && u.searchParams.get("q") === "Gone") throw new Error("fetch failed");
+    if (u.pathname.includes("/search/artist")) return Response.json({ data: [{ id: 8, name: "Seed Two" }] });
+    if (u.pathname.includes("/artist/8/radio")) return Response.json({ data: [{ title: "C1", artist: { name: "New C" } }] });
+    throw new Error(`no stub for ${u}`);
+  };
+  const fm = await lastfmCandidates([{ artist: "Rated High", track: "Nine - 2013 Remaster" }, { artist: "Saved", track: "Kept" }], { knownNames: new Set() });
+  assert.deepEqual(fm.map((x) => `${x.artist}|${x.title}|${x.via}`), ["Neighbour|Near|Saved"]);
+  const dz = await colistenCandidates(["Gone", "Seed Two"], { knownNames: new Set() });
+  assert.deepEqual(dz.map((x) => `${x.artist}|${x.title}`), ["New C|C1"]);
+  await assert.rejects(lastfmCandidates([{ artist: "Rated High", track: "Nine - 2013 Remaster" }], { knownNames: new Set() }), /Track not found/);
+});
