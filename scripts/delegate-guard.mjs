@@ -79,7 +79,8 @@ const OTHER_WRITES = [
   /\b(pip3?|pipx|uv)\s+(install|uninstall|sync|add)\b/i,
   /\bdotnet(\.exe)?\s+(build|restore|publish|run|test|new|add|remove|tool|pack|clean)\b/i,
   /\bsed\b[^|]*\s(-[a-zA-Z]*i|--in-place)\b/,
-  /(^|[^<>=!2-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i,
+  // Error stream too: `2>src/app.js` empties a file as `>` does; into &1, $null, /dev/null or nul it writes nothing.
+  /(^|[^<>=!-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i,
 ];
 // An HTTP call's method may be quoted (-X "POST"): judged as written.
 const METHOD_WRITES = [

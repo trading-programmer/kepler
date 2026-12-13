@@ -449,6 +449,16 @@ test("the strict fence is an allowlist: what reads goes, a write hidden in a rea
     "export GIT_PAGER='rm -rf src'; git log", "sed -n '1p;1e rm x' f"]) assert.ok(strict(bad), bad);
 });
 
+test("the strict fence: an error stream into a file is a write; into nothing or the output a read", () => {
+  for (const shell of ["bash", "powershell"]) {
+    const strict = (c) => guard(c, null, { readOnly: "strict", shell });
+    for (const ok of ["git log -1 2>&1", "cat README.md 2>/dev/null", "Get-Content README.md 2>$null", "git log 2> nul"]) assert.equal(strict(ok), null, `${shell}: ${ok}`);
+    for (const bad of ["git log 2>src/app.js", "cat README.md 2>>src/app.js", "Get-Content README.md 2> src/app.js"]) {
+      assert.match(strict(bad) ?? "", /nothing that changes a repo or a file/, `${shell}: ${bad}`);
+    }
+  }
+});
+
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
   const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
   // a watchdog round on Copilot, 2026-12-04: counting the rows of a query's answer by the minute
