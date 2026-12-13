@@ -459,6 +459,21 @@ test("the strict fence: an error stream into a file is a write; into nothing or 
   }
 });
 
+test("the strict fence, 2026-12-12's fact checks: a | in a search term, sed's error stream and an operator after a bracket read", () => {
+  const bash = (c) => guard(c, null, { readOnly: "strict", shell: "bash" }), ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
+  for (const ok of ["git -C repo grep -n -i -E \"dotnet-sdk-|<TargetFramework>|zip zipFile\" origin/HEAD | head -15",
+    "sed -n 385,420p HEAD:terraform/containerapps.tf 2>/dev/null", "sed -n 1,20p README.md 2>&1"]) assert.equal(bash(ok), null, ok);
+  for (const ok of ["(Get-Content a.txt) -join ','", "(Get-Content a.txt) -split ',' | Select-Object -First 3",
+    "$r = Get-Content a.json | ConvertFrom-Json; Write-Output \"versions: $(($r.fields.fixVersions | % { $_.name }) -join ',')\""]) {
+    assert.equal(ps(ok), null, ok);
+  }
+  for (const bad of ["git grep -E \"a|b\" HEAD > out.txt", "git grep -E \"a|b\" HEAD | rm -rf src", "sed -n 1p README.md 2>out.txt"]) assert.ok(bash(bad), bad);
+  for (const bad of ["(Get-Content a.txt) -join (Remove-Item b)", "(Get-Content a.txt) | Remove-Item", "(Get-Content a.txt) -join ',' | Out-File b.txt",
+    "(Get-Content a.txt) Remove-Item b"]) {
+    assert.ok(ps(bad), bad);
+  }
+});
+
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
   const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
   // a watchdog round on Copilot, 2026-12-04: counting the rows of a query's answer by the minute

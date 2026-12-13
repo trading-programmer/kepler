@@ -196,6 +196,8 @@ function commandOutside(seg, raw, at = {}) {
   const assign = ASSIGN.exec(s);
   if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), { ...at, rhs: true }) : null;
   const words = s.split(/\s+/), first = words[0], name = first.toLowerCase().replace(/\.exe$/, "");
+  // PowerShell's operator after a bracket works on what it returned (`(Get-Content x) -join ','`): values, no command.
+  if (at.ps && at.afterBracket && PS_OP.test(first)) return valueOnly(words) ? null : first;
   if (KEYWORD_ALONE.test(first) && (words.length === 1 || /^\d?</.test(words[1]))) return null; // `done < list` reads it
   // A quoted word or a variable first in a command is PowerShell's value but bash's program ("./deploy.sh", "$R"): a
   // value only in PowerShell, in a block bash cannot parse, or as what a PowerShell assignment gives ($r = "C:/x").
@@ -217,7 +219,8 @@ function commandOutside(seg, raw, at = {}) {
     }
     case "gh": return GH_READS.test(args.join(" ")) ? null : `gh ${args.slice(0, 2).join(" ")}`;
     case "find": return args.find((a) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(a)) ?? null;
-    case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p(;[\d$]+(,[\d$]+)?p)*|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*$/.test(r) ? null : "sed";
+    // its streams into nothing or each other (2>/dev/null, 2>&1) as cat's and head's; into a file never
+    case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p(;[\d$]+(,[\d$]+)?p)*|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*(\s+[12*]?>\s*(&[12]|\/dev\/null|\$null|nul))*$/.test(r) ? null : "sed";
     case "sort": return args.find((a) => /^(-o|--output|--compress-program)/.test(a)) ?? null; // the last runs a program
     case "rg": return args.find((a) => /^--pre(=|$)/.test(a)) ?? null; // runs a program on every file
     case "printf": return args.includes("-v") ? "printf -v" : null; // bash: into a variable
@@ -256,7 +259,7 @@ export function strictOutside(command, { shell = null } = {}) {
   const close = new Map(), open = [];
   for (const m of s.matchAll(/[{}]/g)) if (m[0] === "{") open.push(m.index); else if (open.length) close.set(open.pop(), m.index);
   const blocks = [];
-  let at = 0;
+  let at = 0, prev = "";
   for (const m of [...s.matchAll(/&&|\|\||[;\n|(){}]/g), { index: s.length, 0: "" }]) {
     const top = blocks.at(-1);
     const psBlock = top !== undefined && close.has(top) && !/;|\n|&&|\|\|/.test(s.slice(top + 1, close.get(top)));
@@ -264,10 +267,11 @@ export function strictOutside(command, { shell = null } = {}) {
     // values, and in bash a syntax error, nothing run. One opening a command is bash's subshell, judged as any.
     const opener = at > 0 && s[at - 1] === "(" ? s.slice(0, at - 1) : null;
     const rhs = opener !== null && (/[\w\]]$/.test(opener) || /\b(foreach|elseif|switch)\s*$/i.test(opener));
-    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock, ps, rhs });
+    const off = commandOutside(s.slice(at, m.index), cmd.slice(at, m.index), { loopVars, psBlock, ps, rhs, afterBracket: prev === ")" });
     if (off) return off;
     if (m[0] === "{") blocks.push(m.index); else if (m[0] === "}") blocks.pop();
     at = m.index + m[0].length;
+    prev = m[0];
   }
   return null;
 }
@@ -293,7 +297,13 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
     const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
   }
-  for (const part of cmd.split(/&&|\|\||;|\r?\n|\|/)) {
+  // Split where the shell splits, judged as written: a | in a search term is no pipe (2026-12-12: `git grep -E
+  // "a|<TargetFramework>"` cut there read the `>` as a redirect).
+  const blank = blankQuotes(cmd) ?? cmd, parts = [];
+  let from = 0;
+  for (const m of blank.matchAll(/&&|\|\||;|\r?\n|\|/g)) { parts.push(cmd.slice(from, m.index)); from = m.index + m[0].length; }
+  parts.push(cmd.slice(from));
+  for (const part of parts) {
     const s = part.trim();
     const prComment = readOnly === "comment" && /\bgh(?:\.exe)?\s+pr\s+comment\b/i.test(s);
     const git = gitCalls(s);
