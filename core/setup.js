@@ -126,8 +126,9 @@ async function reasonOf(res, key) {
     const j = JSON.parse(body);
     msg = j?.error?.message ?? j?.detail?.message ?? (typeof j?.detail === "string" ? j.detail : null) ?? j?.message ?? body;
   } catch { /* not JSON */ }
-  msg = String(msg ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  if (key) msg = msg.split(key).join("…");
+  msg = String(msg ?? "");
+  if (key) msg = msg.split(key).join("…"); // before the cut: a cut through the key would leave its start unmatched
+  msg = msg.replace(/\s+/g, " ").trim().slice(0, 200);
   return msg ? `HTTP ${res.status}: ${msg}` : `HTTP ${res.status}`;
 }
 

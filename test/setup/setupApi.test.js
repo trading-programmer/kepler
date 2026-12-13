@@ -10,7 +10,7 @@ import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
 import createSetupRouter from "../../api/setup.js";
 import { DEFAULT_ASSISTANT_NAME } from "../../core/identity.js";
-import { atlasEntries, atlasPaths, findRepos, checkTools, _resetToolsCacheForTests, tailscaleFrom, copilotUser } from "../../core/setup.js";
+import { atlasEntries, atlasPaths, findRepos, checkTools, _resetToolsCacheForTests, tailscaleFrom, copilotUser, checkVoyage } from "../../core/setup.js";
 
 mock.method(console, "log", () => {});
 
@@ -335,4 +335,12 @@ test("Copilot: who is signed in, from its own config (comments in it); no step o
 
   assert.equal((await call("POST", "/api/setup/step/copilot", { skipped: false })).status, 400, "no step of its own: the models step holds it");
   assert.equal((await call("PUT", "/api/setup/claude", {})).status, 404);
+});
+
+test("an account check's long error answer cut where the key stands keeps none of it: masked before it is cut", async () => {
+  const key = "pa-fake-0123456789abcdefghij";
+  const fetch = async () => new Response(JSON.stringify({ detail: `${"x".repeat(190)} ${key}` }), { status: 500 });
+  const r = await checkVoyage(key, { fetch });
+  assert.equal(r.ok, false);
+  assert.ok(!r.detail.includes(key.slice(0, 9)), r.detail);
 });

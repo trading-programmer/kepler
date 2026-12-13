@@ -39,7 +39,8 @@ async function refusal(res, key) {
   try { body = await res.text(); } catch { /* no body */ }
   let msg = body;
   try { msg = JSON.parse(body)?.error?.message ?? body; } catch { /* not JSON */ }
-  msg = String(msg ?? "").replace(/\s+/g, " ").trim().slice(0, 200).split(key).join("…");
+  // Masked before it is cut: a cut through the key would leave its start unmatched.
+  msg = String(msg ?? "").split(key).join("…").replace(/\s+/g, " ").trim().slice(0, 200);
   return Object.assign(new Error(`OpenAI costs: HTTP ${res.status}${msg ? `: ${msg}` : ""}`), { openaiStatus: res.status });
 }
 

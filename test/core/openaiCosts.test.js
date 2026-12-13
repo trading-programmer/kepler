@@ -83,6 +83,11 @@ test("OpenAI's refusal throws with its status and reason, never the key", async 
   });
 });
 
+test("a long refusal cut where the key stands keeps none of it: masked before it is cut", async () => {
+  const { fetch } = stub(json({ error: { message: `${"x".repeat(190)} ${KEY}` } }, 401));
+  await assert.rejects(openaiCosts({ fetch, now: NOW, tz: "UTC" }), (e) => !e.message.includes(KEY.slice(0, 9)));
+});
+
 test("an amount in another currency, or more pages promised than given, is an error", async () => {
   await assert.rejects(openaiCosts({ fetch: stub({ data: [bucket(result("tts-1", 1, "eur"))], has_more: false }).fetch, now: NOW, tz: "UTC" }), /"eur", not usd/);
   await assert.rejects(openaiCosts({ fetch: stub({ data: [], has_more: true }).fetch, now: NOW, tz: "UTC" }), /has_more without a next_page/);
