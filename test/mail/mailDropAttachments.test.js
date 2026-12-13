@@ -36,3 +36,20 @@ test("the flow's attachments are kept as the mail's files; the inline logo is le
   assert.equal(files.prune(new Set([GRAPH_ID])), 0, "its folder stays while its text is kept");
   assert.equal(files.prune(new Set()), 1);
 });
+
+test("a mail the flow delivers again leaves its files as they are: one open in Excel stops nothing", (t) => {
+  const drop = tmp(), root = tmp();
+  cfg.mail = { dropDirs: [drop] };
+  const mail = { id: "again-1", account: "Acme", from: "jana@example.test", subject: "List", receivedAt: new Date().toISOString(), body: "<p>x</p>",
+    attachments: [{ name: "list.xlsx", contentType: "application/vnd.ms-excel", contentBytes: Buffer.from("XLSX").toString("base64"), isInline: false }] };
+  fs.writeFileSync(path.join(drop, "a.json"), JSON.stringify(mail));
+  assert.equal(ingestMailDrop({ filesRoot: root }), 1);
+  const kept = mailFilePath(root, "again-1", "list.xlsx");
+  // the owner has it open: Windows refuses to delete its folder
+  const rm = fs.rmSync;
+  t.mock.method(fs, "rmSync", (p, o) => { if (String(p).includes(path.dirname(kept))) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }); return rm(p, o); });
+  fs.writeFileSync(path.join(drop, "b.json"), JSON.stringify(mail)); // OneDrive delivers it once more
+  assert.doesNotThrow(() => ingestMailDrop({ filesRoot: root }), "the mail sync goes on");
+  assert.equal(fs.readFileSync(kept, "utf8"), "XLSX");
+  assert.ok(!fs.existsSync(path.join(drop, "b.json")), "the second copy taken away like the first");
+});

@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { getConfig } from "../core/config.js";
-import { upsertMail, touchEntities } from "../core/db.js";
+import { upsertMail, touchEntities, knownMailIds } from "../core/db.js";
 import { DATA_DIR } from "../core/firstRun.js";
 import { keepFiles } from "./mailFiles.js";
 import { htmlToText, EXTERNAL_BANNER_RE, FULL_TEXT_MAX } from "./mailText.js";
@@ -91,7 +91,10 @@ export function ingestMailDrop({ filesRoot = path.join(DATA_DIR, "mail-files") }
         continue;
       }
       const { attachments, ...row } = msg;
-      upsertMail({ ...row, files: attachments.length ? keepFiles(filesRoot, row.id, attachments) : null });
+      // Delivered again (OneDrive, a retry): the inbox keeps the first (upsertMail ignores a known id) and so do its
+      // files — rewritten, a folder with one of them open in Excel failed (EBUSY) and stopped the mail sync every tick.
+      const known = knownMailIds([row.id]).has(row.id);
+      upsertMail({ ...row, files: !known && attachments.length ? keepFiles(filesRoot, row.id, attachments) : null });
       try {
         fs.unlinkSync(file);
       } catch (e) {
