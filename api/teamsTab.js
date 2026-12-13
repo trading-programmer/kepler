@@ -338,12 +338,13 @@ async function replyMaterial({ chatId, chat, thread, text, profile }) {
 // the live read.
 const insights = createInsights({
   readThread: async (chatId) => threadOf(await liveThread(chatId)),
-  llm: ({ question }) => dispatchChat({
+  llm: ({ question, ahead }) => dispatchChat({
     systemInstruction: loadInsightPrompt(),
     question,
     model: fastModel(),
     caller: 'teams-insight',
-    interactive: true, // the owner looks at the chat
+    // the owner looks at the chat; one read ahead (nobody opened it) is background work, held by the holds and the budget
+    interactive: !ahead,
     useCase: 'teams-insight',
     claudeContext: { bare: true, disableThinking: true, maxTurns: 1 },
   }),
@@ -621,7 +622,7 @@ export default function createTeamsTabRouter({ auditLog, sendTeamsMessage }) {
     const lang = req.query.lang ? String(req.query.lang) : null;
     if (lang && !LANGUAGES.includes(lang)) return res.status(400).json({ error: `lang is one of ${LANGUAGES.join(', ')}` });
     try {
-      res.json({ insight: await insights.insightFor(chatId, { lastTs: req.query.lastTs ? String(req.query.lastTs) : null, chat: chatOf(chatId), lang, again: req.query.again === '1' }) });
+      res.json({ insight: await insights.insightFor(chatId, { lastTs: req.query.lastTs ? String(req.query.lastTs) : null, chat: chatOf(chatId), lang, again: req.query.again === '1', ahead: req.query.ahead === '1' }) });
     } catch (e) {
       res.status(502).json({ error: e.response?.data?.error?.message ?? e.message });
     }

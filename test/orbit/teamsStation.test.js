@@ -90,6 +90,10 @@ test("the read of a chat, its context and its references: asked only when the pa
   await host.handle({ type: "orbit:teamsInsight", chatId: "19:a@thread.v2", lang: "German", again: true });
   await until(() => asked.filter(([, p]) => p === "/api/teams/insight").length === 2);
   assert.deepEqual(asked.filter(([, p]) => p === "/api/teams/insight")[1][2], { chatId: "19:a@thread.v2", lang: "German", again: "1" });
+  // A read ahead (a chat that waits, nobody opened it) says so: the route asks the model as background work, held by holds.
+  await host.handle({ type: "orbit:teamsInsight", chatId: "19:b@thread.v2", lastTs: "2026-12-12T09:00:00Z", ahead: true });
+  await until(() => asked.filter(([, p]) => p === "/api/teams/insight").length === 3);
+  assert.equal(asked.filter(([, p]) => p === "/api/teams/insight")[2][2].ahead, "1");
   assert.deepEqual(got.find((m) => m.type === "orbit:teamsRefs"), { type: "orbit:teamsRefs", jira: { "PROJ-1": null }, prs: { "https://git.example.test/o/r/pull/3": null } });
   assert.deepEqual(asked.find(([, p]) => p === "/api/teams/refs")[2], { keys: "PROJ-1", pr: "https://git.example.test/o/r/pull/3" }, "a key that is no text is left out");
 });

@@ -2071,7 +2071,7 @@
       const k = `${c.chatId} ${c.lastTs}`;
       if (readAsked.has(k) || teamsInsights.get(c.chatId)?.busy) continue;
       readAsked.add(k);
-      vscode.postMessage({ type: "orbit:teamsInsight", chatId: c.chatId, lastTs: c.lastTs });
+      vscode.postMessage({ type: "orbit:teamsInsight", chatId: c.chatId, lastTs: c.lastTs, ahead: true }); // background work: holds apply
     }
   }
   // The Context column by the pane's width unless the owner chose (its button), on the phone over the chat when asked.

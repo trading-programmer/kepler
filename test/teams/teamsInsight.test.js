@@ -158,3 +158,28 @@ test("asked in a language or for three others: a call of its own, the replies pa
   assert.doesNotMatch(calls[1], /passed over/, "a language alone asks no others");
   await assert.rejects(insights.insightFor("c1", { lang: "Klingon" }), /no such reply language/);
 });
+
+test("a read ahead goes to the model as one: background work its holds can stop, the owner's own read not", async () => {
+  const seen = [];
+  const insights = createInsights({
+    readThread: async () => [msg(1, "Dana", "can you kick off the upgrade?")],
+    llm: async (args) => { seen.push(args.ahead); return { text: ANSWER }; },
+    material: async () => [], owner: () => "Alex",
+  });
+  await insights.insightFor("c1", { lastTs: "t1", ahead: true });
+  await insights.insightFor("c2", { lastTs: "t1" });
+  assert.deepEqual(seen, [true, false]);
+});
+
+test("a read ahead the holds refused does not refuse the owner's own read of the chat", async () => {
+  const seen = [];
+  const insights = createInsights({
+    readThread: async () => [msg(1, "Dana", "can you kick off the upgrade?")],
+    llm: async (args) => { seen.push(args.ahead); if (args.ahead) throw new Error("background work is held"); return { text: ANSWER }; },
+    material: async () => [], owner: () => "Alex",
+  });
+  await assert.rejects(insights.insightFor("c1", { lastTs: "t1", ahead: true }), /held/);
+  await assert.rejects(insights.insightFor("c1", { lastTs: "t1", ahead: true }), /held/); // kept: no call on every look
+  assert.equal((await insights.insightFor("c1")).needsReply, true);
+  assert.deepEqual(seen, [true, false]);
+});
