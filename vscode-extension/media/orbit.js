@@ -965,7 +965,7 @@
       case "orbit:teamsRefs": onTeams(m); break;
       case "orbit:teamsSessionDraft": case "orbit:teamsSessionStarted": case "orbit:teamsSessionFailed": onSession(m); break;
       case "orbit:board": case "orbit:boardOffline": case "orbit:opDone": onBacklog(m); break;
-      case "orbit:keplerHistory": case "orbit:keplerStream": case "orbit:keplerProactive": case "orbit:keplerSpeech": case "orbit:keplerDictation": onKepler(m); break;
+      case "orbit:keplerHistory": case "orbit:keplerStream": case "orbit:keplerProactive": case "orbit:keplerSpeech": case "orbit:keplerDictation": case "orbit:keplerPicture": onKepler(m); break;
       // The commands Kepler: Open Backlog, Open On-call: that station.
       case "orbit:station":
         ({ teams: zoomTeams, backlog: zoomBacklog, oncall: zoomOncall, knowledge: zoomKnowledge, research: zoomResearch, news: zoomNews, settings: zoomSettings, holodeck: zoomHolodeck, git: zoomGit, media: zoomMedia, marketplace: zoomMarket })[m.station]();
@@ -2760,6 +2760,18 @@
     return runs.map((r, i) => `<span class="ak-tool${it.state === "streaming" && i === runs.length - 1 ? " on" : ""}" title="${esc(r.detail ?? "")}">${esc(r.w)}${r.n > 1 ? ` ×${r.n}` : ""}${it.state === "streaming" && i === runs.length - 1 ? "…" : ""}</span>`).join("");
   }
   const whenOf = (ts) => (ts ? new Date(ts).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  // The assistant's pictures (a sketch it drew): its server's paths, each asked of the host once (orbit:keplerPicture)
+  // and kept as a data URL; null while it comes, false when it did not.
+  const akPics = new Map();
+  function akPicsHTML(it) {
+    const pics = (it.pictures ?? []).map((p) => {
+      if (!akPics.has(p.url)) { akPics.set(p.url, null); vscode.postMessage({ type: "orbit:keplerPicture", src: p.url }); }
+      const data = akPics.get(p.url), alt = esc(p.caption || "picture");
+      return data ? `<img src="${data}" alt="${alt}" title="${alt}" data-akview>`
+        : `<span class="ak-pic-wait">${data === false ? "The picture did not load" : "Loading the picture…"}</span>`;
+    }).join("");
+    return pics ? `<div class="ak-pics">${pics}</div>` : "";
+  }
   function akHTML(it) {
     if (it.from === "owner") {
       const pics = (it.images ?? []).map((src, i) => `<img src="${src}" alt="screenshot ${i + 1}" data-akview>`).join("");
@@ -2771,7 +2783,7 @@
       : it.state === "streaming" ? `<div class="ak-wait">${it.tools?.length ? "Working…" : `${esc(Who())} is on it…`}</div>` : "";
     const err = it.state === "error" ? `<div class="ak-err">${esc(it.error)}</div>` : "";
     const foot = it.state === "streaming" || !it.text ? "" : `<div class="ak-foot">${akSayHTML(it.key)}${it.deep ? '<span class="ak-deep" title="Deep work: a turn with his repos and tools">deep</span>' : ""}</div>`;
-    return head + chips + body + err + foot;
+    return head + chips + body + akPicsHTML(it) + err + foot;
   }
   // One item drawn (made, or its content again); stuck to the end while he reads there.
   function akDraw(it) {
@@ -2948,6 +2960,7 @@
         const it = akByKey(m.id), l = m.line;
         if (!it) return;
         if (l.type === "tool") it.tools.push({ name: l.name, detail: l.detail });
+        else if (l.type === "picture") (it.pictures ??= []).push({ url: l.url, caption: l.caption });
         else if (l.type === "delta") it.text += l.text;
         else if (l.type === "answer") { it.text = l.answer || it.text; it.deep = !!l.deep; it.state = "done"; }
         else if (l.type === "error") { it.state = "error"; it.error = l.message; }
@@ -2969,6 +2982,11 @@
         if (akLoaded) for (const x of fresh) { const it = { ...x, key: `p${++akN}` }; akItems.push(it); if (!akPanel.hidden) akDraw(it); }
         if (akPanel.hidden) akUnread += fresh.length;
         akDrawBar();
+        return;
+      }
+      case "orbit:keplerPicture": {
+        akPics.set(m.src, m.data || false);
+        for (const it of akItems) if (it.pictures?.some((p) => p.url === m.src) && akNodes.has(it.key)) akDraw(it);
         return;
       }
       case "orbit:keplerSpeech": akSpeech(m); return;

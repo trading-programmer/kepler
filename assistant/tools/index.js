@@ -12,6 +12,7 @@ import reposTools from "./repos.js";
 import backlogTools from "./backlog.js";
 import sessionsTools from "./sessions.js";
 import picturesTools from "./pictures.js";
+import talkTools from "./talk.js";
 
 // Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
 const BUILTIN_TOOLS = [
@@ -21,6 +22,7 @@ const BUILTIN_TOOLS = [
   ...backlogTools,
   ...sessionsTools,
   ...picturesTools,
+  ...talkTools,
 ];
 
 // Tools that act outside the process: send, create, trigger, play, write the knowledge base. A read-only turn
@@ -157,5 +159,6 @@ export function ownerSessionMcpServer(question = () => null) {
 // Pooled subprocesses each need their own server instance (one transport each).
 export const MCP_FACTORIES = {
   voice: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
+  talk: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
   dashboard: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
 };

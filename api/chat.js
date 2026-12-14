@@ -9,6 +9,7 @@ import { ownerFirstName } from '../core/identity.js';
 import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
+import { talking } from '../assistant/talkMode.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
 import { PICTURES_DIR, keptPicture } from '../assistant/chatPictures.js';
@@ -181,6 +182,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           emit({ type: 'tool', name, detail });
         },
         onTextDelta: (text) => emit({ type: 'delta', text }),
+        onPicture: (p) => emit({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) }),
         images: images.length ? images : undefined,
       };
       const { text, toolsUsed, toolDetails, deep, via, pictures } = await ask(question, ctx);
@@ -308,8 +310,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       let audioBase64 = null;
       if (speak && text) {
+        // A talk is listened to, not read (assistant/talkMode.js): the whole answer is spoken.
         const buf = await synthesize({
-          text: spokenText(text),
+          text: chatId === DASHBOARD_CHAT && talking() ? text : spokenText(text),
         });
         audioBase64 = buf.toString('base64');
       }
@@ -474,9 +477,12 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       // A list, steps or a heading stay on the screen (assistant/spokenPart.js): the
       // voice stops at the first one, says where the rest is, and is quiet after.
+      // In a talk (assistant/talkMode.js) there is no screen: every sentence is
+      // spoken — asked per sentence, so a talk turned on in this turn counts at once.
       let written = false;
       const emitAudio = async (sentence) => {
         if (written) return;
+        if (chatId === DASHBOARD_CHAT && talking()) return say(sentence);
         const cut = splitSpoken(sentence);
         await say(cut.spoken);
         if (cut.written) {

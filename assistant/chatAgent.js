@@ -2,7 +2,9 @@ import fs from "fs";
 import { ownerUserId } from "../core/auth.js";
 import path from "path";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { formatMemoryForPrompt, getChatMemory } from "./memory.js";
+import { formatMemoryForPrompt, getChatMemory, KEPT_TURNS, DASHBOARD_CHAT } from "./memory.js";
+import { talkTurn } from "./talkMode.js";
+import { listenForPictures } from "./chatPictures.js";
 import { formatProfileForPrompt, getProfile } from "./profiles.js";
 import { listRepos } from "../git/repoRegistry.js";
 import { insertEmbedding, embeddingExists } from "../core/db.js";
@@ -63,7 +65,26 @@ CRITICAL rules for voice responses:
 - After tool use: give a brief spoken confirmation of what you did, e.g. "${phrase(PHRASES, "doneExample")}" or "${phrase(PHRASES, "statusExample")}"
 - Do NOT recite lists or long data — summarize in one sentence.
 - If a question needs a long answer, give the key point and say "${phrase(PHRASES, "restInChat")}"
+- When ${owner} wants to talk something through or understand it by talking, call talkMode with on=true.
 === END VOICE MODE ===`;
+}
+
+// A talk (assistant/talkMode.js): the owner walks around and listens — the whole answer is spoken, so it is written to be
+// heard, and it may take as long as the point needs.
+function buildTalkOverride() {
+  const owner = ownerFirstName();
+  return `
+
+=== TALK MODE ===
+${owner} is talking a topic through with you by voice, away from the screen — walking around, listening. Every word of your answer is read aloud via TTS; nothing of it reaches a screen.
+- Speak ${languageName()}, unless ${owner} spoke another language. Plain spoken prose: no markdown, no lists, no headings, no code blocks, no tables. Say a sequence as "first … then … finally …". Name a file, class or setting the way you would say it aloud, never as a path.
+- As long as the point needs, no longer: usually three to eight sentences, the full picture when ${owner} asks for it.
+- Explain like at a whiteboard: the core idea first, then how the parts connect, then one concrete example from the code. When ${owner} sums up in their own words, say plainly what is right and correct what is wrong.
+- Keep the conversation going: end with the one question or next point that moves the understanding forward, not a menu of offers.
+- Look before you answer: the code tools work in every turn of the talk. Read the code yourself instead of guessing, offering to look it up or handing the question to a session; what a session did or decided, sessionRead tells you. If a tool fails, say which one and what it returned — never that you have no access.
+- When a picture explains it better than words — how parts connect, a flow, an architecture — draw it with drawSketch and say in one sentence what it shows; it appears on ${owner}'s phone.
+- When ${owner} is done talking or wants short answers again, call talkMode with on=false.
+=== END TALK MODE ===`;
 }
 
 // Strip HTML tags and decode the handful of Teams entities we care about.
@@ -145,16 +166,28 @@ export async function prewarmChat() {
   // On Copilot one process serves every chat turn (core/acpLlm.js): up before the first question.
   if (chatProvider(config) === "copilot") return warmCopilotChat();
   for (const [warmKey, ctx] of [["voice", { chatId: "dashboard:owner", voice: true }], ["dashboard", { chatId: "dashboard:owner" }]]) {
-    const { model, staticPrompt, toolNames } = await buildContext("warmup", ctx);
-    prewarmClaude({
-      warmKey, model, systemInstruction: staticPrompt,
-      mcpServerFactory: MCP_FACTORIES[warmKey],
-      allowedTools: toolNames.map(n => `mcp__kepler__${n}`),
-      maxTurns: config.maxTurns,
-      disableThinking: warmKey === "voice",
-      userMcp: true,   // both warm keys are the owner's own channels
-    });
+    await prewarmKey(warmKey, ctx, config);
   }
+}
+
+async function prewarmKey(warmKey, ctx, config) {
+  const { model, staticPrompt, toolNames } = await buildContext("warmup", ctx);
+  prewarmClaude({
+    warmKey, model, systemInstruction: staticPrompt,
+    mcpServerFactory: MCP_FACTORIES[warmKey],
+    allowedTools: toolNames.map(n => `mcp__kepler__${n}`),
+    maxTurns: config.maxTurns,
+    disableThinking: warmKey === "voice",
+    userMcp: true,   // every warm key is the owner's own channel
+  });
+}
+
+// The talk's warm process, spawned the moment the owner turns talk mode on: its next spoken turn skips the spawn. Not at
+// boot — a talk is rare, and a warm process costs while it waits.
+export async function prewarmTalk() {
+  const config = getConfig();
+  if (chatProvider(config) === "copilot") return;
+  await prewarmKey("talk", { chatId: DASHBOARD_CHAT, voice: true, talk: true }, config);
 }
 
 // Its text is read once and filled on every turn: a profile the owner saves (or the about, a name) is in the next turn —
@@ -221,12 +254,13 @@ export async function buildContext(question, ctx = {}) {
     .replace('{{PERSONA}}', PERSONA)
     .replace('{{INTRO}}', introBlock)
     + (isDashboard || ctx.voice ? `\n\n${loadOwnChannelPrompt()}\n\n${actionsRule()}` : "");
-  const memoryBlock = formatMemoryForPrompt(ctx.chatId, ctx.senderName);
+  // A talk keeps its whole conversation in view: it builds on what was said twenty turns ago.
+  const memoryBlock = formatMemoryForPrompt(ctx.chatId, ctx.senderName, ctx.talk ? { turns: KEPT_TURNS } : undefined);
   const profileBlock = isDashboard ? "" : formatProfileForPrompt(ctx.senderId);
   const styleBlock = isDashboard ? "" : formatStyleForPrompt(ctx.chatId);
   // Voice defaults to the fast model for a quick first word; ctx.fast === false forces the chat model. Voice questions
-  // about the owner's code (ctx.workRepo) need the capable model. Other turns opt in to the fast model.
-  const useFast = ctx.voice ? (ctx.fast !== false && !ctx.workRepo) : !!ctx.fast;
+  // about the owner's code (ctx.workRepo) and a talk (ctx.talk) need the capable model. Other turns opt in to the fast model.
+  const useFast = ctx.voice ? (ctx.fast !== false && !ctx.workRepo && !ctx.talk) : !!ctx.fast;
   const model = ctx.model ?? (useFast ? fastModel(config) : chatModel(config));
 
   const safeQuestion = question && String(question).trim() ? String(question).trim() : "(empty message)";
@@ -248,7 +282,7 @@ export async function buildContext(question, ctx = {}) {
 
   // A weekday-annotated, timezone-explicit "now": from a bare UTC ISO string models guess the weekday wrong.
   const nowStamp = `\n\nCurrent date/time: ${formatLocalStamp(new Date())}. Any UTC ISO timestamps you see elsewhere in this prompt are in UTC — convert to ${timezone()} before reasoning about "today" vs. "yesterday".\n`;
-  const voiceBlock = ctx.voice ? buildVoiceOverride() : "";
+  const voiceBlock = !ctx.voice ? "" : ctx.talk ? buildTalkOverride() : buildVoiceOverride();
   const dashboardOverrideBlock = isDashboard ? dashboardOverride() : "";
 
   // No home location set: no weather.
@@ -296,8 +330,9 @@ export async function buildContext(question, ctx = {}) {
     backlogBlock = backlogChatBlock() + openQuestionsBlock();
   }
 
-  // Repo map + working rules: every dashboard turn, and voice turns about work.
-  const workBlock = !ctx.systemPromptOverride && !ctx.frontDesk && ((isDashboard && !ctx.voice) || ctx.workRepo) ? workReposBlock() + atlasDigest() : "";
+  // Repo map + working rules: every dashboard turn, voice turns about work, and every turn of a talk — a follow-up that
+  // names no repo is still about the code (live 2026-12-14: without it the answer was "I can't reach the repos").
+  const workBlock = !ctx.systemPromptOverride && !ctx.frontDesk && ((isDashboard && !ctx.voice) || ctx.workRepo || ctx.talk) ? workReposBlock() + atlasDigest() : "";
 
   const fullPrompt = (ctx.systemPromptOverride
     ? ctx.systemPromptOverride
@@ -527,6 +562,8 @@ async function askKeplerInner(question, ctx = {}) {
   const config = getConfig();
   // Voice turns about the owner's code get the working setup (see buildContext).
   if (ctx.voice && ctx.workRepo === undefined) ctx = { ...ctx, workRepo: workRepoFor(question, ctx) };
+  // A spoken turn in the owner's conversation while they talk a topic through (assistant/talkMode.js).
+  if (ctx.voice && !ctx.frontDesk && ctx.chatId === DASHBOARD_CHAT && ctx.talk === undefined) ctx = { ...ctx, talk: talkTurn() };
   const { model, fullPrompt: systemInstruction, staticPrompt, dynamicContext, toolNames, _templates: templates } = await buildContext(question, ctx);
 
   const isDashboard = typeof ctx.chatId === "string" && ctx.chatId.startsWith("dashboard:");
@@ -554,10 +591,10 @@ async function askKeplerInner(question, ctx = {}) {
   // Voice and plain dashboard turns run on a pre-warmed CLI subprocess
   // (saves the ~4-5s spawn). Deep mode, images and overrides stay cold.
   // Voice turns about work skip the voice warm process (its model and prompt
-  // don't match).
+  // don't match); a talk has its own, whatever it is about.
   // Read-only turns stay cold too: a warm process has the full tool set.
-  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && !ctx.workRepo && !ctx.readOnly
-    ? (ctx.voice ? "voice" : (isDashboard ? "dashboard" : null))
+  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && (!ctx.workRepo || ctx.talk) && !ctx.readOnly
+    ? (ctx.talk ? "talk" : ctx.voice ? "voice" : (isDashboard ? "dashboard" : null))
     : null;
   if (warmKey) deepInstruction = staticPrompt;
   const dispatchQuestion = warmKey ? `<context>\n${dynamicContext}\n</context>\n\n${safeQuestion}` : safeQuestion;
@@ -589,6 +626,9 @@ async function askKeplerInner(question, ctx = {}) {
   await prev;
   console.log('[kepler] askKepler acquired mutex');
 
+  // The pictures this turn shows (drawSketch): each to ctx.onPicture at once, all with the result for the chat's memory.
+  const pictures = [];
+  const stopPictures = ctx.onPicture ? listenForPictures((p) => { pictures.push(p); ctx.onPicture(p); }) : null;
   try {
     resetToolDetails();
     turn.question = safeQuestion;
@@ -616,8 +656,8 @@ async function askKeplerInner(question, ctx = {}) {
           ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !OUTWARD_TOOLS.has(t.name)) })
           : isDashboard || ctx.voice ? dashMcpServer() : coreMcpServer(),
         mcpServerFactory: warmKey ? MCP_FACTORIES[warmKey] : undefined,
-        // Spoken answers are short; thinking only delays the first word (~1-3s).
-        disableThinking: !!ctx.frontDesk || (!!ctx.voice && !ctx.workRepo),
+        // Spoken answers are short; thinking only delays the first word (~1-3s). A talk is about understanding: it thinks.
+        disableThinking: !!ctx.frontDesk || (!!ctx.voice && !ctx.workRepo && !ctx.talk),
         warmKey,
         // The owner's own channels keep their user MCP servers; a colleague's chat never does.
         userMcp: (isDashboard || !!ctx.voice) && !ctx.readOnly && !ctx.frontDesk,
@@ -636,8 +676,10 @@ async function askKeplerInner(question, ctx = {}) {
     result.templates = templates;
     result.toolDetails = getToolDetails();
     result.deep = deep;
+    if (pictures.length) result.pictures = pictures;
     return result;
   } finally {
+    stopPictures?.();
     turn.question = null;
     turn.forOwner = false;
     turn.scope = null;

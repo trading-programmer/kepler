@@ -1,7 +1,8 @@
-// Pictures the assistant puts into the owner's conversation (the showPicture tool, assistant/tools/pictures.js): a file
-// from this computer copied to data/chat-pictures/<uuid>.<ext>, served by GET /api/chat/pictures/:name (api/chat.js), and
-// handed to the turn under way — the owner session's ownerTurn listens while it runs, the voice stream shows it at once
-// and the chat's memory keeps it with the turn's entry.
+// Pictures the assistant puts into the owner's conversation (the showPicture tool, assistant/tools/pictures.js; the
+// drawSketch tool, assistant/sketch.js): a file from this computer copied to data/chat-pictures/<uuid>.<ext>, served by
+// GET /api/chat/pictures/:name (api/chat.js), and handed to the turn under way — the owner session's ownerTurn or a chat
+// turn of askKepler listens while it runs, the voice stream shows it at once and the chat's memory keeps it with the
+// turn's entry.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -37,12 +38,14 @@ export function keptPicture(name, { dir = PICTURES_DIR } = {}) {
   return { file: path.join(dir, name), contentType: PICTURE_TYPES[path.extname(name)] };
 }
 
-// The turn under way that shows pictures: one at a time, as the owner session runs one turn at a time (ownerTurn).
+// The turn under way that shows pictures: one at a time — the owner session runs one turn at a time (ownerTurn), askKepler
+// one under its mutex. Should both listen at once (a phone call beside a session turn), the later one gets the pictures.
 let listener = null;
 export function listenForPictures(fn) {
   listener = fn;
   return () => { if (listener === fn) listener = null; };
 }
+export const showingPictures = () => listener != null;
 
 // The tool's work: kept, then shown in the turn under way; without one there is nowhere to show it, and that is said.
 export function presentPicture({ path: file, caption } = {}, { dir = PICTURES_DIR } = {}) {

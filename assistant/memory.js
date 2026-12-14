@@ -6,7 +6,9 @@ import { assistantName, ownerFirstName } from "../core/identity.js";
 import { renameOver } from "../core/renameOver.js";
 
 const MEMORY_FILE = path.resolve("data/memory.json");
-const MAX_ENTRIES_PER_CHAT = 10;
+// Kept per chat: a talk (assistant/talkMode.js) sees all of it; any other turn the latest PROMPT_TURNS.
+export const KEPT_TURNS = 40;
+const PROMPT_TURNS = 10;
 const MAX_ACTIONS_PER_ENTRY = 8;
 const FLUSH_DELAY = 5000;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -107,8 +109,8 @@ export function appendChatMemory(chatId, entry) {
   const { toolDetails, ...rest } = entry;
   const actions = summarizeActions(toolDetails);
   store[chatId].push({ ts: new Date().toISOString(), ...rest, ...(actions.length ? { actions } : {}) });
-  if (store[chatId].length > MAX_ENTRIES_PER_CHAT) {
-    store[chatId] = store[chatId].slice(-MAX_ENTRIES_PER_CHAT);
+  if (store[chatId].length > KEPT_TURNS) {
+    store[chatId] = store[chatId].slice(-KEPT_TURNS);
   }
   scheduleSave();
 }
@@ -120,8 +122,8 @@ export function clearChatMemory(chatId) {
   scheduleSave();
 }
 
-export function formatMemoryForPrompt(chatId, senderName) {
-  return formatHistory(getChatMemory(chatId), chatId === DASHBOARD_CHAT ? shownProactive() : [], senderName);
+export function formatMemoryForPrompt(chatId, senderName, { turns = PROMPT_TURNS } = {}) {
+  return formatHistory(getChatMemory(chatId).slice(-turns), chatId === DASHBOARD_CHAT ? shownProactive() : [], senderName);
 }
 
 // The chat's turns and, in the dashboard chat, what the assistant sent there on its own, in their order: the model

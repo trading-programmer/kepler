@@ -1091,7 +1091,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     // The thread's entries ({ question, reply } per turn, the assistant's own messages with proactive) as the page's items.
     const threadOf = (entries) => entries.flatMap((e) => (e.proactive
       ? [{ ts: e.ts, from: "proactive", text: e.message, severity: e.severity ?? null }]
-      : [{ ts: e.ts, from: "owner", text: e.question }, ...(e.reply ? [{ ts: e.ts, from: "kepler", text: e.reply }] : [])]));
+      : [{ ts: e.ts, from: "owner", text: e.question }, ...(e.reply ? [{ ts: e.ts, from: "kepler", text: e.reply, ...(e.pictures?.length && { pictures: e.pictures }) }] : [])]));
     const pendingOf = () => asking && { id: asking.id, question: asking.question, images: asking.images, tools: asking.tools, text: asking.text };
     function keplerHistory() {
       api(`/api/chat/history?chatId=${encodeURIComponent(KEPLER_CHAT)}`, { timeout: 10000 })
@@ -1368,6 +1368,20 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .then((d) => post({ type: "orbit:teamsDraft", chatId: msg.chatId, draft: d.draft, draftReplyId: d.draftReplyId, incoming: d.incoming }))
             .catch((e) => post({ type: "orbit:teamsDraft", chatId: msg.chatId, error: e.message }));
           break;
+        // A picture the assistant showed in its thread (drawSketch, showPicture): as a data URL, the page reads no HTTP.
+        case "orbit:keplerPicture": {
+          const src = String(msg.src ?? "");
+          if (!src.startsWith("/api/chat/pictures/")) break;
+          fetch(base + src, { signal: AbortSignal.timeout(20000) })
+            .then(async (r) => {
+              if (!r.ok) throw new Error(r.status + " " + r.statusText);
+              const type = (r.headers.get("content-type") || "image/png").split(";")[0];
+              return `data:${type};base64,${Buffer.from(await r.arrayBuffer()).toString("base64")}`;
+            })
+            .then((data) => post({ type: "orbit:keplerPicture", src, data }))
+            .catch(() => post({ type: "orbit:keplerPicture", src, data: null }));
+          break;
+        }
         // A picture in a Teams message (the attachment proxy's path): as a data URL, the page reads no HTTP.
         case "orbit:teamsImage": {
           const src = String(msg.src ?? "");

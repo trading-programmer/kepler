@@ -128,8 +128,8 @@ export function stepDescriber(request, { chat = dispatchChat } = {}) {
   };
 }
 
-// askKepler's contract ({ text, toolsUsed, toolDetails, deep }) plus via: "front" or "session", bridge: what the front
-// desk said before handing over, and the session's pictures ([{ url, caption? }], each to ctx.onPicture as it is shown).
+// askKepler's contract ({ text, toolsUsed, toolDetails, deep, pictures? }) plus via: "front" or "session", bridge: what the
+// front desk said before handing over, and the session's pictures ([{ url, caption? }], each to ctx.onPicture as it is shown).
 // deps: a test's stand-ins.
 export async function askAssistant(question, ctx = {}, deps = {}) {
   const ask = deps.ask ?? askKepler;
