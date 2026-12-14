@@ -78,17 +78,19 @@ test("the first four that are on Spotify and running are kept; what he follows, 
 });
 
 test("his reasons go into the next round; nothing comes twice; Not now comes back after 60 days", async () => {
-  await startRound({ curator: curatorOf(PICKS), recall });
+  // Each round its own time: two in one millisecond are one round (CI on a fast macOS runner, 2026-12-13).
+  const t0 = Date.now();
+  await startRound({ curator: curatorOf(PICKS), recall, now: t0 });
   const by = (name) => suggestionsView().shown.find((s) => s.name === name);
   await decideSuggestion(by("Latent Space").id, { action: "decline", reason: "Too long" });
   await decideSuggestion(by("Fifth Show").id, { action: "decline", reason: NOT_NOW });
-  await startRound({ curator: curatorOf(PICKS), recall });
+  await startRound({ curator: curatorOf(PICKS), recall, now: t0 + 1000 });
   const second = asked[1];
   assert.deepEqual(second.declined.map((s) => [s.name, s.reason]).sort(), [["Fifth Show", NOT_NOW], ["Latent Space", "Too long"]]);
   assert.deepEqual(second.suggested.map((s) => s.name).sort(), ["Acquired", "Logbuch:Netzpolitik"]);
   assert.deepEqual(suggestionsView().shown.map((s) => s.name), ["Sixth Show", "Acquired", "Logbuch:Netzpolitik"], "the new round holds only Sixth; the last two rounds show");
   db.prepare("UPDATE podcast_suggestions SET decidedAt = ? WHERE name = 'Fifth Show'").run(new Date(Date.now() - 70 * 86_400_000).toISOString());
-  await startRound({ curator: curatorOf(PICKS), recall });
+  await startRound({ curator: curatorOf(PICKS), recall, now: t0 + 2000 });
   assert.deepEqual(suggestionsView().shown.filter((s) => s.status === "open").map((s) => s.name), ["Fifth Show", "Sixth Show"], "Not now, 70 days on: back");
   assert.deepEqual(suggestionsView().declined.map((d) => d.name), ["Fifth Show", "Latent Space"]);
 });
