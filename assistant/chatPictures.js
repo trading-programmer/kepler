@@ -39,16 +39,18 @@ export function keptPicture(name, { dir = PICTURES_DIR } = {}) {
 }
 
 // The turn under way that shows pictures: one at a time — the owner session runs one turn at a time (ownerTurn), askKepler
-// one under its mutex. Should both listen at once (a phone call beside a session turn), the later one gets the pictures.
-let listener = null;
+// one under its mutex. Should both listen at once (a phone call beside a session turn), the later one gets the pictures,
+// and once it ends the earlier one again.
+const listeners = [];
 export function listenForPictures(fn) {
-  listener = fn;
-  return () => { if (listener === fn) listener = null; };
+  listeners.push(fn);
+  return () => { const i = listeners.lastIndexOf(fn); if (i >= 0) listeners.splice(i, 1); };
 }
-export const showingPictures = () => listener != null;
+export const showingPictures = () => listeners.length > 0;
 
 // The tool's work: kept, then shown in the turn under way; without one there is nowhere to show it, and that is said.
 export function presentPicture({ path: file, caption } = {}, { dir = PICTURES_DIR } = {}) {
+  const listener = listeners.at(-1);
   if (!listener) throw new Error("no conversation turn is under way to show the picture in");
   if (caption != null && typeof caption !== "string") throw new Error("'caption' must be text");
   const kept = keepPicture(file, { dir });

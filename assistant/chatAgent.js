@@ -627,8 +627,9 @@ async function askKeplerInner(question, ctx = {}) {
   console.log('[kepler] askKepler acquired mutex');
 
   // The pictures this turn shows (drawSketch): each to ctx.onPicture at once, all with the result for the chat's memory.
+  // Not the front desk's: it has no picture tools, and listening it took a session turn's pictures beside it.
   const pictures = [];
-  const stopPictures = ctx.onPicture ? listenForPictures((p) => { pictures.push(p); ctx.onPicture(p); }) : null;
+  const stopPictures = ctx.onPicture && !ctx.frontDesk ? listenForPictures((p) => { pictures.push(p); ctx.onPicture(p); }) : null;
   try {
     resetToolDetails();
     turn.question = safeQuestion;

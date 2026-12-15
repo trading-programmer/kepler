@@ -65,6 +65,19 @@ test("shown only while a turn listens; a caption goes along trimmed", () => {
   assert.throws(() => presentPicture({ path: pngFile }, { dir }), /no conversation turn/);
 });
 
+test("two turns at once: the later gets the pictures, and when it ends the earlier has them again", () => {
+  const dir = tmp("pics2");
+  const session = [], quick = [];
+  const stopSession = listenForPictures((p) => session.push(p));
+  const stopQuick = listenForPictures((p) => quick.push(p));
+  const during = presentPicture({ path: pngFile }, { dir });
+  stopQuick();
+  const after = presentPicture({ path: pngFile }, { dir }); // threw "no conversation turn" while the session's still ran
+  stopSession();
+  assert.deepEqual([quick, session], [[during], [after]]);
+  assert.throws(() => presentPicture({ path: pngFile }, { dir }), /no conversation turn/);
+});
+
 test("showPicture is the owner session's only: not the owner's other channels, not the front desk, not colleagues", () => {
   assert.ok(toolRegistry().some((t) => t.name === "showPicture"));
   assert.ok(channelTools({ isDashboard: true, ownerSession: true }).some((t) => t.name === "showPicture"));
