@@ -23,7 +23,8 @@ const FORBIDDEN = [
   [/<(?:iframe|object|embed)\b/i, "an embedded document"],
   [/javascript:/i, "a javascript: link"],
   [/@import\b/i, "an @import"],
-  [/(?:href\s*=\s*["']|url\(\s*["']?)(?!#|data:image\/)/i, "a link to outside the sketch (only #ids and data:image are allowed)"],
+  // url()'s quote inside the look-ahead: an optional one outside it let `url('#g')` past the # and refused it
+  [/(?:href\s*=\s*["']|url\()(?!\s*["']?\s*(?:#|data:image\/))/i, "a link to outside the sketch (only #ids and data:image are allowed)"],
   [/\bhref\s*=\s*(?![\s"'#])/i, "a link to outside the sketch (only #ids and data:image are allowed)"], // unquoted
   [/<(?:img|audio|video|source|track|picture|link|meta|base)\b/i, "an HTML element that loads or redirects"],
   [/\ssrc\s*=/i, "a src"],

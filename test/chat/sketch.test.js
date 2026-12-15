@@ -23,6 +23,8 @@ test("a sketch's page size comes from its viewBox, or its width and height", () 
   assert.equal(checkSvg('<svg viewBox="0 0 4000 100"></svg>').height, 200, "no thinner than a strip");
   assert.equal(checkSvg('<svg viewBox="0 0 100 9000"></svg>').height, 3200, "no taller than a phone scrolls");
   assert.doesNotThrow(() => checkSvg('<svg viewBox="0 0 10 10"><image href="data:image/png;base64,AAAA"/></svg>'));
+  // a gradient's or an arrow's #id in quotes is one too (refused before: the optional quote let the check past the #)
+  assert.doesNotThrow(() => checkSvg(`<svg viewBox="0 0 10 10"><rect fill="url('#g')"/><path marker-end='url("#m")'/><rect fill="url( '#g' )"/></svg>`));
 });
 
 test("refused with a reason: no SVG, more than one thing, code, links out, no size, too large", () => {
