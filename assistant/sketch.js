@@ -1,7 +1,7 @@
 // Sketches the assistant draws in a conversation (the drawSketch tool, assistant/tools/talk.js): its SVG rendered to a PNG
 // by a headless Chromium (Edge or Chrome; BROWSER names another), then shown like any picture (assistant/chatPictures.js)
 // — the phone shows PNGs, not SVG. The SVG is the model's: it may carry what it read, so it gets no scripts, no links
-// out, and a browser with scripting off and a profile of its own.
+// out, and a browser with scripting and network off and a profile of its own.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -24,6 +24,10 @@ const FORBIDDEN = [
   [/javascript:/i, "a javascript: link"],
   [/@import\b/i, "an @import"],
   [/(?:href\s*=\s*["']|url\(\s*["']?)(?!#|data:image\/)/i, "a link to outside the sketch (only #ids and data:image are allowed)"],
+  [/\bhref\s*=\s*(?![\s"'#])/i, "a link to outside the sketch (only #ids and data:image are allowed)"], // unquoted
+  [/<(?:img|audio|video|source|track|picture|link|meta|base)\b/i, "an HTML element that loads or redirects"],
+  [/\ssrc\s*=/i, "a src"],
+  [/image-set\(/i, "an image-set()"],
 ];
 
 /** The sketch's SVG checked: one self-contained <svg> with a viewBox (or width and height). → { width, height } of the page. */
@@ -122,6 +126,10 @@ export async function captureInChromium({ exe, html, width, height, profile }) {
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error("the browser's DevTools did not answer")); });
     const call = devtools(ws, left);
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+    // Nothing reaches out, whatever the SVG's check missed (an <img> the HTML parser lifts out of the SVG, a CSS-escaped
+    // url()): every request off the page refused before it is set.
+    await call("Network.enable");
+    await call("Network.setBlockedURLs", { urls: ["http://*", "https://*", "ws://*", "wss://*", "ftp://*", "file://*"] });
     const { frameTree } = await call("Page.getFrameTree");
     await call("Page.setDocumentContent", { frameId: frameTree.frame.id, html });
     const { data } = await call("Page.captureScreenshot", { format: "png" });

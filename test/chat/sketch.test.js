@@ -36,6 +36,12 @@ test("refused with a reason: no SVG, more than one thing, code, links out, no si
   assert.throws(() => checkSvg('<svg viewBox="0 0 1 1"><a href="javascript:x()"/></svg>'), /javascript: link|link to outside/);
   assert.throws(() => checkSvg('<svg viewBox="0 0 1 1"><style>@import "x.css";</style></svg>'), /@import/);
   assert.throws(() => checkSvg('<svg viewBox="0 0 1 1"><rect fill="url(http://x/y)"/></svg>'), /link to outside/);
+  // What the review of 2026-12-14 got past it: an <img> the HTML parser lifts out of the SVG, an unquoted href, the rest
+  for (const [inner, why] of [['<img src="https://x/y">', /HTML element/], ['<image href=https://x/y.png/>', /link to outside/],
+    ['<rect style="fill:image-set(\'https://x/y\' 1x)"/>', /image-set/], ['<meta http-equiv="refresh" content="0;url=https://x">', /HTML element/],
+    ['<a src="https://x/y"/>', /a src/]]) {
+    assert.throws(() => checkSvg(`<svg viewBox="0 0 1 1">${inner}</svg>`), why, inner);
+  }
   assert.throws(() => checkSvg("<svg></svg>"), /needs a viewBox/);
   assert.throws(() => checkSvg(`<svg viewBox="0 0 1 1">${"x".repeat(MAX_SKETCH_KB * 1024)}</svg>`), /more than/);
 });
