@@ -10,11 +10,11 @@ import { SDK_HOME_DIR, claudeEnv, fastModel } from "../core/llm.js";
 import { holdForReserve, refusalOf, refusalOfError, noteRefusal, claudeReserve, ClaudeReserved, byOwner } from "../assistant/claudeReserve.js";
 import { chatProvider, backgroundProvider, copilotModel, copilotFastModel, modelChoice } from "../core/providers.js";
 import { askCopilot } from "../core/acpLlm.js";
+import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
 // A call that reads files reads them in one folder (readRoot: the session the ✦ question is about): Read, Grep and Glob
 // only below its real path (symlinks and .. resolved), never a file that holds secrets — 2026-12-10 it could read
 // Kepler's data (msal_cache.json, config) and ~/.ssh, and a session's words could ask it to. → (tool, input) → why not, or null.
-const SECRET = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|credentials[^\\/]*|\.ssh|\.aws|\.azure|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
 const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
 export function readGuard(root) {
   const base = realOf(root);
@@ -28,7 +28,7 @@ export function readGuard(root) {
     if (climbs(input.pattern) || climbs(input.glob)) return "nothing above the session's folder";
     for (const p of [where, fixed].filter((x) => x != null)) {
       if (outside(p)) return `only the session's folder (${root})`;
-      if (SECRET.test(p)) return "no file that holds secrets";
+      if (SECRET_PATH.test(p)) return "no file that holds secrets";
     }
     return null;
   };

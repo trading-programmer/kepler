@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { insertSessionRun, updateSessionRun, getSessionRun, addRunEvent, readSessionRuns } from "../core/db.js";
 import { getConfig } from "../core/config.js";
-import { guard, writesThroughMcp } from "../scripts/delegate-guard.mjs";
+import { guard, writesThroughMcp, secretPathIn } from "../scripts/delegate-guard.mjs";
 import { holdForReserve, refusalOf, noteRefusal, noteSpend, noteRequests, byOwner } from "./claudeReserve.js";
 import { claudeEnv, chatModel } from "../core/llm.js";
 import { backgroundProvider, copilotModel, modelChoice } from "../core/providers.js";
@@ -132,6 +132,14 @@ export function strictAllows(toolName, patterns = getConfig().runs?.readingTools
   return !name.startsWith("mcp__") || [...OWN_READING, ...patterns].some((p) => pattern(p).test(name));
 }
 
+// A strictly reading run's file tools read no file that holds secrets, as its shell reads none (the delegate guard's
+// secretRead): what it read it could send on. → why not, or null.
+export function secretFileTool(toolName, input = {}) {
+  if (!["Read", "Grep", "Glob"].includes(toolName)) return null;
+  const hit = secretPathIn([input.file_path, input.path, input.pattern && toolName === "Glob" ? input.pattern : null, input.glob]);
+  return hit ? `this run never reads a secret: ${hit} holds one — read tickets and pages with the Jira and Confluence tools` : null;
+}
+
 // The owner's Claude Code configuration in a run (their settings, hooks, ~/.claude.json servers, claude.ai connectors,
 // auto memory) as in a session: off with sessions.userConfig false — a demo instance, a shared screen.
 export function runSettings(cfg = getConfig()) {
@@ -206,6 +214,11 @@ async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServe
             if (readOnly === "strict" && (EDIT_TOOLS.has(toolName) || !strictAllows(toolName))) {
               addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${toolName} in a reading run` });
               return deny("Blocked by Kepler's delegate guard: this run only reads — no file is written or edited, and only reading MCP tools are allowed.");
+            }
+            const secret = readOnly === "strict" ? secretFileTool(toolName, toolInput) : null;
+            if (secret) {
+              addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${secret}` });
+              return deny(`Blocked by Kepler's delegate guard: ${secret}.`);
             }
             const fenced = runFence(toolName, toolInput, workspace.cwd ?? process.cwd());
             if (fenced) {

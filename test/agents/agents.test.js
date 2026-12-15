@@ -46,6 +46,16 @@ test("the fence: shell calls through the delegate guard, writes only inside the 
   assert.equal(judge({ kind: "other", title: "ci-jenkins-jenkins_console", rawInput: {} }, { cwd, main }), null);
 });
 
+test("a strictly reading run reads no secret file, not with a read, not with a search; other runs' reads stay free", () => {
+  const cwd = "C:/code/web-app";
+  for (const raw of [{ path: "C:/Kepler/data/secrets.env" }, { file_path: "C:/Users/me/.azure/msal_token_cache.json" }]) {
+    assert.match(judge({ kind: "read", rawInput: raw }, { cwd, readOnly: "strict" }) ?? "", /secret/, JSON.stringify(raw));
+  }
+  assert.match(judge({ kind: "search", rawInput: { pattern: "TOKEN" }, locations: [{ path: "C:/Users/me/.ssh" }] }, { cwd, readOnly: "strict" }) ?? "", /secret/);
+  assert.equal(judge({ kind: "read", rawInput: { path: "C:/code/web-app/src/app.js" } }, { cwd, readOnly: "strict" }), null);
+  assert.equal(judge({ kind: "read", rawInput: { path: "C:/code/web-app/.env.example" } }, { cwd, readOnly: true }), null, "a run on its own checkout");
+});
+
 test("the ACP client: a turn against a stand-in agent — permissions judged, text and cost read back", async () => {
   const cwd = os.tmpdir().replace(/\\/g, "/");
   const a = new AcpAgent({ key: "fake", label: "Fake", runner: "acp", command: "node", args: [`${HERE}/fake-acp-agent.mjs`], unit: "requests" }, {

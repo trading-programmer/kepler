@@ -2,6 +2,9 @@
 // ACP): a push goes only to an agent/ branch, nothing merges, releases or deploys, and the main checkout (when one is
 // passed) stays untouched. The owner's user settings allow `git *`, so this guard is the real limit.
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 // A gh api call that changes something: a GraphQL mutation (GraphQL always POSTs, a query only reads), a method
 // other than GET (-X POST, -XPUT, --method=PATCH), or fields (-f/-F/--field/--raw-field/--input) without one,
 // which make gh POST. `--method=PUT …/pulls/1/merge` and a mergePullRequest mutation count as writes too.
@@ -91,6 +94,44 @@ export function strictWrites(segment) {
   // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
   const bare = segment.replace(/"[^"]*("|$)|'[^']*('|$)/g, '""');
   return FILE_WRITES.test(bare) || OWN_CODE_OR_ALIAS.test(segment) || OTHER_WRITES.some((r) => r.test(bare)) || METHOD_WRITES.some((r) => r.test(segment));
+}
+
+// What a strict run never reads: a secret. curl and Invoke-RestMethod are reads, so a token it held it could send
+// anywhere a page it read told it to (2026-12-14: a fact check refused the Jira tool took JIRA_TOKEN from the
+// environment to Jira's REST API itself). A file that holds secrets, by its path — shared with the ✦ aside's read
+// guard (brain/llm.js) — and an environment variable by a secret's name (not PATH, not PWD).
+export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
+// Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. Absolute
+// paths only — a relative one is the run's own folder's (a repo's data/).
+const KEPLER_DATA = path.resolve(fileURLToPath(new URL("../data", import.meta.url))).replace(/\\/g, "/").toLowerCase();
+const inKeplerData = (p) => {
+  if (!path.isAbsolute(p)) return false;
+  const n = path.resolve(p).replace(/\\/g, "/").toLowerCase();
+  return n === KEPLER_DATA || n.startsWith(`${KEPLER_DATA}/`);
+};
+const secretPath = (p) => typeof p === "string" && (SECRET_PATH.test(p) || inKeplerData(p));
+/** The first of these paths (a tool's file, folder, pattern or glob) that names a secret file, or null. */
+export const secretPathIn = (paths) => paths.find(secretPath) ?? null;
+
+// A strict command's read of a secret → what it reads, or null. Text in single quotes is literal in both shells (a
+// search term); everything else may expand, double quotes included.
+export function secretRead(command) {
+  let s = String(command ?? "").replace(/'[^']*'/g, "''");
+  if (/EnvironmentVariables?\b/i.test(s)) return "the environment read in code"; // Get…, Expand…('%NAME%')
+  if (/\/proc\/\S*environ/.test(s)) return "a process's environment";
+  if (/\$\{\s*!/.test(s)) return "a variable named by another (${!…})";
+  // PowerShell's $env:NAME (and ${env:NAME}) by a name that is no secret's; any other use of the env: drive lists or
+  // names one ($n = …; Get-Item "env:$n")
+  for (const m of s.matchAll(/\$\{?env:([A-Za-z_]\w*)\}?/gi)) if (SECRET_NAME.test(m[1])) return `$env:${m[1]}`;
+  s = s.replace(/\$\{?env:[A-Za-z_]\w*\}?/gi, "");
+  if (/\benv:/i.test(s)) return "the environment drive (env:)";
+  for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (SECRET_NAME.test(m[1])) return `$${m[1]}`;
+  // a path to a secret file: a word with a folder, a leading dot or tilde, or a file name's extension
+  for (const word of s.split(/[\s"'`;|&()<>,=]+/)) {
+    if (/[\\/]|^[.~]|\.\w+$/.test(word) && secretPath(word.replace(/^[^:]*:(?![\\/])/, ""))) return word;
+  }
+  return null;
 }
 
 // A strict run's shell as an allowlist (2026-12-03): the writes listed above missed what a read can be made to do —
@@ -253,6 +294,8 @@ export function strictOutside(command, { shell = null } = {}) {
   const member = WRITE_MEMBER.exec(s);
   if (member) return member[0].slice(0, -1);
   if (/\$\{[^}]*=/.test(s)) return "${…=…}"; // bash assigns in it
+  // PowerShell's engine: its ExpandString runs a $(…) and reads a $env: that single quotes hid from the checks
+  if (/\$ExecutionContext\b/i.test(s)) return "$ExecutionContext";
   // ${name} is a variable, not a block; foreach's own variable is no command
   s = s.replace(/\$\{([^}]*)\}/g, (_, v) => `$${v}  `).replace(/(\bforeach\s*\(\s*)(\$\w+\s+in)(?=\s)/gi, (_, a, b) => a + " ".repeat(b.length));
   const loopVars = new Set([...s.matchAll(/\bfor\s+(\w+)\s+in\b|(?:^|[;&|\n({]\s*|\s)([A-Za-z_]\w*)=/gi)].map((m) => m[1] ?? m[2]));
@@ -294,6 +337,8 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
     return "no AI attribution in commits: no Co-authored-by or other trailers";
   }
   if (readOnly === "strict") {
+    const secret = secretRead(cmd);
+    if (secret) return `this run reads the owner's own checkouts, never a secret: ${secret} — read tickets and pages with the Jira and Confluence tools`;
     const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
   }

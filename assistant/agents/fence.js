@@ -3,7 +3,7 @@
 // (scripts/delegate-guard.mjs); writes stay inside the run's folder.
 
 import path from "node:path";
-import { guard, writesThroughMcp } from "../../scripts/delegate-guard.mjs";
+import { guard, writesThroughMcp, secretPathIn } from "../../scripts/delegate-guard.mjs";
 
 const norm = (p) => path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const inside = (p, dir) => { const f = norm(path.resolve(dir, p)), d = norm(dir); return f === d || f.startsWith(`${d}/`); };
@@ -26,6 +26,11 @@ export function judge(toolCall, { cwd, main = null, readOnly = false, shell = SH
     if (!paths.length) return "a file change without its path";
     const outside = paths.find((p) => !inside(p, cwd));
     return outside ? `writes only inside the run's folder (${outside})` : null;
+  }
+  // A strictly reading run reads no file that holds secrets, with a read or a search (its shell: the guard above).
+  if (readOnly === "strict" && (kind === "read" || kind === "search")) {
+    const hit = secretPathIn([raw.path, raw.file_path, raw.filePath, raw.glob, ...(toolCall.locations ?? []).map((l) => l.path)]);
+    if (hit) return `this run never reads a secret: ${hit} holds one`;
   }
   // An MCP tool that writes (a Jenkins build, a Jira or Confluence change): never a run's.
   if (writesThroughMcp(toolCall?.title) || writesThroughMcp(raw.tool ?? raw.toolName)) return "no writes through MCP tools (Jenkins builds, Jira, Confluence)";

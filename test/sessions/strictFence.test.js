@@ -2,7 +2,8 @@
 // reading tools by its config patterns, everything else refused — no server is named in the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { strictAllows, runFence, runSettings } from "../../assistant/runs.js";
+import path from "node:path";
+import { strictAllows, runFence, runSettings, secretFileTool } from "../../assistant/runs.js";
 
 // Fixtures with Windows paths (backslashes, drive letters): a backslash is no separator elsewhere.
 const windowsPaths = { skip: process.platform !== "win32" && "its fixtures are Windows paths" };
@@ -35,4 +36,16 @@ test("a run carries the owner's Claude Code settings and servers, unless session
   assert.deepEqual(runSettings({}), { settingSources: ["user", "project"] });
   assert.deepEqual(runSettings({ sessions: { userConfig: false } }),
     { settingSources: ["project"], strictMcpConfig: true, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } });
+});
+
+test("a strictly reading run's file tools read no secret file: Read, Grep and Glob by path, pattern or glob", () => {
+  for (const [tool, input] of [["Read", { file_path: "C:/Git/Kepler/data/secrets.env" }], ["Grep", { pattern: "TOKEN", path: "C:/Users/me/.azure" }],
+    ["Glob", { pattern: "**/.env" }], ["Grep", { pattern: "x", glob: "*.pem" }], ["Read", { file_path: "/home/me/.git-credentials" }],
+    ["Grep", { pattern: "refresh_token", path: path.resolve("data") }]]) { // Kepler's own data folder, its database's tokens
+    assert.match(secretFileTool(tool, input) ?? "", /secret/, `${tool} ${JSON.stringify(input)}`);
+  }
+  for (const [tool, input] of [["Read", { file_path: "C:/code/app/src/index.js" }], ["Grep", { pattern: "secrets", path: "C:/code/app" }],
+    ["Bash", { command: "cat secrets.env" }]]) { // the shell's command is the delegate guard's
+    assert.equal(secretFileTool(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+  }
 });

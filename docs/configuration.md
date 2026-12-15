@@ -109,7 +109,11 @@ deep research) see its reading tools (view, grep, glob, web fetch), its shell an
 server always, plus your own from Claude Code (`~/.claude.json`); those do not reach chats. Copilot asks before every
 shell command, and Kepler answers with the same read-only fence as on Claude (`scripts/delegate-guard.mjs`): only the
 reads on its list go through (git log, git show, git grep, rg, Get-Content, Select-String and the like); anything else —
-a write, a command held in a variable, bash's `$(…)` — is refused (PowerShell's `$(…)` in a string is judged like any command). The setup's VS Code step registers the knowledge server with the Copilot
+a write, a command held in a variable, bash's `$(…)` — is refused (PowerShell's `$(…)` in a string is judged like any command).
+A reading run never reads a secret, on either agent: no token or key from the environment by its name, no file that holds
+one (secrets.env, credential and key files, `~/.ssh`, `~/.azure`, Kepler's `data/`), neither from the shell nor with a
+file tool — what it read it could send on. The tickets and pages it checks against come through the reading tools listed
+in `runs.readingTools` (e.g. `mcp__<server>__jira_get_issue`). The setup's VS Code step registers the knowledge server with the Copilot
 CLI too (`copilot mcp add kepler-knowledge`), so the orbit's Copilot sessions have it. A new session starts on the
 chat's provider; with both choices on Copilot, Kepler needs no Claude at all.
 
