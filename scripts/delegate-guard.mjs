@@ -101,7 +101,7 @@ export function strictWrites(segment) {
 // environment to Jira's REST API itself). A file that holds secrets, by its path — shared with the ✦ aside's read
 // guard (brain/llm.js) — and an environment variable by a secret's name (not PATH, not PWD).
 export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
-const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
+const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|connection|conn_?str|dsn|webhook|database_url|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
 // Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. Absolute
 // paths only — a relative one is the run's own folder's (a repo's data/).
 const KEPLER_DATA = path.resolve(fileURLToPath(new URL("../data", import.meta.url))).replace(/\\/g, "/").toLowerCase();
@@ -114,21 +114,25 @@ const secretPath = (p) => typeof p === "string" && (SECRET_PATH.test(p) || inKep
 /** The first of these paths (a tool's file, folder, pattern or glob) that names a secret file, or null. */
 export const secretPathIn = (paths) => paths.find(secretPath) ?? null;
 
-// A strict command's read of a secret → what it reads, or null. Text in single quotes is literal in both shells (a
-// search term); everything else may expand, double quotes included.
-export function secretRead(command) {
-  let s = String(command ?? "").replace(/'[^']*'/g, "''");
+// A strict command's read of a secret → what it reads, or null. Single quotes are literal in both shells: a search term
+// there names no variable — but a path or a drive in them is read all the same ('Env:JIRA_TOKEN', 'C:\…\.ssh\id_rsa',
+// 2026-12-16), so those are judged with the quotes taken off. A PowerShell $name is never the environment's: there only
+// $env:NAME reads it.
+export function secretRead(command, { shell = null } = {}) {
+  const raw = String(command ?? "");
+  const s = raw.replace(/'[^']*'/g, "''");
+  let bare = raw.replace(/["'`]/g, " ");
   if (/EnvironmentVariables?\b/i.test(s)) return "the environment read in code"; // Get…, Expand…('%NAME%')
-  if (/\/proc\/\S*environ/.test(s)) return "a process's environment";
+  if (/\/proc\/\S*environ/.test(bare)) return "a process's environment";
   if (/\$\{\s*!/.test(s)) return "a variable named by another (${!…})";
-  // PowerShell's $env:NAME (and ${env:NAME}) by a name that is no secret's; any other use of the env: drive lists or
-  // names one ($n = …; Get-Item "env:$n")
-  for (const m of s.matchAll(/\$\{?env:([A-Za-z_]\w*)\}?/gi)) if (SECRET_NAME.test(m[1])) return `$env:${m[1]}`;
-  s = s.replace(/\$\{?env:[A-Za-z_]\w*\}?/gi, "");
-  if (/\benv:/i.test(s)) return "the environment drive (env:)";
-  for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (SECRET_NAME.test(m[1])) return `$${m[1]}`;
+  // PowerShell's $env:NAME (and ${env:NAME}) by a name that is no secret's; any other use of its env: drive (or the
+  // provider's own name, Environment::) lists or names one ($n = …; Get-Item "env:$n")
+  for (const m of bare.matchAll(/\$\{?env:([A-Za-z_]\w*)\}?/gi)) if (SECRET_NAME.test(m[1])) return `$env:${m[1]}`;
+  bare = bare.replace(/\$\{?env:[A-Za-z_]\w*\}?/gi, "");
+  if (/\benv:|\benvironment::/i.test(bare)) return "the environment drive (env:)";
+  if (shell !== "powershell") for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (SECRET_NAME.test(m[1])) return `$${m[1]}`;
   // a path to a secret file: a word with a folder, a leading dot or tilde, or a file name's extension
-  for (const word of s.split(/[\s"'`;|&()<>,=]+/)) {
+  for (const word of bare.split(/[\s;|&()<>,=]+/)) {
     if (/[\\/]|^[.~]|\.\w+$/.test(word) && secretPath(word.replace(/^[^:]*:(?![\\/])/, ""))) return word;
   }
   return null;
@@ -339,7 +343,7 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
     return "no AI attribution in commits: no Co-authored-by or other trailers";
   }
   if (readOnly === "strict") {
-    const secret = secretRead(cmd);
+    const secret = secretRead(cmd, { shell });
     if (secret) return `this run reads the owner's own checkouts, never a secret: ${secret} — read tickets and pages with the Jira and Confluence tools`;
     const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
