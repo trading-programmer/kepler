@@ -294,8 +294,10 @@ export function strictOutside(command, { shell = null } = {}) {
   const member = WRITE_MEMBER.exec(s);
   if (member) return member[0].slice(0, -1);
   if (/\$\{[^}]*=/.test(s)) return "${…=…}"; // bash assigns in it
-  // PowerShell's engine: its ExpandString runs a $(…) and reads a $env: that single quotes hid from the checks
-  if (/\$ExecutionContext\b/i.test(s)) return "$ExecutionContext";
+  // PowerShell's engine: its ExpandString runs a $(…) and reads a $env: that single quotes hid from the checks — by any
+  // of its names ($global:, the variable: drive, quoted), so judged as written
+  const engine = /\bExecutionContext\b|\bvariable:|\.(?:ExpandString|NewScriptBlock)\s*\(/i.exec(cmd);
+  if (engine) return /ExecutionContext/i.test(engine[0]) ? "$ExecutionContext" : engine[0].replace(/\s*\($/, "");
   // ${name} is a variable, not a block; foreach's own variable is no command
   s = s.replace(/\$\{([^}]*)\}/g, (_, v) => `$${v}  `).replace(/(\bforeach\s*\(\s*)(\$\w+\s+in)(?=\s)/gi, (_, a, b) => a + " ".repeat(b.length));
   const loopVars = new Set([...s.matchAll(/\bfor\s+(\w+)\s+in\b|(?:^|[;&|\n({]\s*|\s)([A-Za-z_]\w*)=/gi)].map((m) => m[1] ?? m[2]));

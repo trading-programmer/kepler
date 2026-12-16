@@ -505,6 +505,16 @@ test("the strict fence keeps secrets: no token from the environment or a secret 
   }
 });
 
+test("the strict fence: PowerShell's engine runs nothing by any of its names — $global:, the variable: drive, ExpandString", () => {
+  const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
+  // the review of 2026-12-16: each ran its $(…) in PowerShell 5.1 past the plain $ExecutionContext rule
+  for (const bad of ["$global:ExecutionContext.InvokeCommand.ExpandString('$(Remove-Item x)')",
+    "(Get-Item variable:ExecutionContext).Value.InvokeCommand.ExpandString('$(Remove-Item x)')",
+    "(Get-Item 'variable:ExecutionContext').Value.InvokeCommand.ExpandString('x')", "$e.InvokeCommand.NewScriptBlock('Remove-Item x')"]) {
+    assert.match(ps(bad) ?? "", /is no read it may run/, bad);
+  }
+});
+
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
   const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
   // a watchdog round on Copilot, 2026-12-04: counting the rows of a query's answer by the minute
