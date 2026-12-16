@@ -29,3 +29,9 @@ test("a read stays in the session's folder, away from secrets", (t) => {
     assert.ok(why(tool, input), `${tool} ${JSON.stringify(input)}`);
   }
 });
+
+test("a call given the web tools (webResearch) may use them: they read no folder", () => {
+  const why = readGuard(os.tmpdir());
+  assert.equal(why("WebSearch", { query: "opening hours" }), null);
+  assert.equal(why("WebFetch", { url: "https://example.com", prompt: "hours?" }), null);
+});

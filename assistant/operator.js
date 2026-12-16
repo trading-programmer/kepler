@@ -10,7 +10,9 @@
 // another task's. A task holds no state over a restart of Kepler: the restart ends its session
 // too, and the owner gives it again.
 
+import fs from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "../core/firstRun.js";
 import { getConfig } from "../core/config.js";
 import * as sessionHost from "./sessionHost.js";
 import { createCard, bindCard, dropSession, pickAnswer, setCardHandler } from "./deck.js";
@@ -48,6 +50,18 @@ export const rules = () => {
     "End with a short summary: what you changed, what you verified, what is open.",
   ].join(" ");
 };
+// What an errand's session is told besides what to find: the browser, nothing bought, the findings to end with.
+export const errandRules = () => {
+  const owner = ownerFirstName(), name = assistantName();
+  return [
+    `${owner} asked ${name}, their assistant, to have this found on the web; ${name} passes it on. Work in ${owner}'s browser (the Chrome tools) on the real sites: search, compare, check prices and availability.`,
+    "Never buy, book, reserve, order, sign up, subscribe or pay, never submit a form that commits to anything, and enter no payment details: stop before such a step and ask with AskUserQuestion.",
+    `End with the best options for ${owner}, at most three, the best first: what it is, its price, what matters (times, conditions, seller) and its link; then what you could not check. Write it in ${languageName()}.`,
+  ].join(" ");
+};
+// The longest report of an errand: its options with their links, not a spoken line.
+const ERRAND_REPORT_CHARS = 1500;
+
 // The deck entry an escalated question sits on, one per question (one shared entry replaced its card; on-call learnt it).
 export const sessionOf = (askId) => `operator:${askId}`;
 
@@ -107,8 +121,9 @@ const summary = () => {
   return `Sum up for ${owner}, as ${assistantName()} speaks to them, what a Claude Code session did on a task they gave: what is done, what is open, what they need to look at. At most two short sentences, under 40 words, to ${owner} directly; the session's words may address the assistant — never pass that on. Plain spoken words: no markdown, no backticks, no lists, no code names or file paths unless ${owner} cannot act without them. Answer in ${languageName()}.`;
 };
 
-export function createOperator({ host, llm, cards, deliver, resolveRepo, models = {}, log = console }) {
-  const jobs = new Map(); // session key → { key, title, task, repo, cwd, sentId, startedAt, asks: Set, cards: Map askId → cardId }
+// errandsDir(): the folder an errand's session works in (it needs no repository).
+export function createOperator({ host, llm, cards, deliver, resolveRepo, errandsDir = () => null, models = {}, log = console }) {
+  const jobs = new Map(); // session key → { key, kind?, title, task, repo, cwd, sentId, startedAt, asks: Set, cards: Map askId → cardId }
   let unsub = null;
 
   const repoOfSession = (x) => norm(x.repo ?? (x.cwd ? path.basename(x.cwd.replace(/[\\/]+$/, "")) : null));
@@ -163,6 +178,21 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
     return { key, session: sessionTitle ?? name, repo: c.repo, how: c.how };
   }
 
+  // An errand on the web (the chat's errand tool): a new session with the owner's Chrome. It buys nothing; to buy or book,
+  // the owner gives that same session the go later (assign, by its name).
+  async function errand({ task, title }) {
+    const t = String(task ?? "").trim();
+    if (!t) throw Object.assign(new Error("an errand needs words"), { status: 400 });
+    const cwd = errandsDir();
+    if (!cwd) throw new Error("no folder for errands");
+    const name = clip(title || t, 80);
+    const m = await host.start({ cwd, permissionMode: "bypassPermissions", title: name, chrome: true });
+    const sentId = host.send(m.key, t, { from: "kepler", context: `(${errandRules()})` });
+    jobs.set(m.key, { key: m.key, kind: "errand", title: name, task: t, session: m.title ?? name, repo: "web", cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
+    unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
+    return { key: m.key, session: m.title ?? name };
+  }
+
   function check(key) {
     const job = jobs.get(key);
     if (!job) return;
@@ -179,6 +209,8 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
 
   // The owner's rule: the assistant answers itself when it is sure, else the owner decides.
   async function decide(job, ask) {
+    // An errand's question is about buying, booking or a choice of the owner's: never answered for them.
+    if (job.kind === "errand") { await escalate(job, ask, null); return; }
     let v;
     try {
       const r = await llm({
@@ -239,7 +271,9 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
       : phrase(PHRASES, "done", { what });
     (async () => {
       let body = "";
-      if (said) {
+      // An errand's findings are the report: its options with prices and links, as the session wrote them.
+      if (job.kind === "errand") body = said.length > ERRAND_REPORT_CHARS ? `${said.slice(0, ERRAND_REPORT_CHARS - 1).trimEnd()}…` : said.trim();
+      else if (said) {
         try { body = String((await llm({ caller: "operator-summary", model: models.summary, systemInstruction: summary(), disableThinking: true, question: `Task: ${job.task}\n\nThe session's last words:\n${said.slice(-CONTEXT_CHARS)}` })).text ?? "").trim(); }
         catch (e) { body = phrase(PHRASES, "noSummary", { error: clip(e.message, 120) }); }
       }
@@ -249,7 +283,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, models 
 
   const jobOf = (key) => { const j = jobs.get(key); return j ? { title: j.title, startedAt: j.startedAt } : null; };
 
-  return { assign, answered, jobOf };
+  return { assign, errand, answered, jobOf };
 }
 
 const operator = createOperator({
@@ -262,9 +296,14 @@ const operator = createOperator({
     report: async (message) => (await import("./proactiveDispatcher.js")).dispatchProactiveDecision({ decision: { message, severity: "high", sources: ["operator"] }, triggerSource: "operator", cfg: getConfig() }),
   },
   resolveRepo,
+  errandsDir: () => {
+    const dir = path.join(DATA_DIR, "errands");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  },
   models: { get judge() { return getConfig().operator?.model ?? chatModel(); }, get summary() { return fastModel(); } },
 });
-export const { assign, jobOf } = operator;
+export const { assign, errand, jobOf } = operator;
 
 setCardHandler("operator", (owner, answer) => {
   try { operator.answered(owner, answer); } catch (e) { console.warn(`[operator] the owner's answer did not reach ${owner.label}: ${e.message}`); }

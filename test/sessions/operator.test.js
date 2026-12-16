@@ -60,6 +60,7 @@ function rig({ sessions, asleep, verdict = { sure: false, why: "a product decisi
     cards: { create: (c) => { out.cards.push(c); return `card-${out.cards.length}`; }, bind: (id, s) => out.bound.push([id, s]), drop: (s) => out.dropped.push(s), pick: pickAnswer },
     deliver: { ask: async (message, card) => { out.asked.push({ message, card }); }, report: async (message) => { out.reports.push(message); } },
     resolveRepo: (name) => ({ "web-app": { name: "web-app", path: "C:/code/web-app" }, kepler: { name: "Kepler", path: "C:/code/Kepler" } })[String(name).toLowerCase()] ?? null,
+    errandsDir: () => "C:/kepler/data/errands",
     log: { warn() {} },
   });
   return { op, host, calls, out };
@@ -223,4 +224,27 @@ test("the owner's words become the session's answer: an option by number or name
   assert.deepEqual(answerFrom(perm, "ja nicht löschen", pickAnswer), { allow: false, message: "ja nicht löschen" });
   assert.deepEqual(answerFrom(QUESTION, "Antwort 1", pickAnswer), { answers: { "Which store?": "Blob" } });
   assert.deepEqual(answerFrom(QUESTION, "Cosmos, wie besprochen", pickAnswer), { answers: { "Which store?": "Cosmos, wie besprochen" } });
+});
+
+test("an errand gets a new session in the owner's Chrome; its questions are all the owner's; its findings come whole", async () => {
+  const { op, host, calls, out } = rig({ verdict: { sure: true, answers: { "Which store?": "Blob" }, why: "obvious" } });
+  const r = await op.errand({ task: "Flights Cologne–Palma 22.–30.05., nonstop: the best three with price and link", title: "Flights Mallorca" });
+  assert.deepEqual(calls.started, [{ cwd: "C:/kepler/data/errands", permissionMode: "bypassPermissions", title: "Flights Mallorca", chrome: true }]);
+  assert.match(calls.sent[0].opts.context, /Never buy, book/);
+  host.ask(r.key, QUESTION);
+  await tick();
+  assert.equal(calls.answered.length, 0, "never answered for the owner, however sure the judge would be");
+  assert.equal(out.llm.filter((x) => x.caller === "operator-judge").length, 0);
+  assert.equal(out.cards.length, 1);
+  const found = "1. Eurowings, 22.05. 07:10, 89 € — https://example.com/a\n2. Ryanair, 22.05. 09:40, 74 € — https://example.com/b";
+  host.say(r.key, { id: "t1", kind: "text", text: found });
+  host.done(r.key);
+  await tick();
+  assert.deepEqual(out.reports, [`“Flights Mallorca” is done. ${found}`]);
+  assert.equal(out.llm.filter((x) => x.caller === "operator-summary").length, 0, "the findings themselves, not a summary");
+});
+
+test("an errand needs words", async () => {
+  const { op } = rig();
+  await assert.rejects(op.errand({ task: " ", title: "x" }), /an errand needs words/);
 });

@@ -13,6 +13,7 @@ import backlogTools from "./backlog.js";
 import sessionsTools from "./sessions.js";
 import picturesTools from "./pictures.js";
 import talkTools from "./talk.js";
+import webTools from "./web.js";
 
 // Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
 const BUILTIN_TOOLS = [
@@ -23,13 +24,14 @@ const BUILTIN_TOOLS = [
   ...sessionsTools,
   ...picturesTools,
   ...talkTools,
+  ...webTools,
 ];
 
 // Tools that act outside the process: send, create, trigger, play, write the knowledge base. A read-only turn
 // (ctx.readOnly) gets a server without them: the SDK lists in-process tools even when disallowed, so they must not be
 // registered. A plugin marks its own with `outward: true`; they join this set when the registry is built.
 export const OUTWARD_TOOLS = new Set([
-  "sessionAssign", "sessionAnswer", "sessionStop", "respondToOffer", "recordInsight",
+  "sessionAssign", "sessionAnswer", "sessionStop", "respondToOffer", "recordInsight", "errand",
   "addBacklogItem", "updateBacklogItem",
 ]);
 

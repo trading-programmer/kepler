@@ -21,6 +21,8 @@ export function readGuard(root) {
   const outside = (p) => { const rel = path.relative(base, realOf(path.resolve(base, p))); return rel.startsWith("..") || path.isAbsolute(rel); };
   const climbs = (pattern) => /(^|[\\/])\.\.([\\/]|$)/.test(pattern ?? "");
   return (tool, input = {}) => {
+    // The web tools read no folder (a call that has them was given them, webResearch): nothing here to keep in.
+    if (tool === "WebSearch" || tool === "WebFetch") return null;
     if (!["Read", "Grep", "Glob"].includes(tool)) return `${tool} is no read of the session's folder`;
     const where = tool === "Read" ? input.file_path : input.path ?? ".";
     // a pattern that starts at a drive or a root names its own folder: up to its first wildcard
