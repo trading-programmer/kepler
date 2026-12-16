@@ -18,7 +18,7 @@ export function judge(toolCall, { cwd, main = null, readOnly = false, shell = SH
   if (kind === "execute") {
     const cmd = raw.command ?? (Array.isArray(raw.commands) ? raw.commands.join("\n") : "");
     if (!String(cmd).trim()) return "a shell call without its command";
-    return guard(cmd, main, { readOnly, shell });
+    return guard(cmd, main, { readOnly, shell, cwd });
   }
   if (kind === "edit" || kind === "delete" || kind === "move") {
     if (readOnly) return "this run only reads: no file changes";
@@ -29,7 +29,7 @@ export function judge(toolCall, { cwd, main = null, readOnly = false, shell = SH
   }
   // A strictly reading run reads no file that holds secrets, with a read or a search (its shell: the guard above).
   if (readOnly === "strict" && (kind === "read" || kind === "search")) {
-    const hit = secretPathIn([raw.path, raw.file_path, raw.filePath, raw.glob, ...(toolCall.locations ?? []).map((l) => l.path)]);
+    const hit = secretPathIn([raw.path, raw.file_path, raw.filePath, raw.glob, ...(toolCall.locations ?? []).map((l) => l.path)], cwd);
     if (hit) return `this run never reads a secret: ${hit} holds one`;
   }
   // An MCP tool that writes (a Jenkins build, a Jira or Confluence change): never a run's.

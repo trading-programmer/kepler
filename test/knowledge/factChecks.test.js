@@ -532,6 +532,29 @@ test("the strict fence's secret checks read quoted paths and drives too, the pro
   }
 });
 
+test("the strict fence: the agents' own credentials, and Kepler's data by a relative path or another spelling of it", () => {
+  const root = path.resolve("."), data = path.resolve("data");
+  const ps = (c, cwd) => guard(c, null, { readOnly: "strict", shell: "powershell", cwd }), bash = (c, cwd) => guard(c, null, { readOnly: "strict", shell: "bash", cwd });
+  // Claude's login and its MCP servers' headers, Copilot's, Docker's, gh's (the review of 2026-12-16)
+  for (const bad of ["Get-Content ~/.claude.json", "Get-Content C:/Users/me/.claude.json.bak-1", "Get-Content C:/Users/me/.claude/.credentials.json",
+    "Get-Content ~/.docker/config.json", "Get-Content \"$env:APPDATA/GitHub CLI/hosts.yml\"", "Get-ChildItem ~/.copilot"]) {
+    assert.match(ps(bad) ?? "", /never a secret/, bad);
+  }
+  // a run in Kepler's checkout, or one that goes there (2026-12-15: two fact checks cd'd into it): data/ by its relative path
+  for (const [bad, cwd] of [["Get-Content data/mcp-http.json", root], [`Set-Location ${root}; Get-Content data/config.json`, null],
+    [`cd ${data}; Select-String -Path kepler.db -Pattern x`, null], ["rg -a refresh_token data", root]]) {
+    assert.match(ps(bad, cwd) ?? "", /never a secret/, bad);
+  }
+  assert.equal(ps("Get-Content data/fixtures.json", "C:/code/app"), null, "a repo's own data folder");
+  assert.equal(ps("Get-Content src/app.js", root), null);
+  assert.equal(ps("git grep -n \"data\" HEAD -- src", root), null, "a quoted word is a search term, not the folder");
+  assert.match(ps("Get-Content 'data/config.json'", root) ?? "", /never a secret/, "a quoted path is still one");
+  if (process.platform === "win32") { // Windows' other spellings of a path: a trailing dot, the long-path prefix, bash's /c/
+    for (const bad of [`Get-Content ${root}\\data.\\config.json`, `Get-Content \\\\?\\${data}\\config.json`]) assert.match(ps(bad) ?? "", /never a secret/, bad);
+    assert.match(bash(`cat /${root[0].toLowerCase()}/${root.slice(3).replace(/\\/g, "/")}/data/config.json`) ?? "", /never a secret/);
+  }
+});
+
 test("the strict fence knows the shell: PowerShell's $(…) in a string is code it judges, bash's or an unknown shell's is refused", () => {
   const ps = (c) => guard(c, null, { readOnly: "strict", shell: "powershell" });
   // a watchdog round on Copilot, 2026-12-04: counting the rows of a query's answer by the minute

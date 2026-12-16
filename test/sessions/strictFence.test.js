@@ -48,4 +48,10 @@ test("a strictly reading run's file tools read no secret file: Read, Grep and Gl
     ["Bash", { command: "cat secrets.env" }]]) { // the shell's command is the delegate guard's
     assert.equal(secretFileTool(tool, input), null, `${tool} ${JSON.stringify(input)}`);
   }
+  // relative to the run's folder: in Kepler's checkout data/ is its data; elsewhere a repo's own (2026-12-16)
+  const root = path.resolve(".");
+  assert.match(secretFileTool("Read", { file_path: "data/mcp-http.json" }, root) ?? "", /secret/);
+  assert.match(secretFileTool("Grep", { pattern: "x", path: "data" }, root) ?? "", /secret/);
+  assert.match(secretFileTool("Read", { file_path: "C:/Users/me/.claude/.credentials.json" }) ?? "", /secret/);
+  assert.equal(secretFileTool("Read", { file_path: "data/fixtures.json" }, "C:/code/app"), null);
 });

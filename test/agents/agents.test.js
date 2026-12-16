@@ -54,6 +54,10 @@ test("a strictly reading run reads no secret file, not with a read, not with a s
   assert.match(judge({ kind: "search", rawInput: { pattern: "TOKEN" }, locations: [{ path: "C:/Users/me/.ssh" }] }, { cwd, readOnly: "strict" }) ?? "", /secret/);
   assert.equal(judge({ kind: "read", rawInput: { path: "C:/code/web-app/src/app.js" } }, { cwd, readOnly: "strict" }), null);
   assert.equal(judge({ kind: "read", rawInput: { path: "C:/code/web-app/.env.example" } }, { cwd, readOnly: true }), null, "a run on its own checkout");
+  // in Kepler's checkout, data/ by its relative path — from a read and from the shell
+  const root = path.resolve(".");
+  assert.match(judge({ kind: "read", rawInput: { path: "data/config.json" } }, { cwd: root, readOnly: "strict" }) ?? "", /secret/);
+  assert.match(judge({ kind: "execute", rawInput: { command: "Get-Content data/config.json" } }, { cwd: root, readOnly: "strict", shell: "powershell" }) ?? "", /secret/);
 });
 
 test("the ACP client: a turn against a stand-in agent — permissions judged, text and cost read back", async () => {

@@ -100,25 +100,35 @@ export function strictWrites(segment) {
 // anywhere a page it read told it to (2026-12-14: a fact check refused the Jira tool took JIRA_TOKEN from the
 // environment to Jira's REST API itself). A file that holds secrets, by its path — shared with the ✦ aside's read
 // guard (brain/llm.js) — and an environment variable by a secret's name (not PATH, not PWD).
-export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+// The agents' own too (2026-12-16): Claude's login (.claude/.credentials.json) and its MCP servers' headers
+// (.claude.json and its backups), Copilot's, Docker's and gh's.
+export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker|GitHub CLI|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
 const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|connection|conn_?str|dsn|webhook|database_url|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
-// Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. Absolute
-// paths only — a relative one is the run's own folder's (a repo's data/).
+// Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. A relative
+// path is the run's folder's (cwd: in Kepler's checkout data/ is this one, in a repo its own), in any spelling Windows
+// takes for the same folder: the long-path prefix (\\?\), \\localhost\C$\, a name's trailing dots, bash's /c/.
 const KEPLER_DATA = path.resolve(fileURLToPath(new URL("../data", import.meta.url))).replace(/\\/g, "/").toLowerCase();
-const inKeplerData = (p) => {
-  if (!path.isAbsolute(p)) return false;
-  const n = path.resolve(p).replace(/\\/g, "/").toLowerCase();
+const inKeplerData = (p, cwd = null) => {
+  let q = String(p).replace(/^(\\\\|\/\/)[?.][\\/]/, "").replace(/^(\\\\|\/\/)localhost[\\/]([a-z])\$[\\/]/i, "$2:/")
+    .replace(/(?<=[^\\/.])[. ]+(?=[\\/]|$)/g, "");
+  if (process.platform === "win32") q = q.replace(/^\/([a-z])(?=\/|$)/i, "$1:");
+  if (!path.isAbsolute(q)) {
+    if (!cwd) return false;
+    q = path.resolve(cwd, q);
+  }
+  const n = path.resolve(q).replace(/\\/g, "/").toLowerCase();
   return n === KEPLER_DATA || n.startsWith(`${KEPLER_DATA}/`);
 };
-const secretPath = (p) => typeof p === "string" && (SECRET_PATH.test(p) || inKeplerData(p));
-/** The first of these paths (a tool's file, folder, pattern or glob) that names a secret file, or null. */
-export const secretPathIn = (paths) => paths.find(secretPath) ?? null;
+const secretPath = (p, cwd = null) => typeof p === "string" && (SECRET_PATH.test(p) || inKeplerData(p, cwd));
+/** The first of these paths (a tool's file, folder, pattern or glob; relative ones to cwd) that names a secret, or null. */
+export const secretPathIn = (paths, cwd = null) => paths.find((p) => secretPath(p, cwd)) ?? null;
 
 // A strict command's read of a secret → what it reads, or null. Single quotes are literal in both shells: a search term
 // there names no variable — but a path or a drive in them is read all the same ('Env:JIRA_TOKEN', 'C:\…\.ssh\id_rsa',
 // 2026-12-16), so those are judged with the quotes taken off. A PowerShell $name is never the environment's: there only
-// $env:NAME reads it.
-export function secretRead(command, { shell = null } = {}) {
+// $env:NAME reads it. cwd: the run's folder, relative paths resolved there — and after a cd, Set-Location or git -C in
+// the command, there (2026-12-15: fact checks cd'd into Kepler's checkout).
+export function secretRead(command, { shell = null, cwd = null } = {}) {
   const raw = String(command ?? "");
   const s = raw.replace(/'[^']*'/g, "''");
   let bare = raw.replace(/["'`]/g, " ");
@@ -131,9 +141,17 @@ export function secretRead(command, { shell = null } = {}) {
   bare = bare.replace(/\$\{?env:[A-Za-z_]\w*\}?/gi, "");
   if (/\benv:|\benvironment::/i.test(bare)) return "the environment drive (env:)";
   if (shell !== "powershell") for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (SECRET_NAME.test(m[1])) return `$${m[1]}`;
-  // a path to a secret file: a word with a folder, a leading dot or tilde, or a file name's extension
-  for (const word of bare.split(/[\s;|&()<>,=]+/)) {
-    if (/[\\/]|^[.~]|\.\w+$/.test(word) && secretPath(word.replace(/^[^:]*:(?![\\/])/, ""))) return word;
+  // a quoted path with a space in it (".../GitHub CLI/hosts.yml"), as a whole
+  for (const m of raw.matchAll(/"([^"]*)"|'([^']*)'/g)) if (SECRET_PATH.test(m[1] ?? m[2])) return m[1] ?? m[2];
+  // a path to a secret file: a word with a folder, a leading dot or tilde, or a file name's extension, quoted or not; or
+  // Kepler's data folder where the command stands — there a bare word too (`rg x data`), but not a quoted one ("data")
+  let at = cwd, into = false, prev = "";
+  for (const raw0 of raw.split(/[\s;|&()<>,=]+/).filter(Boolean)) {
+    const word = raw0.replace(/["'`]/g, ""), p = word.replace(/^[^:]*:(?![\\/])/, ""), pathLike = /[\\/]|^[.~]|\.\w+$/.test(word);
+    if ((pathLike && SECRET_PATH.test(p)) || ((pathLike || word === raw0) && inKeplerData(p, at))) return word;
+    if (into) { at = path.isAbsolute(p) ? p : at && path.resolve(at, p); into = false; }
+    else into = /^(cd|chdir|pushd|set-location|sl)$/i.test(word) || (word === "-C" && /^git(\.exe)?$/i.test(prev)); // not grep's -C 3
+    prev = word;
   }
   return null;
 }
@@ -326,7 +344,8 @@ export function strictOutside(command, { shell = null } = {}) {
 }
 
 // shell: the shell the command runs in ("powershell" or "bash"), for a strict run's allowlist; null judges it as bash.
-export function guard(command, mainCheckout = null, { readOnly = false, shell = null } = {}) {
+// cwd: the run's folder, where a strict command's relative paths are (its secret check).
+export function guard(command, mainCheckout = null, { readOnly = false, shell = null, cwd = null } = {}) {
   const cmd = String(command ?? "");
   if (mainCheckout) {
     const main = mainCheckout.replace(/[\\/]+$/, "").replace(/[\\/]/g, "[\\\\/]").replace(/[.*+?^${}()|]/g, "\\$&");
@@ -343,7 +362,7 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
     return "no AI attribution in commits: no Co-authored-by or other trailers";
   }
   if (readOnly === "strict") {
-    const secret = secretRead(cmd, { shell });
+    const secret = secretRead(cmd, { shell, cwd });
     if (secret) return `this run reads the owner's own checkouts, never a secret: ${secret} — read tickets and pages with the Jira and Confluence tools`;
     const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;

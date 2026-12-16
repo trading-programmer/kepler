@@ -134,9 +134,9 @@ export function strictAllows(toolName, patterns = getConfig().runs?.readingTools
 
 // A strictly reading run's file tools read no file that holds secrets, as its shell reads none (the delegate guard's
 // secretRead): what it read it could send on. → why not, or null.
-export function secretFileTool(toolName, input = {}) {
+export function secretFileTool(toolName, input = {}, cwd = null) {
   if (!["Read", "Grep", "Glob"].includes(toolName)) return null;
-  const hit = secretPathIn([input.file_path, input.path, input.pattern && toolName === "Glob" ? input.pattern : null, input.glob]);
+  const hit = secretPathIn([input.file_path, input.path, input.pattern && toolName === "Glob" ? input.pattern : null, input.glob], cwd);
   return hit ? `this run never reads a secret: ${hit} holds one — read tickets and pages with the Jira and Confluence tools` : null;
 }
 
@@ -215,7 +215,7 @@ async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServe
               addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${toolName} in a reading run` });
               return deny("Blocked by Kepler's delegate guard: this run only reads — no file is written or edited, and only reading MCP tools are allowed.");
             }
-            const secret = readOnly === "strict" ? secretFileTool(toolName, toolInput) : null;
+            const secret = readOnly === "strict" ? secretFileTool(toolName, toolInput, workspace.cwd) : null;
             if (secret) {
               addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${secret}` });
               return deny(`Blocked by Kepler's delegate guard: ${secret}.`);
@@ -226,7 +226,7 @@ async function claudeRun(runId, run, prompt, workspace, { maxBudgetUsd, mcpServe
               return deny(`Blocked by Kepler's delegate guard: ${fenced}.`);
             }
             if (toolName === "Bash" || toolName === "PowerShell") {
-              const why = guard(String(toolInput?.command ?? ""), null, { readOnly, shell: toolName === "PowerShell" ? "powershell" : "bash" });
+              const why = guard(String(toolInput?.command ?? ""), null, { readOnly, shell: toolName === "PowerShell" ? "powershell" : "bash", cwd: workspace.cwd });
               if (why) {
                 addRunEvent(runId, { type: "status", summary: `Blocked by the fence: ${why}` });
                 return deny(`Blocked by Kepler's delegate guard: ${why}.`);
