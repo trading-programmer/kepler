@@ -8,7 +8,9 @@ no cloud relay, no push service, no account.
 - **Voice** — tap the mic, talk, and Kepler answers aloud; or type. The conversation stays on screen as a chat, with
   the steps Kepler takes while it works, and picks up what you said on the PC. A photo from the camera, pictures or any
   file go along with a message (the + beside the field, or Android's Share from another app); files need the
-  assistant session on the server (`assistant.session.enabled`).
+  assistant session on the server (`assistant.session.enabled`). When an answer asks you something, the mic opens
+  again by itself and waits up to half a minute for your reply, so a conversation goes on without the wake word or a
+  tap; a short beep opens it, a rising double tone sends what you said, a low one closes it when nothing came.
 - **Orbit** — the server's orbit page (sessions, on-call, Teams, backlog) in the app, with the phone's own
   speech recognition for dictation and the photo picker for attachments.
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer
@@ -63,7 +65,15 @@ On first launch the app asks for the server. Either:
    system camera opens the app with the fields filled in, too. Or
 2. **Enter the address and token by hand**, e.g. `http://192.168.1.20:8081` and the token from the setup wizard.
 
-Tap **Test connection** (it calls `GET /api/ping`), then **Save**. You can change the server later under Settings.
+Tap **Test connection** (it calls `GET /api/ping`), then **Save**.
+
+### More than one Kepler
+
+The app can be paired with several Keplers, a home one and a work one, say. Add another under Settings → Add a Kepler
+(the same way: its QR code or address and token; the same address again only updates its token). One is active: the
+voice, the orbit, the deck and the wake word are its, and the title on the voice tab switches between them (Settings →
+Keplers too). The others still bring their proactive messages and session questions as notifications, with their
+name; a tap opens the app on that Kepler, and a question's answer buttons answer it where it came from.
 
 ### Reaching the server away from home
 
@@ -77,14 +87,25 @@ IP ranges, so the app allows cleartext in general and enforces this rule itself 
 
 ## Wake word (optional)
 
-The app ships no wake-word model. To use one, import three [openWakeWord](https://github.com/dscripka/openWakeWord)
-ONNX files under Settings → Wake word:
+The app ships no wake-word model. To use one, import [openWakeWord](https://github.com/dscripka/openWakeWord) ONNX
+files under Settings → Wake word:
 
-- a wake-word model (one you trained, or a pre-trained one whose licence fits your use),
-- `melspectrogram.onnx` and `embedding_model.onnx`, openWakeWord's shared feature models.
+- `melspectrogram.onnx` and `embedding_model.onnx`, openWakeWord's shared feature models,
+- one model per wake word (one you trained, or a pre-trained one whose licence fits your use). A word is named by
+  its file: `kepler.onnx` is "kepler". Tap a word to listen for it.
 
-The files stay in the app's private storage. Once all three are there, the ear button on the voice tab starts the
-wake-word listener; a short beep confirms the wake word before you speak.
+The files stay in the app's private storage. Once the feature models and a word are there, the ear button on the voice
+tab starts the wake-word listener; a short beep confirms the wake word before you speak.
+
+**Test** runs every imported word side by side and only counts, without beep or recording: *Say it* (say each word 20
+times; the events are the hits) or *Background* (leave the phone where it lies while people talk; every event is a
+false alarm). Each event keeps its peak score, so one run shows the counts at the thresholds 0.3, 0.5 and 0.7, with the
+battery used; *Copy the results* gives them as text.
+
+**Voice** teaches a word your voice, on the phone: say the word ten times, talk for a minute without it, then let the
+room sound for a minute (music, the TV). A small check trained from that lets the word wake the app only when you say
+it, not a TV or someone else. The recordings never leave the phone and only the check is kept; the test counts each
+word with and without it.
 
 ## Permissions
 
@@ -104,4 +125,5 @@ storage and excluded from device backups.
 ## Licence
 
 Apache License 2.0, like the rest of Kepler. The bundled fonts (IBM Plex Sans, JetBrains Mono, Space Grotesk) are
-under the SIL Open Font License; their licence texts are in `app/src/main/assets/licenses/`.
+under the SIL Open Font License, and the speech detector the hands-free recordings use (Silero VAD,
+`app/src/main/assets/silero_vad.onnx`) under the MIT License; their licence texts are in `app/src/main/assets/licenses/`.

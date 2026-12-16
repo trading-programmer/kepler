@@ -70,13 +70,16 @@ object Notifications {
         }
     }
 
-    /** A proactive message: a tap opens the app, "Reply" asks the assistant by voice. */
-    fun post(ctx: Context, title: String, detail: String) {
+    /**
+     * A proactive message: a tap opens the app, "Reply" asks the assistant by voice. [server]: the Kepler it is from
+     * (the app switches to it on a tap); null: the active one.
+     */
+    fun post(ctx: Context, title: String, detail: String, server: String? = null) {
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val id = notifIdSeq.incrementAndGet()
 
         val openPending = PendingIntent.getActivity(
-            ctx, id * 2, MainActivity.openIntent(ctx),
+            ctx, id * 2, MainActivity.openIntent(ctx, server),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -89,7 +92,7 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(openPending)
-            .addAction(android.R.drawable.ic_btn_speak_now, ctx.getString(R.string.action_reply), replyPending(ctx, id))
+            .addAction(android.R.drawable.ic_btn_speak_now, ctx.getString(R.string.action_reply), replyPending(ctx, id, server))
             .build()
 
         mgr.notify(id, notif)
@@ -99,7 +102,7 @@ object Notifications {
      * A session's question. Up to three options become buttons that answer the card right from the shade
      * (DeckAnswerReceiver); a free slot keeps the spoken "Reply". A tap opens the sessions.
      */
-    fun postCard(ctx: Context, title: String, message: String, card: CallCard) {
+    fun postCard(ctx: Context, title: String, message: String, card: CallCard, server: String? = null) {
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val id = notifIdSeq.incrementAndGet()
 
@@ -111,25 +114,25 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
-            .setContentIntent(deckPending(ctx, id))
+            .setContentIntent(deckPending(ctx, id, server))
 
         val buttons = if (card.options.size <= MAX_ACTIONS) card.options else emptyList()
         buttons.forEachIndexed { i, option ->
             val answer = PendingIntent.getBroadcast(
-                ctx, id * MAX_ACTIONS + i, DeckAnswerReceiver.intent(ctx, card.id, option, id, title),
+                ctx, id * MAX_ACTIONS + i, DeckAnswerReceiver.intent(ctx, card.id, option, id, title, server),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addAction(0, option, answer)
         }
         if (buttons.size < MAX_ACTIONS) {
-            builder.addAction(android.R.drawable.ic_btn_speak_now, ctx.getString(R.string.action_reply), replyPending(ctx, id))
+            builder.addAction(android.R.drawable.ic_btn_speak_now, ctx.getString(R.string.action_reply), replyPending(ctx, id, server))
         }
 
         mgr.notify(id, builder.build())
     }
 
     /** Replaces notification [id] with a one-line state ("Sending: …", "Answered: …", the error), without alerting again. */
-    fun replace(ctx: Context, id: Int, title: String, text: String, inProgress: Boolean) {
+    fun replace(ctx: Context, id: Int, title: String, text: String, inProgress: Boolean, server: String? = null) {
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notif = NotificationCompat.Builder(ctx, PROACTIVE_CHANNEL_ID)
             .setContentTitle(title)
@@ -139,7 +142,7 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(deckPending(ctx, id))
+            .setContentIntent(deckPending(ctx, id, server))
             .apply { if (inProgress) setProgress(0, 0, true) }
             .build()
         mgr.notify(id, notif)
@@ -149,13 +152,13 @@ object Notifications {
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id)
     }
 
-    private fun replyPending(ctx: Context, id: Int): PendingIntent = PendingIntent.getActivity(
-        ctx, id * 2 + 1, MainActivity.listenIntent(ctx, cancelNotificationId = id),
+    private fun replyPending(ctx: Context, id: Int, server: String?): PendingIntent = PendingIntent.getActivity(
+        ctx, id * 2 + 1, MainActivity.listenIntent(ctx, cancelNotificationId = id, server = server),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun deckPending(ctx: Context, id: Int): PendingIntent = PendingIntent.getActivity(
-        ctx, id * 2, MainActivity.deckIntent(ctx),
+    private fun deckPending(ctx: Context, id: Int, server: String?): PendingIntent = PendingIntent.getActivity(
+        ctx, id * 2, MainActivity.deckIntent(ctx, server),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 }

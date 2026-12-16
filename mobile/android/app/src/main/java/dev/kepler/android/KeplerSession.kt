@@ -143,6 +143,15 @@ object KeplerSession {
     private var subtitleClearJob: Job? = null
     private var errorClearJob: Job? = null
     @Volatile private var announcing = false
+    // The last answer waits for the owner's reply (the server said so; not when it was muted or stopped): the
+    // microphone opens again for a follow-up (followUp, WakeWordService).
+    @Volatile private var replyAwaited = false
+
+    /** How long an open follow-up waits for the owner to start speaking: a pause to think, as in a conversation. */
+    const val FOLLOW_UP_WAIT_MS = 30_000L
+
+    /** True once after an answer that waits for the owner's reply: the microphone opens again for it. */
+    fun takeFollowUp(): Boolean = replyAwaited.also { replyAwaited = false }
     private val lineSeq = AtomicInteger(0)
     private val entrySeq = AtomicInteger(0)
     // A tap on the mic while the owner talks: the recording in progress ends and goes out.
@@ -201,6 +210,13 @@ object KeplerSession {
     fun clearSession() {
         _transcript.value = emptyList()
         _subtitles.value = emptyList()
+    }
+
+    /** Another Kepler is active: its conversation replaces this one's. */
+    fun switched() {
+        clearSession()
+        historyAsked = false
+        loadHistory()
     }
 
     // The phone's conversation and the orbit's are one (VoiceStreamClient.CHAT_ID): after a restart the app shows what
@@ -301,6 +317,24 @@ object KeplerSession {
                 return@runTurn
             }
             try { askAudio(file) } finally { file.delete() }
+            followUps()
+        }
+    }
+
+    // The answer asked something and the app is in front: the microphone opens again, hands-free — up to half a
+    // minute for the owner to think, the end heard as they stop —, as long as the answers keep asking.
+    private suspend fun followUps() {
+        while (takeFollowUp() && _visible.value && !PhoneDnd.on.value) {
+            setPhase(Phase.Listening)
+            Cues.listening()
+            recordingStarts()
+            val file = PcmVadRecorder(app, until = ::finishRequested, waitMs = FOLLOW_UP_WAIT_MS) { rms -> LevelMeter.publish(LevelMeter.fromPcm(rms)) }.record()
+            Cues.ended(scope, sent = file != null)
+            if (file == null) {
+                setPhase(Phase.Idle)
+                return
+            }
+            try { askAudio(file) } finally { file.delete() }
         }
     }
 
@@ -357,6 +391,7 @@ object KeplerSession {
                 return@runTurn
             }
             try { askAudio(file) } finally { file.delete() }
+            followUps()
         }
     }
 
@@ -444,6 +479,7 @@ object KeplerSession {
     }
 
     private suspend fun answer(ctx: Context, events: Flow<VoiceStreamEvent>, echoTranscript: Boolean, attachments: List<Attachment>) {
+        replyAwaited = false
         setPhase(Phase.Thinking)
         var first = true
         val live = AtomicReference<Long?>(null)
@@ -468,6 +504,8 @@ object KeplerSession {
         val mute = {
             if (!muted) {
                 muted = true
+                // Cut short by the owner: no follow-up for what they did not hear out.
+                replyAwaited = false
                 scope.launch {
                     queue.mute().forEach { live.set(spoke(live.get(), it)) }
                     _subtitles.value = emptyList()
@@ -489,6 +527,7 @@ object KeplerSession {
                         else queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
                     is VoiceStreamEvent.Text -> live.set(spoke(live.get(), ev.text))
                     is VoiceStreamEvent.ReplyText -> reply = ev.text
+                    is VoiceStreamEvent.ExpectsReply -> replyAwaited = ev.reply && !muted
                     is VoiceStreamEvent.Error -> showError(ev.message)
                     VoiceStreamEvent.Done -> Unit
                 }
@@ -500,6 +539,8 @@ object KeplerSession {
             Log.e(TAG, "answer stream failed", e)
             showError(e.message ?: e.javaClass.simpleName)
         } finally {
+            // Stopped or replaced: nothing waits for a reply.
+            if (!currentCoroutineContext().isActive) replyAwaited = false
             if (silence === mute) silence = null
             queue.release()
             settle(live.get(), reply)

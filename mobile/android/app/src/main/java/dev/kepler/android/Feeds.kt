@@ -27,12 +27,15 @@ import java.util.concurrent.TimeUnit
  *   status     GET /api/mobile/status → do-not-disturb, next meeting, mails that need the owner (StatusStore, the widget)
  *   cards      each new open session question in the deck snapshot → a notification with its options; urgent ones ring
  *
- * Phone-local do-not-disturb keeps them silent (they still count as seen).
+ * Phone-local do-not-disturb keeps them silent (they still count as seen). The other Keplers paired (Keplers) are read
+ * for their proactive messages and questions only, every minute in front and in each background round; their
+ * notifications carry their name and open the app on them.
  */
 object Feeds {
     private const val TAG = "KeplerFeeds"
     private const val DECK_MS = 15_000L
     private const val FEED_MS = 30_000L
+    private const val OTHERS_MS = 60_000L
 
     private val proactiveLock = Mutex()
     private val cardsLock = Mutex()
@@ -41,6 +44,7 @@ object Feeds {
     suspend fun foreground(ctx: Context) = coroutineScope {
         launch { while (true) { DeckStore.refresh(); delay(DECK_MS) } }
         launch { while (true) { proactive(ctx); status(ctx); delay(FEED_MS) } }
+        launch { while (true) { others(ctx); delay(OTHERS_MS) } }
     }
 
     /** One background round (BackgroundSync). The deck first: its open questions keep their repeats out of the feed. */
@@ -48,21 +52,43 @@ object Feeds {
         DeckStore.refresh()
         proactive(ctx)
         status(ctx)
+        others(ctx)
+    }
+
+    /** The Keplers not shown: their new questions and proactive messages as notifications. */
+    suspend fun others(ctx: Context) {
+        val active = Settings.activeServer(ctx).first() ?: return
+        for (server in Settings.servers(ctx).first()) {
+            if (server.id == active.id) continue
+            try {
+                val snap = ServerParse.deckSnapshot(Server.get(server.config, "/api/deck/snapshot"))
+                cards(ctx, server, snap)
+                proactive(ctx, server, ServerParse.openCards(snap.sessions))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "${server.label}: ${e.message}")
+            }
+        }
     }
 
     /**
      * New proactive messages for the phone since the last read (ServerParse.phoneMessages). The first read only sets
      * the watermark: no backlog of old ones.
      */
-    suspend fun proactive(ctx: Context) = proactiveLock.withLock {
+    suspend fun proactive(ctx: Context) {
+        val server = Settings.activeServer(ctx).first() ?: return
+        proactive(ctx, server, ServerParse.openCards(DeckStore.view.value.snapshot?.sessions.orEmpty()))
+    }
+
+    // [open]: the Kepler's open questions, whose repeats in the feed stay out.
+    private suspend fun proactive(ctx: Context, server: SavedServer, open: List<CallCard>) = proactiveLock.withLock {
         try {
-            val cfg = Settings.server(ctx).first() ?: return@withLock
-            val since = Settings.proactiveSince(ctx).first()
-            val items = ServerParse.proactive(Server.get(cfg, "/api/chat/proactive-since", since?.let { mapOf("since" to it) } ?: emptyMap()))
-            val open = ServerParse.openCards(DeckStore.view.value.snapshot?.sessions.orEmpty())
-            if (since != null) ServerParse.phoneMessages(items, open).forEach { show(ctx, it) }
+            val since = Settings.proactiveSince(ctx, server.id).first()
+            val items = ServerParse.proactive(Server.get(server.config, "/api/chat/proactive-since", since?.let { mapOf("since" to it) } ?: emptyMap()))
+            if (since != null) ServerParse.phoneMessages(items, open).forEach { show(ctx, it, server) }
             val mark = ServerParse.proactiveWatermark(since, items) ?: Instant.now().toString()
-            if (mark != since) Settings.setProactiveSince(ctx, mark)
+            if (mark != since) Settings.setProactiveSince(ctx, server.id, mark)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -70,19 +96,29 @@ object Feeds {
         }
     }
 
-    /** One proactive message: a notification, and the figure reads it out while the app is visible. */
-    fun show(ctx: Context, item: ProactiveItem) {
+    /**
+     * One proactive message: a notification, and the figure reads it out while the app shows its Kepler. [server]: the
+     * Kepler it came from (null: the active one).
+     */
+    suspend fun show(ctx: Context, item: ProactiveItem, server: SavedServer? = null) {
         if (PhoneDnd.on.value) return
+        val from = server ?: Settings.activeServer(ctx).first() ?: return
         val message = item.message.trim()
-        val title = ctx.getString(if (item.severity == "high") R.string.notif_title_important else R.string.app_name)
-        Notifications.post(ctx, title, message)
-        if (KeplerSession.visible.value) KeplerSession.announce(message)
+        val title = titled(ctx, from, ctx.getString(if (item.severity == "high") R.string.notif_title_important else R.string.app_name))
+        Notifications.post(ctx, title, message, from.id)
+        if (KeplerSession.visible.value && from.id == Settings.activeServer(ctx).first()?.id) KeplerSession.announce(message)
+    }
+
+    // With more than one Kepler, a notification says whose it is: "Nova · Important", "Nova · From billing".
+    private suspend fun titled(ctx: Context, server: SavedServer, title: String): String {
+        if (Settings.servers(ctx).first().size < 2) return title
+        return if (title == ctx.getString(R.string.app_name)) server.label else "${server.label} · $title"
     }
 
     suspend fun status(ctx: Context) {
         try {
-            val cfg = Settings.server(ctx).first() ?: return
-            StatusStore.update(ctx, Server.get(cfg, "/api/mobile/status"))
+            val server = Settings.activeServer(ctx).first() ?: return
+            StatusStore.update(ctx, server.id, Server.get(server.config, "/api/mobile/status"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -94,18 +130,18 @@ object Feeds {
      * A snapshot arrived: each open question not announced yet gets its notification (an urgent one rings like a
      * call). The announced set keeps only questions still open, so it never grows past the deck.
      */
-    suspend fun cards(ctx: Context, snap: DeckSnapshot) = cardsLock.withLock {
+    suspend fun cards(ctx: Context, server: SavedServer, snap: DeckSnapshot) = cardsLock.withLock {
         val open = ServerParse.openCards(snap.sessions)
-        val announced = Settings.announcedCards(ctx).first()
+        val announced = Settings.announcedCards(ctx, server.id).first()
         val fresh = open.filter { it.id !in announced }
         if (!PhoneDnd.on.value) for (card in fresh) {
-            val title = card.target?.let { ctx.getString(R.string.notif_title_from, it) } ?: ctx.getString(R.string.app_name)
-            if (card.urgent) KeplerCall.ring(ctx, CallInfo(title, card.question, card))
-            else Notifications.postCard(ctx, title, card.question, card)
+            val title = titled(ctx, server, card.target?.let { ctx.getString(R.string.notif_title_from, it) } ?: ctx.getString(R.string.app_name))
+            if (card.urgent) KeplerCall.ring(ctx, CallInfo(title, card.question, card, server.id))
+            else Notifications.postCard(ctx, title, card.question, card, server.id)
         }
         val keep = open.map { it.id }.toSet()
         val next = announced.filter { it in keep }.toSet() + fresh.map { it.id }
-        if (next != announced) Settings.setAnnouncedCards(ctx, next)
+        if (next != announced) Settings.setAnnouncedCards(ctx, server.id, next)
     }
 }
 

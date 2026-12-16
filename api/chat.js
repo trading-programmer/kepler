@@ -10,6 +10,7 @@ import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
 import { talking } from '../assistant/talkMode.js';
+import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
 import { PICTURES_DIR, keptPicture } from '../assistant/chatPictures.js';
@@ -335,6 +336,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
   //   {type:"reply_text", text:"..."}       // full final reply
+  //   {type:"expects_reply", reply:bool}    // the answer waits for the owner's reply now: the phone listens again (assistant/followUp.js)
   //   {type:"ping"}                         // every 20 s: the stream is alive (ignored by readers)
   //   {type:"done"}
   //   {type:"error", message:"..."}
@@ -385,6 +387,17 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A long turn (a test run, a helper at work) may say nothing for minutes: the phone's read timeout (180 s) took that
     // for a dead stream and lost the answer (live 2026-12-05). A line now and then keeps it open.
     const keepAlive = setInterval(() => sendEvent({ type: 'ping' }), 20_000);
+    // Whether what was said waits for the owner's reply (assistant/followUp.js). Not on a call: it listens after each
+    // answer anyway. A failed check opens no microphone and says why.
+    const sendExpects = async (said) => {
+      if (callCardId(chatId)) return;
+      try {
+        sendEvent({ type: 'expects_reply', reply: await expectsReply(said) });
+      } catch (e) {
+        console.warn('[voice/ask-stream] follow-up check failed:', e.message);
+        sendEvent({ type: 'expects_reply', reply: false, error: e.message });
+      }
+    };
     res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); });
     sendEvent({ type: 'turn', id: turnId });
 
@@ -433,6 +446,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         }
         sendEvent({ type: 'reply_text', text: intent.reply });
         sendEvent({ type: 'tools', toolsUsed: intent.toolsUsed });
+        await sendExpects(intent.reply);
         sendEvent({ type: 'done' });
         res.end();
         return;
@@ -577,6 +591,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       sendEvent({ type: 'reply_text', text: finalText || '' });
       sendEvent({ type: 'tools', toolsUsed: toolsUsed || [], toolDetails: toolDetails || [] });
+      // What was spoken: a written part (code, a table) is not where the answer asks.
+      await sendExpects(splitSpoken(finalText || '').spoken);
       sendEvent({ type: 'done' });
       res.end();
     } catch (e) {

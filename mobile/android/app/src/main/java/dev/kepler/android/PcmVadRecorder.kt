@@ -14,24 +14,29 @@ import java.io.File
 import kotlin.math.sqrt
 
 /**
- * Records 16 kHz / 16-bit mono PCM with voice-activity detection.
- * Stops on trailing silence, a tap ([until]) or a hard cap, whichever comes first.
- * Writes a self-contained WAV file.
+ * Records 16 kHz / 16-bit mono PCM until the speaker is done: speech is told by Silero VAD (SpeechDetector), so music or
+ * a TV's noise neither starts nor holds a recording. Waits up to [waitMs] for speech to start (a follow-up waits while
+ * the owner thinks), keeps a third of a second from before it, then stops on trailing silence, a tap ([until]) or a cap.
+ * Writes a self-contained WAV file; null when nobody spoke.
  */
 class PcmVadRecorder(
     private val context: Context,
     // True once the owner tapped the mic: what was said so far goes out.
     private val until: () -> Boolean = { false },
-    // Raw int16 RMS per 20 ms frame — feeds the avatar's listening level.
+    // How long speech may take to start.
+    private val waitMs: Long = PRE_SPEECH_TIMEOUT_MS,
+    // Raw int16 RMS per frame — feeds the avatar's listening level.
     private val onRms: ((Float) -> Unit)? = null,
 ) {
 
     companion object {
         private const val TAG = "PcmVadRecorder"
         const val SAMPLE_RATE = 16000
-        const val FRAME_SAMPLES = 320           // 20 ms frames
-        const val RMS_SPEECH_THRESHOLD = 400f   // int16 RMS — tune to environment
-        const val RMS_SMOOTH_FRAMES = 10        // 200 ms rolling average to ignore micro-dips between syllables
+        const val FRAME_SAMPLES = SpeechDetector.FRAME   // 32 ms frames, the detector's
+        private const val SPEECH_ON = 0.5f      // a frame this sure is speech
+        private const val SPEECH_HOLD = 0.35f   // once speaking, softer frames still count (word ends, quiet syllables)
+        private const val START_FRAMES = 3      // ~100 ms of speech in a row starts it: a click or a cough does not
+        private const val PRE_ROLL_FRAMES = 10  // ~320 ms before the start go along (its first syllable)
         const val MIN_SPEECH_MS = 500L          // must have spoken this long before silence-stop is allowed
         const val MIN_RECORD_MS = 3000L         // never stop before this (covers short pauses at start)
         // Progressive trailing silence: longer utterance = more thinking-pause tolerance.
@@ -40,7 +45,7 @@ class PcmVadRecorder(
         const val TRAILING_SILENCE_LONG_MS = 3500L    // > 8 s of speech
         const val MID_SPEECH_THRESHOLD_MS = 3000L
         const val LONG_SPEECH_THRESHOLD_MS = 8000L
-        const val MAX_DURATION_MS = 25_000L     // hard cap
+        const val MAX_DURATION_MS = 25_000L     // hard cap, from the start of speech
         const val PRE_SPEECH_TIMEOUT_MS = 4000L // abort if no speech detected in this window
     }
 
@@ -62,6 +67,7 @@ class PcmVadRecorder(
             Log.e(TAG, "AudioRecord init failed")
             return@withContext null
         }
+        val speech = SpeechDetector(context)
         // Routing is settled when the recording starts: the headset is picked before that.
         MusicPause.hold(context)
         val mic = HeadsetMic.acquire(context)
@@ -77,13 +83,12 @@ class PcmVadRecorder(
 
         val pcm = ByteArrayOutputStream()
         val frame = ShortArray(FRAME_SAMPLES)
-        val tmp = ByteArray(FRAME_SAMPLES * 2)
+        val preRoll = ArrayDeque<ByteArray>()
 
         val t0 = System.currentTimeMillis()
         var speechStartedAt = -1L
         var lastSpeechAt = -1L
-        val rmsWindow = ArrayDeque<Float>()
-        var maxRmsSeen = 0f
+        var inRow = 0
 
         try {
             while (true) {
@@ -93,54 +98,53 @@ class PcmVadRecorder(
                     Log.d(TAG, "tapped after ${now}ms")
                     break
                 }
-                if (now > MAX_DURATION_MS) {
-                    Log.d(TAG, "hit MAX_DURATION (maxRms=${maxRmsSeen.toInt()})")
+                if (speechStartedAt >= 0 && now - speechStartedAt > MAX_DURATION_MS) {
+                    Log.d(TAG, "hit MAX_DURATION")
                     break
                 }
                 val n = ar.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
                 if (n < frame.size) continue
 
+                val bytes = ByteArray(FRAME_SAMPLES * 2)
+                var sum = 0.0
                 for (i in 0 until FRAME_SAMPLES) {
                     val s = frame[i].toInt()
-                    tmp[2 * i] = (s and 0xFF).toByte()
-                    tmp[2 * i + 1] = ((s shr 8) and 0xFF).toByte()
+                    bytes[2 * i] = (s and 0xFF).toByte()
+                    bytes[2 * i + 1] = ((s shr 8) and 0xFF).toByte()
+                    sum += s.toDouble() * s
                 }
-                pcm.write(tmp)
+                onRms?.invoke(sqrt(sum / FRAME_SAMPLES).toFloat())
+                val p = speech.probability(frame)
 
-                var sum = 0.0
-                for (s in frame) {
-                    val d = s.toDouble()
-                    sum += d * d
-                }
-                val rms = sqrt(sum / frame.size).toFloat()
-                if (rms > maxRmsSeen) maxRmsSeen = rms
-                onRms?.invoke(rms)
-
-                rmsWindow.addLast(rms)
-                while (rmsWindow.size > RMS_SMOOTH_FRAMES) rmsWindow.removeFirst()
-                var sAvg = 0f
-                for (v in rmsWindow) sAvg += v
-                val smoothedRms = sAvg / rmsWindow.size
-
-                if (smoothedRms > RMS_SPEECH_THRESHOLD) {
-                    if (speechStartedAt < 0) speechStartedAt = now
-                    lastSpeechAt = now
-                } else {
-                    if (speechStartedAt < 0 && now > PRE_SPEECH_TIMEOUT_MS) {
-                        Log.d(TAG, "no speech within pre-timeout (maxRms=${maxRmsSeen.toInt()})")
+                if (speechStartedAt < 0) {
+                    preRoll.addLast(bytes)
+                    if (preRoll.size > PRE_ROLL_FRAMES) preRoll.removeFirst()
+                    inRow = if (p >= SPEECH_ON) inRow + 1 else 0
+                    if (inRow >= START_FRAMES) {
+                        speechStartedAt = now
+                        lastSpeechAt = now
+                        preRoll.forEach { pcm.write(it) }
+                        preRoll.clear()
+                    } else if (now > waitMs) {
+                        Log.d(TAG, "no speech within ${waitMs}ms")
                         break
                     }
-                    if (speechStartedAt >= 0 && now > MIN_RECORD_MS) {
-                        val speechDuration = now - speechStartedAt
-                        val trailing = when {
-                            speechDuration < MID_SPEECH_THRESHOLD_MS -> TRAILING_SILENCE_SHORT_MS
-                            speechDuration < LONG_SPEECH_THRESHOLD_MS -> TRAILING_SILENCE_MID_MS
-                            else -> TRAILING_SILENCE_LONG_MS
-                        }
-                        if (speechDuration > MIN_SPEECH_MS && (now - lastSpeechAt) > trailing) {
-                            Log.d(TAG, "trailing silence ${trailing}ms after ${now}ms (speech=${speechDuration}ms, lastSpeech=${lastSpeechAt}ms, maxRms=${maxRmsSeen.toInt()}, smoothRms=${smoothedRms.toInt()})")
-                            break
-                        }
+                    continue
+                }
+
+                pcm.write(bytes)
+                if (p >= SPEECH_HOLD) {
+                    lastSpeechAt = now
+                } else if (now > MIN_RECORD_MS) {
+                    val speechDuration = now - speechStartedAt
+                    val trailing = when {
+                        speechDuration < MID_SPEECH_THRESHOLD_MS -> TRAILING_SILENCE_SHORT_MS
+                        speechDuration < LONG_SPEECH_THRESHOLD_MS -> TRAILING_SILENCE_MID_MS
+                        else -> TRAILING_SILENCE_LONG_MS
+                    }
+                    if (speechDuration > MIN_SPEECH_MS && (now - lastSpeechAt) > trailing) {
+                        Log.d(TAG, "trailing silence ${trailing}ms after ${now}ms (speech=${speechDuration}ms)")
+                        break
                     }
                 }
             }

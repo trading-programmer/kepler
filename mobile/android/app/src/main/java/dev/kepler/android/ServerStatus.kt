@@ -56,13 +56,22 @@ object StatusStore {
         _status.value = parse(raw)
     }
 
-    fun update(ctx: Context, raw: String) {
+    /** A status read from the Kepler with [id] (the active one). */
+    fun update(ctx: Context, id: String, raw: String) {
         val st = parse(raw)?.let { if (it.at.isBlank()) it.copy(at = Instant.now().toString()) else it } ?: return
         _status.value = st
         val app = ctx.applicationContext
         KeplerSession.scope.launch(Dispatchers.IO) {
-            Settings.setServerStatus(app, serverJson.encodeToString(ServerStatus.serializer(), st))
+            Settings.setServerStatus(app, id, serverJson.encodeToString(ServerStatus.serializer(), st))
         }
+        KeplerWidget.refresh(app)
+    }
+
+    /** Another Kepler is active: its last status kept, or none until it is read. */
+    suspend fun reload(ctx: Context) {
+        val app = ctx.applicationContext
+        _debugStatus.value = null
+        _status.value = Settings.serverStatus(app).first()?.let { parse(it) }
         KeplerWidget.refresh(app)
     }
 

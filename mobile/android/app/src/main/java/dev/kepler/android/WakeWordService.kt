@@ -7,11 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
-import android.media.ToneGenerator
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -50,12 +48,12 @@ class WakeWordService : LifecycleService() {
         const val ACTION_START = "dev.kepler.android.START_WAKE"
         const val ACTION_STOP = "dev.kepler.android.STOP_WAKE"
         const val ACTION_TRIGGER = "dev.kepler.android.TRIGGER_WAKE"
+        const val ACTION_TEST = "dev.kepler.android.TEST_WAKE"
         private const val EXTRA_MANUAL = "dev.kepler.android.MANUAL"
+        private const val EXTRA_TEST_MODE = "dev.kepler.android.TEST_MODE"
 
         private const val WAKE_THRESHOLD = 0.5f
         private const val COOLDOWN_AFTER_REPLY_MS = 500L
-        private const val ACK_MS = 120
-        private const val ACK_VOLUME = 70
 
 
         private val _state = MutableStateFlow<WakeState>(WakeState.Stopped)
@@ -75,6 +73,12 @@ class WakeWordService : LifecycleService() {
             ctx.startService(i)
         }
 
+        /** The wake-word test (WakeTest): every imported word side by side, counted only — no beep, no recording. */
+        fun startTest(ctx: Context, mode: WakeTest.Mode) {
+            val i = Intent(ctx, WakeWordService::class.java).setAction(ACTION_TEST).putExtra(EXTRA_TEST_MODE, mode.name)
+            ctx.startForegroundService(i)
+        }
+
         /**
          * Starts a command recording right away, as if the wake word had fired.
          * [manual]: the mic button's turn — recorded until the owner taps again, no VAD.
@@ -90,11 +94,15 @@ class WakeWordService : LifecycleService() {
 
     private var mainJob: Job? = null
     private var detector: WakeWordDetector? = null
+    // Each word's voice check (WakeVerifier), where one was taught; in the detector's word order.
+    private var verifiers: List<WakeVerifier?> = emptyList()
     private var audioRecord: AudioRecord? = null
     private var mediaPlayer: MediaPlayer? = null
     private val manualTrigger = AtomicBoolean(false)
     // The next manual command is the mic button's: until the next tap.
     private val manualTalk = AtomicBoolean(false)
+    // The wake-word test under way, or null: the listener answers to the chosen word.
+    @Volatile private var testMode: WakeTest.Mode? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -104,6 +112,11 @@ class WakeWordService : LifecycleService() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_TEST -> {
+                stopEverything()
+                testMode = WakeTest.Mode.valueOf(intent.getStringExtra(EXTRA_TEST_MODE) ?: error("no test mode"))
+            }
+            ACTION_START -> if (testMode != null) stopEverything()
             ACTION_TRIGGER -> {
                 // Only between cycles — a tap during a reply must not queue another recording.
                 val s = _state.value
@@ -133,7 +146,7 @@ class WakeWordService : LifecycleService() {
         )
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.wake_notif_title))
-            .setContentText(getString(R.string.wake_notif_text))
+            .setContentText(getString(if (testMode != null) R.string.wake_notif_test else R.string.wake_notif_text))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .addAction(0, getString(R.string.stop), stopPending)
             .setOngoing(true)
@@ -166,8 +179,19 @@ class WakeWordService : LifecycleService() {
             _state.value = WakeState.Error(getString(R.string.wake_no_server))
             return
         }
+        val imported = WakeModels.words.value
+        val words = if (testMode != null) imported else {
+            val chosen = Settings.wakeWord(this@WakeWordService).first() ?: imported.firstOrNull()
+            if (chosen == null || chosen !in imported) {
+                _state.value = WakeState.Error(getString(R.string.wake_word_missing, chosen.orEmpty()))
+                return
+            }
+            listOf(chosen)
+        }
         try {
-            detector = WakeWordDetector(this@WakeWordService)
+            detector = WakeWordDetector(this@WakeWordService, words)
+            verifiers = words.map { WakeVerifier.load(this@WakeWordService, it) }
+            testMode?.let { WakeTest.begin(it, words, WakeTest.battery(this@WakeWordService), voiced = verifiers.map { v -> v != null }) }
         } catch (e: Exception) {
             Log.e(TAG, "detector init failed", e)
             _state.value = WakeState.Error(getString(R.string.wake_model_failed, e.message.orEmpty()))
@@ -215,12 +239,16 @@ class WakeWordService : LifecycleService() {
                 } else {
                     recordCommandVad()
                 }
+                // Hands-free, the end of the question is heard too: a rising double tone, it went off; a low one, nothing
+                // was heard. A tap ended the mic button's recording itself.
+                if (!untilTapped) playEnd(sent = cmdFile != null)
                 if (cmdFile == null) {
                     Log.d(TAG, "no speech captured, resuming listen")
                     KeplerSession.setPhase(Phase.Idle)
                 } else {
                     runStreamedCycle(cmdFile, cfg)
                     cmdFile.delete()
+                    followUps(cfg)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "command cycle error", e)
@@ -283,9 +311,22 @@ class WakeWordService : LifecycleService() {
                     detector?.reset()
                     continue
                 }
-                val score = detector?.process(chunk) ?: 0f
-                if (score >= WAKE_THRESHOLD) {
-                    Log.d(TAG, "wake fired score=$score")
+                val scores = detector?.process(chunk) ?: continue
+                if (testMode != null) {
+                    // The voice check where a word is up at all: the test counts both.
+                    val window = if (scores.indices.any { scores[it] >= WakeTest.FLOOR && verifiers[it] != null }) detector?.window() else null
+                    WakeTest.feed(scores, FloatArray(scores.size) { w -> if (window != null && scores[w] >= WakeTest.FLOOR) verifiers[w]?.score(window) ?: -1f else -1f })
+                    continue
+                }
+                if (scores[0] >= WAKE_THRESHOLD) {
+                    // A taught voice check has the last word: the word said, but by the owner?
+                    val check = verifiers[0]
+                    val window = detector?.window()
+                    if (check != null && (window == null || !check.passes(window))) {
+                        Log.d(TAG, "wake score=${scores[0]} refused by the voice check")
+                        continue
+                    }
+                    Log.d(TAG, "wake fired score=${scores[0]}")
                     return WakeResult.Wake
                 }
             }
@@ -300,21 +341,34 @@ class WakeWordService : LifecycleService() {
     // The wake word heard: a short neutral beep, then the recording starts.
     private suspend fun playAck() {
         _state.value = WakeState.Playing
-        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, ACK_VOLUME)
-        try {
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP, ACK_MS)
-            delay(ACK_MS + 60L)
-        } finally {
-            tone.release()
-        }
+        Cues.listening()
     }
 
-    private suspend fun recordCommandVad(): File? {
+    private fun playEnd(sent: Boolean) = Cues.ended(lifecycleScope, sent)
+
+    // [waitMs]: how long speech may take to start — a follow-up waits while the owner thinks.
+    private suspend fun recordCommandVad(waitMs: Long = PcmVadRecorder.PRE_SPEECH_TIMEOUT_MS): File? {
         _state.value = WakeState.Recording
         KeplerSession.recordingStarts()
-        return PcmVadRecorder(this@WakeWordService, until = KeplerSession::finishRequested) { rms ->
+        return PcmVadRecorder(this@WakeWordService, until = KeplerSession::finishRequested, waitMs = waitMs) { rms ->
             LevelMeter.publish(LevelMeter.fromPcm(rms))
         }.record()
+    }
+
+    // The answer asked something: the microphone opens again — up to half a minute for the owner to think and speak —,
+    // as long as the answers keep asking. Nothing said: the low tone, and back to the wake word.
+    private suspend fun followUps(cfg: ServerConfig) {
+        while (lifecycleScope.isActive && KeplerSession.takeFollowUp() && !PhoneDnd.on.value && !KeplerCall.micHeld.value) {
+            KeplerSession.setPhase(Phase.Listening)
+            playAck()
+            val file = recordCommandVad(KeplerSession.FOLLOW_UP_WAIT_MS)
+            playEnd(sent = file != null)
+            if (file == null) {
+                KeplerSession.setPhase(Phase.Idle)
+                return
+            }
+            try { runStreamedCycle(file, cfg) } finally { file.delete() }
+        }
     }
 
     // Transcript, subtitles, playback and level metering live in KeplerSession —
@@ -361,6 +415,8 @@ class WakeWordService : LifecycleService() {
         mediaPlayer = null
         try { detector?.close() } catch (_: Exception) {}
         detector = null
+        if (testMode != null) WakeTest.end()
+        testMode = null
         isRunning = false
         manualTrigger.set(false)
         manualTalk.set(false)

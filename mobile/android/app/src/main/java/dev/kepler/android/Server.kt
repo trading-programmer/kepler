@@ -35,8 +35,9 @@ object Server {
         .build()
     private val jsonType = "application/json".toMediaType()
 
-    /** The configured server; throws [NoServerException] when there is none. */
-    suspend fun config(ctx: Context): ServerConfig = Settings.server(ctx).first() ?: throw NoServerException()
+    /** The active server, or the one with [id]; throws [NoServerException] when there is none. */
+    suspend fun config(ctx: Context, id: String? = null): ServerConfig =
+        (if (id == null) Settings.server(ctx).first() else Settings.serverOf(ctx, id)?.config) ?: throw NoServerException()
 
     fun url(cfg: ServerConfig, path: String, query: Map<String, String> = emptyMap()): HttpUrl =
         "${cfg.url}$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()

@@ -36,7 +36,7 @@ import java.io.File
 
 /** An urgent session question as a call: [title] names who asks ("Kepler — <repo>"), [message] the question. */
 @Serializable
-data class CallInfo(val title: String, val message: String, val card: CallCard) {
+data class CallInfo(val title: String, val message: String, val card: CallCard, val server: String? = null) {
     val caller: String get() = title
 
     fun toJson(): String = serverJson.encodeToString(serializer(), this)
@@ -104,7 +104,7 @@ object KeplerCall {
         scope.launch {
             if (_state.value != null) {
                 Log.i(TAG, "call in progress — ${info.card.id} arrives as a plain question")
-                Notifications.postCard(app, info.title, info.message, info.card)
+                Notifications.postCard(app, info.title, info.message, info.card, info.server)
                 return@launch
             }
             set(CallState(info, CallPhase.Ringing))
@@ -139,7 +139,7 @@ object KeplerCall {
         ringTimeout?.cancel()
         Notifications.cancel(app, RING_NOTIFICATION_ID)
         if (ringing(info)) set(null)
-        Notifications.postCard(app, info.title, info.message, info.card)
+        Notifications.postCard(app, info.title, info.message, info.card, info.server)
     }
 
     /** Accept (from the call screen, which is in the foreground — the microphone service may start). */
@@ -177,6 +177,8 @@ object KeplerCall {
         audio.requestAudioFocus(focus)
         val watch = scope.launch { watchCard(info) }
         try {
+            // A question from another Kepler: taking its call makes it the active one (the deck watches its card).
+            info.server?.let { Keplers.activate(app, it) }
             val cfg = Server.config(app)
             // The server's call fast path: it speaks the card itself (no LLM) and answers on this chat.
             val chatId = "dashboard:call:${info.card.id}"
@@ -211,7 +213,7 @@ object KeplerCall {
             app.stopService(Intent(app, CallService::class.java))
             Notifications.cancel(app, RING_NOTIFICATION_ID)
             // Nothing is lost: an unanswered question stays as a notification.
-            if (!resolved.value) Notifications.postCard(app, info.title, info.message, info.card)
+            if (!resolved.value) Notifications.postCard(app, info.title, info.message, info.card, info.server)
             end(info, reason)
         }
     }

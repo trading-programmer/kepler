@@ -18,13 +18,15 @@ class DeckAnswerReceiver : BroadcastReceiver() {
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_NOTIFICATION_ID = "notificationId"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_SERVER = "server"
 
-        fun intent(ctx: Context, cardId: String, text: String, notificationId: Int, title: String): Intent =
+        fun intent(ctx: Context, cardId: String, text: String, notificationId: Int, title: String, server: String?): Intent =
             Intent(ctx, DeckAnswerReceiver::class.java)
                 .putExtra(EXTRA_CARD_ID, cardId)
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_NOTIFICATION_ID, notificationId)
                 .putExtra(EXTRA_TITLE, title)
+                .apply { if (server != null) putExtra(EXTRA_SERVER, server) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -33,10 +35,11 @@ class DeckAnswerReceiver : BroadcastReceiver() {
         val title = requireNotNull(intent.getStringExtra(EXTRA_TITLE)) { "answer without title" }
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
         require(notificationId >= 0) { "answer without notification id" }
+        val server = intent.getStringExtra(EXTRA_SERVER)
 
         val app = context.applicationContext
         // Drops the buttons at once, so a second tap can't send twice.
-        Notifications.replace(app, notificationId, title, app.getString(R.string.answer_sending, text), inProgress = true)
+        Notifications.replace(app, notificationId, title, app.getString(R.string.answer_sending, text), inProgress = true, server = server)
         // Background broadcast: goAsync keeps it alive well past the command's 15 s call timeout.
         val pending = goAsync()
         DeckStore.scope.launch {
@@ -47,13 +50,14 @@ class DeckAnswerReceiver : BroadcastReceiver() {
                         put("cardId", cardId)
                         put("text", text)
                     },
+                    server,
                 )
                 val line = when (cmd.status) {
                     DeckCommandStatus.Done -> app.getString(R.string.answer_done, text)
                     DeckCommandStatus.Failed -> app.getString(R.string.answer_failed, text, cmd.error.orEmpty())
                     DeckCommandStatus.Pending -> error("runCommand returned while pending")
                 }
-                Notifications.replace(app, notificationId, title, line, inProgress = false)
+                Notifications.replace(app, notificationId, title, line, inProgress = false, server = server)
             } finally {
                 pending.finish()
             }

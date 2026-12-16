@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -31,6 +32,8 @@ sealed class VoiceStreamEvent {
     // A picture the assistant shows with this answer: [url] is the server's path, loaded with the bearer token.
     data class Picture(val url: String, val caption: String?) : VoiceStreamEvent()
     data class ReplyText(val text: String) : VoiceStreamEvent()
+    // Whether the answer waits for the owner's reply now: the microphone opens again (a follow-up).
+    data class ExpectsReply(val reply: Boolean) : VoiceStreamEvent()
     object Done : VoiceStreamEvent()
     data class Error(val message: String) : VoiceStreamEvent()
 }
@@ -133,6 +136,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 "tool" -> VoiceStreamEvent.Tool(obj["name"]?.jsonPrimitive?.content ?: "", obj["detail"]?.jsonPrimitive?.content ?: "")
                 "picture" -> obj["url"]?.jsonPrimitive?.content?.let { VoiceStreamEvent.Picture(it, obj["caption"]?.jsonPrimitive?.content) }
                 "reply_text" -> VoiceStreamEvent.ReplyText(obj["text"]?.jsonPrimitive?.content ?: "")
+                "expects_reply" -> VoiceStreamEvent.ExpectsReply(obj["reply"]?.jsonPrimitive?.booleanOrNull == true)
                 "done" -> VoiceStreamEvent.Done
                 "error" -> VoiceStreamEvent.Error(obj["message"]?.jsonPrimitive?.content ?: "unknown")
                 else -> null

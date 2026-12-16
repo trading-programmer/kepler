@@ -150,17 +150,20 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_LISTEN = "dev.kepler.android.LISTEN"
         const val EXTRA_CANCEL_NOTIFICATION = "dev.kepler.android.CANCEL_NOTIFICATION"
         const val EXTRA_DECK = "dev.kepler.android.DECK"
+        const val EXTRA_SERVER = "dev.kepler.android.SERVER"
 
-        fun openIntent(ctx: Context): Intent = Intent(ctx, MainActivity::class.java)
+        /** Opens the app; [server]: the Kepler a notification came from, which becomes the active one. */
+        fun openIntent(ctx: Context, server: String? = null): Intent = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .apply { if (server != null) putExtra(EXTRA_SERVER, server) }
 
         /** Opens the app straight into listening mode (tile, widget, a notification's "Reply"). */
-        fun listenIntent(ctx: Context, cancelNotificationId: Int = -1): Intent = openIntent(ctx)
+        fun listenIntent(ctx: Context, cancelNotificationId: Int = -1, server: String? = null): Intent = openIntent(ctx, server)
             .putExtra(EXTRA_LISTEN, true)
             .apply { if (cancelNotificationId >= 0) putExtra(EXTRA_CANCEL_NOTIFICATION, cancelNotificationId) }
 
         /** Opens the sessions (question notifications). */
-        fun deckIntent(ctx: Context): Intent = openIntent(ctx).putExtra(EXTRA_DECK, true)
+        fun deckIntent(ctx: Context, server: String? = null): Intent = openIntent(ctx, server).putExtra(EXTRA_DECK, true)
     }
 
     private lateinit var micPermLauncher: androidx.activity.result.ActivityResultLauncher<String>
@@ -229,6 +232,8 @@ class MainActivity : ComponentActivity() {
         // While the app is in front: the deck every 15 s, proactive messages and the status every 30 s — and once at
         // each return to the front.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { Feeds.foreground(this@MainActivity) } }
+        // Each Kepler's label is its assistant's name: asked once of those that have none yet.
+        lifecycleScope.launch { Keplers.nameMissing(this@MainActivity) }
         if (savedInstanceState == null) handleIntent(intent)
         // Questions and calls arrive as notifications.
         if (savedInstanceState == null && !hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -267,21 +272,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // A server saved (setup or settings): what the old one showed goes, the new one is read at once.
+    // A server saved (setup, a pairing link, settings): kept by its address and made the active Kepler.
     private fun saveServer(cfg: ServerConfig) {
         pairLink = null
-        lifecycleScope.launch {
-            val old = Settings.server(this@MainActivity).first()
-            Settings.setServer(this@MainActivity, cfg)
-            if (old?.url != cfg.url) {
-                DeckStore.reset()
-                TrainingStore.reset()
-                StatusStore.clear(this@MainActivity)
-            }
-            DeckStore.refresh()
-            Feeds.proactive(this@MainActivity)
-            Feeds.status(this@MainActivity)
-        }
+        lifecycleScope.launch { Keplers.save(this@MainActivity, cfg) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -293,6 +287,11 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val notifId = intent.getIntExtra(EXTRA_CANCEL_NOTIFICATION, -1)
         if (notifId >= 0) Notifications.cancel(this, notifId)
+        // A notification of another Kepler: the app goes over to it.
+        intent.getStringExtra(EXTRA_SERVER)?.let { id ->
+            intent.removeExtra(EXTRA_SERVER)
+            lifecycleScope.launch { Keplers.activate(this@MainActivity, id) }
+        }
         intent.data?.takeIf { it.scheme == "kepler" }?.let { data ->
             intent.data = null
             pairLink = ServerLink.parsePairLink(data.toString())
@@ -415,6 +414,9 @@ fun AppScreen(
     val realStatus by StatusStore.status.collectAsState()
     val debugStatus by StatusStore.debugStatus.collectAsState()
     val status = debugStatus ?: realStatus
+    val keplers by remember { Settings.servers(ctx) }.collectAsState(initial = emptyList())
+    val activeKepler by remember { Settings.activeServer(ctx) }.collectAsState(initial = null)
+    val keplerScope = rememberCoroutineScope()
 
     // Wall clock: every second on the desk display, on each full minute otherwise —
     // the meeting countdown / "Now · until" line and its expiry follow this tick.
@@ -535,6 +537,10 @@ fun AppScreen(
                 TopBar(
                     figure = { FigureBox(phase, onAvatarBox = { avatarBox = it }) },
                     state = stateLine(phase, online, wakeState, wakeActive),
+                    title = activeKepler?.label ?: stringResource(R.string.app_name),
+                    keplers = keplers,
+                    activeId = activeKepler?.id,
+                    onChoose = { id -> keplerScope.launch { Keplers.activate(ctx, id) } },
                 ) {
                     // Straight to the server's assistant session, or its quick front desk first.
                     val directLabel = stringResource(if (direct) R.string.direct_on else R.string.direct_off)
@@ -640,7 +646,17 @@ private fun stateLine(phase: Phase, online: Boolean, wake: WakeState, wakeActive
 
 /** The voice tab's header: the figure, small, the name and what it is doing, the actions. */
 @Composable
-private fun TopBar(figure: @Composable () -> Unit, state: Pair<String, Color>?, actions: @Composable RowScope.() -> Unit) {
+private fun TopBar(
+    figure: @Composable () -> Unit,
+    state: Pair<String, Color>?,
+    title: String,
+    keplers: List<SavedServer>,
+    activeId: String?,
+    onChoose: (String) -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    // With more than one Kepler, the title is the switcher: the active one's name, a tap lists the others.
+    var choosing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +664,31 @@ private fun TopBar(figure: @Composable () -> Unit, state: Pair<String, Color>?, 
         figure()
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.app_name), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+            Box {
+                Row(
+                    Modifier.clickable(enabled = keplers.size > 1) { choosing = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1)
+                    if (keplers.size > 1) Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.kepler_switch), tint = JColors.Said, modifier = Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = JColors.Sheet) {
+                    for (k in keplers) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(k.label, color = if (k.id == activeId) JColors.Ice else JColors.Ink, fontSize = 15.sp)
+                                    Text(k.url.substringAfter("://"), color = JColors.Mute, fontSize = 11.sp, fontFamily = JFonts.Mono, maxLines = 1)
+                                }
+                            },
+                            onClick = {
+                                choosing = false
+                                if (k.id != activeId) onChoose(k.id)
+                            },
+                        )
+                    }
+                }
+            }
             state?.let { MonoLabel(it.first, color = it.second, size = 10.sp, spacing = 0.16f) }
         }
         actions()
@@ -1256,8 +1296,10 @@ private fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.settings), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
-            FieldLabel(stringResource(R.string.settings_server))
-            ServerSetup(current = server, prefill = pairLink, onSaved = onSaveServer)
+            KeplerList()
+            FieldLabel(stringResource(R.string.settings_add_kepler))
+            Text(stringResource(R.string.settings_add_kepler_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
+            ServerSetup(current = null, prefill = pairLink, onSaved = onSaveServer)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
             OpenAICostsLine(server)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))

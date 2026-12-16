@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,11 +64,11 @@ object DeckStore {
     /** Reads the snapshot once; false when the server could not be read. */
     suspend fun refresh(): Boolean = refreshing.withLock {
         try {
-            val cfg = Server.config(app)
-            val snap = ServerParse.deckSnapshot(Server.get(cfg, "/api/deck/snapshot"))
+            val server = Settings.activeServer(app).first() ?: throw NoServerException()
+            val snap = ServerParse.deckSnapshot(Server.get(server.config, "/api/deck/snapshot"))
             _view.value = DeckView(snapshot = snap, online = true)
             if (snap.full) TrainingStore.took(snap.training)
-            Feeds.cards(app, snap)
+            Feeds.cards(app, server, snap)
             true
         } catch (e: CancellationException) {
             throw e
@@ -85,8 +86,11 @@ object DeckStore {
         scope.launch { runCommand(action, payload) }
     }
 
-    /** Sends a command and returns the server's result. Also used by the notification buttons, which need it in hand. */
-    suspend fun runCommand(action: String, payload: JsonObject): DeckCommand {
+    /**
+     * Sends a command and returns the server's result. Also used by the notification buttons, which need it in hand;
+     * [server]: the Kepler a notification came from (null: the active one).
+     */
+    suspend fun runCommand(action: String, payload: JsonObject, server: String? = null): DeckCommand {
         // Per card, per training question (a Training card names its check).
         val subject = when (action) {
             "answer", "help" -> payload.stringOrNull("checkId")?.let { "check-$it" } ?: payload.stringOrNull("cardId").orEmpty()
@@ -96,7 +100,7 @@ object DeckStore {
         val text = if (action == "answer") payload.stringOrNull("text") else null
         _commands.update { it + (key to DeckCommand(DeckCommandStatus.Pending, text)) }
         val result = try {
-            val cfg = Server.config(app)
+            val cfg = Server.config(app, server)
             val body = buildJsonObject {
                 put("action", action)
                 put("payload", payload)

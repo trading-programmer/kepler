@@ -89,7 +89,14 @@
     <string name="widget_no_meetings">Keine Termine mehr</string>
 
     <!-- Settings and setup -->
-    <string name="settings_server">Server</string>
+    <string name="settings_keplers">Keplers</string>
+    <string name="settings_add_kepler">Kepler hinzufügen</string>
+    <string name="settings_add_kepler_hint">Scanne seinen Kopplungscode oder gib Adresse und Token ein. Dieselbe Adresse noch einmal aktualisiert das Token dieses Keplers.</string>
+    <string name="kepler_active">Aktiv</string>
+    <string name="kepler_choose">Tippen, um zu wechseln</string>
+    <string name="kepler_remove">Entfernen</string>
+    <string name="kepler_remove_confirm">Nochmal tippen</string>
+    <string name="kepler_switch">Kepler wechseln</string>
     <string name="setup_title">Mit deinem Kepler-Server verbinden</string>
     <string name="setup_intro">Kepler läuft auf deinem eigenen Rechner. Scanne den Kopplungs-QR-Code aus dem Einrichtungsassistenten des Servers oder gib seine Adresse und sein Token ein.</string>
     <string name="setup_from_link">Aus einem Kopplungslink übernommen — prüfe die Adresse, bevor du speicherst.</string>
@@ -119,8 +126,7 @@
 
     <!-- Wake word -->
     <string name="wake_section">Aktivierungswort (optional)</string>
-    <string name="wake_section_hint">Importiere ein openWakeWord-kompatibles Aktivierungswort-Modell zusammen mit den beiden Merkmalsmodellen von openWakeWord. Das Aktivierungswort wird angeboten, sobald alle drei da sind.</string>
-    <string name="wake_model_wake">Aktivierungswort-Modell</string>
+    <string name="wake_section_hint">Importiere die beiden Merkmalsmodelle von openWakeWord und je Aktivierungswort ein Modell; ein Wort heißt wie seine Datei (kepler.onnx → kepler). Das Aktivierungswort wird angeboten, sobald die Merkmalsmodelle und ein Wort da sind.</string>
     <string name="wake_model_mel">Melspektrogramm-Modell</string>
     <string name="wake_model_embedding">Embedding-Modell</string>
     <string name="wake_model_imported">Importiert</string>
@@ -132,6 +138,36 @@
     <string name="wake_notif_text">Sag das Aktivierungswort, um zu sprechen</string>
     <string name="wake_no_server">kein Server eingerichtet</string>
     <string name="wake_model_failed">Modelle konnten nicht geladen werden: %1$s</string>
+    <string name="wake_words">Aktivierungswörter</string>
+    <string name="wake_word_active">Hört auf dieses Wort</string>
+    <string name="wake_word_choose">Tippen, um auf dieses Wort zu hören</string>
+    <string name="wake_word_remove">Entfernen</string>
+    <string name="wake_word_add">Aktivierungswort hinzufügen</string>
+    <string name="wake_word_missing">kein Modell für das Aktivierungswort %1$s</string>
+    <string name="wake_notif_test">Testet die Aktivierungswörter: zählt nur</string>
+    <string name="wake_test">Test</string>
+    <string name="wake_test_say">Sagen</string>
+    <string name="wake_test_background">Hintergrund</string>
+    <string name="wake_test_say_hint">Starte und sag jedes Wort 20-mal in deinem üblichen Abstand. Die Ereignisse ab einer Schwelle sind die Treffer.</string>
+    <string name="wake_test_background_hint">Starte und lass das Handy liegen, wo es sonst liegt, während Leute reden oder der Fernseher läuft; jedes Ereignis ist ein Fehlalarm. Der Bildschirm darf ausgehen.</string>
+    <string name="wake_test_start">Test starten</string>
+    <string name="wake_test_stop">Test beenden</string>
+    <string name="wake_test_copy">Ergebnisse kopieren</string>
+    <string name="wake_voice">Stimme</string>
+    <string name="voice_on">Stimm-Check an · tippen zum Entfernen</string>
+    <string name="voice_teach_title">„%1$s“ deine Stimme beibringen</string>
+    <string name="voice_step_say">Sag „%1$s“ %2$d-mal in deinem üblichen Abstand, mit einer kurzen Pause dazwischen.</string>
+    <string name="voice_step_talk">Jetzt eine Minute normal reden, ohne „%1$s“ zu sagen: lies etwas vor.</string>
+    <string name="voice_step_room">Zum Schluss eine Minute der Raum, wie er sonst klingt, mit Fernseher oder anderen, die reden. Sei selbst still.</string>
+    <string name="voice_step_training">Der Stimm-Check wird trainiert …</string>
+    <string name="voice_done">Fertig: %1$d %% deiner „%2$s“ kommen durch, %3$d %% vom Rest werden gestoppt. Der Listener nutzt ihn ab seinem nächsten Start.</string>
+    <string name="voice_failed">Nicht eingelernt: %1$s</string>
+    <string name="voice_says">%1$d von %2$d</string>
+    <string name="voice_samples">%1$d Beispiele</string>
+    <string name="voice_next">Weiter</string>
+    <string name="voice_train">Trainieren</string>
+    <string name="voice_cancel">Abbrechen</string>
+    <string name="voice_close">Schließen</string>
     <string name="channel_wake">Aktivierungswort</string>
     <string name="channel_wake_desc">Hört im Hintergrund auf das Aktivierungswort.</string>
 

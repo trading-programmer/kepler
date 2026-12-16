@@ -7,16 +7,17 @@ import android.content.Context
 
 /**
  * openWakeWord 3-stage pipeline on-device, on the models imported in Settings (WakeModels):
- *   1280 int16 samples (80 ms @ 16 kHz) → melspectrogram → embedding → classifier score.
+ *   1280 int16 samples (80 ms @ 16 kHz) → melspectrogram → embedding → one classifier score per wake word.
+ * The feature stages run once for all [words]; each word adds only its small classifier.
  *
  * Mel bins:        32
  * Embed window:    76 mel frames (~1.2 s)
  * Classifier:      16 embeddings (~1.3 s)
  *
- * Call `process(samples)` with back-to-back 1280-sample chunks. Returns a
- * confidence score ∈ [0, 1] once the internal buffers are warmed up.
+ * Call `process(samples)` with back-to-back 1280-sample chunks. Returns one
+ * confidence score ∈ [0, 1] per word, in [words]' order, once the internal buffers are warmed up.
  */
-class WakeWordDetector(context: Context) {
+class WakeWordDetector(context: Context, val words: List<String>) {
 
     companion object {
         const val SAMPLE_RATE = 16000
@@ -30,30 +31,40 @@ class WakeWordDetector(context: Context) {
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val melSession: OrtSession
     private val embedSession: OrtSession
-    private val wakeSession: OrtSession
+    private val wakeSessions: List<OrtSession>
 
     private val melInputName: String
     private val embedInputName: String
-    private val wakeInputName: String
+    private val wakeInputNames: List<String>
 
     private val melBuffer = ArrayDeque<FloatArray>()     // each = 32 mel bins
     private val embedBuffer = ArrayDeque<FloatArray>()   // each = 96-dim
 
     init {
         env.setTelemetry(false)
-        melSession = env.createSession(WakeModels.file(context, WakeModels.Kind.Mel).readBytes())
-        embedSession = env.createSession(WakeModels.file(context, WakeModels.Kind.Embedding).readBytes())
-        wakeSession = env.createSession(WakeModels.file(context, WakeModels.Kind.Wake).readBytes())
+        require(words.isNotEmpty()) { "no wake word to listen for" }
+        // One thread, no spinning: the models are small and run every 80 ms around the clock. By default ONNX Runtime
+        // takes every core and keeps its idle threads spinning between calls, which costs the battery more than the work.
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(1)
+            setInterOpNumThreads(1)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            addConfigEntry("session.intra_op.allow_spinning", "0")
+            addConfigEntry("session.inter_op.allow_spinning", "0")
+        }
+        melSession = env.createSession(WakeModels.file(context, WakeModels.Feature.Mel).readBytes(), opts)
+        embedSession = env.createSession(WakeModels.file(context, WakeModels.Feature.Embedding).readBytes(), opts)
+        wakeSessions = words.map { env.createSession(WakeModels.wordFile(context, it).readBytes(), opts) }
         melInputName = melSession.inputNames.first()
         embedInputName = embedSession.inputNames.first()
-        wakeInputName = wakeSession.inputNames.first()
+        wakeInputNames = wakeSessions.map { it.inputNames.first() }
     }
 
     /**
      * Feed one 80 ms chunk (1280 samples) of 16 kHz mono PCM.
-     * Returns confidence 0..1. Early calls (buffer cold) return 0.
+     * Returns a confidence 0..1 per word. Early calls (buffer cold) return zeros.
      */
-    fun process(samples: ShortArray): Float {
+    fun process(samples: ShortArray): FloatArray {
         require(samples.size == CHUNK_SAMPLES) { "expected $CHUNK_SAMPLES samples, got ${samples.size}" }
 
         // int16 → float32 (openWakeWord feeds raw int16-as-float, no [-1,1] normalization)
@@ -81,7 +92,8 @@ class WakeWordDetector(context: Context) {
         }
         while (melBuffer.size > 256) melBuffer.removeFirst()
 
-        if (melBuffer.size < EMBED_FRAMES) return 0f
+        val cold = FloatArray(words.size)
+        if (melBuffer.size < EMBED_FRAMES) return cold
 
         // Stage 2: Embedding on last 76 mel frames
         // Shape (1, 76, 32, 1) float32
@@ -108,24 +120,33 @@ class WakeWordDetector(context: Context) {
         embedBuffer.addLast(embedding)
         while (embedBuffer.size > CLASSIFIER_FRAMES) embedBuffer.removeFirst()
 
-        if (embedBuffer.size < CLASSIFIER_FRAMES) return 0f
+        if (embedBuffer.size < CLASSIFIER_FRAMES) return cold
 
-        // Stage 3: Classifier on last 16 embeddings
+        // Stage 3: each word's classifier on the last 16 embeddings
         // Shape (1, 16, 96) float32
         val classInputArr = Array(1) {
             Array(CLASSIFIER_FRAMES) { i -> embedBuffer.elementAt(i) }
         }
         val classTensor = OnnxTensor.createTensor(env, classInputArr)
-        val score: Float = try {
-            val out = wakeSession.run(mapOf(wakeInputName to classTensor))
-            @Suppress("UNCHECKED_CAST")
-            val arr = out[0].value as Array<FloatArray>
-            out.close()
-            arr[0][0]
+        try {
+            return FloatArray(words.size) { w ->
+                val out = wakeSessions[w].run(mapOf(wakeInputNames[w] to classTensor))
+                @Suppress("UNCHECKED_CAST")
+                val arr = out[0].value as Array<FloatArray>
+                out.close()
+                arr[0][0]
+            }
         } finally {
             classTensor.close()
         }
-        return score
+    }
+
+    /** The 16 embeddings the classifiers saw last, flattened (16 × 96, WakeVerifier); null while warming up. */
+    fun window(): FloatArray? {
+        if (embedBuffer.size < CLASSIFIER_FRAMES) return null
+        val out = FloatArray(CLASSIFIER_FRAMES * EMBED_DIM)
+        embedBuffer.forEachIndexed { i, e -> e.copyInto(out, i * EMBED_DIM) }
+        return out
     }
 
     fun reset() {
@@ -136,6 +157,6 @@ class WakeWordDetector(context: Context) {
     fun close() {
         try { melSession.close() } catch (_: Exception) {}
         try { embedSession.close() } catch (_: Exception) {}
-        try { wakeSession.close() } catch (_: Exception) {}
+        for (s in wakeSessions) try { s.close() } catch (_: Exception) {}
     }
 }

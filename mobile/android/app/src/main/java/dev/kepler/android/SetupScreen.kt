@@ -48,6 +48,15 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableIntStateOf
+import java.util.Locale
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /** First launch without a server: the setup over the whole screen. */
 @Composable
@@ -172,23 +181,78 @@ fun ServerSetup(current: ServerConfig?, prefill: ServerConfig?, onSaved: (Server
 }
 
 /**
- * The optional wake word: the three openWakeWord models, imported from files (WakeModels). The wake-word toggle shows
- * on the voice tab only while all three are there.
+ * The Keplers the app is paired with: the active one marked, a tap makes another active; Remove asks a second tap.
+ */
+@Composable
+fun KeplerList() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val keplers by remember { Settings.servers(ctx) }.collectAsState(initial = emptyList())
+    val active by remember { Settings.activeServer(ctx) }.collectAsState(initial = null)
+    var removing by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldLabel(stringResource(R.string.settings_keplers))
+        for (k in keplers) {
+            val isActive = k.id == active?.id
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).clickable(enabled = !isActive) {
+                        removing = null
+                        scope.launch { Keplers.activate(ctx, k.id) }
+                    },
+                ) {
+                    Text(k.label, color = JColors.Ink, fontSize = 14.sp)
+                    Text(k.url.substringAfter("://"), color = JColors.Mute, fontSize = 11.sp, fontFamily = JFonts.Mono, maxLines = 1)
+                    Text(
+                        stringResource(if (isActive) R.string.kepler_active else R.string.kepler_choose),
+                        color = if (isActive) JColors.Green else JColors.Mute, fontSize = 12.sp,
+                    )
+                }
+                SetupAction(
+                    stringResource(if (removing == k.id) R.string.kepler_remove_confirm else R.string.kepler_remove),
+                    Modifier.widthIn(min = 96.dp),
+                ) {
+                    if (removing == k.id) {
+                        removing = null
+                        scope.launch { Keplers.remove(ctx, k.id) }
+                    } else removing = k.id
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The optional wake word: openWakeWord's two feature models and one classifier per word, imported from files
+ * (WakeModels); the chosen word is the one the listener answers to. The wake-word toggle shows on the voice tab only
+ * while the feature models and a word are there; then the test runs every word side by side (WakeTest).
  */
 @Composable
 fun WakeWordSettings() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val present by WakeModels.present.collectAsState()
-    var importing by remember { mutableStateOf<WakeModels.Kind?>(null) }
+    val features by WakeModels.features.collectAsState()
+    val words by WakeModels.words.collectAsState()
+    val ready by WakeModels.ready.collectAsState()
+    val chosen by Settings.wakeWord(ctx).collectAsState(initial = null)
+    val active = chosen?.takeIf { it in words } ?: words.firstOrNull()
+    val teaching by WakeEnroll.state.collectAsState()
+    // Which words have a voice check (WakeVerifier): read again when teaching ends or a check is removed.
+    var checksSeen by remember { mutableIntStateOf(0) }
+    val voiced = remember(words, teaching?.step, checksSeen) { words.associateWith { WakeVerifier.file(ctx, it).isFile } }
+    // What the picker imports: a feature model, or (none) a wake word.
+    var importing by remember { mutableStateOf<WakeModels.Feature?>(null) }
+    var importingWord by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val kind = importing
+        val feature = importing
+        val word = importingWord
         importing = null
-        if (uri == null || kind == null) return@rememberLauncherForActivityResult
+        importingWord = false
+        if (uri == null || (feature == null && !word)) return@rememberLauncherForActivityResult
         scope.launch {
             error = try {
-                WakeModels.import(ctx, kind, uri)
+                if (feature != null) WakeModels.importFeature(ctx, feature, uri) else WakeModels.importWord(ctx, uri)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -200,32 +264,205 @@ fun WakeWordSettings() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FieldLabel(stringResource(R.string.wake_section))
         Text(stringResource(R.string.wake_section_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
-        for (kind in WakeModels.Kind.entries) {
-            val label = stringResource(
-                when (kind) {
-                    WakeModels.Kind.Wake -> R.string.wake_model_wake
-                    WakeModels.Kind.Mel -> R.string.wake_model_mel
-                    WakeModels.Kind.Embedding -> R.string.wake_model_embedding
-                },
-            )
-            val have = kind in present
+        for (feature in WakeModels.Feature.entries) {
+            val have = feature in features
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(label, color = JColors.Ink, fontSize = 14.sp)
+                    Text(
+                        stringResource(if (feature == WakeModels.Feature.Mel) R.string.wake_model_mel else R.string.wake_model_embedding),
+                        color = JColors.Ink, fontSize = 14.sp,
+                    )
                     Text(
                         stringResource(if (have) R.string.wake_model_imported else R.string.wake_model_missing),
                         color = if (have) JColors.Green else JColors.Mute, fontSize = 12.sp,
                     )
                 }
                 SetupAction(stringResource(R.string.wake_import), Modifier.widthIn(min = 96.dp)) {
-                    importing = kind
+                    importing = feature
                     picker.launch(arrayOf("*/*"))
                 }
             }
         }
+        FieldLabel(stringResource(R.string.wake_words))
+        for (word in words) {
+            val isActive = word == active
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).clickable(enabled = !isActive) {
+                        scope.launch {
+                            Settings.setWakeWord(ctx, word)
+                            // The listener reads its word when it starts: a running one starts again with the new one.
+                            if (WakeWordService.isRunning && !WakeTest.running) {
+                                WakeWordService.stop(ctx)
+                                WakeWordService.start(ctx)
+                            }
+                        }
+                    },
+                ) {
+                    Text(word, color = JColors.Ink, fontSize = 14.sp, fontFamily = JFonts.Mono)
+                    Text(
+                        stringResource(if (isActive) R.string.wake_word_active else R.string.wake_word_choose),
+                        color = if (isActive) JColors.Green else JColors.Mute, fontSize = 12.sp,
+                    )
+                    if (voiced[word] == true) {
+                        Text(
+                            stringResource(R.string.voice_on), color = JColors.Ice, fontSize = 12.sp,
+                            modifier = Modifier.clickable {
+                                WakeVerifier.remove(ctx, word)
+                                checksSeen++
+                            },
+                        )
+                    }
+                }
+                SetupAction(stringResource(R.string.wake_voice), Modifier.widthIn(min = 80.dp), enabled = teaching == null && !WakeTest.running) {
+                    WakeEnroll.start(ctx, word)
+                }
+                Spacer(Modifier.width(8.dp))
+                SetupAction(stringResource(R.string.wake_word_remove), Modifier.widthIn(min = 80.dp)) { WakeModels.removeWord(ctx, word) }
+            }
+        }
+        SetupAction(stringResource(R.string.wake_word_add), Modifier.fillMaxWidth()) {
+            importingWord = true
+            picker.launch(arrayOf("*/*"))
+        }
         error?.let { ErrorLine(it) }
-        if (present.isNotEmpty()) {
+        teaching?.let { VoiceTeachPanel(it) }
+        if (ready && teaching == null) WakeTestPanel()
+        if (features.isNotEmpty() || words.isNotEmpty()) {
             SetupAction(stringResource(R.string.wake_remove), Modifier.fillMaxWidth()) { WakeModels.clear(ctx) }
+        }
+    }
+}
+
+/**
+ * Teaching a word the owner's voice (WakeEnroll): the step's words, its count and the word's live score, the buttons on.
+ */
+@Composable
+private fun VoiceTeachPanel(s: WakeEnroll.State) {
+    val ctx = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldLabel(stringResource(R.string.voice_teach_title, s.word))
+        Text(
+            when (s.step) {
+                WakeEnroll.Step.Say -> stringResource(R.string.voice_step_say, s.word, WakeEnroll.SAYS)
+                WakeEnroll.Step.Talk -> stringResource(R.string.voice_step_talk, s.word)
+                WakeEnroll.Step.Room -> stringResource(R.string.voice_step_room)
+                WakeEnroll.Step.Training -> stringResource(R.string.voice_step_training)
+                WakeEnroll.Step.Done -> stringResource(R.string.voice_done, (s.passed * 100).toInt(), s.word, (s.stopped * 100).toInt())
+                WakeEnroll.Step.Failed -> stringResource(R.string.voice_failed, s.error.orEmpty())
+            },
+            color = if (s.step == WakeEnroll.Step.Failed) JColors.Red else JColors.Said, fontSize = 13.sp, lineHeight = 18.sp,
+        )
+        val listening = s.step == WakeEnroll.Step.Say || s.step == WakeEnroll.Step.Talk || s.step == WakeEnroll.Step.Room
+        if (listening) {
+            Text(
+                if (s.step == WakeEnroll.Step.Say) stringResource(R.string.voice_says, s.says, WakeEnroll.SAYS) else stringResource(R.string.voice_samples, s.noes),
+                color = JColors.Ink, fontSize = 13.sp, fontFamily = JFonts.Mono,
+            )
+            val live = s.live.coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(JColors.Well)) {
+                Box(Modifier.fillMaxWidth(live).fillMaxHeight().background(if (live >= 0.5f) JColors.Green else JColors.Ice))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (s.step) {
+                // Five times the word at least; a good part of a minute of each "no".
+                WakeEnroll.Step.Say -> SetupAction(stringResource(R.string.voice_next), Modifier.weight(1f), enabled = s.says >= 5) { WakeEnroll.next(ctx) }
+                WakeEnroll.Step.Talk -> SetupAction(stringResource(R.string.voice_next), Modifier.weight(1f), enabled = s.noes >= 150) { WakeEnroll.next(ctx) }
+                WakeEnroll.Step.Room -> SetupAction(stringResource(R.string.voice_train), Modifier.weight(1f), enabled = s.noes >= 300) { WakeEnroll.next(ctx) }
+                WakeEnroll.Step.Training -> Unit
+                WakeEnroll.Step.Done, WakeEnroll.Step.Failed -> SetupAction(stringResource(R.string.voice_close), Modifier.weight(1f)) { WakeEnroll.cancel() }
+            }
+            if (listening) SetupAction(stringResource(R.string.voice_cancel), Modifier.weight(1f)) { WakeEnroll.cancel() }
+        }
+    }
+}
+
+/**
+ * The wake-word test: every imported word side by side in the listener (no beep, no recording) — its live score, its
+ * events at each threshold, the clock and the battery; the results copied as text.
+ */
+@Composable
+private fun WakeTestPanel() {
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val stats by WakeTest.stats.collectAsState()
+    var mode by remember { mutableStateOf(WakeTest.Mode.Say) }
+    val running = stats?.let { it.endedAt == null } == true
+    // The clock and the battery, read again each second while a test runs.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var battery by remember { mutableStateOf(WakeTest.battery(ctx)) }
+    LaunchedEffect(running) {
+        while (running) {
+            now = System.currentTimeMillis()
+            battery = WakeTest.battery(ctx)
+            delay(1000)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldLabel(stringResource(R.string.wake_test))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in WakeTest.Mode.entries) {
+                val on = m == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, if (on) JColors.Ice else JColors.Edge, RoundedCornerShape(12.dp))
+                        .clickable(enabled = !running) { mode = m },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(if (m == WakeTest.Mode.Say) R.string.wake_test_say else R.string.wake_test_background),
+                        color = if (on) JColors.Ice else JColors.Said, fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+        Text(
+            stringResource(if (mode == WakeTest.Mode.Say) R.string.wake_test_say_hint else R.string.wake_test_background_hint),
+            color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp,
+        )
+        if (running) {
+            SetupAction(stringResource(R.string.wake_test_stop), Modifier.fillMaxWidth()) { WakeWordService.stop(ctx) }
+        } else {
+            SetupAction(stringResource(R.string.wake_test_start), Modifier.fillMaxWidth()) {
+                WakeTest.clear()
+                WakeWordService.startTest(ctx, mode)
+            }
+        }
+        stats?.let { s ->
+            val ms = (s.endedAt ?: now) - s.startedAt
+            Text(
+                String.format(Locale.ROOT, "%d:%02d · %d events · battery %d%% → %d%%", ms / 60_000, (ms / 1000) % 60, s.events.size, s.battery0, battery),
+                color = JColors.Said, fontSize = 12.sp, fontFamily = JFonts.Mono,
+            )
+            for ((i, w) in s.words.withIndex()) {
+                val live = s.live.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(w, color = JColors.Ink, fontSize = 13.sp, fontFamily = JFonts.Mono, modifier = Modifier.weight(1f))
+                    Text(
+                        WakeTest.THRESHOLDS.joinToString("  ") { t -> String.format(Locale.ROOT, "≥%.1f %d", t, WakeTest.count(s, w, t)) },
+                        color = JColors.Said, fontSize = 12.sp, fontFamily = JFonts.Mono,
+                    )
+                }
+                if (s.voiced.getOrElse(i) { false }) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("  + voice", color = JColors.Mute, fontSize = 12.sp, fontFamily = JFonts.Mono, modifier = Modifier.weight(1f))
+                        Text(
+                            WakeTest.THRESHOLDS.joinToString("  ") { t -> String.format(Locale.ROOT, "≥%.1f %d", t, WakeTest.count(s, w, t, voiced = true)) },
+                            color = JColors.Said, fontSize = 12.sp, fontFamily = JFonts.Mono,
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(JColors.Well)) {
+                    Box(Modifier.fillMaxWidth(live).fillMaxHeight().background(if (live >= 0.5f) JColors.Green else JColors.Ice))
+                }
+            }
+            SetupAction(stringResource(R.string.wake_test_copy), Modifier.fillMaxWidth()) {
+                clipboard.setText(AnnotatedString(WakeTest.report(s, WakeTest.battery(ctx))))
+            }
         }
     }
 }

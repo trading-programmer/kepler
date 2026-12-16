@@ -90,7 +90,14 @@
     <string name="widget_no_meetings">No more meetings</string>
 
     <!-- Settings and setup -->
-    <string name="settings_server">Server</string>
+    <string name="settings_keplers">Keplers</string>
+    <string name="settings_add_kepler">Add a Kepler</string>
+    <string name="settings_add_kepler_hint">Scan its pairing code or enter its address and token. The same address again updates that Kepler\'s token.</string>
+    <string name="kepler_active">Active</string>
+    <string name="kepler_choose">Tap to switch to it</string>
+    <string name="kepler_remove">Remove</string>
+    <string name="kepler_remove_confirm">Tap again</string>
+    <string name="kepler_switch">Switch Kepler</string>
     <string name="setup_title">Connect to your Kepler server</string>
     <string name="setup_intro">Kepler runs on your own computer. Scan the pairing QR code from the server\'s setup wizard, or enter its address and token.</string>
     <string name="setup_from_link">Filled in from a pairing link — check the address before you save.</string>
@@ -120,8 +127,7 @@
 
     <!-- Wake word -->
     <string name="wake_section">Wake word (optional)</string>
-    <string name="wake_section_hint">Import an openWakeWord-compatible wake-word model together with openWakeWord\'s two feature models. The wake word is offered once all three are here.</string>
-    <string name="wake_model_wake">Wake-word model</string>
+    <string name="wake_section_hint">Import openWakeWord\'s two feature models and a classifier for each wake word; a word is named by its file (kepler.onnx → kepler). The wake word is offered once the feature models and a word are here.</string>
     <string name="wake_model_mel">Melspectrogram model</string>
     <string name="wake_model_embedding">Embedding model</string>
     <string name="wake_model_imported">Imported</string>
@@ -133,6 +139,36 @@
     <string name="wake_notif_text">Say the wake word to talk</string>
     <string name="wake_no_server">no server set up</string>
     <string name="wake_model_failed">models could not be loaded: %1$s</string>
+    <string name="wake_words">Wake words</string>
+    <string name="wake_word_active">Listening for this word</string>
+    <string name="wake_word_choose">Tap to listen for this word</string>
+    <string name="wake_word_remove">Remove</string>
+    <string name="wake_word_add">Add a wake word</string>
+    <string name="wake_word_missing">no model for the wake word %1$s</string>
+    <string name="wake_notif_test">Testing the wake words: counting only</string>
+    <string name="wake_test">Test</string>
+    <string name="wake_test_say">Say it</string>
+    <string name="wake_test_background">Background</string>
+    <string name="wake_test_say_hint">Start, then say each word 20 times at your usual distance. The events at a threshold are the hits.</string>
+    <string name="wake_test_background_hint">Start and leave the phone where it usually lies while people talk or the TV runs; every event is a false alarm. The screen may go off.</string>
+    <string name="wake_test_start">Start the test</string>
+    <string name="wake_test_stop">Stop the test</string>
+    <string name="wake_test_copy">Copy the results</string>
+    <string name="wake_voice">Voice</string>
+    <string name="voice_on">Voice check on · tap to remove</string>
+    <string name="voice_teach_title">Teach “%1$s” your voice</string>
+    <string name="voice_step_say">Say “%1$s” %2$d times at your usual distance, with a breath between.</string>
+    <string name="voice_step_talk">Now talk normally for a minute without saying “%1$s”: read something aloud.</string>
+    <string name="voice_step_room">Last: a minute of the room as it usually sounds, the TV or others talking. Stay quiet yourself.</string>
+    <string name="voice_step_training">Training the voice check…</string>
+    <string name="voice_done">Done: %1$d%% of your “%2$s” pass, %3$d%% of the rest is stopped. The listener uses it from its next start.</string>
+    <string name="voice_failed">Not taught: %1$s</string>
+    <string name="voice_says">%1$d of %2$d</string>
+    <string name="voice_samples">%1$d samples</string>
+    <string name="voice_next">Next</string>
+    <string name="voice_train">Train</string>
+    <string name="voice_cancel">Cancel</string>
+    <string name="voice_close">Close</string>
     <string name="channel_wake">Wake word</string>
     <string name="channel_wake_desc">Listens in the background for the wake word.</string>
 

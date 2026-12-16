@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 
 /**
  * Debug builds only (registered from KeplerApp behind BuildConfig.DEBUG):
@@ -44,7 +45,7 @@ class DebugReceiver : BroadcastReceiver() {
         intent.getStringExtra("sub")?.let { KeplerSession.sentenceStarted(it, it.split(' ').size * 330L) }
         intent.getStringExtra("error")?.let { KeplerSession.showError(it) }
         intent.getStringExtra("status")?.let { StatusStore.showDebug(it) }
-        intent.getStringExtra("proactive")?.let { Feeds.show(context.applicationContext, ProactiveItem(message = it)) }
+        intent.getStringExtra("proactive")?.let { KeplerSession.scope.launch { Feeds.show(context.applicationContext, ProactiveItem(message = it)) } }
         if (intent.getBooleanExtra("clearStatus", false)) StatusStore.clear(context)
         if (intent.hasExtra("dryRun")) KeplerSession.dryRun = intent.getBooleanExtra("dryRun", false)
     }
