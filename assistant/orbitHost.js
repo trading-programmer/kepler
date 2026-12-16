@@ -446,6 +446,40 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "readout", data: { key: of, id: msg.id, error: e.message } }));
           break;
         }
+        // A round's review (assistant/roundReview.js) and an intent marked understood or not (optional).
+        case "roundReview": {
+          const of = current.key, q = new URLSearchParams({ from: String(msg.from) });
+          if (msg.to) q.set("to", String(msg.to));
+          api("/api/sessions/" + key() + "/rounds/review?" + q, { timeout: 60000 })
+            .then((data) => post({ type: "roundReview", req: msg.req ?? null, data: { ...data, key: of } }))
+            .catch((e) => post({ type: "roundReview", req: msg.req ?? null, data: { key: of, error: e.message } }));
+          break;
+        }
+        case "reviewOk": {
+          const of = current.key;
+          api("/api/sessions/" + key() + "/rounds/review", { method: "POST", body: { to: msg.to, id: msg.id, ok: !!msg.ok }, timeout: 30000 })
+            .then((data) => post({ type: "reviewOk", data: { ...data, key: of } }))
+            .catch((e) => post({ type: "reviewOk", data: { key: of, id: msg.id, error: e.message } }));
+          break;
+        }
+        // A round's map (media/sessionMap.js, assistant/sessionMap.js): asked while it shows; drawn again (Redraw).
+        case "sessionMap": case "mapRedraw": {
+          const of = current.key, redraw = msg.type === "mapRedraw";
+          api("/api/sessions/" + key() + (redraw ? "/map/redraw" : `/map?from=${encodeURIComponent(msg.from)}&to=${encodeURIComponent(msg.to ?? msg.from)}`),
+            redraw ? { method: "POST", body: { from: msg.from, to: msg.to ?? msg.from }, timeout: 30000 } : { timeout: 30000 })
+            .then((data) => post({ type: "sessionMap", req: msg.req ?? null, data: { ...data, key: of } }))
+            .catch((e) => post({ type: "sessionMap", req: msg.req ?? null, data: { key: of, error: e.message } }));
+          break;
+        }
+        // A round drawn (Draw on a turn's Done line, assistant/roundSketch.js): its picture, kept with the round — a model's
+        // drawing and its render take a while: 3 min.
+        case "drawRound": {
+          const of = current.key;
+          api("/api/sessions/" + key() + "/rounds/sketch", { method: "POST", body: { id: String(msg.id) }, timeout: 180000 })
+            .then((r) => post({ type: "roundSketch", data: { key: of, id: msg.id, ...r } }))
+            .catch((e) => post({ type: "roundSketch", data: { key: of, id: msg.id, error: e.message } }));
+          break;
+        }
         // The assistant beside the session (media/aside.js, assistant/sessionAside.js): its timeline, a question, a note
         // into the session — each answered with the pane's whole state, the key and the request number. An answer takes
         // a model's while: 2 min.

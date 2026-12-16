@@ -830,7 +830,7 @@ test("a session with Chrome runs the CLI with --chrome, says so in its meta, and
   const store = { load: () => saved, save: (list) => { saved = JSON.parse(JSON.stringify(list)); } };
   const first = fakeSdk([], store);
   const meta = await first.host.start({ cwd: process.cwd(), chrome: true });
-  assert.deepEqual(first.queries[0].options.extraArgs, { chrome: null });
+  assert.deepEqual(first.queries[0].options.extraArgs, { "thinking-display": "summarized", chrome: null });
   assert.match(first.queries[0].options.systemPrompt.append, /submit only on their explicit go/); // their browser, their word
   assert.equal(meta.chrome, true);
   first.host.send(meta.key, "Go through the questionnaire");
@@ -841,39 +841,53 @@ test("a session with Chrome runs the CLI with --chrome, says so in its meta, and
 
   const second = fakeSdk([], store, { sessionId: "s-c", lastModified: 0 });
   const woken = await second.host.wake("s-c");
-  assert.deepEqual([second.queries[0].options.extraArgs, woken.chrome], [{ chrome: null }, true]);
+  assert.deepEqual([second.queries[0].options.extraArgs, woken.chrome], [{ "thinking-display": "summarized", chrome: null }, true]);
 
-  // Without it: no flag, nothing kept.
+  // Without it: no browser flag (the thinking display only), no browser rule, nothing kept.
   const plain = fakeSdk();
   const m = await plain.host.start({ cwd: process.cwd() });
-  assert.deepEqual([plain.queries[0].options.extraArgs, plain.queries[0].options.systemPrompt.append, m.chrome], [undefined, undefined, false]);
+  assert.deepEqual([plain.queries[0].options.extraArgs, m.chrome], [{ "thinking-display": "summarized" }, false]);
+  assert.doesNotMatch(plain.queries[0].options.systemPrompt.append, /explicit go/);
   await assert.rejects(plain.host.start({ cwd: process.cwd(), provider: "copilot", chrome: true }), { status: 400 });
 });
 
-test("a Chrome step shows its screenshot; only the newest three keep theirs, other tools' images are not taken", async (t) => {
+test("a Chrome step and a page's picture show their screenshot; only the newest six keep theirs, other tools' images are not taken", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd(), chrome: true });
   const tab = watch(t, host, meta.key);
   host.send(meta.key, "Look at the page");
   await tick();
   const png = (n) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: `AAAA${n}` } });
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 7; n++) {
+    const name = n % 2 ? "mcp__claude-in-chrome__computer" : "mcp__kepler-view__pageShot";
     queries[0].emit(
-      { type: "assistant", uuid: `a${n}`, parent_tool_use_id: null, message: { id: `m${n}`, content: [{ type: "tool_use", id: `c${n}`, name: "mcp__claude-in-chrome__computer", input: { action: "screenshot" } }] } },
+      { type: "assistant", uuid: `a${n}`, parent_tool_use_id: null, message: { id: `m${n}`, content: [{ type: "tool_use", id: `c${n}`, name, input: { action: "screenshot" } }] } },
       { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: `c${n}`, content: [{ type: "text", text: "Took a screenshot" }, png(n)] }] } },
     );
   }
   queries[0].emit(
-    { type: "assistant", uuid: "a5", parent_tool_use_id: null, message: { id: "m5", content: [{ type: "tool_use", id: "r5", name: "mcp__other__look", input: {} }] } },
-    { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "r5", content: [png(5)] }] } },
+    { type: "assistant", uuid: "a8", parent_tool_use_id: null, message: { id: "m8", content: [{ type: "tool_use", id: "r8", name: "mcp__other__look", input: {} }] } },
+    { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "r8", content: [png(8)] }] } },
   );
   await tick();
   const tool = (id) => tab.items().find((i) => i.id === id);
-  assert.deepEqual([1, 2, 3, 4].map((n) => [tool(`c${n}`).shot ?? null, !!tool(`c${n}`).shotGone]), [
-    [null, true], ["data:image/png;base64,AAAA2", false], ["data:image/png;base64,AAAA3", false], ["data:image/png;base64,AAAA4", false],
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((n) => [tool(`c${n}`).shot ?? null, !!tool(`c${n}`).shotGone]), [
+    [null, true], ...[2, 3, 4, 5, 6, 7].map((n) => [`data:image/png;base64,AAAA${n}`, false]),
   ]);
   assert.equal(tool("c4").result, "Took a screenshot\n[image]");
-  assert.equal(tool("r5").shot, undefined);
+  assert.equal(tool("r8").shot, undefined);
+});
+
+test("every Claude session has kepler-view's pageShot, allowed without a question, and is told how to show pictures", async () => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const o = queries[0].options;
+  assert.ok(o.mcpServers["kepler-view"], "its own in-process server");
+  assert.deepEqual(await o.canUseTool("mcp__kepler-view__pageShot", { url: "http://localhost:3000/" }, { requestId: "q1", toolUseID: "t1", signal: new AbortController().signal }),
+    { behavior: "allow", updatedInput: { url: "http://localhost:3000/" } });
+  assert.match(o.systemPrompt.append, /pageShot: one picture of the page before the change and one after/);
+  assert.match(o.systemPrompt.append, /```mermaid block/);
+  host.close(meta.key);
 });
 
 test("a session Kepler ran is kept over a restart: dormant in the next host, woken on its transcript as it ran; End or the orbit's × forgets it", async () => {
@@ -1610,7 +1624,7 @@ test("Chrome switched in a session: started again on its transcript with --chrom
   const on = await host.setChrome(meta.key, true);
   t.after(() => host.close(on.key));
   assert.notEqual(on.key, meta.key);
-  assert.deepEqual([queries.length, queries[1].options.extraArgs, queries[1].options.resume, on.chrome, on.modelChoice, on.effort], [2, { chrome: null }, "s-web", true, "opus", "high"]);
+  assert.deepEqual([queries.length, queries[1].options.extraArgs, queries[1].options.resume, on.chrome, on.modelChoice, on.effort], [2, { "thinking-display": "summarized", chrome: null }, "s-web", true, "opus", "high"]);
   assert.ok(!host.list().some((m) => m.key === meta.key), "the old key is gone");
   await assert.rejects(host.setChrome(on.key, true), (e) => e.status === 409);
 });

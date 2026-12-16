@@ -5,6 +5,61 @@
 // A chat per root: a session tab's page (pane null), or a pane of the orbit (orbit.html .o-pane: 0, and on the cockpit's
 // desk as many beside it as are docked). A pane's ids carry its number, so two chats on one page keep theirs one of a kind; what it posts says
 // its pane, and it takes only the messages for its pane (the extension holds a bridge per pane).
+
+// ── diagrams: a ```mermaid block in the model's text drawn as its diagram once the text is whole — the vendored library
+// (media/vendor/mermaid, 3.6 MB) loaded beside this script on the first block, with this script's nonce (a session tab
+// allows no other script). Drawn as an SVG picture — an <img> of a data: URL, so nothing of it runs or styles the page and
+// the lightbox takes it as any picture —, its labels as SVG text (htmlLabels off), which an <img> shows. One that does
+// not parse stays the code it is, the reason under it. Shared by every chat of the page: a source drawn once is drawn. ──
+const MERMAID = { src: new URL("vendor/mermaid/mermaid.min.js", document.currentScript.src).href, nonce: document.currentScript.nonce };
+const diagrams = { load: null, drawn: new Map(), n: 0 }; // drawn: theme + source → its Promise, once settled { src } | { error }
+function loadMermaid() {
+  diagrams.load ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = MERMAID.src;
+    if (MERMAID.nonce) s.nonce = MERMAID.nonce;
+    s.onload = () => (window.mermaid ? resolve(window.mermaid) : reject(new Error("the diagram library loaded without mermaid")));
+    s.onerror = () => { diagrams.load = null; reject(new Error("the diagram library did not load")); };
+    document.head.append(s);
+  });
+  return diagrams.load;
+}
+// The page's own colours decide the diagram's: light text, a dark page, the dark theme.
+const diagramTheme = () => {
+  const c = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.body).color);
+  return c && 0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3] < 128 ? "default" : "dark";
+};
+// Mermaid's <svg> sizes itself to its box (width 100%, a max-width style): as a picture it needs its own size.
+function sizedSvg(svg) {
+  const head = /^<svg\b[^>]*>/.exec(svg)?.[0];
+  const box = head && /viewBox="[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)"/.exec(head);
+  if (!box) return svg;
+  return head.replace(/\s(width|height|style)="[^"]*"/g, "").replace(/>$/, ` width="${Math.ceil(box[1])}" height="${Math.ceil(box[2])}">`) + svg.slice(head.length);
+}
+function drawDiagram(source) {
+  const theme = diagramTheme(), key = `${theme}\n${source}`;
+  let d = diagrams.drawn.get(key);
+  if (d) return Promise.resolve(d);
+  const id = `kepler-diagram-${++diagrams.n}`;
+  d = (async () => {
+    const mermaid = await loadMermaid();
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme, htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: getComputedStyle(document.body).fontFamily });
+    const { svg } = await mermaid.render(id, source);
+    return { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg(svg))}` };
+  })().catch((e) => {
+    // A source that does not parse leaves mermaid's error picture in the page (live 2026-12-15: #d<id> under <body>).
+    document.getElementById(`d${id}`)?.remove();
+    document.getElementById(id)?.remove();
+    // Its message: where, then what it expected ("Parse error on line 3:" … "Expecting 'SQE', got 'EOF'").
+    const lines = String(e?.message ?? e).split("\n").map((l) => l.trim()).filter(Boolean);
+    return { error: (lines.length > 1 ? `${lines[0]} ${lines.at(-1)}` : lines[0] ?? "it did not parse").slice(0, 240) };
+  });
+  diagrams.drawn.set(key, d);
+  d.then((r) => diagrams.drawn.set(key, r)); // settled: the next drawing of its text has it at once
+  return d;
+}
+const diagramDone = (source) => { const d = diagrams.drawn.get(`${diagramTheme()}\n${source}`); return d && !(d instanceof Promise) ? d : null; };
+
 function mountChat(root, pane) {
   // A webview gets its API once: inside the orbit, the orbit's.
   const vscode = (window.keplerVscode ??= acquireVsCodeApi());
@@ -32,6 +87,9 @@ function mountChat(root, pane) {
   const diffs = window.KeplerDiff.mount({
     chat: $("chat"), log, post, touch, ours, jump: (id) => jump(id),
     onShow: (on) => $("diffView").setAttribute("aria-pressed", String(on)),
+    // The session map (media/sessionMap.js) in it: the chat's items for its glow, the folder its paths are relative to,
+    // and a question about a change asked in the ✦ pane.
+    items: () => [...items.values()], cwd: () => meta?.cwd ?? null, askAbout: (q, quote) => aside.askAbout(q, quote), name: AName,
   });
   // The assistant beside the session (media/aside.js): ✦ in the head, closed until clicked.
   const aside = window.KeplerAside.mount({
@@ -125,6 +183,21 @@ function mountChat(root, pane) {
     const p = picKey(path);
     return pics.get(p) === null ? "" : `<img class="pv" data-pic="${esc(p)}"${pics.get(p) ? ` src="${pics.get(p)}"` : ""} alt="${esc(base(p))}" title="${esc(p)}">`;
   };
+  // A ```mermaid block: its picture once drawn (drawDiagrams), the code till then — or for good, the reason under it.
+  function diagramHTML(code) {
+    const d = diagramDone(code);
+    return d?.src ? `<div class="mmd"><img class="pv mmd-pic" src="${d.src}" alt="Diagram" title="Diagram" data-akview></div>`
+      : `<div class="mmd${d?.error ? " bad" : ""}"${d ? "" : " data-mmd"}><pre><code>${esc(code)}</code></pre>${d?.error ? `<div class="mmd-err">Not drawn: ${esc(d.error)}</div>` : ""}</div>`;
+  }
+  // The blocks of a node drawn, not while their text still streams.
+  function drawDiagrams(node) {
+    for (const el of node.querySelectorAll(".mmd[data-mmd]")) {
+      if (el.closest(".caret")) continue;
+      const code = el.querySelector("code")?.textContent ?? "";
+      el.removeAttribute("data-mmd");
+      drawDiagram(code).then(() => { if (el.isConnected) el.outerHTML = diagramHTML(code); });
+    }
+  }
   function askPics(root) {
     for (const img of root.querySelectorAll("img[data-pic]:not([src])")) {
       const p = img.dataset.pic;
@@ -181,12 +254,12 @@ function mountChat(root, pane) {
     const row = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const fence = /^\s*(```|~~~)/.exec(line);
+      const fence = /^\s*(```|~~~)\s*([\w-]*)/.exec(line);
       if (fence) {
         flush();
         const body = [];
         for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) body.push(lines[i]);
-        out.push(`<pre><code>${esc(body.join("\n"))}</code></pre>`);
+        out.push(fence[2].toLowerCase() === "mermaid" ? diagramHTML(body.join("\n")) : `<pre><code>${esc(body.join("\n"))}</code></pre>`);
         continue;
       }
       if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? "")) {
@@ -221,6 +294,19 @@ function mountChat(root, pane) {
 
   // ── tool calls ──
   const toolName = (n) => /^mcp__.+?__(.+)$/.exec(n)?.[1] ?? n;
+  // A page's picture the session took (assistant/pageShot.js); one with an earlier picture of the same page and options in
+  // the chat shows the two side by side, before and now.
+  const PAGE_SHOT = "mcp__kepler-view__pageShot";
+  const shotKey = (it) => JSON.stringify([it.input?.url, it.input?.selector || null, !!it.input?.fullPage, it.input?.width ?? null, it.input?.height ?? null]);
+  function beforeOf(it) {
+    const k = shotKey(it);
+    let prev = null;
+    for (const x of items.values()) {
+      if (x.id === it.id) return prev;
+      if (x.name === PAGE_SHOT && x.shot && shotKey(x) === k) prev = x;
+    }
+    return null;
+  }
   const firstLine = (t) => String(t ?? "").split("\n")[0];
   function summary(it) {
     const i = it.input ?? {};
@@ -236,6 +322,7 @@ function mountChat(root, pane) {
       case "Task": case "Agent": return esc(i.description || i.subagent_type || "");
       case "TodoWrite": { const t = i.todos ?? []; return `${t.filter((x) => x.status === "completed").length} of ${t.length} done`; }
       case "Skill": return esc(i.skill ?? i.command ?? "");
+      case PAGE_SHOT: return esc(i.url ?? "") + (i.selector ? ` · <code>${esc(i.selector)}</code>` : "") + (i.fullPage ? " · full page" : "");
       default: {
         const server = /^mcp__(.+?)__/.exec(it.name)?.[1];
         if (server === CHROME) return `Chrome · ${chromeSummary(toolName(it.name), i)}`;
@@ -335,7 +422,10 @@ function mountChat(root, pane) {
       : it.state === "running" ? '<em class="st">running</em>' : it.state === "error" ? '<em class="st bad">error</em>' : it.state === "stopped" ? '<em class="st bad">cut off</em>' : "";
     const body = open ? toolBody(it) : "";
     // An image read or written shows, the tool open or not.
+    const before = it.shot && it.name === PAGE_SHOT ? beforeOf(it) : null;
     const pic = (it.name === "Read" || it.name === "Write") && IMG.test(it.input?.file_path ?? "") ? picHTML(it.input.file_path)
+      : before ? `<div class="t-pair"><figure><img class="pv shot" src="${esc(before.shot)}" alt="Before"><figcaption>Before${before.at ? ` · ${esc(clockOf(before.at))}` : ""}</figcaption></figure>`
+        + `<figure><img class="pv shot" src="${esc(it.shot)}" alt="Now"><figcaption>Now</figcaption></figure></div>`
       // A browser step's screenshot; the newest few keep theirs (the host drops older ones).
       : it.shot ? `<img class="pv shot" src="${esc(it.shot)}" alt="Screenshot" title="Screenshot">`
       : it.shotGone ? '<span class="t-shotgone">Screenshot dropped — only the newest few stay</span>' : "";
@@ -581,7 +671,7 @@ function mountChat(root, pane) {
         const seen = it.ide ? `<a class="u-file u-ide" data-file="${esc(it.ide.path)}"${it.ide.startLine ? ` data-line="${it.ide.startLine}"` : ""} title="${esc(it.ide.path)}">${ideIcon(!!it.ide.startLine)}${esc(ideWhat(it.ide.path, it.ide.startLine, it.ide.endLine))}</a>` : "";
         // The assistant typed it, driving the session for the owner (assistant/operator.js).
         const by = it.from === "kepler" ? `<div class="u-from">${esc(AName())}, for you</div>` : "";
-        return `<div class="e user${it.from === "kepler" ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div></div>`;
+        return `<div class="e user${it.from === "kepler" ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${promptPic(it.id)}</div>`;
       }
       case "text": {
         const shown = it.streaming ? "" : picsIn(it.text, read).map(picHTML).join(""); // the images it names, once it is whole
@@ -593,7 +683,10 @@ function mountChat(root, pane) {
         : `<div class="e thinking" data-id="${id}"><i class="tl"></i>Thought</div>`;
       case "tool": return toolNode(it);
       case "ask": return askNode(it);
-      case "result": return `<div class="e result${it.ok ? "" : " bad"}" data-id="${id}"><i class="tl"></i>${it.ok ? "Done" : `Stopped: ${esc(it.error ?? it.subtype)}`}${it.durationMs ? ` · ${(it.durationMs / 1000).toFixed(1)} s` : ""}${sayHTML(it.id)}</div>`;
+      case "result": {
+        // Its numbers, Draw and Read aloud on the line; its round's picture under it.
+        return `<div class="e result${it.ok ? "" : " bad"}" data-id="${id}"><i class="tl"></i>${it.ok ? "Done" : `Stopped: ${esc(it.error ?? it.subtype)}`}${it.durationMs ? ` · ${(it.durationMs / 1000).toFixed(1)} s` : ""}${drawButton(it.id)}${sayHTML(it.id)}${drawnHTML(it.id)}</div>`;
+      }
       case "note": return `<div class="e note" data-id="${id}"><i class="tl"></i>${esc(it.text)}</div>`;
       // A compaction (/compact, or the CLI's own as the context fills; assistant/sessionHost.js): a quiet divider across
       // the log — the tokens before it, the exact numbers on hover — and the summary it goes on from, folded under it.
@@ -652,7 +745,7 @@ function mountChat(root, pane) {
     tails.delete(it.id);
     if (!node) { old?.remove(); nodes.delete(it.id); }
     else { if (old) old.replaceWith(node); else log.append(node); nodes.set(it.id, node); }
-    if (node) askPics(node);
+    if (node) { askPics(node); drawDiagrams(node); }
     follow();
     foldSoon();
   }
@@ -674,6 +767,8 @@ function mountChat(root, pane) {
     }
     log.replaceChildren(all);
     askPics(log);
+    drawDiagrams(log);
+    askRounds();
     if (!list.length) log.innerHTML = `<div class="empty">New session in ${esc(base(meta?.cwd))}. What should Claude do?</div>`;
     following = true;
     toEnd();
@@ -708,6 +803,7 @@ function mountChat(root, pane) {
     if (fresh.childNodes.length && log.firstElementChild?.classList.contains("empty")) log.firstElementChild.remove();
     log.append(fresh);
     askPics(log);
+    drawDiagrams(log);
     follow();
   }
   // Touch (the design's): the steps in a row fold into one line — "6 steps · Bash, Read" — a tap opens them; a running
@@ -920,6 +1016,77 @@ function mountChat(root, pane) {
   // A WAV of no samples: played within the click, it unlocks the player for the speech that comes seconds later (the
   // app's WebView plays media only on a gesture, and only the first play of a player needs one).
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  // ── a round drawn (assistant/roundSketch.js): Draw on a turn's Done line has the assistant draw what the round did as
+  // one picture, kept with the round. A Done line's round is the last round whose prompt comes before it — as the host
+  // finds it when it draws (sessionHost roundAt): a session read back after a restart has no Done lines in its history,
+  // and walking back to the previous one went to the session's start and took an old round's picture (live
+  // 2026-12-15). Its picture shows under the round's last Done line; a round read back without one, under its prompt.
+  // The rounds come with their list: asked once a session is drawn, again when a round says it has a new picture. ──
+  const DRAW_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M4.5 10.5l2.5-3 2 2 1.5-1.5 1.5 2.5"/></svg>';
+  const ROUND_PICS = "round-pics"; // this chat's ask for the rounds list (the diff viewer asks its own)
+  let roundStarts = new Set();  // every kept round's prompt id
+  const roundPics = new Map();  // a round's prompt id → { n, sketch: { path, caption, at } }, the rounds drawn
+  const drawing = new Map();    // result id → { busy: true } while it is drawn | { error }
+  const askRounds = () => { if (meta?.key && !offline) post({ type: "rounds", req: ROUND_PICS }); };
+  const roundPicHTML = ({ sketch }) => {
+    const p = picKey(sketch.path);
+    return pics.get(p) === null ? "" : `<div class="t-pics"><img class="pv rpic" data-pic="${esc(p)}"${pics.get(p) ? ` src="${pics.get(p)}"` : ""} alt="${esc(sketch.caption)}" title="${esc(sketch.caption)}"></div>`;
+  };
+  // The prompt id of the round a Done line belongs to; null before the rounds came, or before the first kept round.
+  function roundOf(resultId) {
+    const list = [...items.values()];
+    for (let i = list.findIndex((x) => x.id === resultId); i >= 0; i--) if (roundStarts.has(list[i].id)) return list[i].id;
+    return null;
+  }
+  // A round's last Done line: the last result after its prompt before the next round's; null when it has none.
+  function resultOf(promptId) {
+    let on = false, last = null;
+    for (const x of items.values()) {
+      if (x.id === promptId) { on = true; continue; }
+      if (!on) continue;
+      if (roundStarts.has(x.id)) break;
+      if (x.kind === "result") last = x.id;
+    }
+    return last;
+  }
+  function drawButton(resultId) {
+    if (offline) return "";
+    return drawing.get(resultId)?.busy ? `<button type="button" class="draw" disabled title="${esc(AName())} draws what this round did"><span class="ag-spin"></span>Drawing…</button>`
+      : `<button type="button" class="draw" data-draw title="${esc(AName())} draws what this round did, as one picture">${DRAW_ICON}${roundPics.has(roundOf(resultId)) ? "Draw again" : "Draw"}</button>`;
+  }
+  function drawnHTML(resultId) {
+    const error = drawing.get(resultId)?.error, round = roundOf(resultId), pic = round && roundPics.get(round);
+    return `${error ? `<div class="draw-err">Not drawn: ${esc(error)}</div>` : ""}${pic && resultOf(round) === resultId ? roundPicHTML(pic) : ""}`;
+  }
+  const promptPic = (id) => (roundPics.has(id) && !resultOf(id) ? roundPicHTML(roundPics.get(id)) : "");
+  const replace = (id) => { const it = id && items.get(id); if (it && nodes.has(id)) place(it); }; // its node drawn anew in its place
+  function tookRounds(d) {
+    if (d.key !== meta?.key || d.error) return;
+    const starts = new Set((d.rounds ?? []).map((r) => r.promptId).filter(Boolean));
+    const moved = starts.size !== roundStarts.size || [...starts].some((id) => !roundStarts.has(id));
+    roundStarts = starts;
+    const had = new Map(roundPics);
+    roundPics.clear();
+    for (const r of d.rounds ?? []) if (r.sketch && r.promptId) roundPics.set(r.promptId, { n: r.n, sketch: r.sketch });
+    // Rounds that came or went move every Done line's round: all of them again (once a list); else the changed pictures'.
+    if (moved) { for (const it of items.values()) if (it.kind === "result" || roundPics.has(it.id) || had.has(it.id)) replace(it.id); return; }
+    for (const id of new Set([...had.keys(), ...roundPics.keys()])) {
+      if (had.get(id)?.sketch.path === roundPics.get(id)?.sketch.path) continue;
+      replace(id);
+      replace(resultOf(id));
+    }
+  }
+  function drawRound(resultId) {
+    drawing.set(resultId, { busy: true });
+    replace(resultId);
+    post({ type: "drawRound", id: resultId });
+  }
+  function drew({ key, id, promptId, n, sketch, error }) {
+    if (key !== meta?.key || !drawing.get(id)?.busy) return;
+    if (error) drawing.set(id, { error });
+    else { drawing.delete(id); roundStarts.add(promptId); roundPics.set(promptId, { n, sketch }); replace(promptId); replace(resultOf(promptId)); }
+    replace(id);
+  }
   function sayHTML(id) {
     const s = said.get(id), on = saying === id;
     const [inner, title] = s?.busy ? [`<span class="ag-spin"></span>${esc(AName())} sums up…`, `${esc(AName())} sums this turn up for you`]
@@ -927,12 +1094,9 @@ function mountChat(root, pane) {
       : [`${SAY_ICON}${s ? "Again" : "Read aloud"}`, s ? "Hear it again" : `${esc(AName())} sums this turn up and reads it to you`];
     return `<button type="button" class="say${on ? " on" : ""}" data-say${s?.busy ? " disabled" : ""} title="${title}">${inner}</button>${s?.text ? `<div class="said">${esc(s.text)}</div>` : ""}`;
   }
+  // The whole Done line again: its Draw and picture keep their places.
   function drawSay(id) {
-    const node = nodes.get(id);
-    if (!node) return;
-    node.querySelectorAll(":scope > .say, :scope > .said").forEach((n) => n.remove());
-    node.insertAdjacentHTML("beforeend", sayHTML(id));
-    follow();
+    replace(id);
   }
   function hush() {
     const was = saying;
@@ -1159,7 +1323,13 @@ function mountChat(root, pane) {
         break;
       case "bookmarks": setMarks(m.data); break;
       // The round's diff (media/diff.js): its host's answers, and a round that began or ended.
-      case "rounds": case "roundFiles": case "roundFile": case "round": diffs.onMessage(m); break;
+      case "sessionMap": case "roundReview": case "reviewOk": diffs.onMessage(m); break;
+      case "rounds": case "roundFiles": case "roundFile": case "round":
+        if (m.type === "rounds" && m.req === ROUND_PICS) tookRounds(m.data);
+        else if (m.type === "round" && m.data?.sketch && m.data.key === meta?.key) askRounds();
+        diffs.onMessage(m);
+        break;
+      case "roundSketch": drew(m.data); break;
       case "aside": aside.onMessage(m); break;
       case "item":
         diffs.onItem(m.data);
@@ -1173,7 +1343,8 @@ function mountChat(root, pane) {
         if (m.data.kind === "tool") drawHint();
         if (m.data.agent) { if (shownAgent === m.data.id) drawPanel(); drawAgents(); }
         break;
-      case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); } break; }
+      // A streaming text or thought grows: the chat, and the diff's live flow (its thought as it is thought).
+      case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); diffs.onItem(it); } break; }
       // Its stream ran on while the page was away (assistant/orbitHost.js show): what it sent is all there is.
       case "current": syncEnd(); break;
       case "gone": meta = { ...meta, status: "gone" }; stale = false; syncEnd(); drawMeta(); break;
@@ -1660,10 +1831,12 @@ function mountChat(root, pane) {
     if (forkB) { forkB.disabled = true; post({ type: "fork", id: forkB.closest(".e").dataset.id }); return; }
     const sayB = e.target.closest("[data-say]");
     if (sayB) { say(sayB.closest(".e").dataset.id); return; }
+    const drawB = e.target.closest("[data-draw]");
+    if (drawB) { drawRound(drawB.closest(".e").dataset.id); return; }
     const link = e.target.closest("[data-href]");
     if (link) { e.preventDefault(); post({ type: "openLink", url: link.dataset.href }); return; }
     const pic = e.target.closest("img.pv, .u-imgs img");
-    if (pic) { openPic(pic.dataset.pic ? { path: pic.dataset.pic } : { src: pic.src }); return; }
+    if (pic) { openPic(pic.dataset.pic ? { path: pic.dataset.pic } : { src: pic.src, name: pic.alt }); return; }
     const file = e.target.closest("[data-file]");
     if (file && IMG.test(file.dataset.file) && ABS.test(file.dataset.file)) { e.preventDefault(); openPic({ path: picKey(file.dataset.file) }); return; }
     if (file) { e.preventDefault(); post({ type: "openFile", path: file.dataset.file, line: Number(file.dataset.line) || null }); return; }
@@ -1754,7 +1927,7 @@ function mountChat(root, pane) {
   let shownPic = null, lastFocus = null;
   const gallery = () => {
     const seen = new Set();
-    return [...log.querySelectorAll("img.pv, .u-imgs img")].map((img) => (img.dataset.pic ? { path: img.dataset.pic } : { src: img.src }))
+    return [...log.querySelectorAll("img.pv, .u-imgs img")].map((img) => (img.dataset.pic ? { path: img.dataset.pic } : { src: img.src, name: img.alt }))
       .filter((p) => { const k = p.path ?? p.src; if (seen.has(k)) return false; seen.add(k); return true; });
   };
   function drawPic() {
@@ -1762,9 +1935,9 @@ function mountChat(root, pane) {
     if (p.path && !pics.has(p.path)) { pics.set(p.path, ""); post({ type: "image", path: p.path }); }
     img.hidden = !src;
     if (src) img.src = src;
-    img.alt = p.path ? base(p.path) : "Screenshot";
+    img.alt = p.path ? base(p.path) : p.name || "Screenshot";
     const all = gallery(), at = all.findIndex((x) => (x.path ?? x.src) === (p.path ?? p.src));
-    box.querySelector(".lb-cap").textContent = [p.path ?? "Screenshot", pics.get(p.path) === null ? "cannot be read" : !src ? "loading…" : null, all.length > 1 && at >= 0 ? `${at + 1} of ${all.length} · ← →` : null].filter(Boolean).join(" · ");
+    box.querySelector(".lb-cap").textContent = [p.path ?? (p.name || "Screenshot"), pics.get(p.path) === null ? "cannot be read" : !src ? "loading…" : null, all.length > 1 && at >= 0 ? `${at + 1} of ${all.length} · ← →` : null].filter(Boolean).join(" · ");
   }
   function openPic(p) {
     lastFocus = document.activeElement;
@@ -1786,6 +1959,9 @@ function mountChat(root, pane) {
   // screenshots and files waiting to go, a dictation, the open panel.
   function switchedTo() {
     if (!box.hidden) closePic();
+    roundPics.clear();
+    roundStarts = new Set();
+    drawing.clear();
     chromeWant = null;
     closeAgent();
     following = true;
@@ -1937,6 +2113,7 @@ function mountChat(root, pane) {
     pictureOpen: () => !box.hidden,
     attachImages, // the phone's photos (media/host-client.js): a file picker there, no paths
     md, // the orbit's assistant chat (orbit.js): its replies in the chat's own markdown
+    drawDiagrams, // …and their diagrams
     restore,
     forget,
   };

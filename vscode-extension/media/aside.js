@@ -237,6 +237,15 @@
       },
       toggle: () => (el.hidden ? open() : close()),
       open, close,
+      // A question asked from elsewhere (the session map's "Ask why"): the pane opens and asks it, what it is about along.
+      askAbout(question, quote) {
+        if (!key || asking) return;
+        open();
+        asking = question;
+        error = null;
+        ask("ask", { question, ...(quote && { quote }) });
+        draw();
+      },
       onMessage(m) {
         const op = reqs.get(m.req);
         if (!op) return;

@@ -73,39 +73,59 @@ export function findChromium({ env = process.env, platform = process.platform, e
   return found;
 }
 
-// A DevTools call over the page's socket: its result, or its error; the deadline's time left bounds the wait.
-function devtools(ws, left) {
+// The page's DevTools over its socket: call(method, params) → its result or its error; next(method, test) → the params of
+// an event, one that came already included (a page's load may fire before anyone waits for it). The deadline's time left
+// bounds every wait.
+function devtools(ws, left, timeoutMs) {
   let id = 0;
-  const pending = new Map();
+  const pending = new Map(), seen = [], waiting = new Set();
+  const late = (what) => new Error(`nothing after ${timeoutMs / 1000} s (${what})`);
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (m.method) {
+      seen.push(m);
+      if (seen.length > 500) seen.shift();
+      for (const w of waiting) if (w.method === m.method && w.test(m.params)) { waiting.delete(w); w.resolve(m.params); }
+      return;
+    }
     const p = pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
     if (m.error) p.reject(new Error(`${p.method}: ${m.error.message}`)); else p.resolve(m.result);
   };
-  return (method, params = {}) => new Promise((resolve, reject) => {
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
     const n = ++id;
-    const timer = setTimeout(() => { pending.delete(n); reject(new Error(`no picture after ${RENDER_TIMEOUT_MS / 1000} s (${method})`)); }, left());
+    const timer = setTimeout(() => { pending.delete(n); reject(late(method)); }, left());
     pending.set(n, { method, resolve: (r) => { clearTimeout(timer); resolve(r); }, reject: (e) => { clearTimeout(timer); reject(e); } });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
+  const next = (method, test = () => true) => new Promise((resolve, reject) => {
+    const had = seen.find((m) => m.method === method && test(m.params));
+    if (had) return resolve(had.params);
+    const w = { method, test, resolve: (p) => { clearTimeout(timer); resolve(p); } };
+    const timer = setTimeout(() => { waiting.delete(w); reject(late(method)); }, left());
+    waiting.add(w);
+  });
+  return { call, next };
 }
 
 /**
- * The page photographed in a headless Chromium over its DevTools protocol, the browser killed right after → the PNG's
- * bytes. Not --screenshot: Edge then took up to a minute to exit, or exited without a picture (live 2026-12-14).
+ * A headless Chromium for one piece of work over its DevTools protocol, killed right after: fn({ call, next }) on its
+ * page → what fn returns. Not --screenshot: Edge then took up to a minute to exit, or exited without a picture (live
+ * 2026-12-14). scripts: whether the page runs its JavaScript (a sketch never; a page of the owner's app does).
  */
-export async function captureInChromium({ exe, html, width, height, profile }) {
-  const deadline = Date.now() + RENDER_TIMEOUT_MS;
+export async function withChromium({ exe, profile, scripts = false, timeoutMs = RENDER_TIMEOUT_MS }, fn) {
+  const deadline = Date.now() + timeoutMs;
   const left = () => {
     const ms = deadline - Date.now();
-    if (ms <= 0) throw new Error(`no picture after ${RENDER_TIMEOUT_MS / 1000} s`);
+    if (ms <= 0) throw new Error(`nothing after ${timeoutMs / 1000} s`);
     return ms;
   };
+  // A fresh profile's Edge otherwise syncs, fetches components and updates while it starts: none of it for a picture.
   const proc = spawn(exe, [
-    "--headless=new", "--disable-gpu", "--mute-audio", "--no-first-run", "--no-default-browser-check",
-    "--blink-settings=scriptEnabled=false", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
+    "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check",
+    "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
+    ...(scripts ? [] : ["--blink-settings=scriptEnabled=false"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: "ignore", windowsHide: true });
   const state = { error: null, exited: false };
   proc.once("error", (e) => { state.error = e; });
@@ -125,7 +145,17 @@ export async function captureInChromium({ exe, html, width, height, profile }) {
     if (!page) throw new Error("the browser opened no page");
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error("the browser's DevTools did not answer")); });
-    const call = devtools(ws, left);
+    return await fn(devtools(ws, left, timeoutMs));
+  } finally {
+    ws?.close();
+    proc.kill();
+    await Promise.race([exited, sleep(5000)]);
+  }
+}
+
+/** The sketch's page photographed → the PNG's bytes. */
+export function captureInChromium({ exe, html, width, height, profile }) {
+  return withChromium({ exe, profile }, async ({ call }) => {
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
     // Nothing reaches out, whatever the SVG's check missed (an <img> the HTML parser lifts out of the SVG, a CSS-escaped
     // url()): every request off the page refused before it is set.
@@ -135,16 +165,16 @@ export async function captureInChromium({ exe, html, width, height, profile }) {
     await call("Page.setDocumentContent", { frameId: frameTree.frame.id, html });
     const { data } = await call("Page.captureScreenshot", { format: "png" });
     return Buffer.from(data, "base64");
-  } finally {
-    ws?.close();
-    proc.kill();
-    await Promise.race([exited, sleep(5000)]);
-  }
+  });
 }
+
+// A temporary folder of its own for a browser's profile and its picture — the long form of the temp path: Windows may
+// hand out an 8.3 short one (C:\Users\ABCDEF~1\…).
+export const drawingDir = (prefix) => fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), prefix));
 
 // The temporary folder away, with a few tries: a browser just killed may still hold its profile's files on Windows. Left
 // behind it costs nothing but a folder, so it is only logged.
-function removeDrawing(dir) {
+export function removeDrawing(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   catch (e) { console.warn(`[sketch] ${dir} left behind: ${e.message}`); }
 }
@@ -156,8 +186,7 @@ function removeDrawing(dir) {
 export async function renderSketch(svg, { browser = findChromium, capture = captureInChromium } = {}) {
   const { width, height } = checkSvg(svg);
   const exe = browser();
-  // The long form of the temp path: Windows may hand out an 8.3 short one (C:\Users\ABCDEF~1\…).
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "kepler-sketch-"));
+  const dir = drawingDir("kepler-sketch-");
   const file = path.join(dir, "sketch.png");
   try {
     fs.writeFileSync(file, await capture({ exe, html: sketchPage(svg), width, height, profile: path.join(dir, "profile") }));

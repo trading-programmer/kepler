@@ -1,7 +1,11 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { drawRound } from "../assistant/roundSketch.js";
+import { forOwner } from "../assistant/claudeReserve.js";
+import { chatModel } from "../core/llm.js";
 import { readout } from "../assistant/sessionReadout.js";
 import { aside } from "../assistant/sessionAside.js";
+import { sessionMap } from "../assistant/sessionMap.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
 import { deckState, onDeckChange } from "../assistant/deck.js";
 import { agentQuota } from "../assistant/agents/quota.js";
@@ -219,6 +223,13 @@ export default function createSessionsRouter() {
     const from = roundOf(req.query.from, "from");
     return roundFiles(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from);
   }));
+  // A round's review (assistant/roundReview.js, the session map's review mode): its changes by intent; marking one
+  // understood (optional) — { to, id, ok }.
+  router.get("/sessions/:key/rounds/review", handle((req) => {
+    const from = roundOf(req.query.from, "from");
+    return roundReview(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from);
+  }));
+  router.post("/sessions/:key/rounds/review", handle((req) => setReviewed(req.params.key, roundOf(req.body?.to, "to"), req.body?.id, req.body?.ok)));
   router.get("/sessions/:key/rounds/file", handle((req) => {
     const from = roundOf(req.query.from, "from");
     if (!req.query.file) throw Object.assign(new Error("file: the file's path"), { status: 400 });
@@ -267,6 +278,18 @@ export default function createSessionsRouter() {
   router.get("/sessions/:key/aside", handle((req) => aside.state(req.params.key)));
   router.post("/sessions/:key/aside/ask", handle((req) => aside.ask(req.params.key, req.body?.question, { quote: req.body?.quote })));
   router.post("/sessions/:key/aside/tell", handle((req) => aside.tell(req.params.key, req.body?.text)));
+  // A round's map (assistant/sessionMap.js, the round viewer's first view): its areas and how they connect — asked every
+  // few seconds while the view shows those rounds (?from&to), which is what keeps it up; drawn again from nothing.
+  router.get("/sessions/:key/map", handle((req) => sessionMap.state(req.params.key, { from: req.query.from, to: req.query.to })));
+  router.post("/sessions/:key/map/redraw", handle((req) => sessionMap.redraw(req.params.key, { from: req.body?.from, to: req.body?.to })));
+  // A round drawn (the chat's Draw on a turn's Done line, assistant/roundSketch.js): { id } of an item of the round —
+  // answered with its number, its prompt's id and the picture now kept with it. The owner pressed it: never held by
+  // the background budget.
+  router.post("/sessions/:key/rounds/sketch", handle((req) => drawRound({ key: req.params.key, id: req.body?.id }, {
+    host: { roundAt, roundStory, setRoundSketch },
+    llm: async (args) => { const { callBrainLlm } = await import("../brain/llm.js"); return forOwner(() => callBrainLlm({ ...args, interactive: true })); },
+    model: () => getConfig().sessions?.sketchModel || chatModel(),
+  })));
 
   // Dictation for the composer (assistant/dictation.js): Kepler records, the realtime transcription writes as the owner speaks —
   // the live text over SSE, the settled transcript as the stop's answer.

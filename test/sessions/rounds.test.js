@@ -172,6 +172,45 @@ test("the host's round: begun by the prompt, ended by the result, each file told
   ]);
   const one = await host.roundFile(meta.key, 1, 1, a);
   assert.deepEqual([one.before, one.after, one.steps[0].texts], ["one\ntwo\nthree\n", "one\ntwo\nthree\nfour\n", ["three\nfour\n"]]);
+
+  // A round drawn (assistant/roundSketch.js): any item of it names the round, its story is what it was, its picture is
+  // kept with it and told to whoever follows the session.
+  const prompt = host.itemsAfter(meta.key, null).find((i) => i.kind === "user");
+  assert.deepEqual(host.roundAt(meta.key, "r1"), { n: 1, promptId: prompt.id });
+  assert.throws(() => host.roundAt(meta.key, "nope"), { status: 404 });
+  const story = await host.roundStory(meta.key, 1);
+  assert.deepEqual([story.prompt, story.texts, story.files.map((f) => [f.path, f.status]), story.commits, story.filesError],
+    ["Add a fourth line", ["Looking.\n\nI add a fourth line."], [["a.txt", "M"], ["made.txt", "A"]], [], null]);
+  const sketch = { path: path.join(repo, "p.png"), caption: "Round 1: Add a fourth line", at: "2026-12-15T10:00:00.000Z" };
+  host.setRoundSketch(meta.key, 1, sketch);
+  assert.deepEqual(host.roundList(meta.key).rounds[0].sketch, sketch);
+  assert.deepEqual(events.at(-1), { event: "round", data: { key: meta.key, n: 1, running: false, stats: r1.stats, sketch } });
+
+  // Its review (assistant/roundReview.js): the script's file, changed without a reason, first; the edit by its words.
+  const review = await host.roundReview(meta.key, 1);
+  assert.deepEqual(review.intents.map((i) => [i.title, i.by, i.attention, i.files.map((f) => f.path)]), [
+    ["made.txt changed without a reason given", "other", true, ["made.txt"]],
+    ["I add a fourth line.", "edit", false, ["a.txt"]],
+  ]);
+  const edit = review.intents[1];
+  assert.deepEqual(host.setReviewed(meta.key, 1, edit.id, true), { key: meta.key, n: 1, ok: [edit.id] });
+  assert.equal((await host.roundReview(meta.key, 1)).intents[1].approved, true);
+  assert.deepEqual(host.setReviewed(meta.key, 1, edit.id, false).ok, []);
+  assert.throws(() => host.setReviewed(meta.key, 1, ""), { status: 400 });
+});
+
+test("a round's picture is kept with it over a restart", async () => {
+  const { repo, rounds, saved, s } = setup();
+  rounds.begin(s, { promptId: "p1", prompt: "Draw me" });
+  const r = rounds.end(s);
+  await r.closing;
+  const sketch = { path: path.join(repo, "p.png"), caption: "Round 1: Draw me", at: "2026-12-15T10:00:00.000Z" };
+  assert.equal(rounds.setSketch(s, 1, sketch), r);
+  assert.deepEqual(saved.at(-1).sid[0].sketch, sketch);
+  assert.deepEqual(rounds.list(s)[0].sketch, sketch);
+  assert.throws(() => rounds.setSketch(s, 2, sketch), { status: 404 });
+  const again = createRounds({ snap: createSnapshots({ storeDir: path.join(path.dirname(repo), "store.git") }), store: { load: () => saved.at(-1), save() {} } });
+  assert.deepEqual(again.load("sid")[0].sketch, sketch);
 });
 
 // A session whose folder holds repos rather than being one (a folder of repos): it has no state of its own, so a

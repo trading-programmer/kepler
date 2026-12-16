@@ -111,7 +111,8 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
   const load = (sessionId) => (kept[sessionId] ?? []).map((r) => ({ ...r, repos: r.repos.map((x) => ({ ...x })), pending: new Map(), taking: new Map() }));
   const plain = (r) => ({
     n: r.n, promptId: r.promptId, prompt: r.prompt, startedAt: r.startedAt, endedAt: r.endedAt, cwd: r.cwd, stats: r.stats,
-    repos: r.repos.map(({ root, a, b, error }) => ({ root, a, b, error: error ?? null })), loose: r.loose,
+    repos: r.repos.map(({ root, a, b, error }) => ({ root, a, b, error: error ?? null })), loose: r.loose, ...(r.sketch && { sketch: r.sketch }),
+    ...(r.review && { review: r.review }),
   });
   function save(s) {
     if (!s.sessionId) return;
@@ -203,8 +204,29 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
 
   const list = (s) => (s.rounds ?? []).map((r) => ({
     n: r.n, promptId: r.promptId, prompt: r.prompt, startedAt: r.startedAt, endedAt: r.endedAt, running: !r.endedAt, stats: r.stats,
-    error: r.repos.find((x) => x.error)?.error ?? null,
+    error: r.repos.find((x) => x.error)?.error ?? null, sketch: r.sketch ?? null,
   }));
+
+  // A round's review (assistant/roundReview.js): the intents its reader marked understood, by their ids — optional, kept
+  // with the round. → the ids marked now.
+  function setReviewed(s, n, id, on) {
+    const r = (s.rounds ?? []).find((x) => x.n === n);
+    if (!r) throw Object.assign(new Error(`no round ${n} kept for this session`), { status: 404 });
+    const ok = new Set(r.review?.ok ?? []);
+    if (on) ok.add(id); else ok.delete(id);
+    r.review = { ok: [...ok] };
+    save(s);
+    return r.review.ok;
+  }
+
+  // A round's picture (assistant/roundSketch.js: { path, caption, at }), kept with it over a restart.
+  function setSketch(s, n, sketch) {
+    const r = (s.rounds ?? []).find((x) => x.n === n);
+    if (!r) throw Object.assign(new Error(`no round ${n} kept for this session`), { status: 404 });
+    r.sketch = sketch;
+    save(s);
+    return r;
+  }
 
   // What rounds from..to changed, as one: each repo from its state before the first of them that met it to its state
   // after the last (live: now, while the last one runs), the files outside a repo from their first touch to now.
@@ -276,6 +298,6 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     return { ...head, before: a?.toString("utf8") ?? null, after: b?.toString("utf8") ?? null };
   }
 
-  return { load, begin, before, end, list, changes, file };
+  return { load, begin, before, end, list, setSketch, setReviewed, changes, file };
 }
 

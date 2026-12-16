@@ -25,6 +25,8 @@ import { copilotLogin } from "./agents/quota.js";
 import { ownerFirstName } from "../core/identity.js";
 import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
+import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
+import { reviewOf } from "./roundReview.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
 import { markHostedSession, insertAtlasHint } from "../core/db.js";
@@ -131,10 +133,12 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const THUMB = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 // Claude in Chrome (a session that goes through a web page, a colleague's questionnaire): a session
 // started with chrome runs the CLI with --chrome, the owner's own Chrome its browser through the Claude extension — its
-// tools the claude-in-chrome server's. A screenshot one of them returns shows in its step; the last SHOTS_KEPT of a
-// session keep theirs (each a few hundred kB the tabs and the phone carry with every snapshot), older ones say so.
+// tools the claude-in-chrome server's. A screenshot one of them returns shows in its step, as a page's picture of the
+// session's own pageShot (assistant/pageShot.js) does; the last SHOTS_KEPT of a session keep theirs (each a few hundred kB
+// the tabs and the phone carry with every snapshot) — three before/after pairs —, older ones say so.
 const CHROME_TOOL = /^mcp__claude-in-chrome__/;
-const SHOTS_KEPT = 3;
+const SHOT_TOOL = new RegExp(`${CHROME_TOOL.source}|^${VIEW_TOOLS[0]}$`);
+const SHOTS_KEPT = 6;
 // the owner's browser is logged in as them: what leaves it on their behalf waits for their word.
 const chromeRule = () => {
   const owner = ownerFirstName();
@@ -142,16 +146,31 @@ const chromeRule = () => {
     + `buy, or confirm anything irreversible in the browser until ${owner} has said so in this chat for that very step: `
     + "draft first, show what you would enter, then fill it in; submit only on their explicit go.";
 };
+// The owner reads the session in Kepler's pane, which shows pictures: a page's before and after side by side, a mermaid
+// block as its diagram (vscode-extension/media/session.js).
+const picturesRule = () => {
+  const owner = ownerFirstName();
+  return `## Pictures for ${owner}\n${owner} reads your work in a pane that shows pictures — use them where a picture says it faster than text:\n`
+    + "- When you change how a web page looks, show it with pageShot: one picture of the page before the change and one after, same URL "
+    + "and options, with the app running your change (start or restart it yourself). The pane puts the two side by side. Look at the "
+    + "picture yourself before you call the change done.\n"
+    + "- When a flow, an architecture or how parts connect is easier seen than read, draw it as a ```mermaid block (flowchart, "
+    + "sequenceDiagram, stateDiagram, erDiagram): the pane renders it. Keep it small — the parts that matter, with their real names.";
+};
 // What a session's system prompt gets on top of Claude Code's own: the owner's profile (getting to know them,
-// assistant/introduction.js) when there is one, and the Chrome rule for a session in their browser.
+// assistant/introduction.js) when there is one, how to show them pictures, and the Chrome rule for a session in their
+// browser.
 function promptAppend(s) {
   const profile = ownerProfile()?.text;
   const parts = [
     profile ? `## Who you work for\n${ownerFirstName()}'s own profile, from getting to know them. Follow it in how you talk, plan, ask and report; what they ask for in the moment comes first.\n${profile}` : null,
+    picturesRule(),
     s.chrome ? chromeRule() : null,
   ].filter(Boolean);
-  return parts.length ? parts.join("\n\n") : null;
+  return parts.join("\n\n");
 }
+// A review reads at most this many files' contents to tell the mechanical changes (roundReview).
+const REVIEW_DIFFS = 40;
 const MAX_SHOT_CHARS = 3_000_000;
 const shotOf = (content) => {
   const b = Array.isArray(content) ? content.findLast((x) => x.type === "image" && x.source?.type === "base64") : null;
@@ -351,7 +370,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   }
   const itemOf = (s, id) => { const i = s.index.get(id); return i === undefined ? null : s.items[i]; };
   const note = (s, text) => upsert(s, { id: randomUUID(), kind: "note", text });
-  // A browser step's screenshot (CHROME_TOOL): the newest SHOTS_KEPT keep theirs, an older step loses its own.
+  // A step's screenshot (SHOT_TOOL): the newest SHOTS_KEPT keep theirs, an older step loses its own.
   function keepShot(s, id) {
     s.shots.push(id);
     while (s.shots.length > SHOTS_KEPT) {
@@ -675,7 +694,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
           if (m.tool_use_result?.backgroundTaskId) tool.task.background = true;
           else { Object.assign(tool.task, { state: b.is_error ? "failed" : "done", endedAt: new Date().toISOString() }); delete tool.task.live; }
         }
-        const shot = tool && CHROME_TOOL.test(tool.name) ? shotOf(b.content) : null;
+        const shot = tool && SHOT_TOOL.test(tool.name) ? shotOf(b.content) : null;
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
         if (shot) keepShot(s, tool.id);
       }
@@ -712,7 +731,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   }
 
   // A round's start and end go to whoever follows the session (the chat's diff viewer), its numbers once they are known.
-  const tellRound = (s, r) => emit(s, "round", { key: s.key, n: r.n, running: !r.endedAt, stats: r.stats });
+  const tellRound = (s, r) => emit(s, "round", { key: s.key, n: r.n, running: !r.endedAt, stats: r.stats, ...(r.sketch && { sketch: r.sketch }) });
   function beginRound(s, prompt) {
     const r = rounds.begin(s, prompt);
     if (r) tellRound(s, r);
@@ -870,7 +889,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         agentProgressSummaries: true,
         // Kepler's API key, never a claude.ai login (core/llm.js).
         env: claudeEnv(),
-        extraArgs: s.chrome ? { chrome: null } : undefined,
+        // Thinking as a readable summary: newer models return it empty by default, and the session's flow and chat show
+        // it. Display only — the thinking itself and its cost are the same.
+        extraArgs: { "thinking-display": "summarized", ...(s.chrome && { chrome: null }) },
         // With the owner's configuration off, no auto memory either: the MEMORY.md Claude Code keeps for the cwd's project.
         ...(getConfig().sessions?.userConfig === false && { env: claudeEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }) }),
         // VS Code's Problems on demand, as the official extension's getDiagnostics (the owner; assistant/ide.js):
@@ -878,9 +899,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // once (an SDK server's tools are granted by allowedTools or canUseTool, not by a policy of their own — as a bare
         // allowedTools entry the SDK warned on every session start that canUseTool was shadowed for it),
         // and its readOnlyHint tells the CLI it changes nothing.
-        // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), ...(extra.mcpServers ?? {}) },
-        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
+        // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either. So is a page's
+        // picture (kepler-view, assistant/pageShot.js): read only, pages on this computer only.
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...(extra.mcpServers ?? {}) },
+        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
         // edit's repo or file, a command after the session's repo. No opinion on the call itself; a failure lets it run.
@@ -1286,6 +1308,57 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const next = s.rounds.find((r) => r.n === to + 1), i1 = next ? s.index.get(next.promptId) ?? s.items.length : s.items.length;
     return s.items.slice(i0, i1);
   }
+  // A round drawn (assistant/roundSketch.js). roundAt: the round a chat item belongs to — the last whose prompt comes at or
+  // before it. roundStory: what the round was — its prompt, the session's words in it, the files it changed and its commits
+  // (the files left out, with the reason, when the round store cannot tell them). setRoundSketch: its picture, kept and
+  // told to whoever follows the session.
+  function roundAt(key, id) {
+    const s = get(key), at = s.index.get(id);
+    if (at === undefined) throw fail(404, "no such item in this session");
+    const r = (s.rounds ?? []).filter((x) => { const i = s.index.get(x.promptId); return i !== undefined && i <= at; }).at(-1);
+    if (!r) throw fail(404, "this part of the chat belongs to no round Kepler kept");
+    return { n: r.n, promptId: r.promptId };
+  }
+  async function roundStory(key, n) {
+    const s = get(key), r = (s.rounds ?? []).find((x) => x.n === n);
+    if (!r) throw fail(404, `no round ${n} kept for this session`);
+    if (!r.endedAt) throw fail(409, `round ${n} still runs — draw it once it is done`);
+    const texts = (roundItems(s, n, n) ?? []).filter((i) => i.kind === "text" && i.text?.trim()).map((i) => i.text.trim());
+    let files = [], commits = [], filesError = null;
+    try {
+      const c = await roundFiles(key, n);
+      files = c.files.map(({ path: p, status, adds, dels }) => ({ path: p, status, adds, dels }));
+      commits = (c.commits ?? []).map(({ subject }) => subject);
+    } catch (e) { filesError = e.message; }
+    return { n, prompt: r.prompt, texts, files, commits, filesError, title: s.title ?? null };
+  }
+  // A round's review (assistant/roundReview.js): its changes by intent, with the files' contents read to tell the
+  // mechanical ones (the first REVIEW_DIFFS files; one that cannot be read is simply not judged mechanical), and what its
+  // reader marked understood (kept with the last round of the range).
+  async function roundReview(key, from, to = from) {
+    const s = get(key);
+    const c = await roundFiles(key, from, to);
+    const items = roundItems(s, from, to) ?? [];
+    const agents = new Map(items.filter((i) => i.kind === "tool" && i.agent).map((i) => [i.id, i.input?.description ?? i.input?.subagent_type ?? ""]));
+    const diffs = new Map();
+    for (const f of c.files.slice(0, REVIEW_DIFFS)) {
+      const d = await rounds.file(s, from, to, f.file).catch(() => null);
+      if (typeof d?.before === "string" && typeof d?.after === "string") diffs.set(f.file, d);
+    }
+    const last = (s.rounds ?? []).find((x) => x.n === to);
+    return { key, from, to, live: c.live, ...reviewOf({ files: c.files, items, diffs, agents, approved: last?.review?.ok ?? [] }), hints: c.hints ?? [], reads: c.reads ?? [], commits: c.commits ?? [] };
+  }
+  function setReviewed(key, n, id, on) {
+    if (typeof id !== "string" || !id) throw fail(400, "review: { id } of an intent");
+    return { key, n, ok: rounds.setReviewed(get(key), n, id, !!on) };
+  }
+  // A round's items (its map, assistant/sessionMap.js): from its prompt to the next round's; none for one read back
+  // without its prompt.
+  const roundItemsOf = (key, from, to = from) => roundItems(get(key), from, to) ?? [];
+  function setRoundSketch(key, n, sketch) {
+    const s = get(key);
+    tellRound(s, rounds.setSketch(s, n, sketch));
+  }
   // Claude's last words before a step: the last paragraph of the text before it.
   const lastWords = (text) => { const p = String(text ?? "").trim().split(/\n\s*\n/).pop().replace(/\s+/g, " ").trim(); return p.length > 240 ? `${p.slice(0, 239)}…` : p; };
   // Who changed what in the rounds: each file's edits as steps (numbered in order, Claude's words before each, the new
@@ -1501,11 +1574,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile };
+  return { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

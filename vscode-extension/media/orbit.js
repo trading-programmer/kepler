@@ -2798,6 +2798,7 @@
     el.className = `ak-e ${it.from}${it.state === "error" ? " bad" : ""}`;
     el.title = whenOf(it.ts);
     setHTML(el, akHTML(it));
+    if (it.state !== "streaming") window.keplerChat?.drawDiagrams(el);
     if (atEnd) akLog.scrollTop = akLog.scrollHeight;
   }
   function akDrawAll() {

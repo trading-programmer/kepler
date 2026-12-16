@@ -933,3 +933,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS session_timeline_entries (
   message TEXT                    -- a hint's note for the session
 )`);
 db.exec("CREATE INDEX IF NOT EXISTS idx_session_timeline_entries ON session_timeline_entries(sessionId, id)");
+// A round's map (assistant/sessionMap.js): its areas and how they connect, and where it has read the round up to.
+db.exec(`CREATE TABLE IF NOT EXISTS session_maps (
+  sessionId TEXT PRIMARY KEY,     -- the map's key: the session's id and its round, "<id>:<n>" or "<id>:<from>-<to>" (mapKey)
+  map TEXT NOT NULL,              -- JSON { nodes: [{ id, name, about, files, col, row }], edges: [{ from, to, label }] }
+  cursorId TEXT,
+  cursorAt TEXT,
+  updatedAt TEXT NOT NULL
+)`);

@@ -133,7 +133,15 @@
   .say svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .say .ag-spin { width: 10px; height: 10px; }
   .said { margin-top: 4px; max-width: 75ch; font-size: 12px; font-style: italic; color: var(--mute); }
-  .c-log.ro .say { display: none; }
+  /* A round drawn (media/session.js drawButton, drawnHTML): Draw beside the turn's numbers, the picture under them. */
+  .draw { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--mute); font: inherit; font-size: 12px; cursor: pointer; }
+  .draw:hover:not(:disabled) { color: var(--ink); border-color: var(--edge); }
+  .draw:disabled { cursor: default; }
+  .draw svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .draw .ag-spin { width: 10px; height: 10px; }
+  .draw-err { margin-top: 4px; font-size: 11px; color: var(--red); }
+  img.pv.rpic { height: auto; width: auto; max-height: 420px; max-width: 100%; object-fit: contain; background: #fff; }
+  .c-log.ro .say, .c-log.ro .draw { display: none; }
   .e.answered.denied { color: var(--red); }
   /* A compaction (session.js): a quiet divider across the log, the timeline broken at it; its summary folded under it. */
   .e.compact { padding-left: 0; }
@@ -339,6 +347,14 @@
   img.pv:not([src]) { width: 180px; }
   img.pv:hover { border-color: var(--ice-edge); }
   img.pv.shot { object-fit: contain; background: #000; }
+  .t-pair { display: flex; gap: 8px; max-width: 100%; }
+  .t-pair figure { margin: 0; min-width: 0; flex: 1 1 0; }
+  .t-pair img.pv { height: 190px; max-width: 100%; width: 100%; }
+  .t-pair figcaption { font-size: 11px; color: var(--mute); margin-top: 3px; }
+  /* A ```mermaid block drawn (media/session.js drawDiagrams): the diagram at its own size, up to the column's width. */
+  .mmd { margin: 6px 0; }
+  img.pv.mmd-pic { height: auto; width: auto; max-height: 460px; max-width: 100%; object-fit: contain; background: transparent; border-color: transparent; }
+  .mmd-err { font-size: 11px; color: var(--mute); margin-top: 2px; }
   .t-shotgone { font-size: 11px; color: var(--mute); }
   a.lnk { text-decoration: underline; text-decoration-color: rgba(142,162,255,.35); text-underline-offset: 2px; word-break: break-all; }
   a.lnk:hover { text-decoration-color: currentColor; }
@@ -592,6 +608,7 @@
   </footer>
 </div>
 <!--/chat-->
+  <script nonce="{{nonce}}" src="{{sessionMapUri}}"></script>
   <script nonce="{{nonce}}" src="{{diffUri}}"></script>
   <script nonce="{{nonce}}" src="{{asideUri}}"></script>
   <script nonce="{{nonce}}" src="{{sessionUri}}"></script>

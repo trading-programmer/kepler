@@ -7,7 +7,8 @@
 // Split or unified by the width it has, a scrubber over the session's rounds (a click, shift for a range), the change
 // map at its edge, the keys of a reviewer (j k hunks, n p files, [ ] rounds, v viewed, o open, s split, w whitespace).
 // Additions in ice, removals in a ghosted amber: red is the theme's for errors only.
-//   Map, a third view beside Story and Tree (m): the round's files as tiles in their folders — sized by the lines they
+//   Map, the first view (m): the session map (media/sessionMap.js) — the areas the session works on, live, and after a
+// round its changes by intent, an intent's hunks drawn here (codeFor). Files, a view beside Story and Tree: the round's files as tiles in their folders — sized by the lines they
 // changed, changed ice, new white, only read an outline, what usually changes with them but was not touched (the atlas)
 // dashed — and the picked one's diff beside it, drawn as the cards are. Over every view the lanes: the session's steps
 // and each sub-agent's in the order they came, by kind; a tick picks its file. Only what the round touched is on the map,
@@ -334,7 +335,7 @@
   const CONTEXT = 3;
 
   // ── The viewer ───────────────────────────────────────────────────────────────────────────────────────────────
-  function mount({ chat, log, post, touch = false, ours = () => true, jump = () => {}, onShow = () => {} }) {
+  function mount({ chat, log, post, touch = false, ours = () => true, jump = () => {}, onShow = () => {}, items = () => [], cwd = () => null, askAbout = () => {}, name = () => "The assistant" }) {
     const el = document.createElement("section");
     el.className = touch ? "dx touch" : "dx";
     el.hidden = true;
@@ -346,7 +347,7 @@
         <div class="dx-tools">
           <div class="dx-seg" role="radiogroup" aria-label="Layout"><button type="button" data-mode="split" role="radio">Split</button><button type="button" data-mode="unified" role="radio">Unified</button></div>
           <button type="button" class="dx-tog" data-tog="ws" aria-pressed="false" title="Hide changes in whitespace alone (w)">Hide ws</button>
-          <div class="dx-seg dx-views" role="radiogroup" aria-label="Files"><button type="button" data-order="story" role="radio" title="In the order Claude changed them">Story</button><button type="button" data-order="tree" role="radio" title="As a tree">Tree</button><button type="button" data-order="map" role="radio" title="As a map: what the round changed, read and may have missed (m)">Map</button></div>
+          <div class="dx-seg dx-views" role="radiogroup" aria-label="View"><button type="button" data-order="areas" role="radio" title="The session's map: where it works, live; after a round, its changes by what they were for (m)">Map</button><button type="button" data-order="story" role="radio" title="In the order Claude changed them">Story</button><button type="button" data-order="tree" role="radio" title="As a tree">Tree</button><button type="button" data-order="map" role="radio" title="The round's files as tiles: what it changed, read and may have missed">Files</button></div>
           <button type="button" class="dx-x" title="Close (Esc)" aria-label="Close">×</button>
         </div>
       </header>
@@ -354,6 +355,7 @@
       <div class="dx-ask"><span class="dx-q" aria-hidden="true">❯</span><span class="dx-prompt"></span><span class="dx-when"></span></div>
       <div class="dx-lanes" role="group" aria-label="Steps by who made them"></div>
       <div class="dx-body">
+        <div class="dx-areas"></div>
         <nav class="dx-files" aria-label="Files"></nav>
         <div class="dx-plan"><div class="dx-legend"></div><div class="dx-boxes" role="group" aria-label="The round's files by folder"></div><div class="dx-notyet"></div></div>
         <main class="dx-main" tabindex="-1"><div class="dx-mnote" hidden></div><div class="dx-cards"></div></main>
@@ -367,11 +369,16 @@
 
     let key = null, rounds = [], from = null, to = null, anchor = null, data = null, reqN = 0, want = {};
     // dockW: the docked diff's width in px, as the owner last dragged the splitter.
-    let mode = touch ? "unified" : "auto", ws = false, order = "story", dockW = DOCK_W;
+    let mode = touch ? "unified" : "auto", ws = false, order = "areas", dockW = DOCK_W;
     try { const p = JSON.parse(localStorage.getItem("kepler.diff") ?? "{}"); if (!touch && p.mode) mode = p.mode; ws = !!p.ws; if (p.order) order = p.order; if (p.dockW > 0) dockW = p.dockW; } catch {}
     // The map: the file picked (its absolute path), the list view m goes back to.
-    let picked = null, listOrder = order === "map" ? "story" : order;
+    let picked = null, listOrder = order === "map" || order === "areas" ? "story" : order;
     el.classList.toggle("dx-vmap", order === "map");
+    el.classList.toggle("dx-vareas", order === "areas");
+    // The session map (media/sessionMap.js): drawn in its own box; an intent's hunks come from this viewer (codeFor).
+    const codeWait = new Map(); // file → the resolves waiting for its sides
+    const areas = globalThis.KeplerSessionMap.mount({ host: $(".dx-areas"), post, items, cwd, code: (file, steps, box) => codeFor(file, steps, box), askAbout, name });
+    new ResizeObserver(() => areas.resized()).observe($(".dx-areas"));
     const keepPrefs = () => { try { localStorage.setItem("kepler.diff", JSON.stringify({ mode, ws, order, dockW })); } catch {} };
     const files = new Map(); // file → { meta, data (its sides), model, open, viewed, el, b }
     const viewed = new Set(); // "file@b": seen as it is now
@@ -449,6 +456,7 @@
       void el.offsetWidth;
       el.classList.add("enter");
       ask("rounds");
+      if (order === "areas") areas.show();
       if (!data) cards.innerHTML = `<div class="dx-empty">Reading the rounds…</div>`;
       main.focus({ preventScroll: true });
       onShow(true);
@@ -456,6 +464,7 @@
     function close() {
       if (el.hidden) return;
       el.hidden = true;
+      areas.hide();
       if (docked) undock();
       clearTimeout(refreshTimer);
       onShow(false);
@@ -608,6 +617,13 @@
       x.asked = true;
       ask("roundFile", { from, to, file: x.meta.file });
     }
+    // An intent's hunks of a file into box (the map's overlay): its sides read first if they are not here yet.
+    async function codeFor(file, steps, box) {
+      const x = files.get(file);
+      if (!x) throw new Error("This file is not in the round the viewer shows.");
+      if (!x.data) await new Promise((done) => { codeWait.set(file, [...(codeWait.get(file) ?? []), done]); fetchFile(x); });
+      drawCode(x, { box, only: steps?.length ? new Set(steps) : null });
+    }
     // Asked for as it comes near the view: a round of 80 files reads the ones looked at (a card the map hides, none).
     const near = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const x = files.get(e.target.dataset.file); if (x && !x.folded && !x.data) fetchFile(x); } }, { root: main, rootMargin: "800px 0px" });
     const isNear = (node) => { if (!node.offsetParent) return false; const r = node.getBoundingClientRect(), m = main.getBoundingClientRect(); return r.top < m.bottom + 800 && r.bottom > m.top - 800; };
@@ -631,8 +647,10 @@
       if (!out.length) { const w = (x.data.steps ?? []).filter((s) => !s.texts); out.push(...w); }
       return out;
     }
-    function drawCode(x) {
-      const box = x.el.querySelector(".dx-code");
+    // opts.box: drawn there instead of its card (the map's overlay); opts.only: only the hunks those steps made, with their
+    // context — the others one line each ("other changes"); none of its hunks theirs (a Write's whole file): all of them.
+    function drawCode(x, opts = {}) {
+      const box = opts.box ?? x.el.querySelector(".dx-code");
       const d = x.data;
       if (d.error) { box.innerHTML = `<div class="dx-wait err">${esc(d.error)}</div>`; return; }
       if (d.binary || d.large) { box.innerHTML = `<div class="dx-wait">${d.binary ? "A binary file" : "Too large to show"} · ${fmtSize(d.size.a)} → ${fmtSize(d.size.b)}</div>`; return; }
@@ -643,7 +661,18 @@
       box.classList.toggle("split", two);
       let html = "";
       const row = two ? splitRow : uniRow;
+      let keep = opts.only ? blocks.map((b) => !b.eq && stepsOf(x, b.adds).some((st) => opts.only.has(st.id))) : null;
+      if (keep && !keep.some(Boolean)) keep = null;
+      let skipped = false;
       blocks.forEach((b, bi) => {
+        if (keep && b.eq) {
+          const len = b.a1 - b.a0, from = keep[bi - 1] ? Math.min(CONTEXT, len) : 0, back = keep[bi + 1] ? Math.min(CONTEXT, len - from) : 0;
+          for (let k = 0; k < from; k++) html += row("c", b.a0 + k, b.b0 + k);
+          for (let k = len - back; k < len; k++) html += row("c", b.a0 + k, b.b0 + k);
+          return;
+        }
+        if (keep && !keep[bi]) { if (!skipped) html += `<div class="dx-other">⋯ other changes in this file, not this intent's</div>`; skipped = true; return; }
+        skipped = false;
         if (b.eq) {
           const len = b.a1 - b.a0, first = bi === 0, last = bi === blocks.length - 1;
           const head = first ? 0 : CONTEXT, tail = last ? 0 : CONTEXT;
@@ -893,11 +922,13 @@
       tileEls.get(next)?.scrollIntoView({ block: "nearest" });
     }
     function setView(o) {
-      if (!["story", "tree", "map"].includes(o) || o === order) return;
-      if (o !== "map") listOrder = o;
+      if (!["areas", "story", "tree", "map"].includes(o) || o === order) return;
+      if (o !== "map" && o !== "areas") listOrder = o;
       order = o;
       keepPrefs();
       el.classList.toggle("dx-vmap", order === "map");
+      el.classList.toggle("dx-vareas", order === "areas");
+      if (order === "areas" && !el.hidden) areas.show(); else areas.hide();
       if (order !== "map") noteEl.hidden = true;
       drawHead();
       if (data) { drawFiles(); drawLanes(); drawPlan(); }
@@ -991,9 +1022,11 @@
       if (el.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
       if (!ours(document.activeElement) && !el.contains(document.activeElement)) return;
       if (e.target.closest?.("input:not([type=checkbox]), textarea, [contenteditable]")) return;
+      if (order === "areas" && areas.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+      if (order === "areas" && !["[", "]", "a", "m"].includes(e.key)) return; // the file keys are the lists'
       const k = e.key, hit = {
         j: () => toHunk(1), k: () => toHunk(-1), n: () => toFile(1), p: () => toFile(-1), "[": () => step(-1), "]": () => step(1),
-        v: () => toggleViewed(current()), o: () => openFile(current()), a: () => $(".dx-all").click(), m: () => setView(order === "map" ? listOrder : "map"),
+        v: () => toggleViewed(current()), o: () => openFile(current()), a: () => $(".dx-all").click(), m: () => setView(order === "areas" ? listOrder : "areas"),
         s: () => { mode = split() ? "unified" : "split"; keepPrefs(); drawHead(); redrawCode(); },
         w: () => { ws = !ws; keepPrefs(); drawHead(); redrawCode(); },
       }[k];
@@ -1007,6 +1040,7 @@
     function onMessage(m) {
       const d = m.data;
       if (!d || d.key !== key) return;
+      if (m.type === "sessionMap" || m.type === "roundReview" || m.type === "reviewOk") { areas.onMessage(m); return; }
       if (m.type === "round") {
         // A round began or ended (or its numbers came): the list again; one that began while the owner watches the last
         // follows it.
@@ -1034,6 +1068,7 @@
         if (!same) picked = null; // another range: its own first file
         data = d;
         tilesModel = null;
+        areas.setRange(d.from, d.to, d.live, { start: rounds.find((r) => r.n === d.from)?.promptId ?? null, end: rounds.find((r) => r.n === d.to + 1)?.promptId ?? null });
         drawHead();
         drawFiles();
         drawLanes();
@@ -1049,12 +1084,15 @@
         x.data = d.error ? { error: d.error } : d;
         x.model = null;
         if (shows(x)) { drawCode(x); layout(); }
+        for (const done of codeWait.get(x.meta.file) ?? []) done();
+        codeWait.delete(x.meta.file);
       }
     }
     // A step of the running round ended — the session's own, or a sub-agent's (its Agent call's item carries its calls) —,
     // or a question for the owner came or went (the lanes' "waits for you"): what it changed comes in a moment (a burst of
     // edits is read once).
     function onItem(item) {
+      if (!el.hidden) areas.onItem(item);
       if (el.hidden || !data?.live) return;
       const last = item.agent?.calls?.at(-1);
       const ended = item.kind === "ask" || (item.kind === "tool" && (item.state !== "running" || (last && last.state !== "running")));
@@ -1065,6 +1103,8 @@
     function setKey(k) {
       if (k === key) return;
       key = k;
+      areas.setKey(k);
+      codeWait.clear();
       rounds = []; from = to = anchor = data = tilesModel = picked = null; files.clear(); viewed.clear(); tileEls.clear(); boxEls.clear(); laneEls.clear(); mapOrder = [];
       nav.innerHTML = ""; cards.innerHTML = ""; marksEl.innerHTML = ""; boxesEl.innerHTML = ""; lanesEl.innerHTML = ""; legendEl.innerHTML = ""; notyetEl.innerHTML = ""; noteEl.hidden = true;
       close();
@@ -1072,7 +1112,9 @@
 
     // Esc is the viewer's over the log, docked only from inside it (from the composer it still stops a turn).
     const takesEscape = () => !el.hidden && (!docked || el.contains(document.activeElement));
-    return { open, close, toggle: () => (el.hidden ? open() : close()), isOpen: () => !el.hidden, takesEscape, onMessage, onItem, setKey };
+    // Esc over the map's overlay closes the overlay, not the viewer.
+    const closeTop = () => { if (order === "areas" && areas.closeOverlay()) return; close(); };
+    return { open, close: closeTop, toggle: () => (el.hidden ? open() : close()), isOpen: () => !el.hidden, takesEscape, onMessage, onItem, setKey };
   }
 
   globalThis.KeplerDiff = { mount, diffLines, diffWords, blocksOf, colour, paint, contextOf };
