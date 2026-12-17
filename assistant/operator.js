@@ -59,6 +59,16 @@ export const errandRules = () => {
     `End with the best options for ${owner}, at most three, the best first: what it is, its price, what matters (times, conditions, seller) and its link; then what you could not check. Write it in ${languageName()}.`,
   ].join(" ");
 };
+// The owner's go to a session in their Chrome (an errand's: book it, buy it): the go is for what it names, and the step
+// that commits is still asked — its total and payment shown — and the owner's to answer, never the assistant's.
+export const chromeGoRules = () => {
+  const owner = ownerFirstName(), name = assistantName();
+  return [
+    `${owner} gave this go to ${name}, their assistant, who passes it on: do what it names in ${owner}'s browser, nothing beyond.`,
+    `Before the step that buys, books, pays, sends or otherwise commits, show what it commits to — the total, the payment method, the dates — and ask with AskUserQuestion; ${owner} answers it.`,
+    "End with a short summary: what you did, what was committed, what is open.",
+  ].join(" ");
+};
 // The longest report of an errand: its options with their links, not a spoken line.
 const ERRAND_REPORT_CHARS = 1500;
 
@@ -172,8 +182,10 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
       key = m.key;
       sessionTitle = m.title;
     }
-    const sentId = host.send(key, t, { from: "kepler", context: `(${rules()})`, files });
-    jobs.set(key, { key, title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
+    // A session in the owner's Chrome (an errand's, given the go): its questions stay the owner's, as the errand's were.
+    const chrome = !!host.list().find((x) => x.key === key)?.chrome;
+    const sentId = host.send(key, t, { from: "kepler", context: `(${chrome ? chromeGoRules() : rules()})`, files });
+    jobs.set(key, { key, ...(chrome && { kind: "errand" }), title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
     unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
     return { key, session: sessionTitle ?? name, repo: c.repo, how: c.how };
   }

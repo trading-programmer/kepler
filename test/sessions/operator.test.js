@@ -21,7 +21,7 @@ function fakeHost({ sessions = [], asleep = [] } = {}) {
     list: () => [...all.values()].map(meta),
     dormant: () => asleep.filter((k) => ![...all.values()].some((s) => s.sessionId === k.sessionId)),
     wake: async (sessionId) => { calls.woken.push(sessionId); const k = asleep.find((x) => x.sessionId === sessionId); return add(`woke-${sessionId}`, { ...k, permissionMode: "default" }); },
-    start: async (opts) => { calls.started.push(opts); return add("new-1", { cwd: opts.cwd, title: opts.title, permissionMode: opts.permissionMode }); },
+    start: async (opts) => { calls.started.push(opts); return add("new-1", { cwd: opts.cwd, title: opts.title, permissionMode: opts.permissionMode, ...(opts.chrome && { chrome: true }) }); },
     setMode: async (key, mode) => { calls.modes.push([key, mode]); },
     send: (key, text, opts) => {
       const s = all.get(key), id = `u${++n}`;
@@ -242,6 +242,25 @@ test("an errand gets a new session in the owner's Chrome; its questions are all 
   await tick();
   assert.deepEqual(out.reports, [`“Flights Mallorca” is done. ${found}`]);
   assert.equal(out.llm.filter((x) => x.caller === "operator-summary").length, 0, "the findings themselves, not a summary");
+});
+
+test("the owner's go to an errand's session (book it): still Chrome's, so the step that commits is asked and the owner's, never the judge's", async () => {
+  // the review of 2026-12-17: the go came as an ordinary task — "act on it, do not ask for confirmation" — and the judge,
+  // sure from "book option 2", could have confirmed the payment itself
+  const { op, host, calls, out } = rig({ verdict: { sure: true, answers: { "Pay 312 € with Visa?": "Yes" }, why: "the task said book option 2" } });
+  const r = await op.errand({ task: "Flights Cologne–Palma 22.–30.05., nonstop", title: "Flights Mallorca" });
+  host.done(r.key);
+  await tick();
+  await op.assign({ session: "Flights Mallorca", task: "Book option 2" });
+  const go = calls.sent.at(-1);
+  assert.equal(go.key, r.key);
+  assert.doesNotMatch(go.opts.context, /do not ask for confirmation/);
+  assert.match(go.opts.context, /total.*payment.*AskUserQuestion/);
+  host.ask(r.key, { id: "a2", tool: "AskUserQuestion", input: { questions: [{ question: "Pay 312 € with Visa?", options: [{ label: "Yes" }, { label: "No" }] }] } });
+  await tick();
+  assert.equal(calls.answered.length, 0, "never answered for the owner");
+  assert.equal(out.llm.filter((x) => x.caller === "operator-judge").length, 0);
+  assert.equal(out.cards.length, 1);
 });
 
 test("an errand needs words", async () => {
