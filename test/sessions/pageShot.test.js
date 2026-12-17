@@ -19,6 +19,22 @@ test("pages on this computer only: localhost, 127.0.0.1, [::1], *.localhost, fil
   assert.throws(() => checkPageUrl("ftp://localhost/x"), /only at pages on this computer/);
   assert.throws(() => checkPageUrl("localhost:3000"), /only at pages on this computer|must be a full URL/);
   assert.throws(() => checkPageUrl(""), /must be a full URL/);
+  // the review of 2026-12-17: a file:// with a host is a share — Windows hands the owner's NTLM hash to it, and
+  // 127.0.0.1's C$ is the admin share —; and no picture of a file that holds secrets
+  for (const share of ["file://203.0.113.5/share/x.html", "file://127.0.0.1/C$/Windows/win.ini", "file://intranet/docs/a.html"]) {
+    assert.throws(() => checkPageUrl(share), /this disk only/, share);
+  }
+  for (const secret of ["file:///C:/Users/me/.claude/.credentials.json", "file:///C:/Users/me/.ssh/id_rsa", "file:///home/me/.env"]) {
+    assert.throws(() => checkPageUrl(secret), /holds secrets/, secret);
+  }
+});
+
+test("a page that redirected off this computer is no picture of it: the address it ended at is judged as the asked one", async () => {
+  const capture = (at) => async () => ({ data: PNG, mime: "image/png", width: 10, height: 10, title: "x", at });
+  await assert.rejects(shootPage({ url: "http://localhost:3000/login" }, { browser: () => "edge", capture: capture("https://login.example.com/") }), /redirected to https:\/\/login\.example\.com/);
+  const shot = await shootPage({ url: "http://localhost:3000/" }, { browser: () => "edge", capture: capture("http://localhost:3000/home") });
+  assert.equal(shot.url, "http://localhost:3000/");
+  assert.equal(shot.at, undefined, "the answer keeps its own fields");
 });
 
 test("the window's size kept in bounds, the options passed on, the profile removed after", async () => {

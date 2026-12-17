@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { findChromium, withChromium, drawingDir, removeDrawing } from "./sketch.js";
+import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
 export const VIEW_SERVER = "kepler-view";
 // Read only: allowed without a question (sessionHost's canUseTool), as kepler-ide's getDiagnostics is.
@@ -28,7 +29,14 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function checkPageUrl(url) {
   let u;
   try { u = new URL(String(url ?? "")); } catch { throw new Error(`'url' must be a full URL like http://localhost:3000/, not ${JSON.stringify(url)}`); }
-  if (u.protocol === "file:") return u.href;
+  if (u.protocol === "file:") {
+    // On this disk only: a file:// with a host opens a share, and Windows hands it the owner's NTLM hash (127.0.0.1's C$
+    // is the admin share). No file that holds secrets either: the tool runs without a question, the session sees it.
+    if (u.host) throw new Error(`pageShot opens files on this disk only (file:///…), not a share on ${u.host}`);
+    const file = decodeURIComponent(u.pathname); // the path as the URL names it, a drive's or not (/C:/… or /home/…)
+    if (SECRET_PATH.test(file)) throw new Error(`pageShot shows no file that holds secrets (${file})`);
+    return u.href;
+  }
   if ((u.protocol === "http:" || u.protocol === "https:") && (LOCAL_HOSTS.has(u.hostname) || u.hostname.endsWith(".localhost"))) return u.href;
   throw new Error(`pageShot looks only at pages on this computer (localhost, 127.0.0.1, file://), not ${u.host || u.protocol}`);
 }
@@ -69,7 +77,7 @@ export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SH
     const shoot = async (format) => Buffer.from((await call("Page.captureScreenshot", { format, ...(format === "jpeg" && { quality: 82 }), ...(clip && { clip, captureBeyondViewport: true }) })).data, "base64");
     let data = await shoot("png"), mime = "image/png";
     if (data.length > MAX_PNG_BYTES) { data = await shoot("jpeg"); mime = "image/jpeg"; }
-    return { data, mime, width: Math.round(clip?.width ?? width), height: Math.round(clip?.height ?? height), title: String(await value("document.title") ?? "") };
+    return { data, mime, width: Math.round(clip?.width ?? width), height: Math.round(clip?.height ?? height), title: String(await value("document.title") ?? ""), at: String(await value("location.href") ?? url) };
   });
 }
 
@@ -80,7 +88,10 @@ export async function shootPage({ url, width, height, fullPage, selector, waitMs
   const exe = browser();
   const dir = drawingDir("kepler-shot-");
   try {
-    return { url: href, ...(await capture({ exe, profile: dir, url: href, width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0 })) };
+    const { at, ...shot } = await capture({ exe, profile: dir, url: href, width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0 });
+    // Where the page ended: a redirect off this computer was photographed but is not shown (a login page out there).
+    if (at) try { checkPageUrl(at); } catch { throw new Error(`it redirected to ${at}, off this computer`); }
+    return { url: href, ...shot };
   } catch (e) {
     throw new Error(`no picture of ${href}: ${e.message}`);
   } finally {
