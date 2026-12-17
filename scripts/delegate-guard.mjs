@@ -101,8 +101,9 @@ export function strictWrites(segment) {
 // environment to Jira's REST API itself). A file that holds secrets, by its path — shared with the ✦ aside's read
 // guard (brain/llm.js) — and an environment variable by a secret's name (not PATH, not PWD).
 // The agents' own too (2026-12-16): Claude's login (.claude/.credentials.json) and its MCP servers' headers
-// (.claude.json and its backups), Copilot's, Docker's and gh's.
-export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker|GitHub CLI|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+// (.claude.json and its backups), Copilot's, Docker's login (.docker/config.json — a repo's .docker folder is its
+// Dockerfiles) and gh's.
+export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker[\\/]config\.json|GitHub CLI|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
 const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|connection|conn_?str|dsn|webhook|database_url|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
 // Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. A relative
 // path is the run's folder's (cwd: in Kepler's checkout data/ is this one, in a repo its own), in any spelling Windows

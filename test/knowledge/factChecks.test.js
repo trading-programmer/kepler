@@ -546,6 +546,11 @@ test("the strict fence: the agents' own credentials, and Kepler's data by a rela
     assert.match(ps(bad, cwd) ?? "", /never a secret/, bad);
   }
   assert.equal(ps("Get-Content data/fixtures.json", "C:/code/app"), null, "a repo's own data folder");
+  // a repo's own .docker folder is its Dockerfiles (2026-12-16: six reads in a work repo refused); Docker's login is ~/.docker/config.json
+  for (const ok of ["git show HEAD:.docker/buildagent-backend-unix.dockerfile | head -80", "git ls-tree -r --name-only origin/HEAD .docker/",
+    "git grep -n FROM HEAD -- .docker/buildagent-backend-unix.dockerfile"]) {
+    assert.equal(bash(ok), null, ok);
+  }
   assert.equal(ps("Get-Content src/app.js", root), null);
   assert.equal(ps("git grep -n \"data\" HEAD -- src", root), null, "a quoted word is a search term, not the folder");
   assert.match(ps("Get-Content 'data/config.json'", root) ?? "", /never a secret/, "a quoted path is still one");
