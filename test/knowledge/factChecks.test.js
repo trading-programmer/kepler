@@ -642,9 +642,12 @@ test("the strict fence: a recursive read is filtered or refused, and its root st
   }
   for (const bad of ["Get-ChildItem -Recurse ~ | Get-Content", "gci -Recurse | Select-String token", "gci | gc",
     "Get-ChildItem -Recurse -Filter *.json | Get-Content", "Get-Content (Get-ChildItem -Recurse)",
-    "Get-ChildItem -Recurse | % { Get-Content $_.FullName }", "foreach ($f in Get-ChildItem -Recurse) { Get-Content $f.FullName }"]) {
+    "Get-ChildItem -Recurse | % { Get-Content $_.FullName }", "foreach ($f in Get-ChildItem -Recurse) { Get-Content $f.FullName }",
+    // .NET reading each file, an enumeration held in a variable, the home folder by its variable
+    "Get-ChildItem -Recurse -File | % { [IO.File]::ReadAllText($_.FullName) }", "$f = Get-ChildItem -Recurse -File; Get-Content $f"]) {
     assert.match(ps(bad) ?? "", /never a secret/, bad);
   }
+  assert.match(bash("grep -r --include='*.cs' token $HOME") ?? "", /never a secret/);
   // rg's ignore filter vouches only in a checkout under the run's folder: home, a config folder, above the root no
   for (const bad of ["rg token ~", "rg token ~/.config", "rg token /etc", "rg token ../..", "cd ~/.config && rg token .", "rg -L token src"]) {
     assert.match(bash(bad) ?? "", /never a secret/, bad);

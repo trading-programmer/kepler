@@ -453,8 +453,10 @@ function insideDir(p, dir) {
 // A walk's root outside the run's folder and outside any checkout: the home folder or a filesystem root always
 // (a walk of everything), a variable never (its value is not judged here — a named secret in it secretRead caught).
 function walkOutside(root, at, cwd) {
-  if (!root || root.includes("$")) return false;
-  const resolved = path.resolve(at ?? cwd ?? process.cwd(), expandHome(root.replace(/[*?[\]].*$/, "") || "."));
+  // the home folder's spellings first: $HOME and $env:USERPROFILE are no variable left unjudged
+  const named = root && expandHome(root);
+  if (!named || named.includes("$")) return false;
+  const resolved = path.resolve(at ?? cwd ?? process.cwd(), named.replace(/[*?[\]].*$/, "") || ".");
   const home = os.homedir();
   if (foldCase(resolved) === foldCase(home) || resolved === path.parse(resolved).root) return true;
   if (!cwd || insideDir(resolved, cwd)) return false;
@@ -489,6 +491,8 @@ export function recursiveRead(command, { shell = null, cwd = null } = {}) {
     let w = [...words];
     while (w.length && KEYWORD_BEFORE.test(`${w[0]} `)) w = w.slice(1);
     while (w.length && /^[A-Za-z_]\w*=/.test(w[0])) w = w.slice(1);
+    // PowerShell's assignment ($f = Get-ChildItem -Recurse): what it enumerates a later reader of $f consumes
+    if (ps && w.length > 2 && /^\$\w+$/.test(w[0]) && w[1] === "=") w = w.slice(2);
     if (!w.length) return null;
     const name = w[0].toLowerCase().replace(/\.exe$/, ""), args = w.slice(1);
     if (name === "cd" || name === "chdir" || name === "pushd" || name === "set-location" || name === "sl") {
@@ -575,8 +579,9 @@ export function recursiveRead(command, { shell = null, cwd = null } = {}) {
     }
     if (name === "diff" && args.some((a) => /^--recursive$/.test(a) || /^-[a-zA-Z]*[rR]/.test(a))) return "diff -r";
     if ((name === "select-string" || name === "sls") && args.some((a) => /^-(r|rec\w*)$/i.test(a))) return "Select-String -Recurse";
-    // A script block reading each enumerated file: % { Get-Content $_.FullName }
-    if ((name === "%" || name === "foreach-object") && pending && args.some((a) => CONTENT_READERS.has(a.toLowerCase()))) return consumeEnumeration();
+    // A script block reading each enumerated file: % { Get-Content $_.FullName }, or .NET's [IO.File]::ReadAll…($_)
+    if ((name === "%" || name === "foreach-object") && pending
+      && args.some((a) => CONTENT_READERS.has(a.toLowerCase()) || /\[(System\.)?IO\.File\]::(Read|Open)/i.test(a))) return consumeEnumeration();
     // A reader consuming an enumeration: no named file of its own, or a variable for one.
     if (pending && CONTENT_READERS.has(name)) {
       const { positional, values } = operands(args, new Set(["path", "literalpath", "pattern", "n", "context", "include", "exclude"]));
