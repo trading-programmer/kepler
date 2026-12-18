@@ -24,15 +24,19 @@ const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
  * Whether a file's change is mechanical — only whitespace, or lines only moved (an import sorted), or only import
  * lines added and removed. → "whitespace or order only" | "imports only" | null.
  */
+// A line as it means: its indentation kept (Python's and YAML's is meaning), runs of spaces inside it and at its end not.
+const lineOf = (l) => l.replace(/\s+$/, "").replace(/(\S)\s+/g, "$1 ");
 export function mechanicalOf(before, after) {
   if (typeof before !== "string" || typeof after !== "string" || before === after) return null;
-  const a = before.split("\n").map(norm).filter(Boolean), b = after.split("\n").map(norm).filter(Boolean);
-  if ([...a].sort().join("\n") === [...b].sort().join("\n")) return "whitespace or order only";
+  const a = before.split("\n").map(lineOf).filter((l) => l.trim()), b = after.split("\n").map(lineOf).filter((l) => l.trim());
+  // Only imports may move: two statements swapped run otherwise (2026-12-17: both came back "no review needed").
+  const code = (xs) => xs.filter((l) => !IMPORT_LINE.test(l.trim())).join("\n");
+  if ([...a].sort().join("\n") === [...b].sort().join("\n") && code(a) === code(b)) return "whitespace or order only";
   const count = (xs) => { const m = new Map(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return m; };
   const ca = count(a), cb = count(b), changed = [];
   for (const [l, n] of ca) if ((cb.get(l) ?? 0) < n) changed.push(l);
   for (const [l, n] of cb) if ((ca.get(l) ?? 0) < n) changed.push(l);
-  return changed.length && changed.every((l) => IMPORT_LINE.test(l)) ? "imports only" : null;
+  return changed.length && changed.every((l) => IMPORT_LINE.test(l.trim())) ? "imports only" : null;
 }
 
 // The title of an intent from the session's words before its edits: their first sentence, without the colon that

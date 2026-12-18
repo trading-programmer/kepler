@@ -12,6 +12,11 @@ test("mechanical: whitespace or lines only moved, imports only — anything else
   assert.equal(mechanicalOf("run(1);\n", "run(2);\n"), null);
   assert.equal(mechanicalOf("same\n", "same\n"), null);
   assert.equal(mechanicalOf(undefined, "x"), null);
+  // the review of 2026-12-17: indentation is meaning in Python and YAML, and two statements swapped run otherwise —
+  // both came back "no review needed", a security flag dropped with them
+  assert.equal(mechanicalOf("def f():\n    if admin:\n        grant()\n    audit()\n", "def f():\n    if admin:\n        grant()\n        audit()\n"), null);
+  assert.equal(mechanicalOf("check(user);\nsave(user);\n", "save(user);\ncheck(user);\n"), null);
+  assert.equal(mechanicalOf("x = 1;   \n", "x = 1;\n"), "whitespace or order only", "trailing blanks still are");
 });
 
 test("an intent's title is the first sentence of the session's words, without the colon that led into the edit", () => {
