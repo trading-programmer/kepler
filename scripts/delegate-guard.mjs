@@ -2,8 +2,6 @@
 // ACP): a push goes only to an agent/ branch, nothing merges, releases or deploys, and the main checkout (when one is
 // passed) stays untouched. The owner's user settings allow `git *`, so this guard is the real limit.
 
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -106,6 +104,8 @@ const METHOD_WRITES = [
   // -CustomMethod (-Cu) names any verb at all, and a custom one is no read
   /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Me\w*(\s+|\s*:\s*)['"]?(post|put|patch|delete|merge)\b/i,
   /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Cu\w*\b/i,
+  // a method from a variable ($m = 'Post') is not judged as written: no read
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Me\w*(\s+|\s*:\s*)\$/i,
 ];
 export function strictWrites(segment) {
   // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
