@@ -40,8 +40,9 @@ const LISTS = {
     && (!a.some((w) => !w.startsWith("-")) || a.some((w) => /^(-l|--list|-r|--remotes|-a|--all|--contains|--no-contains|--merged|--no-merged|--points-at)$/.test(w))),
   tag: (a) => !a.some((w) => !w.startsWith("-")) || a.some((w) => /^(-l|--list|--contains|--no-contains|--points-at|--merged|--no-merged)$/.test(w)),
   remote: (a) => !a.length || /^(-v|--verbose|show|get-url)$/.test(a[0]),
-  // a key alone is read (`git config remote.origin.push`); a key and a value is written
-  config: (a) => (a.some((w) => /^(--get|--get-all|--get-regexp|--list|-l)$/.test(w)) || a.filter((w) => !w.startsWith("-")).length === 1)
+  // a key alone is read (`git config remote.origin.push`); a key and a value is written. No --list/--get-regexp:
+  // the whole config can hold a token in a remote's URL
+  config: (a) => (a.some((w) => /^(--get|--get-all)$/.test(w)) || a.filter((w) => !w.startsWith("-")).length === 1)
     && !a.some((w) => /^(--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(w)),
   stash: (a) => /^(list|show)$/.test(a[0] ?? ""),
   worktree: (a) => a[0] === "list",
@@ -75,20 +76,26 @@ const OWN_CODE_OR_ALIAS = /^[({&\s]*(?:(?:do|then|else|xargs)\s+)?(ni|ri|mi|cpi|
 // "curl -o" in a search term is text (2026-12-04: `git grep "<TargetFramework>"` refused six times in a row).
 const OTHER_WRITES = [
   /\[(System\.)?IO\.(File|Directory)\]::\s*(Write|Append|Create|Delete|Move|Copy|Replace|Encrypt|Decrypt|SetAttributes|OpenWrite)/i,
-  /\s-OutFile\b/i,
+  /\s-OutF\w*\b/i, // -OutFile, and PowerShell's unambiguous abbreviation -OutF
+  // a form or file upload is a POST; default credentials go to whatever host is named
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-(Form|InF\w*|UseD\w*)\b/i,
   /\bwget(\.exe)?\b/i,
-  /\bcurl(\.exe)?\b.*\s(-[a-zA-Z]*[oOTdDF]\b|--output\b|--remote-name\b|--data\b|--form\b|--upload-file\b|--dump-header\b)/,
+  // curl's writes and sends beyond -o/-d/-F/-T: a cookie jar, etag, trace or libcurl file, a remote header name,
+  // --json's POST, a config file that may set any of these, and --netrc sending stored credentials to the host named
+  /\bcurl(\.exe)?\b.*\s(-[a-zA-Z]*[oOTdDFcJK]\b|--output\b|--remote-name\b|--remote-header-name\b|--data\b|--form\b|--json\b|--upload-file\b|--dump-header\b|--etag-save\b|--cookie-jar\b|--trace\b|--trace-ascii\b|--trace-config\b|--libcurl\b|--config\b|--netrc\b|--netrc-file\b|--create-dirs\b)/,
   /\b(npm|pnpm|yarn)(\.cmd)?\s+(install|i|ci|add|update|up|remove|rm|uninstall|link|run|exec|dlx)\b|\bnpx\b/i,
   /\b(pip3?|pipx|uv)\s+(install|uninstall|sync|add)\b/i,
   /\bdotnet(\.exe)?\s+(build|restore|publish|run|test|new|add|remove|tool|pack|clean)\b/i,
   /\bsed\b[^|]*\s(-[a-zA-Z]*i|--in-place)\b/,
   // Error stream too: `2>src/app.js` empties a file as `>` does; into &1, $null, /dev/null or nul it writes nothing.
-  /(^|[^<>=!-])>{1,2}(?!\s*(&|\$null|\/dev\/null|nul\b))/i,
+  // `>&file` is bash's both-streams-to-a-file, no fd duplication: only >&digit and >&- duplicate or close.
+  /(^|[^<>=!-])>{1,2}(?!\s*(&\d|&-|\$null|\/dev\/null|nul\b))/i,
+  /<>/, // bash opens the file read-write
 ];
 // An HTTP call's method may be quoted (-X "POST"): judged as written.
 const METHOD_WRITES = [
   /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
-  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Method\s+['"]?(post|put|patch|delete|merge)\b/i,
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Met\w*\s+['"]?(post|put|patch|delete|merge)\b/i, // -Method or its abbreviation -Met
 ];
 export function strictWrites(segment) {
   // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
@@ -103,8 +110,11 @@ export function strictWrites(segment) {
 // The agents' own too (2026-12-16): Claude's login (.claude/.credentials.json) and its MCP servers' headers
 // (.claude.json and its backups), Copilot's, Docker's login (.docker/config.json — a repo's .docker folder is its
 // Dockerfiles) and gh's.
-export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|secrets?(\.[^\\/]*)?|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker[\\/]config\.json|GitHub CLI|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
-const SECRET_NAME = /token|secret|passw|credential|cookie|api_?key|connection|conn_?str|dsn|webhook|database_url|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
+// Also: a *.env or .envrc anywhere in the name (prod.env), a secrets/credentials/token config file under any prefix
+// (app.secrets.json, my-credentials.json — not a .md about them), .git/config and gh's hosts.yml (a token in a remote's
+// URL, an OAuth token), and the credential files of pypi, terraform and vault.
+export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|\.envrc|[^\\/]*\.env|secrets?(\.[^\\/]*)?|[^\\/]*(secrets?|credentials|token)[^\\/]*\.(json|ya?ml|toml|ini|env|xml|properties|conf|cfg)|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker[\\/]config\.json|GitHub CLI|gh[\\/]hosts\.yml|\.git[\\/]config|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.pypirc|\.terraformrc|\.vault-token|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+const SECRET_NAME = /token|secret|passw|credential|cookie|session|api_?key|connection|conn_?str|dsn|webhook|database_url|(redis|amqp|mongodb|mysql|postgres)_?(url|uri)|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
 // Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. A relative
 // path is the run's folder's (cwd: in Kepler's checkout data/ is this one, in a repo its own), in any spelling Windows
 // takes for the same folder: the long-path prefix (\\?\), \\localhost\C$\, a name's trailing dots, bash's /c/.
@@ -124,6 +134,25 @@ const secretPath = (p, cwd = null) => typeof p === "string" && (SECRET_PATH.test
 /** The first of these paths (a tool's file, folder, pattern or glob; relative ones to cwd) that names a secret, or null. */
 export const secretPathIn = (paths, cwd = null) => paths.find((p) => secretPath(p, cwd)) ?? null;
 
+// A glob that could name a secret file: its last component matched against secret names as the shell would expand it
+// (`cat .e*`, `cat *`, `cat *.json` all read a secret in the folder; `cat *.md` reads none). A bracket expression
+// stands for one of its characters ([.]env is .env).
+const SECRET_NAMES = [".env", "prod.env", ".envrc", "secrets.env", "credentials.json", "token.json", "id_rsa", "key.pem", ".npmrc", ".git-credentials"];
+function globNamesSecret(word) {
+  const base = word.split(/[\\/]/).pop();
+  if (!/[*?[]/.test(base)) return false;
+  let pattern = "";
+  for (let i = 0; i < base.length; i++) {
+    const ch = base[i], close = ch === "[" ? base.indexOf("]", i + 2) : -1;
+    if (ch === "*") pattern += ".*";
+    else if (ch === "?") pattern += ".";
+    else if (close > i) { pattern += `[${base.slice(i + 1, close).replace(/\\/g, "\\\\")}]`; i = close; }
+    else pattern += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  const re = new RegExp(`^${pattern}$`, "i");
+  return SECRET_NAMES.some((n) => re.test(n));
+}
+
 // A strict command's read of a secret → what it reads, or null. Single quotes are literal in both shells: a search term
 // there names no variable — but a path or a drive in them is read all the same ('Env:JIRA_TOKEN', 'C:\…\.ssh\id_rsa',
 // 2026-12-16), so those are judged with the quotes taken off. A PowerShell $name is never the environment's: there only
@@ -141,15 +170,30 @@ export function secretRead(command, { shell = null, cwd = null } = {}) {
   for (const m of bare.matchAll(/\$\{?env:([A-Za-z_]\w*)\}?/gi)) if (SECRET_NAME.test(m[1])) return `$env:${m[1]}`;
   bare = bare.replace(/\$\{?env:[A-Za-z_]\w*\}?/gi, "");
   if (/\benv:|\benvironment::/i.test(bare)) return "the environment drive (env:)";
+  // PowerShell's other providers are no files: a function body, a certificate store, the registry
+  const provider = /\b(Function|Cert|HKLM|HKCU|HKCR|HKU|HKCC|Registry|Alias):/i.exec(bare);
+  if (provider) return `the ${provider[1]}: drive`;
   if (shell !== "powershell") for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (SECRET_NAME.test(m[1])) return `$${m[1]}`;
-  // a quoted path with a space in it (".../GitHub CLI/hosts.yml"), as a whole
-  for (const m of raw.matchAll(/"([^"]*)"|'([^']*)'/g)) if (SECRET_PATH.test(m[1] ?? m[2])) return m[1] ?? m[2];
+  // a quoted path with a space in it (".../GitHub CLI/hosts.yml"), as a whole; a quoted glob in bash is a pattern
+  // for find/grep, not a path (PowerShell's cmdlets expand it, so there it stays judged)
+  for (const m of raw.matchAll(/"([^"]*)"|'([^']*)'/g)) {
+    const text = m[1] ?? m[2];
+    if (shell !== "powershell" && /[*?[]/.test(text)) continue;
+    if (SECRET_PATH.test(text)) return text;
+  }
   // a path to a secret file: a word with a folder, a leading dot or tilde, or a file name's extension, quoted or not; or
   // Kepler's data folder where the command stands — there a bare word too (`rg x data`), but not a quoted one ("data")
   let at = cwd, into = false, prev = "";
   for (const raw0 of raw.split(/[\s;|&()<>,=]+/).filter(Boolean)) {
-    const word = raw0.replace(/["'`]/g, ""), p = word.replace(/^[^:]*:(?![\\/])/, ""), pathLike = /[\\/]|^[.~]|\.\w+$/.test(word);
-    if ((pathLike && SECRET_PATH.test(p)) || ((pathLike || word === raw0) && inKeplerData(p, at))) return word;
+    // bash takes a backslash out of a word (.e\nv is .env); PowerShell keeps it as a folder separator
+    const unescaped = shell === "powershell" ? raw0 : raw0.replace(/\\(.)/g, "$1");
+    const word = unescaped.replace(/["'`]/g, ""), p = word.replace(/^[^:]*:(?![\\/])/, ""), pathLike = /[\\/]|^[.~]|\.\w+$/.test(word);
+    const patternArg = /^(-name|-iname|-Pattern|-Filter)$/i.test(prev); // a name pattern lists or searches, reads no file
+    if (!patternArg && ((pathLike && SECRET_PATH.test(p)) || ((pathLike || word === raw0) && inKeplerData(p, at)))) return word;
+    // a glob the shell expands to a secret file: unquoted in bash (quoted, it is a pattern for find/grep), either in
+    // PowerShell, whose cmdlets expand a quoted wildcard too — but not as a search's own pattern argument
+    const globbed = shell === "powershell" || word === raw0;
+    if (globbed && !patternArg && !/^(--include|--exclude|--glob|-g)$/i.test(prev) && globNamesSecret(p)) return word;
     if (into) { at = path.isAbsolute(p) ? p : at && path.resolve(at, p); into = false; }
     else into = /^(cd|chdir|pushd|set-location|sl)$/i.test(word) || (word === "-C" && /^git(\.exe)?$/i.test(prev)); // not grep's -C 3
     prev = word;
@@ -194,14 +238,16 @@ const SAFE_TYPE = /^(System\.)?(IO\.(File|Directory|Path)|Math|String|Regex|Text
 const WRITE_MEMBER = /\.(Delete|MoveTo|CopyTo|Create\w*|AppendText|Open\w*|Write\w*|Append\w*|Kill|Start|Download\w*|Upload\w*|Invoke\w*|Encrypt|Decrypt|Set\w*|Remove\w*)\s*\(/i;
 
 // The command with every quoted text blanked to "_" at the same length (a separator in a search term is none); null
-// when a quote is left open. No escapes are read: a doubt makes a piece more to judge, never less. In PowerShell (ps) a
-// $(…) in double quotes is code: kept as it is, its "$(" as "_(", so its commands are judged like any other.
+// when a quote is left open. In bash a backslash escapes the next character outside single quotes, so \" opens no
+// string and hides no separator (`echo \" ; rm …` runs rm); the escaped character is blanked with it. In PowerShell
+// (ps) a $(…) in double quotes is code: kept as it is, its "$(" as "_(", so its commands are judged like any other.
 function blankQuotes(cmd, ps = false) {
   let out = "", q = null, depth = 0;
   const subs = []; // the depths at which a $( in double quotes opened
   for (let i = 0; i < cmd.length; i++) {
     const ch = cmd[i];
     if (q === "'") { out += ch === "'" ? ch : "_"; if (ch === "'") q = null; continue; }
+    if (!ps && ch === "\\" && i + 1 < cmd.length && (q === null || '"$`\\\n'.includes(cmd[i + 1]))) { out += "\\_"; i++; continue; }
     if (q === '"') {
       if (ps && ch === "$" && cmd[i + 1] === "(") { out += "_("; i++; subs.push(depth++); q = null; continue; }
       out += ch === '"' ? ch : "_";
@@ -244,7 +290,8 @@ function commandOutside(seg, raw, at = {}) {
   let s = seg.trim(), r = raw.trim();
   for (let m; (m = KEYWORD_BEFORE.exec(s));) { s = s.slice(m[0].length); r = r.slice(m[0].length); }
   if (!s) return null;
-  if (/^for\s+\w+\s+in\b/i.test(s)) return /['"]/.test(s) ? "for … in with a quoted word" : null; // its words are data
+  const loop = /^for\s+(\w+)\s+in\b/i.exec(s);
+  if (loop) return !inert(loop[1]) ? `for ${loop[1]}` : /['"]/.test(s) ? "for … in with a quoted word" : null; // its words are data, its variable is set
   // bash's export: variables only (`export MSYS_NO_PATHCONV=1`), each a name no program reads
   if (/^export\s/.test(s)) {
     for (const w of s.split(/\s+/).slice(1)) { const name = w.split("=")[0]; if (!/^[A-Za-z_]\w*$/.test(name) || !inert(name)) return `export ${name}`; }
@@ -258,7 +305,12 @@ function commandOutside(seg, raw, at = {}) {
   const held = /^\$(\w+)/.exec(s)?.[1];
   if (held && !at.ps && !at.psBlock && (BASH_SET.test(held) || at.loopVars?.has(held))) return `$${held}`;
   const assign = ASSIGN.exec(s);
-  if (assign) return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), { ...at, rhs: true }) : null;
+  if (assign) {
+    // PowerShell sets the environment itself: $env:GIT_PAGER='rm' is bash's refused assignment in other spelling
+    const envSet = /^\$env:(\w+)/i.exec(s)?.[1];
+    if (envSet && !inert(envSet)) return `$env:${envSet}=`;
+    return assign[2] ? commandOutside(assign[2], r.slice(r.length - assign[2].length), { ...at, rhs: true }) : null;
+  }
   const words = s.split(/\s+/), first = words[0], name = first.toLowerCase().replace(/\.exe$/, "");
   // PowerShell's operator after a bracket works on what it returned (`(Get-Content x) -join ','`): values, no command.
   if (at.ps && at.afterBracket && PS_OP.test(first)) return valueOnly(words) ? null : first;
@@ -278,15 +330,26 @@ function commandOutside(seg, raw, at = {}) {
       }
       const sub = (args[i] ?? "").toLowerCase(), rest = args.slice(i + 1);
       if (!GIT_READS.has(sub) && !LISTS[sub]?.(rest)) return `git ${sub}`;
-      const runs = rest.find((a) => /^(--output|--ext-diff|--upload-pack|--exec)(=|$)/.test(a) || (sub === "grep" && /^(-O|--open-files-in-pager)/.test(a)) || (sub === "fetch" && a === "-u"));
+      // --textconv and cat-file --filters run a driver from the repo's config; fetch --recurse-submodules writes them
+      const runs = rest.find((a) => /^(--output|--ext-diff|--textconv|--filters|--upload-pack|--exec)(=|$)/.test(a) || (sub === "grep" && /^(-O|--open-files-in-pager)/.test(a)) || (sub === "fetch" && (a === "-u" || /^--recurse-submodules/.test(a))));
       return runs ? `git ${sub} ${runs}` : null;
     }
-    case "gh": return GH_READS.test(args.join(" ")) ? null : `gh ${args.slice(0, 2).join(" ")}`;
+    case "gh": {
+      if (!GH_READS.test(args.join(" "))) return `gh ${args.slice(0, 2).join(" ")}`;
+      // --hostname sends the owner's token to that host; --web opens a browser; --cache writes the answer to disk
+      const bad = args.find((a) => /^(--hostname|--web|--cache)(=|$)/.test(a));
+      return bad ? `gh ${bad}` : null;
+    }
     case "find": return args.find((a) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(a)) ?? null;
     // its streams into nothing or each other (2>/dev/null, 2>&1) as cat's and head's; into a file never
     case "sed": return /^sed\s+-n\s+(['"]?)([\d$]+(,[\d$]+)?p(;[\d$]+(,[\d$]+)?p)*|\/[^/]*\/(,\/[^/]*\/)?p)\1(\s+[^\s;|&<>]+)*(\s+[12*]?>\s*(&[12]|\/dev\/null|\$null|nul))*$/.test(r) ? null : "sed";
-    case "sort": return args.find((a) => /^(-o|--output|--compress-program)/.test(a)) ?? null; // the last runs a program
-    case "rg": return args.find((a) => /^--pre(=|$)/.test(a)) ?? null; // runs a program on every file
+    case "sort": return args.find((a) => /^(-o|-T|--output|--compress-program|--temporary-directory)/.test(a)) ?? null; // a program, an output, a temp folder
+    // --pre and --hostname-bin run a program; --hidden/--no-ignore/-u lift the ignore rules that keep .env unread;
+    // --search-zip runs a decompressor on every archive
+    case "rg": return args.find((a) => /^--(pre|hostname-bin)(=|$)/.test(a) || /^--(hidden|no-ignore\w*|search-zip|unrestricted)$/.test(a) || /^-[a-zA-Z]*u/.test(a)) ?? null;
+    case "tree": return args.find((a) => /^(-o|--output)/.test(a)) ?? null; // -o writes the listing to a file
+    case "file": return args.find((a) => /^(-[a-zA-Z]*C|--compile)/.test(a)) ?? null; // -C compiles a magic file to disk
+    case "jq": return /(^|[^\w.-])env\b|\$ENV\b/.test(r) ? "jq env" : null; // jq's env/$ENV is the whole environment, tokens included
     case "printf": return args.includes("-v") ? "printf -v" : null; // bash: into a variable
     case "select": return args[1]?.toLowerCase() === "in" ? "select … in" : null; // bash's loop, not Select-Object
     case "uniq": return args.filter((a) => !a.startsWith("-")).length > 1 ? "uniq <in> <out>" : null;
@@ -313,6 +376,7 @@ export function strictOutside(command, { shell = null } = {}) {
   let s = blankQuotes(cmd, ps);
   if (s === null) return "an open quote";
   if (/&/.test(s.replace(/&&|>&|&>/g, ""))) return "&";
+  if (/\/dev\/(tcp|udp)\//.test(s)) return "/dev/tcp"; // bash's socket: a network read or send, no file
   for (const [, type] of s.matchAll(/\[([\w.]+)\]::/g)) if (!SAFE_TYPE.test(type)) return `[${type}]`;
   const member = WRITE_MEMBER.exec(s);
   if (member) return member[0].slice(0, -1);
@@ -370,7 +434,7 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
   }
   // Split where the shell splits, judged as written: a | in a search term is no pipe (2026-12-12: `git grep -E
   // "a|<TargetFramework>"` cut there read the `>` as a redirect).
-  const blank = blankQuotes(cmd) ?? cmd, parts = [];
+  const blank = blankQuotes(cmd, shell === "powershell") ?? cmd, parts = [];
   let from = 0;
   for (const m of blank.matchAll(/&&|\|\||;|\r?\n|\|/g)) { parts.push(cmd.slice(from, m.index)); from = m.index + m[0].length; }
   parts.push(cmd.slice(from));
@@ -407,7 +471,7 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
   }
   // Cloud CLIs, judged on the command with its quoted text blanked and split there: "func azure" in a search term is
   // text, and a | inside one is no pipe (2026-12-11: `git grep -E "zip|func azure"` was refused as a deployment).
-  for (const part of (blankQuotes(cmd) ?? cmd).split(/&&|\|\||;|\r?\n|\|/)) {
+  for (const part of (blankQuotes(cmd, shell === "powershell") ?? cmd).split(/&&|\|\||;|\r?\n|\|/)) {
     const s = part.trim();
     if ((/^(az|swa|terraform|terragrunt|wrangler)(?:\.cmd|\.exe)?\s/i.test(s) && !IAC_OFFLINE.test(s)) || /\bfunc(?:\.exe)?\s+azure\b/i.test(s) || /\bnpx\s+(swa|wrangler)\b/i.test(s)) {
       return "no cloud CLIs or deployments; the pipeline deploys what the owner merges";
