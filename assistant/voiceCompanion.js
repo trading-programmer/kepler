@@ -341,7 +341,8 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
   if (interruption?.unheard) form.append("unheard", interruption.unheard);
   turnAbort = new AbortController();
 
-  tlog(`POST /api/voice/ask-stream (${(audioBuffer.length / 1024).toFixed(0)}kb)`);
+  // a full-duplex turn sends its transcript, no audio: audioBuffer is null there
+  tlog(`POST /api/voice/ask-stream (${transcript != null ? "transcript" : `${(audioBuffer.length / 1024).toFixed(0)}kb`})`);
   const res = await axios.post(`${KEPLER_URL}/api/voice/ask-stream`, form, {
     headers: form.getHeaders(),
     responseType: "stream",
@@ -460,7 +461,10 @@ async function startFullDuplex() {
   } catch (e) {
     console.error("✗ streaming dictation did not start:", e.response?.data?.error || e.message);
     isRecording = false;
-    try { conversation.finish(); } catch { /* idle already */ }
+    // listening ends only through release: a finish from there throws, the machine stayed in listening and the next
+    // F8's press threw too
+    conversation.release("");
+    conversation.finish();
   }
 }
 
@@ -487,6 +491,9 @@ async function stopFullDuplex() {
   } finally {
     isProcessing = false;
     pendingInterruption = null;
+    // the last chunk may have ended while the stream was still open (onPlayDone waits for !isProcessing): left in
+    // speaking, the next F8 read the whole answer as cut short
+    if (!playerBusy && (conversation.state === "thinking" || conversation.state === "speaking")) conversation.finish();
   }
 }
 
@@ -496,14 +503,15 @@ uIOhook.on("keydown", (e) => {
   if (e.keycode === HOTKEY && !isRecording) {
     pressedAt = Date.now();
     console.log(`⌨  ${HOTKEY_NAME} down`);
-    if (fullDuplex()) startFullDuplex(); else startRecording();
+    // an illegal transition throws (assistant/fullDuplex.js): said, not an unhandled rejection that ends the companion
+    if (fullDuplex()) startFullDuplex().catch((e) => console.error("✗ full-duplex:", e.message)); else startRecording();
   }
 });
 uIOhook.on("keyup", (e) => {
   if (e.keycode === HOTKEY) {
     const held = Date.now() - pressedAt;
     console.log(`⌨  ${HOTKEY_NAME} up (held ${held}ms)`);
-    if (fullDuplex()) stopFullDuplex(); else stopRecording();
+    if (fullDuplex()) stopFullDuplex().catch((e) => console.error("✗ full-duplex:", e.message)); else stopRecording();
   }
 });
 

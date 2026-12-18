@@ -84,6 +84,10 @@ test("illegal transitions throw instead of being swallowed", () => {
 });
 
 // The server side: heard/unheard become the interruption note in the model's question, latency stages stream.
+// The stream synthesizes through assistant/tts.js itself: with a key on the machine it reached OpenAI. Empty, not
+// deleted (test/setup.mjs): synthesis fails at once, offline, as on CI.
+process.env.OPENAI_API_KEY = "";
+process.env.ELEVENLABS_API_KEY = "";
 let asked = null;
 const app = express();
 app.use(express.json());
@@ -120,4 +124,15 @@ test("heard/unheard reach the model as an interruption note; latency stages stre
   // firstAudio joins them once TTS answers; no key here, so synthesis fails and no audio stage is claimed.
   assert.deepEqual(stages, ["transcript", "firstDelta"]);
   assert.equal(events.at(-1).type, "done");
+});
+
+test("a dictation that never started leaves listening through release, so the next press works", () => {
+  const v = createConversation();
+  v.press();
+  assert.throws(() => v.finish(), /no transition/, "finish alone cannot leave listening");
+  assert.equal(v.release(""), "");
+  v.finish();
+  assert.equal(v.state, "idle");
+  v.press();
+  assert.equal(v.state, "listening");
 });
