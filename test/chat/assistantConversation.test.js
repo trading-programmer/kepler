@@ -172,13 +172,14 @@ test("thinkingAloud alternates its still-on-it lines and grows the gap", async (
 
 test("thinking aloud with a describer: the steps go to it, its line is said; nothing when the session spoke meanwhile or it failed", async () => {
   const lines = [], asked = [];
-  let answer = "I'm running the whole test suite, about a minute in.";
-  const a = thinkingAloud((l) => lines.push(l), { quietMs: 20, maxGapMs: 20, tickMs: 2, describe: async (q) => { asked.push(q); if (answer instanceof Error) throw answer; return answer; } });
+  // One answer, then failures: the next ask comes 20 ms later, and a busy runner looked only after it had answered too
+  // (CI, 2026-12-18) — a repeated answer made two lines.
+  const answers = ["I'm running the whole test suite, about a minute in."];
+  const a = thinkingAloud((l) => lines.push(l), { quietMs: 20, maxGapMs: 20, tickMs: 2, describe: async (q) => { asked.push(q); const next = answers.shift(); if (!next) throw new Error("down"); return next; } });
   a.step("Bash", { command: "npm test", description: "Run the full Kepler test suite" });
   await until(() => lines.length >= 1);
   assert.deepEqual(lines, ["I'm running the whole test suite, about a minute in."]);
   assert.deepEqual(asked[0].steps, ["Bash: Run the full Kepler test suite"]);
-  answer = new Error("down");
   const before = asked.length;
   await until(() => asked.length > before);
   await new Promise((r) => setTimeout(r, 5));
