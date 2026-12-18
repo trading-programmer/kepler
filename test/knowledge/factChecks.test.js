@@ -378,7 +378,7 @@ test("the strict fence: a run on Alex's checkouts reads, and nothing else", () =
   // some 65 times, `git merge-base`, `git log --grep=reset`, a path with "config" in it).
   for (const ok of ["git -C x branch -r", "git branch -a --contains abc123", "git -C x remote -v", "git remote get-url origin", "git config --get remote.origin.url",
     "git tag -l v1.*", "git stash list", "git worktree list", "git merge-base origin/master HEAD", "git log --grep=reset --oneline",
-    "git show origin/HEAD:Pipelines/azure-config-importer/import.groovy", "git log -- src/commit-handler.ts", "terraform version", "grep -rn \"git reset\" docs"]) {
+    "git show origin/HEAD:Pipelines/azure-config-importer/import.groovy", "git log -- src/commit-handler.ts", "terraform version", "rg -n \"git reset\" docs"]) {
     assert.equal(strict(ok), null, ok);
   }
   for (const bad of ["git branch -D agent/x", "git branch new-feature", "git remote add other https://x", "git config user.name x", "git tag v9",
@@ -627,6 +627,38 @@ test("the strict fence, red-teamed 2026-12-18: escaped quotes, a read's writing 
     "irm https://x.example -Headers @{Accept='application/json'}"]) assert.equal(ps(ok), null, ok);
   for (const bad of ["cat prod[!x]env", "cat .[^x]nv", "cat access_token.json"]) assert.match(bash(bad) ?? "", /never a secret/, bad);
   assert.equal(bash("cat tokenizer.json"), null);
+});
+
+test("the strict fence: a recursive read is filtered or refused, and its root stays in the run's folder", () => {
+  const bash = (c, cwd = "/home/me/code") => guard(c, null, { readOnly: "strict", shell: "bash", cwd });
+  const ps = (c, cwd = "C:/Git/Work") => guard(c, null, { readOnly: "strict", shell: "powershell", cwd });
+  // an unfiltered walk reads files nobody named, the checkout's .env included: grep -r, find|xargs, diff -r,
+  // git grep with its tracked filter lifted, PowerShell's enumeration into a reader
+  for (const bad of ["grep -r token .", "grep -rn \"git reset\" docs", "grep -R token ~/.config", "find ~ -type f | xargs cat",
+    "find . -type f | xargs grep -n token", "find . -name '*.json' | xargs cat", "ls | xargs cat", "ls -R | xargs cat",
+    "diff -r a b", "git grep --no-index token .", "git grep --untracked token", "git ls-files --others | xargs cat",
+    "grep -rn --include='*.json' token .", "timeout 60 grep -rn token .", "findstr /s token *.*"]) {
+    assert.match(bash(bad) ?? "", /never a secret/, bad);
+  }
+  for (const bad of ["Get-ChildItem -Recurse ~ | Get-Content", "gci -Recurse | Select-String token", "gci | gc",
+    "Get-ChildItem -Recurse -Filter *.json | Get-Content", "Get-Content (Get-ChildItem -Recurse)",
+    "Get-ChildItem -Recurse | % { Get-Content $_.FullName }", "foreach ($f in Get-ChildItem -Recurse) { Get-Content $f.FullName }"]) {
+    assert.match(ps(bad) ?? "", /never a secret/, bad);
+  }
+  // rg's ignore filter vouches only in a checkout under the run's folder: home, a config folder, above the root no
+  for (const bad of ["rg token ~", "rg token ~/.config", "rg token /etc", "rg token ../..", "cd ~/.config && rg token .", "rg -L token src"]) {
+    assert.match(bash(bad) ?? "", /never a secret/, bad);
+  }
+  // what the fact checks run: tracked/ignore-filtered search, a name pattern no secret matches, listing names alone
+  for (const ok of ["rg -n token src", "rg -n token", "git grep -n token origin/HEAD", "grep -rn --include='*.cs' token .",
+    "find . -name '*.cs' | xargs grep -n token", "git ls-files | xargs grep -n port", "rg --files | xargs grep -n port",
+    "ls *.cs | xargs grep -n token", "grep -n token README.md", "find . -name '*.md' -type f", "ls -R src", "findstr /s token *.cs"]) {
+    assert.equal(bash(ok), null, ok);
+  }
+  for (const ok of ["Get-ChildItem -Recurse -Filter *.cs | Select-String token", "Get-ChildItem -Recurse | Select-Object Name",
+    "Get-Content README.md", "Select-String -Pattern token -Path src\\*.cs"]) {
+    assert.equal(ps(ok), null, ok);
+  }
 });
 
 test("a run that failed after its answer still gives its decision; one a restart cut off costs its fact no attempt", async () => {

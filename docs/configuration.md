@@ -113,7 +113,9 @@ a write, a command held in a variable, bash's `$(…)` — is refused (PowerShel
 A reading run never reads a secret, on either agent: no token or key from the environment by its name, no file that holds
 one (secrets.env, credential and key files, the agents' own logins, `~/.ssh`, `~/.azure`, Kepler's `data/` — also by a
 relative path in Kepler's checkout), neither from the shell nor with a
-file tool — what it read it could send on. The tickets and pages it checks against come through the reading tools listed
+file tool — what it read it could send on. A recursive read must be filtered (git grep, rg, or a name pattern no
+secret matches): an unfiltered walk (`grep -r`, `find … | xargs cat`, `Get-ChildItem -Recurse | Get-Content`) reads
+files nobody named and is refused, as is a search rooted outside the run's folder. The tickets and pages it checks against come through the reading tools listed
 in `runs.readingTools` (e.g. `mcp__<server>__jira_get_issue`). The setup's VS Code step registers the knowledge server with the Copilot
 CLI too (`copilot mcp add kepler-knowledge`), so the orbit's Copilot sessions have it. A new session starts on the
 chat's provider; with both choices on Copilot, Kepler needs no Claude at all.

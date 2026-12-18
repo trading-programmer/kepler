@@ -2,6 +2,8 @@
 // ACP): a push goes only to an agent/ branch, nothing merges, releases or deploys, and the main checkout (when one is
 // passed) stays untouched. The owner's user settings allow `git *`, so this guard is the real limit.
 
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -422,6 +424,194 @@ export function strictOutside(command, { shell = null } = {}) {
   return null;
 }
 
+// A recursive content read (2026-12-18): secretRead judges named paths, but a walk reads files nobody named —
+// `grep -r token .` reads the checkout's .env, `find ~ -type f | xargs cat` everything, `Get-ChildItem -Recurse |
+// Get-Content` the same in PowerShell. The rule: a walk that reads content must be filtered — by tracked/ignore
+// rules (git grep, rg: their --no-index/--untracked/--hidden spellings lift the filter and are refused) or by a
+// name pattern that cannot name a secret (grep --include='*.cs', find -name '*.cs', -Filter *.cs). An unfiltered
+// walk is refused, and a walk's root stays in the run's folder (cwd, the folder the repos live under) or in a
+// checkout of its own (an atlas group under another root): `rg token ~/.config` is no checkout search, and rg's
+// ignore filter vouches for nothing outside one. Listing names alone (find, Get-ChildItem -Recurse, ls -R) stays a
+// read; it is the reader behind the enumeration that is judged.
+const CONTENT_READERS = new Set(["cat", "head", "tail", "grep", "egrep", "fgrep", "sed", "jq", "get-content", "gc", "type", "select-string", "sls"]);
+const safeNamePattern = (p) => typeof p === "string" && p !== "" && !globNamesSecret(p) && !SECRET_PATH.test(p);
+const unquote = (w) => w.replace(/^['"]|['"]$/g, "");
+// The words of a segment as written, quoted text kept (a pattern is judged): blanked and raw share their offsets.
+function segmentWords(blank, raw) {
+  return [...blank.matchAll(/\S+/g)].map((m) => unquote(raw.slice(m.index, m.index + m[0].length)));
+}
+function expandHome(w) {
+  const home = os.homedir();
+  if (w === "~" || w === "$HOME" || w === "$env:USERPROFILE" || w === "%USERPROFILE%") return home;
+  return w.replace(/^~(?=[\\/])/, home).replace(/^\$HOME(?=[\\/])/, home).replace(/^\$env:USERPROFILE(?=[\\/])/i, home);
+}
+const foldCase = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+function insideDir(p, dir) {
+  const f = foldCase(path.resolve(p)), d = foldCase(path.resolve(dir));
+  return f === d || f.startsWith(d + path.sep);
+}
+// A walk's root outside the run's folder and outside any checkout: the home folder or a filesystem root always
+// (a walk of everything), a variable never (its value is not judged here — a named secret in it secretRead caught).
+function walkOutside(root, at, cwd) {
+  if (!root || root.includes("$")) return false;
+  const resolved = path.resolve(at ?? cwd ?? process.cwd(), expandHome(root.replace(/[*?[\]].*$/, "") || "."));
+  const home = os.homedir();
+  if (foldCase(resolved) === foldCase(home) || resolved === path.parse(resolved).root) return true;
+  if (!cwd || insideDir(resolved, cwd)) return false;
+  for (let d = resolved; ; d = path.dirname(d)) { // a checkout of its own (an atlas group under another root)
+    if (fs.existsSync(path.join(d, ".git"))) return false;
+    if (d === path.dirname(d) || foldCase(d) === foldCase(home)) return true;
+  }
+}
+// Positional words and the values of the flags that take one, for a search command's operands.
+function operands(args, valueFlags) {
+  const positional = [], values = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], eq = /^--?([\w-]+)=(.*)$/.exec(a);
+    if (eq && valueFlags.has(eq[1].toLowerCase())) (values[eq[1].toLowerCase()] ??= []).push(unquote(eq[2]));
+    else if (/^-/.test(a) && a !== "-" && valueFlags.has(a.replace(/^-+/, "").toLowerCase())) (values[a.replace(/^-+/, "").toLowerCase()] ??= []).push(unquote(args[++i] ?? ""));
+    else if (!/^-/.test(a) || a === "-") positional.push(a);
+  }
+  return { positional, values };
+}
+
+export function recursiveRead(command, { shell = null, cwd = null } = {}) {
+  const cmd = String(command ?? ""), ps = shell === "powershell";
+  const blank = blankQuotes(cmd, ps) ?? cmd;
+  let at = cwd, pending = null; // an enumeration a later reader would consume: { filtered, roots }
+  const segments = [];
+  let from = 0;
+  for (const m of blank.matchAll(/&&|\|\||;|\r?\n|\|/g)) { segments.push([blank.slice(from, m.index), cmd.slice(from, m.index)]); from = m.index + m[0].length; }
+  segments.push([blank.slice(from), cmd.slice(from)]);
+
+  // One segment's words → a refusal, or null; sets pending/at as it goes. xargs/timeout judge what they run.
+  function judgeSegment(words) {
+    let w = [...words];
+    while (w.length && KEYWORD_BEFORE.test(`${w[0]} `)) w = w.slice(1);
+    while (w.length && /^[A-Za-z_]\w*=/.test(w[0])) w = w.slice(1);
+    if (!w.length) return null;
+    const name = w[0].toLowerCase().replace(/\.exe$/, ""), args = w.slice(1);
+    if (name === "cd" || name === "chdir" || name === "pushd" || name === "set-location" || name === "sl") {
+      const dir = args.find((a) => !a.startsWith("-"));
+      if (dir && !dir.includes("$")) at = path.resolve(at ?? cwd ?? process.cwd(), expandHome(dir));
+      return null;
+    }
+    if (name === "timeout" || name === "xargs") {
+      let i = 0;
+      while (i < args.length && args[i].startsWith("-")) i += /^(-s|-k|--signal|--kill-after|-I|-n|-P|-d|-E|-a|--replace|--max-args|--max-procs|--delimiter|--eof|--arg-file)$/.test(args[i]) ? 2 : 1;
+      if (name === "timeout" && /^\d+(\.\d+)?[smhd]?$/.test(args[i] ?? "")) i++;
+      const inner = args.slice(i);
+      if (!inner.length) return null;
+      if (name === "xargs" && pending && CONTENT_READERS.has(inner[0].toLowerCase().replace(/\.exe$/, ""))) {
+        const bad = consumeEnumeration();
+        if (bad) return bad;
+      }
+      return judgeSegment(inner);
+    }
+    // An enumeration: find, a recursive or plain listing, git's untracked list. Filtered by a name pattern that
+    // cannot name a secret, or by tracked/ignore rules (git ls-files, rg --files), a reader behind it may read.
+    if (name === "find") {
+      const roots = [], patterns = [];
+      for (let i = 0; i < args.length; i++) {
+        if (/^-(name|iname|path|ipath)$/.test(args[i])) patterns.push(args[++i]);
+        else if (!args[i].startsWith("-") && !patterns.length && !args.slice(0, i).some((a) => a.startsWith("-"))) roots.push(args[i]);
+      }
+      pending = { filtered: patterns.length > 0 && patterns.every(safeNamePattern), roots: roots.length ? roots : ["."] };
+      return null;
+    }
+    if ((name === "get-childitem" || name === "gci" || name === "dir" || (name === "ls" && ps))) {
+      const { positional, values } = operands(args, new Set(["path", "literalpath", "filter", "include", "exclude", "depth", "attributes"]));
+      const patterns = [...(values.filter ?? []), ...(values.include ?? []).flatMap((v) => v.split(","))];
+      const roots = [...(values.path ?? []), ...(values.literalpath ?? []), ...positional];
+      pending = { filtered: patterns.length > 0 && patterns.every(safeNamePattern), roots: roots.length ? roots : ["."] };
+      // the same segment reading what it lists: Get-Content (Get-ChildItem -Recurse)
+      return null;
+    }
+    if (name === "ls" && !ps) {
+      const { positional } = operands(args, new Set());
+      pending = { filtered: positional.length > 0 && positional.every((p) => /[*?[]/.test(p) && safeNamePattern(p)), roots: positional.length ? positional : ["."] };
+      return null;
+    }
+    if (name === "git") {
+      let i = 0, gitDir = null;
+      while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") gitDir = args[i + 1]; i += /^(-C|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1; }
+      const sub = (args[i] ?? "").toLowerCase(), rest = args.slice(i + 1);
+      if (sub === "grep" && rest.some((a) => /^--(no-index|untracked|no-exclude-standard)(=|$)/.test(a))) return "git grep --no-index";
+      if (sub === "ls-files") {
+        if (rest.some((a) => /^--(others|ignored)(=|$)/.test(a))) return "git ls-files --others";
+        pending = { filtered: true, roots: [gitDir ?? "."] };
+      }
+      return null;
+    }
+    if (name === "grep" || name === "egrep" || name === "fgrep") {
+      const recursive = args.some((a, i) => /^--(recursive|directories=recurse)$/.test(a) || /^-[a-zA-Z]*[rR]/.test(a)
+        || (/^(--directories|-d)$/.test(a) && args[i + 1] === "recurse"));
+      if (recursive) {
+        const { positional, values } = operands(args, new Set(["include", "exclude", "exclude-dir", "e", "f", "m", "a", "b", "c", "d", "context", "max-count"]));
+        const includes = values.include ?? [];
+        if (!includes.length || !includes.every(safeNamePattern)) return `${name} -r`;
+        const roots = positional.slice(values.e || values.f ? 0 : 1);
+        if ((roots.length ? roots : ["."]).some((r) => walkOutside(r, at, cwd))) return `${name} -r outside the run's folder`;
+        return null;
+      }
+    }
+    if (name === "findstr" && args.some((a) => /^\/s$/i.test(a))) {
+      const files = args.filter((a) => !a.startsWith("/"));
+      const patterns = files.slice(1);
+      if (!patterns.length || !patterns.every((p) => /[*?[]/.test(p) && safeNamePattern(p))) return "findstr /s";
+      if (patterns.some((p) => walkOutside(p, at, cwd))) return "findstr /s outside the run's folder";
+      return null;
+    }
+    if (name === "rg") {
+      if (args.some((a) => /^(-[a-zA-Z]*L|--follow)$/.test(a))) return "rg --follow";
+      const { positional, values } = operands(args, new Set(["e", "regexp", "f", "file", "g", "glob", "iglob", "t", "type", "type-not", "a", "b", "c", "m", "max-count", "max-depth", "max-filesize", "j", "threads", "encoding", "replace", "ignore-file", "pre", "hostname-bin"]));
+      const globs = [...(values.g ?? []), ...(values.glob ?? []), ...(values.iglob ?? [])];
+      if (globs.some((g) => !g.startsWith("!") && !safeNamePattern(g.replace(/^\*\*\//, "")))) return "rg --glob";
+      const files = args.some((a) => a === "--files");
+      const roots = positional.slice(values.e || values.regexp || values.f || values.file || files ? 0 : 1);
+      if ((roots.length ? roots : ["."]).some((r) => walkOutside(r, at, cwd))) return "rg outside the run's folder";
+      if (files) pending = { filtered: true, roots: roots.length ? roots : ["."] };
+      return null;
+    }
+    if (name === "diff" && args.some((a) => /^--recursive$/.test(a) || /^-[a-zA-Z]*[rR]/.test(a))) return "diff -r";
+    if ((name === "select-string" || name === "sls") && args.some((a) => /^-(r|rec\w*)$/i.test(a))) return "Select-String -Recurse";
+    // A script block reading each enumerated file: % { Get-Content $_.FullName }
+    if ((name === "%" || name === "foreach-object") && pending && args.some((a) => CONTENT_READERS.has(a.toLowerCase()))) return consumeEnumeration();
+    // A reader consuming an enumeration: no named file of its own, or a variable for one.
+    if (pending && CONTENT_READERS.has(name)) {
+      const { positional, values } = operands(args, new Set(["path", "literalpath", "pattern", "n", "context", "include", "exclude"]));
+      const named = [...(values.path ?? []), ...(values.literalpath ?? []),
+        ...positional.slice(name === "grep" || name === "egrep" || name === "fgrep" || name === "select-string" || name === "sls" || name === "sed" || name === "jq" ? 1 : 0)]
+        .filter((p) => p !== "-" && !p.startsWith("$"));
+      if (!named.length) return consumeEnumeration();
+    }
+    return null;
+  }
+  function consumeEnumeration() {
+    const e = pending;
+    pending = null;
+    if (!e.filtered) return "a walk that reads every file it finds";
+    if (e.roots.some((r) => walkOutside(r, at, cwd))) return "a walk outside the run's folder";
+    return null;
+  }
+
+  for (const [blankSeg, rawSeg] of segments) {
+    const words = segmentWords(blankSeg, rawSeg).map((w) => w.replace(/^[({]+/, "").replace(/[)}]+$/, ""));
+    // An enumeration and its reader in one segment: Get-Content (Get-ChildItem -Recurse), % { Get-Content $_ }
+    const enumAt = words.findIndex((w) => /^(find|get-childitem|gci)$/i.test(w));
+    if (enumAt >= 0 && words.some((w, i) => i !== enumAt && CONTENT_READERS.has(w.toLowerCase()))) {
+      const bad = judgeSegment(words.slice(enumAt));
+      if (bad) return bad;
+      const consumed = consumeEnumeration();
+      if (consumed) return consumed;
+      continue;
+    }
+    const bad = judgeSegment(words);
+    if (bad) return bad;
+  }
+  return null;
+}
+
 // shell: the shell the command runs in ("powershell" or "bash"), for a strict run's allowlist; null judges it as bash.
 // cwd: the run's folder, where a strict command's relative paths are (its secret check).
 export function guard(command, mainCheckout = null, { readOnly = false, shell = null, cwd = null } = {}) {
@@ -443,6 +633,8 @@ export function guard(command, mainCheckout = null, { readOnly = false, shell = 
   if (readOnly === "strict") {
     const secret = secretRead(cmd, { shell, cwd });
     if (secret) return `this run reads the owner's own checkouts, never a secret: ${secret} — read tickets and pages with the Jira and Confluence tools`;
+    const walk = recursiveRead(cmd, { shell, cwd });
+    if (walk) return `this run reads the owner's own checkouts, never a secret: ${walk} reads files nobody named, secrets included — search with rg or git grep, or name a pattern no secret matches (--include='*.cs', -name '*.cs', -Filter *.cs)`;
     const off = strictOutside(cmd, { shell });
     if (off) return `this run reads the owner's own checkouts: ${off} is no read it may run — read with git log, git show, git grep, rg, Get-Content, Select-String`;
   }
