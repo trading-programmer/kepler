@@ -78,6 +78,12 @@ npm install
 npm start
 ```
 
+Something off before it even starts? `npm run doctor` checks the install without starting Kepler — Node,
+dependencies, git, the Claude/Copilot tools, data and setup, the database, providers and keys (by presence only,
+never their values), repository folders, plugin manifests and the port — and says how to fix what it finds.
+`npm run doctor -- --json` prints the same report as JSON for a bug report; `--port` and `--root` check another
+port or checkout. It exits non-zero only on errors, not on warnings about unfinished setup or optional tools.
+
 Your browser opens the setup wizard at `http://localhost:8081/setup`. It walks you through who you are, the models
 (Claude or Copilot, for the chat and for the background work), memory, voice, your code, plugins, the phone and VS Code
 — and says what each option costs. When it is done, the orbit is at `http://localhost:8081/orbit`.

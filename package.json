@@ -6,6 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "doctor": "node scripts/doctor.mjs",
     "kepler": "node runner.js",
     "test": "node --import ./test/setup.mjs --test --test-timeout=300000 \"test/**/*.test.js\" \"brain/modules/**/test/*.test.js\"",
     "voice": "node assistant/voiceCompanion.js",
