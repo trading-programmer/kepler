@@ -342,7 +342,7 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
   turnAbort = new AbortController();
 
   // a full-duplex turn sends its transcript, no audio: audioBuffer is null there
-  tlog(`POST /api/voice/ask-stream (${transcript != null ? "transcript" : `${(audioBuffer.length / 1024).toFixed(0)}kb`})`);
+  tlog(`POST /api/voice/ask-stream (${transcript != null ? `${transcript.length} chars, streamed` : `${(audioBuffer.length / 1024).toFixed(0)}kb`})`);
   const res = await axios.post(`${KEPLER_URL}/api/voice/ask-stream`, form, {
     headers: form.getHeaders(),
     responseType: "stream",
@@ -427,8 +427,10 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
 // F8 down cuts in: the answer stream is aborted, playback killed, the heard part kept. Speech then streams
 // through the server's dictation (realtime transcription, partials logged as they come); F8 up is the endpoint.
 let dictationStream = null;
+let dictationGen = 0; // a key released while dictation is still starting must not leave the mic open behind it
 async function startFullDuplex() {
   if (isRecording) return;
+  const gen = ++dictationGen;
   const cut = conversation.bargeIn();
   if (cut) {
     console.log(`🛑  barge-in: heard "${cut.heard.slice(0, 60)}", unheard dropped`);
@@ -441,7 +443,12 @@ async function startFullDuplex() {
   console.log("🎙  listening (streaming)...");
   try {
     await axios.post(`${KEPLER_URL}/api/dictation`, null, { timeout: 20_000 });
+    if (gen !== dictationGen) { // released already: the stop raced ahead of this start, so stop again
+      axios.post(`${KEPLER_URL}/api/dictation/stop`, null, { timeout: 30_000 }).catch(() => {});
+      return;
+    }
     const res = await axios.get(`${KEPLER_URL}/api/dictation/stream`, { responseType: "stream", timeout: 0 });
+    if (gen !== dictationGen) { res.data.destroy(); return; }
     dictationStream = res.data;
     let buf = "";
     res.data.setEncoding("utf8");
@@ -459,6 +466,7 @@ async function startFullDuplex() {
       }
     });
   } catch (e) {
+    if (gen !== dictationGen) return; // released meanwhile; stopFullDuplex owns the state now
     console.error("✗ streaming dictation did not start:", e.response?.data?.error || e.message);
     isRecording = false;
     // listening ends only through release: a finish from there throws, the machine stayed in listening and the next
@@ -470,6 +478,7 @@ async function startFullDuplex() {
 
 async function stopFullDuplex() {
   if (!isRecording) return;
+  dictationGen++; // any dictation start still in flight is stale now
   isRecording = false;
   dictationStream?.destroy();
   dictationStream = null;

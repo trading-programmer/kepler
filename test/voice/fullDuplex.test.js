@@ -36,6 +36,13 @@ test("a turn walks idle → listening → thinking → speaking → idle, partia
   assert.equal(l.withinBudget.firstAudio, true);
 });
 
+test("an empty settle keeps the heard partial instead of dropping the turn", () => {
+  const v = createConversation({ now: clock().now });
+  v.press();
+  v.onPartial("stopp, anders");
+  assert.equal(v.release(""), "stopp, anders");
+});
+
 test("barge-in during speaking keeps the heard part and drops the queued rest from context", () => {
   const c = clock();
   const v = createConversation({ now: c.now });

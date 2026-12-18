@@ -81,7 +81,8 @@ export function createConversation({ now = Date.now } = {}) {
       move("thinking", "listening");
       mark("speechEnd");
       mark("finalTranscript");
-      const text = String(finalText ?? partial).trim();
+      // An empty settle (dictation stop raced the start) must not throw the heard partial away.
+      const text = String(finalText ?? "").trim() || partial.trim();
       partial = "";
       return text;
     },
