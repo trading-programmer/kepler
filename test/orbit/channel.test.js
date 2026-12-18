@@ -783,7 +783,9 @@ test("a page's first batch brings back its chat: bound by its key at once, by it
   await b.post({ type: "host:visible", visible: true }, { type: "orbit:ready" }, { type: "orbit:focus", meta: { key: "k-before", sessionId: "s2" }, have: { key: "k-before", rev: 9, from: null }, restore: true });
   assert.deepEqual(await b.next((g) => g.type === "orbit:rekey"), { event: "m", type: "orbit:rekey", from: "k-before", to: "k2", pane: 0 });
   await until(() => streamAsks.slice(at).some(([k]) => k === "k2"));
-  assert.deepEqual(streamAsks.slice(at).at(-1), ["k2", null, null]);
+  // The new key's ask is the whole chat. Not "the last ask": the old key's, aborted by the rebind, may reach the server
+  // after it on its own connection (CI on macOS, 2026-12-17) — its answer goes nowhere.
+  assert.deepEqual(streamAsks.slice(at).find(([k]) => k === "k2"), ["k2", null, null]);
   assert.equal((await b.next((g) => g.type === "snapshot" && g.data.meta?.key === "k2")).data.since, undefined);
   await b.post({ type: "host:bye" });
   b.close();
