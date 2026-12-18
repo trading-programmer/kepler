@@ -193,6 +193,13 @@ test("the port probe tells a free port, a running Kepler and a stranger apart", 
   const taken = await report(fx, { port: strangerPort, portProbe: null });
   assert.equal(check(taken, "port").status, "error");
   assert.match(check(taken, "port").hint, /PORT=8099/);
+
+  // Bound as Kepler binds (no host): on Windows a bind to 127.0.0.1 still succeeded beside it and said "free".
+  const asKepler = http.createServer((req, res) => res.end(JSON.stringify({ status: "ok", version: "0.7.0", subsystems: {} })));
+  await new Promise((resolve) => asKepler.listen(0, resolve));
+  t.after(() => asKepler.close());
+  const dual = await report(fx, { port: asKepler.address().port, portProbe: null });
+  assert.match(check(dual, "port").detail, /Kepler 0.7.0 is already answering/);
 });
 
 test("an invalid PORT in the environment is an error, not a crash", async (t) => {

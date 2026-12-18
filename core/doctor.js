@@ -139,29 +139,33 @@ function findBrowser({ env, platform, homeDir }) {
   return {};
 }
 
-// Is Kepler's port free, Kepler itself, or something else? Binding is the only honest test; when taken, Kepler's
-// own health route on loopback says whether the occupant is Kepler.
+// Is Kepler's port free, Kepler itself, or something else? Whatever answers on loopback holds it (Kepler's own health
+// route says whether it is Kepler); else a bind the way Kepler binds — no host, both stacks. A bind to 127.0.0.1 alone
+// is no test on Windows: it succeeds beside a running Kepler's dual-stack socket.
 async function probePort(port, fetchImpl) {
-  const bind = (host) => new Promise((resolve) => {
+  const answers = await new Promise((resolve) => {
+    const s = net.connect({ port, host: "127.0.0.1" });
+    s.setTimeout(1500, () => { s.destroy(); resolve(false); });
+    s.once("connect", () => { s.destroy(); resolve(true); });
+    s.once("error", () => resolve(false));
+  });
+  if (answers) {
+    try {
+      const res = await fetchImpl(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+      const body = res.ok ? await res.json().catch(() => null) : null;
+      if (body && (body.status === "ok" || body.status === "degraded") && body.subsystems) {
+        return { state: "kepler", version: body.version ?? null, health: body.status };
+      }
+    } catch { /* not Kepler, or not answering HTTP at all */ }
+    return { state: "occupied" };
+  }
+  const code = await new Promise((resolve) => {
     const server = net.createServer();
     server.once("error", (e) => resolve(e.code));
-    server.listen(port, host, () => server.close(() => resolve(null)));
+    server.listen(port, () => server.close(() => resolve(null)));
   });
-  for (const host of ["127.0.0.1", "::1"]) {
-    const code = await bind(host);
-    if (code === "EADDRINUSE") {
-      try {
-        const res = await fetchImpl(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-        const body = res.ok ? await res.json().catch(() => null) : null;
-        if (body && (body.status === "ok" || body.status === "degraded") && body.subsystems) {
-          return { state: "kepler", version: body.version ?? null, health: body.status };
-        }
-      } catch { /* not Kepler, or not answering HTTP at all */ }
-      return { state: "occupied" };
-    }
-    if (code && code !== "EADDRNOTAVAIL" && code !== "EAFNOSUPPORT") return { state: "error", error: code };
-  }
-  return { state: "free" };
+  if (code === "EADDRINUSE") return { state: "occupied" };
+  return code ? { state: "error", error: code } : { state: "free" };
 }
 
 // A read-only integrity check through Node's own SQLite, so Doctor never loads code from the install it checks;
