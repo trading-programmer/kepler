@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import createChatRouter from "../../api/chat.js";
-import { checkSvg, sketchPage, findChromium, renderSketch, showSketch, MAX_SKETCH_KB } from "../../assistant/sketch.js";
+import { checkSvg, sketchPage, findChromium, renderSketch, showSketch, removeDrawing, MAX_SKETCH_KB } from "../../assistant/sketch.js";
 import { listenForPictures } from "../../assistant/chatPictures.js";
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `kepler-${p}-`));
@@ -123,4 +123,15 @@ test("/ask-deep streams a turn's pictures and keeps them with the turn", async (
   const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.find((l) => l.type === "picture"), { type: "picture", url: "/api/chat/pictures/x.png", caption: "The flow" });
   assert.deepEqual(kept[0].pictures, [{ url: "/api/chat/pictures/x.png", caption: "The flow" }]);
+});
+
+test("a drawing's folder goes without holding the server: removed while its thread goes on, gone once awaited", async () => {
+  // A browser profile is thousands of files: removed in one synchronous go it blocked the event loop 2.7–5.7 s after
+  // every pageShot and Draw (2026-12-17), every session, the orbit and voice with it.
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "kepler-sketch-"));
+  for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(dir, `f${i}.txt`), "x");
+  const gone = removeDrawing(dir);
+  assert.ok(fs.existsSync(dir), "not removed on the spot");
+  await gone;
+  assert.ok(!fs.existsSync(dir));
 });

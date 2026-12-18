@@ -95,7 +95,7 @@ export async function shootPage({ url, width, height, fullPage, selector, waitMs
   } catch (e) {
     throw new Error(`no picture of ${href}: ${e.message}`);
   } finally {
-    removeDrawing(dir);
+    await removeDrawing(dir);
   }
 }
 

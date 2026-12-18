@@ -174,8 +174,10 @@ export const drawingDir = (prefix) => fs.mkdtempSync(path.join(fs.realpathSync.n
 
 // The temporary folder away, with a few tries: a browser just killed may still hold its profile's files on Windows. Left
 // behind it costs nothing but a folder, so it is only logged.
-export function removeDrawing(dir) {
-  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+// Not synchronous: a profile is thousands of files, and rmSync held the server's event loop 2.7–5.7 s after every
+// picture (2026-12-17). → a promise that never rejects.
+export async function removeDrawing(dir) {
+  try { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   catch (e) { console.warn(`[sketch] ${dir} left behind: ${e.message}`); }
 }
 
@@ -191,7 +193,7 @@ export async function renderSketch(svg, { browser = findChromium, capture = capt
   try {
     fs.writeFileSync(file, await capture({ exe, html: sketchPage(svg), width, height, profile: path.join(dir, "profile") }));
   } catch (e) {
-    removeDrawing(dir);
+    await removeDrawing(dir);
     throw new Error(`the browser could not draw the sketch: ${e.message}`);
   }
   return { file, dir };
@@ -204,6 +206,6 @@ export async function showSketch({ svg, caption } = {}, { render = renderSketch,
   try {
     return presentPicture({ path: drawn.file, caption }, { dir });
   } finally {
-    removeDrawing(drawn.dir);
+    await removeDrawing(drawn.dir);
   }
 }

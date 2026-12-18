@@ -54,7 +54,7 @@ export async function drawRound({ key, id }, { host, llm, model, render = render
   const { text } = await llm({ caller: "round-sketch", model: model(), systemInstruction: SYSTEM, question: sketchQuestion(story) });
   const drawn = await render(svgOf(text));
   let kept;
-  try { kept = keepPicture(drawn.file, { dir }); } finally { removeDrawing(drawn.dir); }
+  try { kept = keepPicture(drawn.file, { dir }); } finally { await removeDrawing(drawn.dir); }
   const prompt = story.prompt.replace(/\s+/g, " ").trim();
   const sketch = { path: path.join(dir, kept.name), caption: `Round ${n}${prompt ? `: ${prompt.length > 80 ? `${prompt.slice(0, 79)}…` : prompt}` : ""}`, at: new Date().toISOString() };
   host.setRoundSketch(key, n, sketch);
