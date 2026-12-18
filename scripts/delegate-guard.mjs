@@ -2,6 +2,8 @@
 // ACP): a push goes only to an agent/ branch, nothing merges, releases or deploys, and the main checkout (when one is
 // passed) stays untouched. The owner's user settings allow `git *`, so this guard is the real limit.
 
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,8 +80,12 @@ const OTHER_WRITES = [
   /\[(System\.)?IO\.(File|Directory)\]::\s*(Write|Append|Create|Delete|Move|Copy|Replace|Encrypt|Decrypt|SetAttributes|OpenWrite)/i,
   /\s-OutF\w*\b/i, // -OutFile, and PowerShell's unambiguous abbreviation -OutF
   // a form or file upload is a POST; default credentials go to whatever host is named. Each from its shortest unique
-  // prefix: -For is -Form, -InF -InFile (-In is -InformationAction too), -UseD -UseDefaultCredentials
-  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-(For\w*|InF\w*|UseD\w*)\b/i,
+  // prefix: -For is -Form, -InF -InFile (-In is -InformationAction too), -UseD -UseDefaultCredentials. The same for
+  // every other way a read carries credentials to the host it names: -Cr -Credential, -ProxyC/-ProxyU the proxy's
+  // credentials, -Au/-To an authentication token, -Certificate… a client certificate, -We/-Se a session's cookies,
+  // and an Authorization header. A splatted parameter set (@p) names none of them, so it is no read either.
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-(For\w*|InF\w*|UseD\w*|Cr\w*|Proxy[CU]\w*|Au\w*|To\w*|Certificate\w*|We\w*|Se\w*|PreserveA\w*)\b/i,
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*(\bAuthorization\s*=|\s@\w+)/i,
   /\bwget(\.exe)?\b/i,
   // curl's writes and sends beyond -o/-d/-F/-T: a cookie jar, etag, trace or libcurl file, a remote header name,
   // --json's POST, a config file that may set any of these, and --netrc sending stored credentials to the host named
@@ -96,8 +102,10 @@ const OTHER_WRITES = [
 // An HTTP call's method may be quoted (-X "POST"): judged as written.
 const METHOD_WRITES = [
   /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
-  // -Method from its shortest unique prefix (-Me), its value after a space or a colon (-Method:Post)
+  // -Method from its shortest unique prefix (-Me), its value after a space or a colon (-Method:Post);
+  // -CustomMethod (-Cu) names any verb at all, and a custom one is no read
   /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Me\w*(\s+|\s*:\s*)['"]?(post|put|patch|delete|merge)\b/i,
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Cu\w*\b/i,
 ];
 export function strictWrites(segment) {
   // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
