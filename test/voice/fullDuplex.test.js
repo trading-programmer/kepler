@@ -1,0 +1,123 @@
+// Full-duplex conversation (assistant/fullDuplex.js) and its server side (api/chat.js heard/unheard): the state
+// machine, barge-in keeping only the heard part, partial transcripts, latency marks, and the interruption note
+// reaching the model. Hardware is faked by the clock; the router's ask is a fake.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createConversation, heardWords } from "../../assistant/fullDuplex.js";
+import createChatRouter from "../../api/chat.js";
+
+function clock() {
+  let t = 1000;
+  return { now: () => t, advance: (ms) => { t += ms; } };
+}
+
+test("a turn walks idle → listening → thinking → speaking → idle, partials replace", () => {
+  const c = clock();
+  const v = createConversation({ now: c.now });
+  assert.equal(v.state, "idle");
+  v.press();
+  v.onPartial("wie wird das");
+  v.onPartial("wie wird das Wetter morgen");
+  assert.equal(v.partial, "wie wird das Wetter morgen");
+  c.advance(1200);
+  assert.equal(v.release("Wie wird das Wetter morgen?"), "Wie wird das Wetter morgen?");
+  assert.equal(v.state, "thinking");
+  v.onChunk("Morgen wird es sonnig.");
+  c.advance(600);
+  v.onPlayStart(2000);
+  assert.equal(v.state, "speaking");
+  c.advance(2000);
+  v.onPlayDone();
+  v.finish();
+  assert.equal(v.state, "idle");
+  const l = v.latency();
+  assert.equal(l.speechToFirstAudio, 600);
+  assert.equal(l.withinBudget.firstAudio, true);
+});
+
+test("barge-in during speaking keeps the heard part and drops the queued rest from context", () => {
+  const c = clock();
+  const v = createConversation({ now: c.now });
+  v.press();
+  v.release("Erzähl mir vom Segeln");
+  v.onChunk("Segeln ist Freiheit auf dem Wasser.");
+  v.onChunk("Und die Ostsee ist dafür ideal.");
+  v.onPlayStart(4000);
+  c.advance(2000); // half of the first chunk heard
+  const cut = v.bargeIn();
+  assert.equal(v.state, "interrupted");
+  assert.equal(cut.heard, "Segeln ist");
+  assert.match(cut.unheard, /Ostsee ist dafür ideal/);
+  const note = v.takeInterruptionNote();
+  assert.match(note, /interrupted your previous answer/);
+  assert.match(note, /do not assume the owner knows this part/);
+  assert.equal(v.takeInterruptionNote(), "", "consumed once");
+  assert.equal(v.latency().withinBudget.bargeInStop, true);
+  v.press(); // the interrupting turn starts listening at once
+  assert.equal(v.state, "listening");
+});
+
+test("barge-in while thinking hears nothing; idle barge-in is no interruption", () => {
+  const v = createConversation({ now: clock().now });
+  assert.equal(v.bargeIn(), null);
+  v.press();
+  v.release("Frage");
+  const cut = v.bargeIn();
+  assert.deepEqual([cut.heard, cut.unheard], ["", ""]);
+  assert.match(v.takeInterruptionNote(), /before hearing any of it/);
+});
+
+test("heardWords cuts at a word boundary by playback share", () => {
+  assert.equal(heardWords("one two three four", 0, 4000), "");
+  assert.equal(heardWords("one two three four", 2000, 4000), "one two");
+  assert.equal(heardWords("one two three four", 4000, 4000), "one two three four");
+  assert.equal(heardWords("one two", 100, 0), "one two");
+});
+
+test("illegal transitions throw instead of being swallowed", () => {
+  const v = createConversation({ now: clock().now });
+  assert.throws(() => v.onPartial("x"), /partial transcript while idle/);
+  assert.throws(() => v.release("x"), /no transition/);
+  v.press();
+  assert.throws(() => v.onChunk("x"), /answer chunk while listening/);
+});
+
+// The server side: heard/unheard become the interruption note in the model's question, latency stages stream.
+let asked = null;
+const app = express();
+app.use(express.json());
+app.use("/api", createChatRouter({
+  cfg: {},
+  ask: async (question, ctx) => {
+    asked = question;
+    ctx.onTextDelta("Kurz gesagt: ja, das geht. ");
+    return { text: "Kurz gesagt: ja, das geht.", toolsUsed: [], toolDetails: [] };
+  },
+  remember: () => {},
+  speak: async () => Buffer.from("mp3"),
+}));
+const server = app.listen(0);
+after(() => server.close());
+
+test("heard/unheard reach the model as an interruption note; latency stages stream", async () => {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/voice/ask-stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: "Und was ist mit der Ostsee?",
+      chatId: "test:fullduplex",
+      heard: "Segeln ist Freiheit auf dem Wasser.",
+      unheard: "Die Ostsee ist dafür ideal.",
+    }),
+  });
+  const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+  assert.match(asked, /interrupted your previous answer/);
+  assert.match(asked, /Heard: "Segeln ist Freiheit/);
+  assert.match(asked, /Not heard: "Die Ostsee/);
+  assert.ok(asked.endsWith("Und was ist mit der Ostsee?"));
+  const stages = events.filter((e) => e.type === "latency").map((e) => e.stage);
+  // firstAudio joins them once TTS answers; no key here, so synthesis fails and no audio stage is claimed.
+  assert.deepEqual(stages, ["transcript", "firstDelta"]);
+  assert.equal(events.at(-1).type, "done");
+});

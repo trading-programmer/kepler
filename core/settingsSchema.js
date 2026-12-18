@@ -83,6 +83,7 @@ export const SETTINGS = [
       options: [{ value: "en", label: "English" }, { value: "de", label: "German" }],
     },
     { path: "silentMode", label: "Silent mode", help: "The assistant speaks no answers or alerts, and stops mid-sentence when you switch it on.", type: "bool", default: false, via: "/silent" },
+    { path: "voice.fullDuplex", label: "Full-duplex voice (prototype)", help: "Push-to-talk becomes a conversation: your speech is transcribed while you speak, and pressing the key while Kepler thinks or speaks cuts in — the next answer knows only the part you actually heard.", type: "bool", default: false },
   ]),
   ...section("general", "Models", [
     {

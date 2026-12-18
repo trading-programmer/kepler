@@ -138,6 +138,14 @@ names the model. Changing the provider later means re-embedding what is stored: 
 `voice.stt.provider`: `openai` or `none`. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on
 your PATH; push-to-talk on the PC (F8) needs it too and runs on Windows only.
 
+`voice.fullDuplex` (default off, prototype): push-to-talk becomes a conversation. Your speech is transcribed while
+you speak (the realtime dictation route; partials in the companion log), and pressing F8 while Kepler thinks or
+speaks cuts in — playback stops, the answer stream is aborted, and the next turn's context carries only the part
+you actually heard, never the queued rest. Stage latencies are logged against a budget (first audio under 800 ms
+after speech ends, playback stopped under 200 ms after cutting in). Barge-in is by key, not by voice: the
+microphone stays closed while Kepler speaks, so its own voice cannot trigger it; wake-word listening with echo
+cancellation is the next step, not this one.
+
 ## Your code
 
 `workspace.repoRoots`: the folders that hold your git repositories. `workspace.repoRoot`: the working folder, where

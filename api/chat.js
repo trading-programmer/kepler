@@ -337,6 +337,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"expects_reply", reply:bool}    // the answer waits for the owner's reply now: the phone listens again (assistant/followUp.js)
+  //   {type:"latency", stage:"...", ms:N}   // stage marks since the request: transcript, firstDelta, firstAudio
   //   {type:"ping"}                         // every 20 s: the stream is alive (ignored by readers)
   //   {type:"done"}
   //   {type:"error", message:"..."}
@@ -362,6 +363,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     const direct = ['1', 'true', true].includes(req.body?.direct);
     // The phone's quiet switch (a seminar, a train): the answer as text only, nothing synthesized.
     const quiet = ['1', 'true', true].includes(req.body?.quiet);
+    // Full-duplex barge-in (assistant/fullDuplex.js): what of the previous answer the owner actually heard before
+    // cutting in, and what was still unheard. The note is built here, not taken from the client as prompt text.
+    const heard = typeof req.body?.heard === 'string' ? req.body.heard.trim().slice(0, 2000) : '';
+    const unheard = typeof req.body?.unheard === 'string' ? req.body.unheard.trim().slice(0, 2000) : '';
+    const interruptionNote = heard || unheard
+      ? `[The owner interrupted your previous answer. Heard: "${heard}"${unheard ? ` Not heard: "${unheard}" — do not assume the owner knows this part.` : ''}]\n`
+      : '';
     const filename = audio?.originalname || 'audio.m4a';
     const contentType = audio?.mimetype || 'audio/mp4';
 
@@ -398,12 +406,15 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         sendEvent({ type: 'expects_reply', reply: false, error: e.message });
       }
     };
-    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); });
+    // A client that hung up (barge-in aborts the stream) cancels the turn: nothing more is synthesized, and the
+    // half-heard answer is not remembered as if it had been delivered.
+    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; turn.cancelled = true; voiceTurns.delete(turnId); });
     sendEvent({ type: 'turn', id: turnId });
 
     try {
       const transcript = typed || (audio ? (await transcribe(audio.buffer, { filename, contentType })).trim() : '');
       tlog(`${typed ? 'typed' : audio ? 'whisper done' : 'attachments only'}: "${transcript.slice(0, 60)}"${attached ? ` +${attached} attached` : ''}`);
+      sendEvent({ type: 'latency', stage: 'transcript', ms: Date.now() - t0 });
       const callId = callCardId(chatId);
       if (!(callId && transcript === CALL_START)) sendEvent({ type: 'transcript', text: transcript });
       if (!transcript && !attached) {
@@ -414,7 +425,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       // A call about an urgent session question (assistant/callTurn.js): the opening
       // and an answer naming an option skip the LLM; the rest reaches it with context.
-      let question = transcript;
+      let question = interruptionNote + transcript;
       if (callId) {
         const turn = callTurn(callId, transcript);
         if (turn.reply) {
@@ -482,7 +493,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           const buf = await synthesize({ text: spoken, markState: false });
           tlog(`tts chunk #${seq + 1} ready (${buf.length}B, ${Date.now() - ts}ms): "${trimmed.slice(0, 40)}"`);
           sendEvent({ type: 'audio', seq: ++seq, text: trimmed, base64: buf.toString('base64') });
-          if (!llmAudioEmitted) tlog(`>>> first LLM audio sent`);
+          if (!llmAudioEmitted) { tlog(`>>> first LLM audio sent`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }
           llmAudioEmitted = true;
         } catch (e) {
           console.warn('[voice-stream] tts error:', e.message);
@@ -527,7 +538,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       };
 
       const onTextDelta = (delta) => {
-        if (!firstDeltaLogged) { tlog(`first LLM delta`); firstDeltaLogged = true; }
+        if (!firstDeltaLogged) { tlog(`first LLM delta`); sendEvent({ type: 'latency', stage: 'firstDelta', ms: Date.now() - t0 }); firstDeltaLogged = true; }
         textBuffer += delta;
         tryFlush();
       };
@@ -581,7 +592,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         await emitAudio(finalText);
       }
 
-      if (finalText) {
+      if (finalText && !turn.cancelled) {
         try { remember(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }), ...(pictures?.length && { pictures }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {

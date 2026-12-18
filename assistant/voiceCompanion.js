@@ -30,6 +30,7 @@ import { spawn, execSync } from "child_process";
 import dotenv from "dotenv";
 import { getConfig } from "../core/config.js";
 import { ownerFirstName } from "../core/identity.js";
+import { createConversation } from "./fullDuplex.js";
 
 dotenv.config();
 
@@ -49,6 +50,15 @@ const KEPLER_URL = process.env.KEPLER_URL || `http://localhost:${process.env.POR
 const HOTKEY = UiohookKey.F8;
 const HOTKEY_NAME = "F8";
 const CHAT_ID = "dashboard:owner";
+
+// Full-duplex prototype (assistant/fullDuplex.js), behind voice.fullDuplex: F8 during thinking/speaking is a
+// barge-in (stream aborted, playback cut, heard part kept as context), and speech is transcribed while it is
+// spoken through the server's dictation route instead of after it. Off by default: the F8 flow below is the
+// proven one, and mic-while-playing echo handling is not solved yet — barge-in is by key, not by voice.
+const conversation = createConversation();
+let turnAbort = null;        // AbortController of the answer stream under way
+let pendingInterruption = null;
+const fullDuplex = () => { try { return getConfig().voice?.fullDuplex === true; } catch { return false; } };
 
 // Push-to-talk needs a finished setup and the server's speech to text (voice.stt — the server holds the keys and does
 // the speech both ways). Until then it waits, quietly: exiting, the supervisor would start it again and again.
@@ -205,6 +215,7 @@ function enqueuePlay(filePath, { deleteAfter = false, text = "", proactive = fal
 function onPlayStart(ms) {
   const item = playQueue[0];
   if (item?.text) reportPlayback({ text: item.text, ms });
+  if (fullDuplex() && item && !item.proactive) { try { conversation.onPlayStart(ms); } catch { /* proactive or stale */ } }
 }
 
 function onPlayDone() {
@@ -212,6 +223,12 @@ function onPlayDone() {
   if (item?.deleteAfter) fs.unlink(item.filePath, () => {});
   playerBusy = playQueue.length > 0;
   if (!playerBusy) reportPlayback({ done: true });
+  if (fullDuplex() && item && !item.proactive) {
+    try {
+      conversation.onPlayDone();
+      if (!playerBusy && !isProcessing) conversation.finish();
+    } catch { /* already interrupted */ }
+  }
 }
 
 function dropQueue() {
@@ -311,14 +328,18 @@ function isSilent() {
 // NDJSON stream of {type:"transcript"|"audio"|"reply_text"|"tools"|"done"|"error"}
 // events. We decode each audio chunk to a temp MP3 and enqueue it for the WPF
 // daemon — sequential playback preserves arrival order naturally.
-async function streamVoiceTurn(audioBuffer) {
+async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = null } = {}) {
   const turnStart = Date.now();
   const tlog = (m) => console.log(`[voice] +${Date.now() - turnStart}ms  ${m}`);
 
   const form = new FormData();
-  form.append("audio", audioBuffer, { filename: "audio.wav", contentType: "audio/wav" });
+  if (transcript != null) form.append("text", transcript); // streamed STT already settled it; no Whisper round
+  else form.append("audio", audioBuffer, { filename: "audio.wav", contentType: "audio/wav" });
   form.append("chatId", CHAT_ID);
   form.append("senderName", ownerFirstName());
+  if (interruption?.heard) form.append("heard", interruption.heard);
+  if (interruption?.unheard) form.append("unheard", interruption.unheard);
+  turnAbort = new AbortController();
 
   tlog(`POST /api/voice/ask-stream (${(audioBuffer.length / 1024).toFixed(0)}kb)`);
   const res = await axios.post(`${KEPLER_URL}/api/voice/ask-stream`, form, {
@@ -326,6 +347,7 @@ async function streamVoiceTurn(audioBuffer) {
     responseType: "stream",
     timeout: 120_000,
     maxBodyLength: Infinity,
+    signal: turnAbort.signal,
   });
 
   let lineBuf = "";
@@ -347,6 +369,7 @@ async function streamVoiceTurn(audioBuffer) {
           const file = path.join(os.tmpdir(), `kepler-stream-${turnStart}-${chunkCounter++}.mp3`);
           try {
             fs.writeFileSync(file, Buffer.from(event.base64, "base64"));
+            if (fullDuplex()) { try { conversation.onChunk(event.text ?? ""); } catch { /* muted chunk */ } }
             enqueuePlay(file, { deleteAfter: true, text: event.text });
             tlog(`🔊  queued chunk seq=${event.seq} (${(event.base64.length * 0.75 / 1024).toFixed(0)}kb)`);
           } catch (e) {
@@ -354,6 +377,9 @@ async function streamVoiceTurn(audioBuffer) {
           }
           break;
         }
+        case "latency":
+          tlog(`⏱  ${event.stage} at +${event.ms}ms (server)`);
+          break;
         case "reply_text":
           tlog(`🤖  ${event.text.length > 120 ? event.text.slice(0, 120) + "…" : event.text}`);
           break;
@@ -365,6 +391,10 @@ async function streamVoiceTurn(audioBuffer) {
           break;
         case "done":
           tlog(`✓ stream done`);
+          if (fullDuplex()) {
+            tlog(`⏱  latency ${JSON.stringify(conversation.latency())}`);
+            if (!playQueue.length) { try { conversation.finish(); } catch { /* speaking: onPlayDone finishes */ } }
+          }
           break;
         default:
           // ignore unknown event types for forward-compat
@@ -392,20 +422,88 @@ async function streamVoiceTurn(audioBuffer) {
   });
 }
 
+// --- Full-duplex turn (prototype) ---
+// F8 down cuts in: the answer stream is aborted, playback killed, the heard part kept. Speech then streams
+// through the server's dictation (realtime transcription, partials logged as they come); F8 up is the endpoint.
+let dictationStream = null;
+async function startFullDuplex() {
+  if (isRecording) return;
+  const cut = conversation.bargeIn();
+  if (cut) {
+    console.log(`🛑  barge-in: heard "${cut.heard.slice(0, 60)}", unheard dropped`);
+    pendingInterruption = cut;
+    turnAbort?.abort();
+    killPlayback();
+  }
+  conversation.press();
+  isRecording = true;
+  console.log("🎙  listening (streaming)...");
+  try {
+    await axios.post(`${KEPLER_URL}/api/dictation`, null, { timeout: 20_000 });
+    const res = await axios.get(`${KEPLER_URL}/api/dictation/stream`, { responseType: "stream", timeout: 0 });
+    dictationStream = res.data;
+    let buf = "";
+    res.data.setEncoding("utf8");
+    res.data.on("data", (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) !== -1) {
+        const block = buf.slice(0, idx); buf = buf.slice(idx + 2);
+        const data = /^data: (.*)$/m.exec(block)?.[1];
+        if (!data) continue;
+        try {
+          const { text } = JSON.parse(data);
+          if (text) { conversation.onPartial(text); console.log(`📝  …${text}`); }
+        } catch { /* a partial line */ }
+      }
+    });
+  } catch (e) {
+    console.error("✗ streaming dictation did not start:", e.response?.data?.error || e.message);
+    isRecording = false;
+    try { conversation.finish(); } catch { /* idle already */ }
+  }
+}
+
+async function stopFullDuplex() {
+  if (!isRecording) return;
+  isRecording = false;
+  dictationStream?.destroy();
+  dictationStream = null;
+  let text = "";
+  try {
+    const res = await axios.post(`${KEPLER_URL}/api/dictation/stop`, null, { timeout: 30_000 });
+    text = res.data?.text ?? "";
+  } catch (e) {
+    console.error("✗ streaming dictation did not settle:", e.response?.data?.error || e.message);
+  }
+  const transcript = conversation.release(text);
+  if (!transcript) { console.log("⏭  nothing heard, ignored"); try { conversation.finish(); } catch {} return; }
+  console.log(`📝  "${transcript}"`);
+  isProcessing = true;
+  try {
+    await streamVoiceTurn(null, { transcript, interruption: pendingInterruption });
+  } catch (e) {
+    if (e.code !== "ERR_CANCELED") console.error("✗ error:", e.response?.status || e.message);
+  } finally {
+    isProcessing = false;
+    pendingInterruption = null;
+  }
+}
+
 // --- Hotkey ---
 let pressedAt = 0;
 uIOhook.on("keydown", (e) => {
   if (e.keycode === HOTKEY && !isRecording) {
     pressedAt = Date.now();
     console.log(`⌨  ${HOTKEY_NAME} down`);
-    startRecording();
+    if (fullDuplex()) startFullDuplex(); else startRecording();
   }
 });
 uIOhook.on("keyup", (e) => {
   if (e.keycode === HOTKEY) {
     const held = Date.now() - pressedAt;
     console.log(`⌨  ${HOTKEY_NAME} up (held ${held}ms)`);
-    stopRecording();
+    if (fullDuplex()) stopFullDuplex(); else stopRecording();
   }
 });
 
