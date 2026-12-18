@@ -1027,6 +1027,10 @@ function mountChat(root, pane) {
   let roundStarts = new Set();  // every kept round's prompt id
   const roundPics = new Map();  // a round's prompt id → { n, sketch: { path, caption, at } }, the rounds drawn
   const drawing = new Map();    // result id → { busy: true } while it is drawn | { error }
+  // The Done lines there were when the rounds list last came. A later one may belong to a round the list does not know
+  // yet (a new prompt after the last ask): it would take the round before's picture, shown twice (live 2026-12-17). It
+  // shows none until the list, asked again with it, says which round it ends.
+  let roundsSeen = new Set();
   const askRounds = () => { if (meta?.key && !offline) post({ type: "rounds", req: ROUND_PICS }); };
   const roundPicHTML = ({ sketch }) => {
     const p = picKey(sketch.path);
@@ -1052,10 +1056,10 @@ function mountChat(root, pane) {
   function drawButton(resultId) {
     if (offline) return "";
     return drawing.get(resultId)?.busy ? `<button type="button" class="draw" disabled title="${esc(AName())} draws what this round did"><span class="ag-spin"></span>Drawing…</button>`
-      : `<button type="button" class="draw" data-draw title="${esc(AName())} draws what this round did, as one picture">${DRAW_ICON}${roundPics.has(roundOf(resultId)) ? "Draw again" : "Draw"}</button>`;
+      : `<button type="button" class="draw" data-draw title="${esc(AName())} draws what this round did, as one picture">${DRAW_ICON}${roundsSeen.has(resultId) && roundPics.has(roundOf(resultId)) ? "Draw again" : "Draw"}</button>`;
   }
   function drawnHTML(resultId) {
-    const error = drawing.get(resultId)?.error, round = roundOf(resultId), pic = round && roundPics.get(round);
+    const error = drawing.get(resultId)?.error, round = roundsSeen.has(resultId) ? roundOf(resultId) : null, pic = round && roundPics.get(round);
     return `${error ? `<div class="draw-err">Not drawn: ${esc(error)}</div>` : ""}${pic && resultOf(round) === resultId ? roundPicHTML(pic) : ""}`;
   }
   const promptPic = (id) => (roundPics.has(id) && !resultOf(id) ? roundPicHTML(roundPics.get(id)) : "");
@@ -1068,8 +1072,13 @@ function mountChat(root, pane) {
     const had = new Map(roundPics);
     roundPics.clear();
     for (const r of d.rounds ?? []) if (r.sketch && r.promptId) roundPics.set(r.promptId, { n: r.n, sketch: r.sketch });
-    // Rounds that came or went move every Done line's round: all of them again (once a list); else the changed pictures'.
+    const results = [...items.values()].filter((it) => it.kind === "result").map((it) => it.id);
+    const fresh = results.filter((id) => !roundsSeen.has(id));
+    roundsSeen = new Set(results);
+    // Rounds that came or went move every Done line's round: all of them again (once a list); else the changed pictures'
+    // and the Done lines new since the last list.
     if (moved) { for (const it of items.values()) if (it.kind === "result" || roundPics.has(it.id) || had.has(it.id)) replace(it.id); return; }
+    for (const id of fresh) replace(id);
     for (const id of new Set([...had.keys(), ...roundPics.keys()])) {
       if (had.get(id)?.sketch.path === roundPics.get(id)?.sketch.path) continue;
       replace(id);
@@ -1084,7 +1093,7 @@ function mountChat(root, pane) {
   function drew({ key, id, promptId, n, sketch, error }) {
     if (key !== meta?.key || !drawing.get(id)?.busy) return;
     if (error) drawing.set(id, { error });
-    else { drawing.delete(id); roundStarts.add(promptId); roundPics.set(promptId, { n, sketch }); replace(promptId); replace(resultOf(promptId)); }
+    else { drawing.delete(id); roundStarts.add(promptId); roundPics.set(promptId, { n, sketch }); roundsSeen.add(id); roundsSeen.add(resultOf(promptId)); replace(promptId); replace(resultOf(promptId)); }
     replace(id);
   }
   function sayHTML(id) {
@@ -1341,6 +1350,8 @@ function mountChat(root, pane) {
         items.set(m.data.id, m.data); dirty.delete(m.data.id); place(m.data);
         keepSoon();
         if (m.data.kind === "tool") drawHint();
+        // A round ended: the rounds list again, so its Done line finds its own round (and no picture of the one before).
+        if (m.data.kind === "result" && roundPics.size) askRounds();
         if (m.data.agent) { if (shownAgent === m.data.id) drawPanel(); drawAgents(); }
         break;
       // A streaming text or thought grows: the chat, and the diff's live flow (its thought as it is thought).
@@ -1961,6 +1972,7 @@ function mountChat(root, pane) {
     if (!box.hidden) closePic();
     roundPics.clear();
     roundStarts = new Set();
+    roundsSeen = new Set();
     drawing.clear();
     chromeWant = null;
     closeAgent();
