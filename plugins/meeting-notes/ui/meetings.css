@@ -52,3 +52,73 @@
 .mn-tr .mn-at { font: 10.5px var(--mono); color: var(--dim); margin-right: 8px; }
 .mn-tr b { color: var(--ice); margin-right: 4px; font-weight: 500; }
 @media (max-width: 720px) { .mns { grid-template-columns: 1fr; } .mns aside { position: static; } }
+
+/* the assistant live: the switch in the recording's box, the live panel (transcript beside the cards). Kinds in the
+   orbit's colours: ice a fact, violet knowledge, amber what is open, green an idea, ink a task, red what failed. */
+.mn .mn-live { display: inline-flex; align-items: center; gap: 7px; border-radius: 99px; }
+.mn .mn-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.mn .mn-live span { font: 10.5px var(--mono); color: var(--dim); }
+.mn .mn-live.on { color: var(--ink); border-color: rgba(95,215,160,.5); background: rgba(95,215,160,.10); }
+.mn .mn-live.on i { background: var(--green, #5FD7A0); animation: mn-pulse 1.6s ease-in-out infinite; }
+.mn .mn-live.on span { color: var(--soft); }
+.mn .mn-new, .mn .mnl-new { border: 0; border-radius: 99px; background: var(--ice); color: #07121F; font: 600 11.5px var(--sans); padding: 3px 10px; }
+.mns section { container-type: inline-size; }
+.mnl { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 12px; align-items: start; }
+@container (max-width: 680px) { .mnl { grid-template-columns: minmax(0, 1fr); } }
+.mnl-col { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--sunk, rgba(255,255,255,.04)); }
+.mnl-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mnl-h h4 { margin: 0; }
+.mnl-h > span { font-size: 11.5px; color: var(--dim); }
+.mnl-h .mnl-pins { margin-left: auto; }
+.mnl-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 56vh; overflow: auto; line-height: 1.5; }
+.mnl-lines li { display: grid; grid-template-columns: 42px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 5px 7px; border-radius: 8px; }
+.mnl-lines li.on { background: var(--ice-soft, rgba(124,200,255,.10)); }
+.mnl-lines .mn-at { font: 10.5px var(--mono); color: var(--dim); }
+.mnl-lines b { font-weight: 500; color: var(--soft); }
+.mnl-lines b.me { color: var(--ice); }
+.mnl-lines .mnl-to { display: inline-block; margin-right: 7px; padding: 0 7px; border-radius: 6px; background: var(--ice-soft, rgba(124,200,255,.10)); color: var(--ice-hi, #9FD6FF); font: 500 10.5px var(--mono); font-style: normal; }
+.mnl-lines .mnl-wait { display: flex; align-items: center; gap: 8px; padding-left: 62px; font-size: 11.5px; color: var(--dim); }
+.mnl-lines .mnl-wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ice); animation: mn-pulse 1.6s ease-in-out infinite; }
+.mnl-board { display: grid; gap: 8px; min-width: 0; }
+.mnl-f { display: flex; flex-wrap: wrap; gap: 5px; }
+.mn .mnl-f button { border-radius: 99px; padding: 2px 10px; font-size: 11.5px; background: transparent; color: var(--soft); }
+.mn .mnl-f button[aria-pressed="true"] { color: var(--ice-hi, #9FD6FF); border-color: rgba(124,200,255,.5); background: var(--ice-soft, rgba(124,200,255,.10)); }
+.mnl-cards { display: grid; gap: 8px; max-height: 56vh; overflow: auto; }
+.mnl-card { border-radius: 11px; border: 1px solid var(--edge); background: var(--card2); }
+.mnl-card.new { border-color: var(--ice-edge, rgba(124,200,255,.32)); animation: mnl-rise .35s ease-out; }
+.mnl-card.open { border-color: rgba(124,200,255,.45); }
+.mnl-card.failed { border-color: rgba(255,107,107,.4); }
+@keyframes mnl-rise { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .mnl-card.new, .mnl-lines .mnl-wait i, .mn .mn-live.on i { animation: none; } }
+.mn .mnl-head { display: grid; gap: 6px; width: 100%; padding: 10px 12px; border: 0; background: transparent; color: var(--ink); text-align: left; font: 13px var(--sans); border-radius: 11px; }
+.mn .mnl-head:hover { color: var(--ink); }
+.mnl-top { display: flex; align-items: center; gap: 6px; }
+.mnl-at, .mnl-more { font: 10.5px var(--mono); color: var(--dim); }
+.mnl-more { margin-left: auto; }
+.mnl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ice); }
+.mnl-title { font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.mnl-st { display: flex; align-items: baseline; gap: 7px; font-size: 12.5px; line-height: 1.45; color: var(--green, #5FD7A0); overflow-wrap: anywhere; }
+.mnl-st i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
+.mnl-st.running, .mnl-st.sending { color: var(--ice); }
+.mnl-st.running i, .mnl-st.sending i { animation: mn-pulse 1.6s ease-in-out infinite; }
+.mnl-st.waiting { color: var(--amber, #FFB86B); }
+.mnl-st.failed { color: var(--red, #FF6B6B); }
+.mnl-body { display: grid; gap: 8px; padding: 0 12px 11px; }
+.mnl-pt { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.5; color: var(--soft); }
+.mnl-pt .mnl-k { flex: none; }
+.mnl-k { padding: 1px 7px; border-radius: 5px; font: 500 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.mnl-k.k-fact { color: #9FD6FF; background: rgba(124,200,255,.14); }
+.mnl-k.k-knowledge { color: #CDB9FF; background: rgba(183,155,255,.16); }
+.mnl-k.k-open { color: #FFC98F; background: rgba(255,184,107,.15); }
+.mnl-k.k-idea { color: #8BE3BC; background: rgba(95,215,160,.14); }
+.mnl-k.k-task { color: var(--ink); background: rgba(230,235,242,.12); }
+.mnl-k.k-failed { color: var(--red, #FF6B6B); background: rgba(255,107,107,.12); }
+.mnl-draft { display: grid; gap: 4px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--amber-edge, rgba(255,184,107,.4)); background: var(--amber-soft, rgba(255,184,107,.10)); }
+.mnl-draft span { font: 10.5px var(--mono); color: var(--amber, #FFB86B); }
+.mnl-draft p { color: var(--ink); white-space: pre-wrap; }
+.mnl-src { font-size: 11.5px; color: var(--dim); }
+.mn .mnl-pin { color: #FFC98F; border-color: rgba(255,184,107,.45); background: transparent; }
+.mn .mnl-pin.on { background: rgba(255,184,107,.16); }
+.mnl-tell { display: grid; gap: 6px; padding-top: 4px; }
+.mnl-tell label { font-size: 11.5px; color: var(--dim); }
+.mnl-tell .mnl-in { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--card2); color: var(--ink); font: 13px var(--sans); }

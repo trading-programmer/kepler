@@ -54,6 +54,14 @@
       "default": ""
     },
     {
+      "key": "liveModel",
+      "label": "Model while live",
+      "help": "While the assistant follows a meeting live, this model reads each new piece of the transcript and decides whether a remark is worth a card — a short call at most every 20 seconds. A card that needs checking, and your commands, go to the chat agent. Claude's or Copilot's. Empty: the fast model.",
+      "type": "model",
+      "copilot": true,
+      "default": ""
+    },
+    {
       "key": "speechModel",
       "label": "Speech model",
       "help": "whisper.cpp's model, downloaded once. Small: good and about four times faster than the meeting ran (an hour in ~15 minutes, ~750 MB of memory). Base: faster, more mistakes. Large v3 turbo: fewest mistakes, several times slower.",
@@ -63,6 +71,18 @@
         { "value": "small", "label": "Small (488 MB)" },
         { "value": "base", "label": "Base (148 MB)" },
         { "value": "large-v3-turbo-q5_0", "label": "Large v3 turbo (574 MB)" }
+      ],
+      "advanced": true
+    },
+    {
+      "key": "liveSpeechModel",
+      "label": "Speech model while live",
+      "help": "whisper.cpp's model for the live transcript, downloaded with the speech model when it is another one. It stays loaded while live is on and has to keep up with the meeting: Small reads a piece in 4 to 6 seconds. Base is faster but misses many words, the assistant's name among them — so commands go unheard. The notes after the meeting use the speech model above.",
+      "type": "select",
+      "default": "small",
+      "options": [
+        { "value": "small", "label": "Small (488 MB)" },
+        { "value": "base", "label": "Base (148 MB)" }
       ],
       "advanced": true
     },

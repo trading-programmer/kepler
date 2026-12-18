@@ -145,9 +145,9 @@ test("the two tracks become one timeline: the owner from the microphone, everyon
   assert.equal(transcriptText([{ at: 3_725_000, who: "Others", text: "x" }]), "[1:02:05] Others: x");
 });
 
-test("the glossary: owner, invited people, the owner's words, the title — once each, within whisper's room", () => {
-  assert.equal(glossary({ title: "Sprint planning", attendees: ["Dana Weiss", "Tom Berg", "dana weiss"], owner: "Sam Porter", words: ["Kepler", "Atlas"] }),
-    "Sam Porter, Dana Weiss, Tom Berg, Kepler, Atlas, Sprint planning.");
+test("the glossary: owner, assistant, invited people, the owner's words, the title — once each, within whisper's room", () => {
+  assert.equal(glossary({ title: "Sprint planning", attendees: ["Dana Weiss", "Tom Berg", "dana weiss"], owner: "Sam Porter", assistant: "Nova", words: ["Kepler", "Atlas"] }),
+    "Sam Porter, Nova, Dana Weiss, Tom Berg, Kepler, Atlas, Sprint planning.");
   assert.equal(glossary({}), "");
   const long = glossary({ attendees: Array.from({ length: 200 }, (_, i) => `Person Number ${i}`) });
   assert.ok(long.length <= 601, `${long.length} characters`);
@@ -202,6 +202,8 @@ test("the setup downloads only what is missing and keeps nothing that is not the
     assert.deepEqual(st.missing.map((m) => m.what), ["the base model", "the voice detector"]);
     assert.equal(st.bytes, MODELS.base.size + VAD.size);
     assert.throws(() => installState(root, "huge"), /no whisper model/);
+    // The notes' model and the live one in one setup, a model named twice listed once.
+    assert.deepEqual(installState(root, ["small", "base", "small"]).missing.map((m) => m.what), ["the small model", "the base model", "the voice detector"]);
 
     // A download that is not the pinned file: refused, nothing left behind.
     const fakeFetch = async () => ({ ok: true, body: (async function* () { yield Buffer.from("not a model"); })() });

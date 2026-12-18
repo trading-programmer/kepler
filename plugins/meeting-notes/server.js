@@ -3,28 +3,40 @@
 // picks: summary, decisions, action items, open questions, and the lasting facts into the knowledge net. Nothing is
 // recorded without a click: while a watched app (Teams) holds the microphone the orbit offers it; a button starts and
 // stops it any time. The audio is deleted once transcribed, the transcript after its days, the notes stay.
+// "<assistant> live", switched on per recording: the assistant follows the meeting from a live transcript (whisper on
+// pieces of the growing files), shows its remarks as cards and runs the owner's commands — text only, never spoken.
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { SCHEMA, createStore } from "./lib/store.js";
+import { SCHEMA, SCHEMA_PINS, createStore } from "./lib/store.js";
 import { startRecorder, sealWav } from "./lib/recorder.js";
 import { readMicUse, holderOf } from "./lib/micWatch.js";
 import { installState, setup, transcribe, MODELS } from "./lib/whisper.js";
 import { timeline, transcriptText, glossary, systemPrompt, question, parseNotes, notesMarkdown } from "./lib/notes.js";
+import { agentOptions } from "./lib/live.js";
+import { createLiveSession } from "./lib/liveSession.js";
+import { createLiveTranscriber } from "./lib/liveTranscriber.js";
+import { createFullSpeed } from "./lib/fullSpeed.js";
+import { createWhisperServer } from "./lib/whisperServer.js";
 
 const DAY_MS = 86_400_000;
 const FREE_GRACE_MS = 60_000;      // the app has let go of the microphone this long: its meeting is over
 const AUDIO_KEEP_MS = 2 * DAY_MS;  // a recording whose transcription failed is kept this long for a retry
 const OTHERS = "Others";
+const LIVE_KEEP_MS = 12 * 3_600_000; // a meeting's live cards stay this long after it ended (a draft may still wait)
+const PIECE_TIMEOUT_MS = 120_000; // a live piece's least time; more for more audio (3 × its length, as the batch pass)
 
 export default async function activate(ctx) {
   const { DATA_DIR } = await ctx.import("core/firstRun.js");
   const root = path.join(DATA_DIR, "meeting-notes");
   await ctx.migrate(1, SCHEMA);
+  await ctx.migrate(2, SCHEMA_PINS);
   const db = await ctx.db();
   const store = createStore(db);
   const settings = () => ctx.settings();
   const speechModel = () => (MODELS[settings().speechModel] ? settings().speechModel : "small");
+  const liveSpeechModel = () => (MODELS[settings().liveSpeechModel] ? settings().liveSpeechModel : "small");
+  const models = () => [speechModel(), liveSpeechModel()];
   const { ownerFirstName, assistantName, languageName } = ctx.identity;
 
   // The calendar event running now (the mail & calendar plugin's sync; empty without it): the title and who is invited.
@@ -43,14 +55,18 @@ export default async function activate(ctx) {
   const declined = new Set(); // the microphone sessions the owner said no to
   let freeSince = null;       // since when the app of a recording it offered has let go of the microphone
   let setupRun = null;        // { done, total, error } while (or after) the download runs
+  const lives = new Map();    // meeting id → { session, transcriber, whisper, endedAt, closing }: "<assistant> live"
+  const fullSpeed = createFullSpeed(); // its helper starts when live is switched on and ends with the last live meeting
 
   const brief = (m) => ({ id: m.id, title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, state: m.state, error: m.error, trigger: m.trigger,
     decisions: m.notes?.decisions.length ?? 0, actions: m.notes?.actions.length ?? 0, facts: m.facts });
   function stateView() {
-    const install = installState(root, speechModel());
+    const install = installState(root, models());
     return {
       setup: { ...install, model: speechModel(), running: setupRun && !setupRun.finished ? setupRun : null, error: setupRun?.error ?? null },
-      recording: rec && { id: rec.id, title: rec.title, trigger: rec.trigger, startedAt: rec.startedAt, levels: rec.levels, devices: rec.devices },
+      recording: rec && { id: rec.id, title: rec.title, trigger: rec.trigger, startedAt: rec.startedAt, levels: rec.levels, devices: rec.devices,
+        live: lives.has(rec.id) ? (lives.get(rec.id).session.on ? "on" : "off") : null },
+      assistant: assistantName(),
       offer: !rec && offer ? { app: offer.app } : null,
       recent: store.list(6).map(brief),
     };
@@ -99,6 +115,17 @@ export default async function activate(ctx) {
   // The recorder ended — stopped, or on its own: the meeting goes to its transcription.
   function finished(id, done) {
     if (rec?.id === id) rec = null;
+    const l = lives.get(id);
+    if (l && !l.endedAt) {
+      l.endedAt = Date.now();
+      // The last pieces first (a command said at the very end still runs); the batch pass waits for them (processMeeting).
+      l.closing = l.transcriber.finish().catch((e) => l.session.failure("transcript", e)).finally(() => {
+        l.session.end();
+        l.whisper.close();
+        if (![...lives.values()].some((x) => x.transcriber.running)) fullSpeed.close();
+        changed();
+      });
+    }
     const m = store.get(id);
     if (!m || m.state !== "recording") return;
     const heard = ["mic", "system"].some((t) => (done?.[t]?.seconds ?? 0) > 0);
@@ -124,8 +151,10 @@ export default async function activate(ctx) {
     if (!m || m.state === "done") return;
     const timings = { ...(m.timings ?? {}) };
     if (!m.transcript) {
+      await lives.get(id)?.closing;
       const files = ["mic", "system"].map((t) => path.join(m.audioDir ?? "", `${t}.wav`)).filter((f) => m.audioDir && fs.existsSync(f) && fs.statSync(f).size > 44);
       if (!files.length) throw new Error("its audio is gone");
+      await liveQuiet(id);
       for (const f of files) if (sealWav(f)) ctx.log.warn(`[meeting-notes] meeting ${id}: ${path.basename(f)} was not finished by its recorder, sealed`);
       store.update(id, { state: "transcribing", error: null });
       changed();
@@ -133,7 +162,7 @@ export default async function activate(ctx) {
       const t0 = Date.now();
       const out = await transcribe({
         root, model: speechModel(), files, language: settings().language || "auto",
-        prompt: glossary({ title: m.title, attendees: m.attendees, owner: ctx.identity.ownerName(), words: settings().words ?? [] }),
+        prompt: glossary({ title: m.title, attendees: m.attendees, owner: ctx.identity.ownerName(), assistant: assistantName(), words: settings().words ?? [] }),
         timeoutMs: Math.max(10 * 60_000, seconds * 3000),
       });
       const of = (t) => out[path.join(m.audioDir, `${t}.wav`)];
@@ -159,7 +188,7 @@ export default async function activate(ctx) {
       r = await callBrainLlm({
         caller: "plugin:meeting-notes", model: settings().model || chatModel(), maxTurns: 1, disableThinking: true,
         systemInstruction: systemPrompt({ owner: ownerFirstName(), assistant: assistantName(), language: languageName() }),
-        question: question({ title: m.title, date: m.startedAt.slice(0, 10), attendees: m.attendees, transcript: transcriptText(m.transcript) }),
+        question: question({ title: m.title, date: m.startedAt.slice(0, 10), attendees: m.attendees, transcript: transcriptText(m.transcript), pinned: m.pins, assistant: assistantName() }),
       });
     } catch (e) {
       if (!isReserved(e)) throw e;
@@ -178,6 +207,70 @@ export default async function activate(ctx) {
     ctx.log.info(`[meeting-notes] "${title}": ${kept.decisions.length} decisions, ${kept.actions.length} action items, ${facts} facts`);
     ctx.orbit.broadcast("done", { id, title }).catch(() => {});
   }
+
+  // Another meeting followed live: its pieces must keep up, and two whisper runs at once slow a small PC down for both.
+  async function liveQuiet(id) {
+    while ([...lives].some(([k, l]) => k !== id && l.transcriber.running)) await new Promise((r) => setTimeout(r, 5000));
+  }
+
+  // ── "<assistant> live" ──
+  // Stage 1 of a remark: one call of the live model, no tools. The owner switched live on: his work, not held back.
+  async function liveAnalyze(systemInstruction, q) {
+    const [{ callBrainLlm }, { fastModel }, { forOwner }] = await Promise.all([ctx.import("brain/llm.js"), ctx.import("core/llm.js"), ctx.import("assistant/claudeReserve.js")]);
+    const r = await forOwner(() => callBrainLlm({ caller: "plugin:meeting-notes:live", model: settings().liveModel || fastModel(), maxTurns: 1, disableThinking: true, systemInstruction, question: q }));
+    return r.text;
+  }
+  // A turn of the chat agent (lib/live.js agentOptions: what each kind of turn may do).
+  async function liveAgent(id, prompt, mode) {
+    const opts = agentOptions(mode, { meetingId: id, ownerName: ctx.identity.ownerName() });
+    const { askKepler } = await ctx.import("assistant/chatAgent.js");
+    const r = await askKepler(`/quick ${prompt}`, opts);
+    return String(r?.text ?? "");
+  }
+
+  function liveFor(id) {
+    if (lives.has(id)) return lives.get(id);
+    if (rec?.id !== id) throw new Error("live works only while the meeting is being recorded");
+    if (!rec.stop) throw new Error("the recording is still starting");
+    if (!installState(root, liveSpeechModel()).ready) throw new Error("set up the live transcription first (the station's Set up)");
+    const m = store.get(id);
+    const session = createLiveSession({
+      meeting: { id, title: rec.title, attendees: m.attendees, startedAt: rec.startedAt },
+      identity: ctx.identity,
+      analyze: liveAnalyze,
+      agent: (prompt, mode) => liveAgent(id, prompt, mode),
+      emit: (type, data) => { ctx.orbit.broadcast(type, { id, ...data }).catch((e) => ctx.log.warn(`[meeting-notes] broadcast: ${e.message}`)); },
+      savePins: (pins) => store.update(id, { pins }),
+      log: ctx.log,
+    });
+    // The model stays loaded while live is on (lib/whisperServer.js), out of Windows' throttling (lib/fullSpeed.js).
+    const whisper = createWhisperServer({
+      root, model: liveSpeechModel(), language: settings().language || "auto",
+      prompt: glossary({ title: m.title, attendees: m.attendees, owner: ctx.identity.ownerName(), assistant: assistantName(), words: settings().words ?? [] }),
+      onSpawn: (pid) => fullSpeed.off(pid).catch((e) => ctx.log.warn(`[meeting-notes] the live transcription runs throttled by Windows: ${e.message}`)),
+    });
+    const transcriber = createLiveTranscriber({
+      dir: m.audioDir, work: path.join(m.audioDir, "live"),
+      // A piece's time limit by its length: a fixed 2 min killed a run of four that had fallen behind (2026-12-17).
+      transcribe: async (files) => {
+        const seconds = files.reduce((a, f) => a + (fs.statSync(f).size - 44) / 32_000, 0), t0 = Date.now();
+        const out = await whisper.transcribe(files, { timeoutMs: Math.max(PIECE_TIMEOUT_MS, (seconds / files.length) * 3000) });
+        const took = (Date.now() - t0) / 1000;
+        if (took > seconds) ctx.log.warn(`[meeting-notes] the live transcript falls behind: ${Math.round(seconds)} s of audio took ${Math.round(took)} s`);
+        return out;
+      },
+      onLines: (lines) => session.addLines(lines),
+      onError: (e) => session.failure("transcript", e),
+    });
+    const l = { session, transcriber, whisper, endedAt: null, closing: null };
+    lives.set(id, l);
+    return l;
+  }
+  const liveOf = (id) => {
+    const l = lives.get(Number(id));
+    if (!l) throw new Error("that meeting has no live cards");
+    return l;
+  };
 
   // ── the watch: a watched app's microphone, the longest a recording may run ──
   ctx.task({
@@ -210,6 +303,7 @@ export default async function activate(ctx) {
     delay: 90,
     run: async () => {
       for (const m of store.inStates(["waiting"])) enqueue(m.id);
+      for (const [id, l] of lives) if (l.endedAt && Date.now() - l.endedAt > LIVE_KEEP_MS && !l.session.busy()) lives.delete(id);
       const pruned = store.pruneTranscripts(new Date(Date.now() - Math.max(1, settings().keepTranscriptDays ?? 30) * DAY_MS).toISOString());
       for (const m of store.inStates(["failed"])) {
         if (m.audioDir && Date.now() - Date.parse(m.endedAt ?? m.startedAt) > AUDIO_KEEP_MS) { fs.rmSync(m.audioDir, { recursive: true, force: true }); store.update(m.id, { audioDir: null }); }
@@ -227,7 +321,7 @@ export default async function activate(ctx) {
     }
     for (const m of store.inStates(["transcribing", "writing"])) enqueue(m.id);
   });
-  ctx.onStop(() => { rec?.stop?.(); });
+  ctx.onStop(() => { for (const l of lives.values()) { l.transcriber.stop(); l.whisper.close(); } fullSpeed.close(); rec?.stop?.(); });
 
   // ── the orbit ──
   ctx.orbit.on("state", () => stateView());
@@ -236,11 +330,11 @@ export default async function activate(ctx) {
   ctx.orbit.on("decline", () => { if (offer) declined.add(offer.key); offer = null; changed(); return stateView(); });
   ctx.orbit.on("setup", () => {
     if (setupRun && !setupRun.finished) return stateView();
-    setupRun = { done: 0, total: installState(root, speechModel()).bytes, error: null, finished: false };
+    setupRun = { done: 0, total: installState(root, models()).bytes, error: null, finished: false };
     let last = 0;
-    setup(root, speechModel(), {
+    setup(root, models(), {
       onProgress: (p) => { Object.assign(setupRun, p); if (Date.now() - last > 1000) { last = Date.now(); changed(); } },
-    }).then(() => { ctx.log.info(`[meeting-notes] whisper.cpp and the ${speechModel()} model are set up`); },
+    }).then(() => { ctx.log.info(`[meeting-notes] whisper.cpp and the ${[...new Set(models())].join(" and ")} model are set up`); },
       (e) => { setupRun.error = e.message; ctx.log.warn(`[meeting-notes] setup: ${e.message}`); })
       .finally(() => { setupRun.finished = true; changed(); });
     return stateView();
@@ -262,10 +356,30 @@ export default async function activate(ctx) {
     if (!m) return { deleted: 0 };
     if (rec?.id === m.id || queued.has(m.id)) throw new Error("it is still being recorded or transcribed");
     if (m.audioDir) fs.rmSync(m.audioDir, { recursive: true, force: true });
+    lives.delete(m.id);
     const n = store.remove(m.id);
     changed();
     return { deleted: n };
   });
+  ctx.orbit.on("live", (d) => lives.get(Number(d?.id))?.session.view() ?? null);
+  ctx.orbit.on("live-toggle", (d) => {
+    const id = Number(d?.id);
+    const l = d?.on ? liveFor(id) : liveOf(id);
+    if (d?.on && l.endedAt) throw new Error("the meeting is over");
+    l.session.setOn(!!d?.on);
+    if (d?.on) {
+      // Loaded now, while the first piece is still being spoken; a failed load shows, the next piece tries again.
+      fullSpeed.warm();
+      l.whisper.start().catch((e) => l.session.failure("transcript", e));
+      l.transcriber.start();
+    } else { l.transcriber.stop(); l.whisper.close(); }
+    ctx.log.info(`[meeting-notes] "${store.get(id)?.title}": ${assistantName()} live ${d?.on ? "on" : "off"}`);
+    changed();
+    return l.session.view();
+  });
+  ctx.orbit.on("live-command", (d) => liveOf(d?.id).session.command(d?.text));
+  ctx.orbit.on("live-card", (d) => liveOf(d?.id).session.cardOp(d?.card, d?.op));
+  ctx.orbit.on("live-send", (d) => liveOf(d?.id).session.send(d?.card));
   ctx.orbit.on("ask", (d) => {
     const m = store.get(Number(d?.id));
     if (!m?.notes) throw new Error("that meeting has no notes yet");

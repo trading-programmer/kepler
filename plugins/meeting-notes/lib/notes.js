@@ -15,14 +15,15 @@ export function timeline({ mic = [], system = [] }, { me, others = "Others" }) {
   return lines.map(({ at, who, text }) => ({ at, who, text }));
 }
 
-const clock = (ms) => { const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? `${h}:` : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`; };
+export const clock = (ms) => { const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? `${h}:` : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`; };
 export const transcriptText = (lines) => lines.map((l) => `[${clock(l.at)}] ${l.who}: ${l.text}`).join("\n");
 
-// The words whisper should spell right: the meeting's title and attendees, the owner, the owner's own list. whisper
+// The words whisper should spell right: the meeting's title and attendees, the owner, the assistant (its name opens a
+// spoken command), the owner's own list. whisper
 // takes at most half its text context (224 tokens) as a prompt: a few hundred characters.
-export function glossary({ title, attendees = [], owner, words = [] }, max = 600) {
+export function glossary({ title, attendees = [], owner, assistant, words = [] }, max = 600) {
   const seen = new Set(), out = [];
-  for (const w of [owner, ...attendees, ...words, title]) {
+  for (const w of [owner, assistant, ...attendees, ...words, title]) {
     const t = String(w ?? "").trim();
     if (!t || seen.has(t.toLowerCase())) continue;
     seen.add(t.toLowerCase());
@@ -39,7 +40,9 @@ told apart — attribute to a person only where the words say who it is). Names 
 the glossary and the context say where you are sure, never invent a name.
 
 Write for ${owner}, who was there or missed it, in ${language}. Be plain and concrete; say only what the transcript
-supports.
+supports. Where cards are pinned, ${owner} marked them during the meeting as belonging in the notes — ${assistant}'s
+remarks and the results of ${owner}'s commands to ${assistant}: take each in where it fits (the summary, a decision, an
+action item, an open question); they are not what was said unless the transcript says so.
 
 Answer with one JSON object and nothing else:
 {
@@ -53,10 +56,17 @@ Answer with one JSON object and nothing else:
 Empty lists where there is nothing. A transcript with no real content (only greetings, a test, silence): a summary that says so and empty lists.`;
 }
 
-export function question({ title, date, attendees = [], transcript }) {
+// The cards the owner pinned while the assistant followed the meeting live ({ kind, title, points, result, source, at }).
+export function pinnedText(pins, assistant) {
+  return pins.map((p) => p.kind === "task"
+    ? `- [${clock(p.at)}] a command to ${assistant}: ${p.title}${p.result ? ` → ${p.result}` : ""}`
+    : `- [${clock(p.at)}] ${p.title}${p.points?.length ? `: ${p.points.map((x) => `(${x.kind}) ${x.text}`).join(" ")}` : ""}${p.source ? ` (source: ${p.source})` : ""}`).join("\n");
+}
+
+export function question({ title, date, attendees = [], transcript, pinned = [], assistant = "the assistant" }) {
   return `Meeting: ${title || "(no title)"}
 Date: ${date}
-${attendees.length ? `Invited: ${attendees.join(", ")}\n` : ""}
+${attendees.length ? `Invited: ${attendees.join(", ")}\n` : ""}${pinned.length ? `\nPinned cards:\n${pinnedText(pinned, assistant)}\n` : ""}
 Transcript:
 ${transcript}`;
 }
@@ -86,5 +96,5 @@ export function notesMarkdown(m) {
   const n = m.notes;
   if (!n) return `# ${m.title}\n\n(${m.state})`;
   const sec = (h, xs) => (xs.length ? `\n## ${h}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
-  return `# ${m.title}\n${m.startedAt.slice(0, 16).replace("T", " ")} UTC\n\n${n.summary}\n${sec("Decisions", n.decisions)}${sec("Action items", n.actions.map((a) => `${a.who ? `**${a.who}**: ` : ""}${a.what}${a.due ? ` (${a.due})` : ""}`))}${sec("Open questions", n.questions)}`;
+  return `# ${m.title}\n${m.startedAt.slice(0, 16).replace("T", " ")} UTC\n\n${n.summary}\n${sec("Decisions", n.decisions)}${sec("Action items", n.actions.map((a) => `${a.who ? `**${a.who}**: ` : ""}${a.what}${a.due ? ` (${a.due})` : ""}`))}${sec("Open questions", n.questions)}${sec("Pinned during the meeting", (m.pins ?? []).map((p) => `${p.title}${p.result ? ` → ${p.result}` : p.points?.length ? `: ${p.points.map((x) => x.text).join(" ")}` : ""}`))}`;
 }

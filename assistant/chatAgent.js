@@ -592,16 +592,18 @@ async function askKeplerInner(question, ctx = {}) {
   // (saves the ~4-5s spawn). Deep mode, images and overrides stay cold.
   // Voice turns about work skip the voice warm process (its model and prompt
   // don't match); a talk has its own, whatever it is about.
-  // Read-only turns stay cold too: a warm process has the full tool set.
-  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && (!ctx.workRepo || ctx.talk) && !ctx.readOnly
+  // Read-only turns stay cold too, and turns without some tools: a warm process has the full tool set.
+  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && (!ctx.workRepo || ctx.talk) && !ctx.readOnly && !ctx.withoutTools?.length
     ? (ctx.talk ? "talk" : ctx.voice ? "voice" : (isDashboard ? "dashboard" : null))
     : null;
   if (warmKey) deepInstruction = staticPrompt;
   const dispatchQuestion = warmKey ? `<context>\n${dynamicContext}\n</context>\n\n${safeQuestion}` : safeQuestion;
 
   // Outward tools only on the owner's own channels, never a read-only turn's (the core server has none either).
+  // ctx.withoutTools: names a turn must not have at all (a meeting command's turn: nothing that messages a person).
+  const withheld = new Set(ctx.withoutTools ?? []);
   const activeTools = ctx.frontDesk ? frontDeskTools()
-    : toolRegistry().filter(t => toolNames.includes(t.name) && !((ctx.readOnly || !(isDashboard || ctx.voice)) && OUTWARD_TOOLS.has(t.name)));
+    : toolRegistry().filter(t => toolNames.includes(t.name) && !withheld.has(t.name) && !((ctx.readOnly || !(isDashboard || ctx.voice)) && OUTWARD_TOOLS.has(t.name)));
   const channelTools = isDashboard || ctx.voice ? dashTools() : coreTools();
 
   const tools = activeTools.map(t => ({
@@ -654,7 +656,8 @@ async function askKeplerInner(question, ctx = {}) {
       claudeContext: {
         model: deep ? deepModel(config) : ctx.frontDesk ? fastModel(config) : model,
         mcpServer: ctx.frontDesk ? frontDeskMcpServer() : ctx.readOnly
-          ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !OUTWARD_TOOLS.has(t.name)) })
+          ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !OUTWARD_TOOLS.has(t.name) && !withheld.has(t.name)) })
+          : withheld.size ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !withheld.has(t.name)) })
           : isDashboard || ctx.voice ? dashMcpServer() : coreMcpServer(),
         mcpServerFactory: warmKey ? MCP_FACTORIES[warmKey] : undefined,
         // Spoken answers are short; thinking only delays the first word (~1-3s). A talk is about understanding: it thinks.

@@ -23,18 +23,20 @@ CREATE TABLE meeting_notes_meetings (
 CREATE INDEX meeting_notes_meetings_started ON meeting_notes_meetings(started_at);
 CREATE INDEX meeting_notes_meetings_state ON meeting_notes_meetings(state);
 `;
+// The cards the owner pinned while the assistant followed the meeting live: JSON [{ kind, title, points, result, source, at }].
+export const SCHEMA_PINS = "ALTER TABLE meeting_notes_meetings ADD COLUMN pins TEXT";
 
 const json = (s) => (s ? JSON.parse(s) : null);
 const COLS = { title: "title", eventId: "event_id", attendees: "attendees", trigger: "trigger", startedAt: "started_at", endedAt: "ended_at", state: "state",
-  error: "error", audioDir: "audio_dir", audio: "audio", language: "language", transcript: "transcript", notes: "notes", facts: "facts", timings: "timings", doneAt: "done_at" };
-const JSON_COLS = new Set(["attendees", "audio", "transcript", "notes", "timings"]);
+  error: "error", audioDir: "audio_dir", audio: "audio", language: "language", transcript: "transcript", notes: "notes", facts: "facts", timings: "timings", doneAt: "done_at", pins: "pins" };
+const JSON_COLS = new Set(["attendees", "audio", "transcript", "notes", "timings", "pins"]);
 
 function rowOf(r) {
   if (!r) return null;
   return {
     id: r.id, title: r.title, eventId: r.event_id, attendees: json(r.attendees) ?? [], trigger: r.trigger, startedAt: r.started_at, endedAt: r.ended_at,
     state: r.state, error: r.error, audioDir: r.audio_dir, audio: json(r.audio), language: r.language, transcript: json(r.transcript), notes: json(r.notes),
-    facts: r.facts, timings: json(r.timings), doneAt: r.done_at,
+    facts: r.facts, timings: json(r.timings), doneAt: r.done_at, pins: json(r.pins) ?? [],
   };
 }
 

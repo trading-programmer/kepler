@@ -24,15 +24,17 @@ export const VAD = {
 };
 
 export const programPath = (root) => path.join(root, "bin", "Release", "whisper-cli.exe");
+export const serverPath = (root) => path.join(root, "bin", "Release", "whisper-server.exe"); // in the same download
 export const modelPath = (root, model) => path.join(root, "models", MODELS[model].file);
-const vadPath = (root) => path.join(root, "models", VAD.file);
+export const vadPath = (root) => path.join(root, "models", VAD.file);
 
-// What is there and what a setup would download: { ready, missing: [{ what, size }], bytes }.
+// What is there and what a setup would download: { ready, missing: [{ what, size }], bytes }. model: one name or several.
 export function installState(root, model) {
-  if (!MODELS[model]) throw new Error(`no whisper model "${model}"`);
+  const models = [...new Set([model].flat())];
+  for (const m of models) if (!MODELS[m]) throw new Error(`no whisper model "${m}"`);
   const missing = [];
   if (!fs.existsSync(programPath(root))) missing.push({ what: "whisper.cpp", size: PROGRAM.size });
-  if (!fs.existsSync(modelPath(root, model))) missing.push({ what: `the ${model} model`, size: MODELS[model].size });
+  for (const m of models) if (!fs.existsSync(modelPath(root, m))) missing.push({ what: `the ${m} model`, size: MODELS[m].size });
   if (!fs.existsSync(vadPath(root))) missing.push({ what: "the voice detector", size: VAD.size });
   return { ready: !missing.length, missing, bytes: missing.reduce((a, m) => a + m.size, 0) };
 }
@@ -80,7 +82,7 @@ export async function setup(root, model, { onProgress = () => {}, fetchImpl = fe
     fs.rmSync(zip, { force: true });
     if (!fs.existsSync(programPath(root))) throw new Error("the whisper.cpp download held no whisper-cli.exe");
   }
-  if (!fs.existsSync(modelPath(root, model))) await download(MODELS[model], modelPath(root, model), onBytes, fetchImpl);
+  for (const m of new Set([model].flat())) if (!fs.existsSync(modelPath(root, m))) await download(MODELS[m], modelPath(root, m), onBytes, fetchImpl);
   if (!fs.existsSync(vadPath(root))) await download(VAD, vadPath(root), onBytes, fetchImpl);
   return installState(root, model);
 }
@@ -88,22 +90,30 @@ export async function setup(root, model, { onProgress = () => {}, fetchImpl = fe
 // "[Musik]", "(applause)", "* laughs *": whisper's words for what is no speech.
 const NOT_SPEECH = /^\s*(\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪+)\s*$/;
 
-// whisper-cli's JSON (-oj) → { language, segments: [{ from, to, text }] } in milliseconds of the recording, the words
-// for no speech and a segment repeated word for word right after itself left out.
-export function readTranscript(json) {
+// [{ from, to, text }] in milliseconds of the recording, the words for no speech and a segment repeated word for word
+// right after itself left out.
+export function speechSegments(raw) {
   const segments = [];
-  for (const s of json.transcription ?? []) {
+  for (const s of raw) {
     const text = String(s.text ?? "").trim();
     if (!text || NOT_SPEECH.test(text)) continue;
     if (segments.at(-1)?.text === text) continue;
-    segments.push({ from: s.offsets?.from ?? 0, to: s.offsets?.to ?? 0, text });
+    segments.push({ from: s.from, to: s.to, text });
   }
-  return { language: json.result?.language ?? null, segments };
+  return segments;
 }
+
+// whisper-cli's JSON (-oj) → { language, segments }.
+export function readTranscript(json) {
+  const raw = (json.transcription ?? []).map((s) => ({ from: s.offsets?.from ?? 0, to: s.offsets?.to ?? 0, text: s.text }));
+  return { language: json.result?.language ?? null, segments: speechSegments(raw) };
+}
+
+export const defaultThreads = () => Math.max(2, Math.min(8, Math.floor(os.availableParallelism() / 2)));
 
 // Both tracks in one run (the model loaded once), at below-normal priority so the PC stays usable.
 // language: "auto" or a code; prompt: names and words to spell right. → { [file]: { language, segments } }
-export async function transcribe({ root, model, files, language = "auto", prompt = "", threads = Math.max(2, Math.min(8, Math.floor(os.availableParallelism() / 2))), timeoutMs }) {
+export async function transcribe({ root, model, files, language = "auto", prompt = "", threads = defaultThreads(), timeoutMs }) {
   const args = ["-m", modelPath(root, model), "-t", String(threads), "-l", language || "auto", "--vad", "-vm", vadPath(root), "-mc", "0", "-oj", "-np"];
   if (prompt) args.push("--prompt", prompt, "--carry-initial-prompt");
   for (const f of files) args.push("-f", f);
@@ -111,6 +121,7 @@ export async function transcribe({ root, model, files, language = "auto", prompt
   // The OS's below-normal class: the transcription must not slow down what the owner does meanwhile. spawn takes whole
   // milliseconds only — a meeting's limit (its seconds × 3000) mostly has a fraction.
   await run(programPath(root), args, { timeout: Math.ceil(timeoutMs) }, (child) => {
+    if (!child.pid) return; // it did not start (run rejects with why) — without a pid, setPriority would lower Kepler itself
     try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* it ended already */ }
   });
   const out = {};
