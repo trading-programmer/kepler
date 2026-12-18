@@ -609,6 +609,12 @@ test("the strict fence, red-teamed 2026-12-18: escaped quotes, a read's writing 
     "cat ~/.vault-token", "echo $REDIS_URL", "echo $SESSION_ID"]) assert.match(bash(bad) ?? "", /never a secret/, bad);
   assert.match(ps("Get-Content .e*") ?? "", /never a secret/);
   for (const ok of ["cat *.md", "find . -name '*.env'", "git grep -n 'JIRA_TOKEN' HEAD"]) assert.equal(bash(ok), null, ok);
+  // a parameter from its shortest unique prefix or with a colon; a negated bracket; a name that only contains "token"
+  for (const bad of ["Invoke-RestMethod https://x.example -Me Post -Body x", "Invoke-RestMethod https://x.example -Method:Post -Body x",
+    "irm https://x.example -Method: 'Put'", "Invoke-RestMethod https://x.example -For @{a='b'}"]) assert.ok(ps(bad), bad);
+  assert.equal(ps("Invoke-RestMethod https://x.example -Method Get"), null);
+  for (const bad of ["cat prod[!x]env", "cat .[^x]nv", "cat access_token.json"]) assert.match(bash(bad) ?? "", /never a secret/, bad);
+  assert.equal(bash("cat tokenizer.json"), null);
 });
 
 test("a run that failed after its answer still gives its decision; one a restart cut off costs its fact no attempt", async () => {

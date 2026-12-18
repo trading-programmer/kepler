@@ -77,8 +77,9 @@ const OWN_CODE_OR_ALIAS = /^[({&\s]*(?:(?:do|then|else|xargs)\s+)?(ni|ri|mi|cpi|
 const OTHER_WRITES = [
   /\[(System\.)?IO\.(File|Directory)\]::\s*(Write|Append|Create|Delete|Move|Copy|Replace|Encrypt|Decrypt|SetAttributes|OpenWrite)/i,
   /\s-OutF\w*\b/i, // -OutFile, and PowerShell's unambiguous abbreviation -OutF
-  // a form or file upload is a POST; default credentials go to whatever host is named
-  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-(Form|InF\w*|UseD\w*)\b/i,
+  // a form or file upload is a POST; default credentials go to whatever host is named. Each from its shortest unique
+  // prefix: -For is -Form, -InF -InFile (-In is -InformationAction too), -UseD -UseDefaultCredentials
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-(For\w*|InF\w*|UseD\w*)\b/i,
   /\bwget(\.exe)?\b/i,
   // curl's writes and sends beyond -o/-d/-F/-T: a cookie jar, etag, trace or libcurl file, a remote header name,
   // --json's POST, a config file that may set any of these, and --netrc sending stored credentials to the host named
@@ -95,7 +96,8 @@ const OTHER_WRITES = [
 // An HTTP call's method may be quoted (-X "POST"): judged as written.
 const METHOD_WRITES = [
   /\bcurl(\.exe)?\b.*\s(-X|--request)\s*['"]?(post|put|patch|delete)\b/i,
-  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Met\w*\s+['"]?(post|put|patch|delete|merge)\b/i, // -Method or its abbreviation -Met
+  // -Method from its shortest unique prefix (-Me), its value after a space or a colon (-Method:Post)
+  /\b(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b.*\s-Me\w*(\s+|\s*:\s*)['"]?(post|put|patch|delete|merge)\b/i,
 ];
 export function strictWrites(segment) {
   // A quote left open runs to the segment's end: the list's split cut a search term at its | ("a>|b").
@@ -111,9 +113,9 @@ export function strictWrites(segment) {
 // (.claude.json and its backups), Copilot's, Docker's login (.docker/config.json — a repo's .docker folder is its
 // Dockerfiles) and gh's.
 // Also: a *.env or .envrc anywhere in the name (prod.env), a secrets/credentials/token config file under any prefix
-// (app.secrets.json, my-credentials.json — not a .md about them), .git/config and gh's hosts.yml (a token in a remote's
+// (app.secrets.json, my-credentials.json, access_token.json — not a .md about them, nor tokenizer.json), .git/config and gh's hosts.yml (a token in a remote's
 // URL, an OAuth token), and the credential files of pypi, terraform and vault.
-export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|\.envrc|[^\\/]*\.env|secrets?(\.[^\\/]*)?|[^\\/]*(secrets?|credentials|token)[^\\/]*\.(json|ya?ml|toml|ini|env|xml|properties|conf|cfg)|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker[\\/]config\.json|GitHub CLI|gh[\\/]hosts\.yml|\.git[\\/]config|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.pypirc|\.terraformrc|\.vault-token|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
+export const SECRET_PATH = /(^|[\\/])(\.env(\.[^\\/]*)?|\.envrc|[^\\/]*\.env|secrets?(\.[^\\/]*)?|([^\\/]*[._-])?(secrets?|credentials|tokens?)([._-][^\\/]*)?\.(json|ya?ml|toml|ini|env|xml|properties|conf|cfg)|msal_cache[^\\/]*|msal_token_cache[^\\/]*|credentials[^\\/]*|\.credentials\.json|\.claude\.json[^\\/]*|\.copilot|\.docker[\\/]config\.json|GitHub CLI|gh[\\/]hosts\.yml|\.git[\\/]config|\.git-credentials|[._]netrc|\.npmrc|\.pgpass|\.pypirc|\.terraformrc|\.vault-token|\.ssh|\.aws|\.azure|\.kube|id_(rsa|ed25519|ecdsa|dsa)[^\\/]*|[^\\/]*\.(pem|key|pfx|p12))([\\/]|$)/i;
 const SECRET_NAME = /token|secret|passw|credential|cookie|session|api_?key|connection|conn_?str|dsn|webhook|database_url|(redis|amqp|mongodb|mysql|postgres)_?(url|uri)|(^|_)(pat|pass|creds?)(_|$)|_(key|auth|pwd)(_|$)/i; // not foreach's $key
 // Kepler's own data folder as a whole: its database keeps the connections' tokens, a search in it finds them. A relative
 // path is the run's folder's (cwd: in Kepler's checkout data/ is this one, in a repo its own), in any spelling Windows
@@ -136,7 +138,7 @@ export const secretPathIn = (paths, cwd = null) => paths.find((p) => secretPath(
 
 // A glob that could name a secret file: its last component matched against secret names as the shell would expand it
 // (`cat .e*`, `cat *`, `cat *.json` all read a secret in the folder; `cat *.md` reads none). A bracket expression
-// stands for one of its characters ([.]env is .env).
+// stands for one of its characters ([.]env is .env), a negated one ([!x], [^x]) for any other.
 const SECRET_NAMES = [".env", "prod.env", ".envrc", "secrets.env", "credentials.json", "token.json", "id_rsa", "key.pem", ".npmrc", ".git-credentials"];
 function globNamesSecret(word) {
   const base = word.split(/[\\/]/).pop();
@@ -146,7 +148,11 @@ function globNamesSecret(word) {
     const ch = base[i], close = ch === "[" ? base.indexOf("]", i + 2) : -1;
     if (ch === "*") pattern += ".*";
     else if (ch === "?") pattern += ".";
-    else if (close > i) { pattern += `[${base.slice(i + 1, close).replace(/\\/g, "\\\\")}]`; i = close; }
+    else if (close > i) {
+      const inner = base.slice(i + 1, close), negated = /^[!^]/.test(inner);
+      pattern += `[${negated ? "^" : ""}${(negated ? inner.slice(1) : inner).replace(/\\/g, "\\\\")}]`;
+      i = close;
+    }
     else pattern += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
   const re = new RegExp(`^${pattern}$`, "i");
