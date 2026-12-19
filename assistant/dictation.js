@@ -82,8 +82,13 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
     try {
       c.ws = await connect();
     } catch (e) {
-      current = null;
+      if (current === c) current = null;
       throw e;
+    }
+    // Stopped while the socket opened (a short F8 tap): no microphone opens for it — it recorded unseen till a restart.
+    if (c.stopped) {
+      c.ws.close();
+      throw fail(409, "The dictation was stopped before the microphone started");
     }
     c.ws.onmessage = (e) => onServer(c, JSON.parse(e.data));
     c.ws.onclose = () => { if (!c.stopped) { c.error ??= "OpenAI closed the transcription"; emit("error", { error: c.error }); } c.settle(); };
@@ -148,6 +153,7 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
   // The transcript: the audio committed, the model's settled text (what streamed in, if it settles on nothing).
   async function stop() {
     const c = finish();
+    if (!c.ws) { emit("end", { text: "" }); return { text: "" }; } // its socket still opening: nothing was recorded
     await Promise.race([c.ended, new Promise((r) => setTimeout(r, 1500))]);
     if (c.ws.readyState === 1 && !c.error) {
       c.ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
@@ -162,7 +168,7 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
 
   function cancel() {
     const c = finish();
-    c.ws.close();
+    c.ws?.close();
     emit("end", { text: "" });
     return { ok: true };
   }

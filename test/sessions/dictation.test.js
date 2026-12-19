@@ -134,6 +134,32 @@ test("one the time limit stopped, and nobody ended, holds the next start no long
   d.cancel();
 });
 
+test("a stop while the socket still opens (a short F8 tap) records nothing: no SoX starts, the stop answers empty, the next start is free", async () => {
+  // the review of 2026-12-19: the stop threw on the missing socket, and the start went on to open the microphone —
+  // SoX recording to OpenAI until a restart, the time limit's halt finding it "stopped" already
+  const mics = [], opens = [];
+  const socket = () => { const ws = { readyState: 1, send() {}, close() { ws.readyState = 3; ws.onclose?.(); } }; return ws; };
+  const d = createDictation({
+    record: () => { const mic = { stream: new EventEmitter(), stop() {} }; mics.push(mic); return mic; },
+    connect: () => new Promise((r) => { opens.push(r); }),
+  });
+  const started = d.start();
+  await tick();
+  assert.deepEqual(await d.stop(), { text: "" });
+  const ws = socket();
+  opens[0](ws);
+  await assert.rejects(started, (e) => e.status === 409);
+  assert.equal(mics.length, 0, "no microphone opened");
+  assert.equal(ws.readyState, 3, "the socket that came late is closed");
+  const again = d.start();
+  await tick();
+  opens[1](socket());
+  await tick();
+  mics.at(-1).stream.emit("data", Buffer.alloc(8));
+  assert.deepEqual(await again, { recording: true });
+  d.cancel();
+});
+
 test("cancel throws the recording away", async () => {
   const { mic, ws, d } = fakes();
   const events = tab(d);
