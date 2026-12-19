@@ -92,6 +92,14 @@ export function createLiveTranscriber({ dir, work, transcribe, onLines, onError,
       tick();
     },
     stop() { clearInterval(timer); timer = null; },
+    // Live off: no next batch — the pieces waiting are dropped — and the one under way runs out, so whisper-server is
+    // closed after it, not under it (a closed server failed it, and its end started a new one for the waiting pieces).
+    async drain() {
+      clearInterval(timer);
+      timer = null;
+      for (const p of queue.splice(0)) for (const f of [p.file, `${p.file}.json`]) fs.rmSync(f, { force: true });
+      while (busy) await busy;
+    },
     get running() { return !!timer; },
     // The recording ended: the rest of each track as its last pieces, and every batch through whisper.
     async finish() {

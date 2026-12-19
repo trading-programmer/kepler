@@ -372,7 +372,10 @@ export default async function activate(ctx) {
       fullSpeed.warm();
       l.whisper.start().catch((e) => l.session.failure("transcript", e));
       l.transcriber.start();
-    } else { l.transcriber.stop(); l.whisper.close(); }
+    } else {
+      // closed once its batch ran out, and only if live is still off then (switched on again meanwhile, it is in use)
+      l.transcriber.drain().then(() => { if (!l.transcriber.running) l.whisper.close(); });
+    }
     ctx.log.info(`[meeting-notes] "${store.get(id)?.title}": ${assistantName()} live ${d?.on ? "on" : "off"}`);
     changed();
     return l.session.view();

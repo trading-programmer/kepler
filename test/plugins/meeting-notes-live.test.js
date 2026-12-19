@@ -504,3 +504,32 @@ test("a server that cannot start or answers with an error says so", async (t) =>
   await assert.rejects(failing.transcribe([piece], { timeoutMs: 1000 }), { message: "whisper-server: failed to read audio data" });
   failing.close();
 });
+
+test("live off while a batch is heard: the pieces waiting go, the batch runs out, and no next batch starts", async (t) => {
+  // 2026-12-19: off closed whisper-server under the batch (a false failed card), and the batch's end sent the pieces
+  // waiting to a whisper-server started anew — 700 MB, unthrottled, transcribing while the switch said off
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-live-off-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mic = path.join(dir, "mic.wav"), work = path.join(dir, "live");
+  growingWav(mic, join(tone(10_000), hush(700), tone(3_300)));
+  growingWav(path.join(dir, "system.wav"), hush(14_000));
+  const calls = [], errors = [];
+  let release;
+  const transcribe = (files) => {
+    calls.push(files.map((f) => path.basename(f)));
+    return new Promise((r) => { release = () => r(Object.fromEntries(files.map((f) => [f, { segments: [] }]))); });
+  };
+  const tr = createLiveTranscriber({ dir, work, transcribe, onLines: () => {}, onError: (e) => errors.push(e), lookbackMs: 600_000, tickMs: 60_000 });
+  tr.start();
+  assert.deepEqual(calls, [["mic-1.wav"]]);
+  growingWav(mic, join(tone(10_000), hush(700), tone(9_000), hush(700), tone(500)));
+  tr.tick();
+  assert.ok(fs.readdirSync(work).includes("mic-2.wav"), "a piece waits behind the batch under way");
+  const drained = tr.drain();
+  release();
+  await drained;
+  assert.deepEqual(calls, [["mic-1.wav"]], "no batch after live went off");
+  assert.deepEqual(fs.readdirSync(work), [], "the piece that waited is deleted");
+  assert.deepEqual(errors, []);
+  assert.equal(tr.running, false);
+});
