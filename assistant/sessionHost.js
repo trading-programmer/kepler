@@ -888,12 +888,15 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // A sub-agent's one-line "what I do now", forked every ~30 s on its own prompt cache (the agent card's line).
         agentProgressSummaries: true,
         // Kepler's API key, never a claude.ai login (core/llm.js).
-        env: claudeEnv(),
+        // CLAUDE_CODE_ARTIFACT: the CLI withholds its Artifact tools from SDK entrypoints unless asked ("sdk_default_off");
+        // it still offers them only with a claude.ai login whose plan and org allow them. Not in demo mode (env below).
+        env: claudeEnv({ CLAUDE_CODE_ARTIFACT: "1" }),
         // Thinking as a readable summary: newer models return it empty by default, and the session's flow and chat show
         // it. Display only — the thinking itself and its cost are the same.
         extraArgs: { "thinking-display": "summarized", ...(s.chrome && { chrome: null }) },
         // With the owner's configuration off, no auto memory either: the MEMORY.md Claude Code keeps for the cwd's project.
-        ...(getConfig().sessions?.userConfig === false && { env: claudeEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }) }),
+        // Artifacts off by name, not by omission: claudeEnv copies Kepler's own environment, which may carry the switch.
+        ...(getConfig().sessions?.userConfig === false && { env: claudeEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_ARTIFACT: "0" }) }),
         // VS Code's Problems on demand, as the official extension's getDiagnostics (the owner; assistant/ide.js):
         // an in-process server of its own per session. Read only, so it runs without a question: canUseTool allows it at
         // once (an SDK server's tools are granted by allowedTools or canUseTool, not by a policy of their own — as a bare

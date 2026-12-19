@@ -722,6 +722,8 @@ test("a session carries the owner's settings and MCP servers, unless sessions.us
     assert.equal(queries[1].options.strictMcpConfig, true, "no ~/.claude.json servers, no claude.ai connectors");
     assert.equal(queries[1].options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1", "no auto memory of the owner's projects");
     assert.equal(queries[0].options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
+    assert.equal(queries[0].options.env.CLAUDE_CODE_ARTIFACT, "1", "the CLI's Artifact tools, off for SDK hosts by default");
+    assert.equal(queries[1].options.env.CLAUDE_CODE_ARTIFACT, "0", "no claude.ai artifacts in demo mode, whatever Kepler's own environment holds");
   } finally {
     delete cfg.sessions.userConfig;
   }
