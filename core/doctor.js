@@ -59,6 +59,10 @@ function envFileValues(file) {
   return values;
 }
 
+// Why a file could not be read, without its text: V8's JSON error quotes what stands near the fault (a token, a login),
+// and the report is pasted into issues.
+const unreadable = (e) => (e instanceof SyntaxError ? "not valid JSON" : e?.code ?? "unreadable");
+
 function readJson(file) {
   try {
     return { value: JSON.parse(fs.readFileSync(file, "utf8")) };
@@ -108,7 +112,7 @@ function copilotSignedIn(env, homeDir) {
     const u = c.lastLoggedInUser ?? c.loggedInUsers?.[0];
     return { signedIn: Boolean(u?.login) };
   } catch (e) {
-    return { signedIn: false, error: `its config (${file}) could not be read: ${e.message}` };
+    return { signedIn: false, error: `its config (${file}) could not be read: ${unreadable(e)}` };
   }
 }
 
@@ -291,7 +295,7 @@ export async function buildDoctorReport({
       add("data", "Data and setup", "warn", "data/ exists but holds no config.json yet",
         "Run npm start: the first start writes the config and opens the setup wizard.");
     } else if (!cfg) {
-      add("data", "Data and setup", "error", `data/config.json is not valid JSON (${configRead.error?.message ?? "not an object"})`,
+      add("data", "Data and setup", "error", `data/config.json is not valid JSON${configRead.error instanceof SyntaxError ? "" : ` (${configRead.error ? unreadable(configRead.error) : "not an object"})`}`,
         "Fix the JSON by hand, or move the file aside and run the setup wizard again.");
     } else if (!setupComplete) {
       add("data", "Data and setup", "warn", "the setup wizard has not been finished (no setup.completedAt)",

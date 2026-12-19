@@ -163,6 +163,20 @@ test("Copilot-only needs no Claude key; its CLI and login are the check that mat
   assert.match(check(signedOut, "copilot").hint, /\/login/);
 });
 
+test("a broken JSON file is said broken, never quoted: a parse error's excerpt carries what stands near the fault", async (t) => {
+  // the review of 2026-12-19: V8 quotes the text around the fault, and the report is pasted into issues
+  const fx = fixture(t, { claudeCli: false, config: { llm: { chatProvider: "copilot", backgroundProvider: "copilot" } } });
+  const home = path.join(fx.root, "home");
+  fs.mkdirSync(path.join(home, ".copilot"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".copilot", "config.json"), '{ "lastLoggedInUser": { "login": someone-private } }');
+  const copilot = await report(fx, { homeDir: home, runner: runner({ copilot: { ok: true, out: "1.0.0" } }) });
+  assert.ok(!JSON.stringify(copilot).includes("someone"), "the Copilot login stays out, broken or not");
+  fx.write("data/config.json", '{ "hook": https://hooks.example/x }');
+  const config = await report(fx);
+  assert.match(check(config, "data").detail, /not valid JSON/);
+  assert.ok(!JSON.stringify(config).includes("https://ho"), "nothing of the file's text");
+});
+
 test("a broken plugin manifest, a missing repo folder and an old Node are errors", async (t) => {
   const fx = fixture(t, { config: { workspace: { repoRoots: [path.join(os.tmpdir(), "kepler-doctor-no-such-folder")] } } });
   fx.write("plugins/demo/plugin.json", JSON.stringify({ id: "demo" }));
