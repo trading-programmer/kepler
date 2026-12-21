@@ -1,0 +1,226 @@
+// Offline speech recognition on this computer (voice.stt.provider "local"): sherpa-onnx's Node binding — an optional
+// dependency with native builds for Windows, macOS and Linux — running the Parakeet model of assistant/sttModel.js,
+// greedy decoding on four threads. In the voice lab (2026-12, German phone recordings) it was as accurate as OpenAI's
+// whisper-1 and about twice as fast. The recognizer loads on first use (or when Settings picks it) and stays warm;
+// decoding runs on the binding's own threads (decodeAsync), never on the event loop. The transcript then goes through
+// assistant/sttCorrect.js: near misses of the vocabulary corrected, one in the wrong script read as a command.
+
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { createSttModel } from "./sttModel.js";
+import { correct, commonWordsOf, guardForeignScript, inForeignScript } from "./sttCorrect.js";
+
+const RATE = 16000;
+// The lab's measure (0.9 s a sentence on four); more threads buy little on a model this size.
+const THREADS = Math.min(4, os.availableParallelism());
+// ffmpeg's output for about 35 minutes of audio (16 kHz float): far beyond a spoken turn.
+const MAX_PCM_BYTES = 128 << 20;
+
+function loadSherpa() {
+  try {
+    return createRequire(import.meta.url)("sherpa-onnx-node");
+  } catch (e) {
+    // The binding's own message lists where it looked ("Could not find sherpa-onnx-node. Tried …") and, on macOS and
+    // Linux, the library path to set: its first words and that line are what helps.
+    const lines = e.message.split("\n").map((l) => l.trim());
+    const hint = lines.find((l) => /^export (DYLD|LD)_LIBRARY_PATH=/.test(l));
+    const why = lines[0].replace(/\.?\s*Tried$/, "");
+    throw new Error(`Offline speech recognition is not available on this computer (${process.platform}-${process.arch}): sherpa-onnx-node did not load (${why}). `
+      + `It is an optional dependency with builds for Windows (x64, arm64, ia32), macOS (x64, arm64) and Linux (x64, arm64): run npm install in the Kepler folder${hint ? `, then ${hint}` : ""}.`);
+  }
+}
+
+// ── audio: what the recognizer takes is mono float samples ────────────────────────────────────────────────────────
+
+/**
+ * A WAV's samples, read here: 16-bit PCM or 32-bit float, any rate (the recognizer resamples), channels averaged.
+ * null for anything else, which ffmpeg reads. The phone app's hands-free turns and push-to-talk on the PC send WAV.
+ * @param {Buffer} buf
+ * @returns {{ samples: Float32Array, sampleRate: number } | null}
+ */
+export function pcmFromWav(buf) {
+  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") return null;
+  let off = 12, fmt = null;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString("ascii", off, off + 4), size = buf.readUInt32LE(off + 4), body = off + 8;
+    if (id === "fmt " && size >= 16) {
+      let format = buf.readUInt16LE(body);
+      if (format === 0xfffe && size >= 26) format = buf.readUInt16LE(body + 24); // WAVE_FORMAT_EXTENSIBLE: its sub-format
+      fmt = { format, channels: buf.readUInt16LE(body + 2), rate: buf.readUInt32LE(body + 4), bits: buf.readUInt16LE(body + 14) };
+    } else if (id === "data") {
+      if (!fmt) return null;
+      // A WAV written to a pipe (SoX recording for the voice companion) cannot go back to put in the data's size:
+      // everything after the header is the data.
+      const end = size === 0 || body + size > buf.length ? buf.length : body + size;
+      return samplesOf(buf.subarray(body, end), fmt);
+    }
+    off = body + size + (size & 1);
+  }
+  return null;
+}
+
+function samplesOf(data, { format, channels, rate, bits }) {
+  const pcm16 = format === 1 && bits === 16, float = format === 3 && bits === 32;
+  if ((!pcm16 && !float) || !channels || !rate) return null;
+  const width = bits / 8, frames = Math.floor(data.length / (width * channels));
+  const samples = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (let c = 0; c < channels; c++) {
+      const at = (i * channels + c) * width;
+      sum += pcm16 ? data.readInt16LE(at) / 32768 : data.readFloatLE(at);
+    }
+    samples[i] = sum / channels;
+  }
+  return { samples, sampleRate: rate };
+}
+
+// Any other recording (the phone app's tap-to-talk sends AAC in MP4) through ffmpeg, from a temp file: an MP4 may keep
+// its index at the end, which ffmpeg cannot reach on a pipe.
+async function ffmpegPcm(audio, { filename, contentType, ffmpeg }) {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "kepler-stt-"));
+  const ext = path.extname(filename ?? "");
+  const file = path.join(dir, `audio${/^\.[a-z0-9]{2,5}$/i.test(ext) ? ext : ".bin"}`);
+  try {
+    await fs.promises.writeFile(file, audio);
+    const out = await new Promise((resolve, reject) => {
+      const args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", file, "-ac", "1", "-ar", String(RATE), "-f", "f32le", "pipe:1"];
+      execFile(ffmpeg, args, { encoding: "buffer", maxBuffer: MAX_PCM_BYTES, windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
+        if (!err) return resolve(stdout);
+        if (err.code === "ENOENT") {
+          reject(new Error(`Offline speech recognition reads WAV itself; this recording is ${contentType}, which needs ffmpeg — it is not on this computer's PATH (https://ffmpeg.org/download.html)`));
+        } else if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+          reject(new Error("The recording is longer than offline speech recognition takes at once (about 35 minutes)"));
+        } else {
+          reject(new Error(`ffmpeg could not read the recording (${contentType}): ${String(stderr).trim().split("\n")[0] || err.message}`));
+        }
+      });
+    });
+    const samples = new Float32Array(Math.floor(out.length / 4));
+    Buffer.from(samples.buffer).set(out.subarray(0, samples.length * 4));
+    return { samples, sampleRate: RATE };
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}
+
+// ── the recognizer ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const recognizerConfig = (paths) => ({
+  featConfig: { sampleRate: RATE, featureDim: 80 },
+  modelConfig: {
+    transducer: { encoder: paths.encoder, decoder: paths.decoder, joiner: paths.joiner },
+    tokens: paths.tokens, numThreads: THREADS, provider: "cpu", debug: 0, modelType: "nemo_transducer",
+  },
+  // Greedy: beam search with hotwords was slower in the lab and put in words nobody said.
+  decodingMethod: "greedy_search",
+});
+
+// model: assistant/sttModel.js's (a test's own in a temp folder); sherpa: loads the binding (a test's fake); ffmpeg:
+// the program that reads what is no WAV.
+export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa, ffmpeg = "ffmpeg" } = {}) {
+  let binding = null, bindingError = null;
+  let loaded = null;  // { key, recognizer: Promise } — the warm recognizer and the encoder file it was made of
+  let common = null;  // { file, words }: the model's common words
+  let queue = Promise.resolve();
+
+  // Whether the binding loads here: { ok } or { ok: false, detail }. Tried once; a failure holds until a restart.
+  function support() {
+    if (!binding && bindingError === null) {
+      try { binding = sherpa(); } catch (e) { bindingError = e.message; }
+    }
+    return binding ? { ok: true } : { ok: false, detail: bindingError };
+  }
+
+  // Why offline recognition cannot be the choice now, or null.
+  function problem() {
+    const s = support();
+    if (!s.ok) return s.detail;
+    const { state } = model.status();
+    if (state === "ready") return null;
+    return state === "downloading" ? "The offline speech model is still downloading: pick it once it is ready" : "The offline speech model is not downloaded yet";
+  }
+
+  // The model's state for the setup and Settings, with whether this computer can run it.
+  const state = () => ({ ...model.status(), support: support() });
+
+  function recognizer() {
+    const paths = model.paths();
+    if (loaded?.key === paths.encoder) return loaded.recognizer;
+    const s = support();
+    if (!s.ok) throw new Error(s.detail);
+    const entry = { key: paths.encoder }, t0 = Date.now();
+    entry.recognizer = binding.OfflineRecognizer.createAsync(recognizerConfig(paths)).then(
+      (r) => { console.log(`[stt] the offline recognizer is loaded (${((Date.now() - t0) / 1000).toFixed(1)} s)`); return r; },
+      (e) => { if (loaded === entry) loaded = null; throw new Error(`The offline speech model did not load: ${e.message}`); });
+    loaded = entry;
+    return entry.recognizer;
+  }
+
+  // Loads the recognizer before the first utterance needs it; rejects with why it cannot.
+  const warm = () => Promise.resolve().then(recognizer).then(() => {});
+
+  // Lets go of the recognizer (about 800 MB): the binding frees it once nothing holds it — a decode still running
+  // keeps it until it ends.
+  function release() {
+    if (loaded) console.log("[stt] the offline recognizer is let go");
+    loaded = null;
+  }
+
+  function commonWords(tokensFile) {
+    if (common?.file !== tokensFile) common = { file: tokensFile, words: commonWordsOf(fs.readFileSync(tokensFile, "utf8")) };
+    return common.words;
+  }
+
+  // One decode at a time: each uses the cores it was given, and the next one waits a fraction of a second.
+  function serially(fn) {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  async function recognize(pcm) {
+    const rec = await recognizer();
+    const stream = rec.createStream();
+    stream.acceptWaveform({ sampleRate: pcm.sampleRate, samples: pcm.samples });
+    return String((await rec.decodeAsync(stream)).text ?? "").trim();
+  }
+
+  /**
+   * A recording's text. terms: the vocabulary (assistant/stt.js vocabularyTerms); language: the owner's, for the
+   * phonetic code and the command words; fallback: Whisper for this recording, null without an OpenAI key — asked only
+   * when the transcript is in another script the guard cannot read as a command, and said in the log.
+   */
+  async function transcribe(audio, { filename = "audio.wav", contentType = "audio/wav", language = "en", terms = [], fallback = null } = {}) {
+    const { tokens } = model.paths(); // first: a model not there is said as that, before any decoding
+    const pcm = pcmFromWav(audio) ?? await ffmpegPcm(audio, { filename, contentType, ffmpeg });
+    const raw = await serially(() => recognize(pcm));
+    const opts = { language, commonWords: commonWords(tokens) };
+    if (inForeignScript(raw)) {
+      const g = guardForeignScript(raw, terms, opts);
+      if (g.resolved) {
+        console.log(`[stt] offline transcript "${raw}" is in another script: read as "${g.text}"`);
+        return g.text;
+      }
+      if (fallback) {
+        console.warn(`[stt] offline transcript "${raw}" is in another script and no command or vocabulary word: OpenAI transcribes this recording`);
+        return fallback();
+      }
+      console.warn(`[stt] offline transcript "${raw}" is in another script and no command or vocabulary word; no OpenAI key to ask, so it stays transliterated: "${g.text}"`);
+      return g.text;
+    }
+    const fixed = correct(raw, terms, opts);
+    if (fixed.replaced.length) console.log(`[stt] vocabulary: ${fixed.replaced.map((r) => `"${r.from}" → "${r.to}"`).join(", ")}`);
+    return fixed.text;
+  }
+
+  return { model, support, problem, state, warm, release, transcribe };
+}
+
+let live = null;
+export const offlineStt = () => (live ??= createOfflineStt());
+// A test's own engine (a fake binding, a model in a temp folder) in place of this computer's; null brings that back.
+export function _useOfflineSttForTests(engine) { live = engine; }

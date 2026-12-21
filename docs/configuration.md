@@ -135,8 +135,39 @@ names the model. Changing the provider later means re-embedding what is stored: 
 ## Voice
 
 `voice.tts.provider`: `openai`, `elevenlabs` (`ELEVENLABS_API_KEY`, `voice.tts.voice` = a voice id) or `none`.
-`voice.stt.provider`: `openai` or `none`. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on
-your PATH; push-to-talk on the PC (F8) needs it too and runs on Windows only.
+`voice.stt.provider`: `openai`, `local` (offline, below) or `none`. `voice.stt.vocabulary`: names and terms speech
+recognition should spell right, beside your name, the assistant's and your repositories (`workspace.whisperVocabulary`,
+a sentence of your own, replaces that list): OpenAI gets them as a hint, offline recognition corrects near misses to
+them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on your PATH; push-to-talk on the PC
+(F8) needs it too and runs on Windows only.
+
+### Offline speech recognition
+
+`voice.stt.provider: "local"` transcribes on the computer Kepler runs on, with no account and nothing sent anywhere:
+NVIDIA's Parakeet TDT 0.6B v3 (25 European languages, English and German among them; CC BY 4.0), int8, through
+sherpa-onnx's Node binding — `sherpa-onnx-node`, an optional dependency with builds for Windows (x64, arm64, ia32),
+macOS (x64, arm64) and Linux (x64, arm64). Where it does not load, Settings and the setup say why (on macOS and Linux
+it may ask for its folder on `DYLD_LIBRARY_PATH` / `LD_LIBRARY_PATH`).
+
+The model is not in the repository. Settings › General › Offline speech recognition (or the setup's voice step, as
+soon as you pick it) downloads it, about 670 MB, file by file from a pinned Hugging Face revision into
+`data/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/`, and keeps a file only when its size and SHA-256 are the
+pinned ones; Remove deletes it again (not while it is the choice). Listening can be set to it once the model is there,
+and a switch holds from the next utterance on: the recognizer (about 800 MB of memory) loads when it is picked or at
+start, and is let go when something else is picked.
+
+In our test with German phone recordings it was about as accurate as OpenAI's whisper-1 (word error rate 15 % against
+18 %) and twice as fast (0.9 s against 1.7 s an utterance); with the corrections below, 7 %. A word that sounds like a
+vocabulary word (Kölner Phonetik in German, Soundex in English, spelling alone in other languages; at most one edit per
+four letters), is capitalised and is no common word becomes that word; of a pair, one word must be right already. A
+transcript in Cyrillic or Greek (the model can take a lone "Stop" for Russian) is transliterated and read as a command
+word (stop, yes, next, back, … in the owner's language) or a vocabulary word; when that does not work, OpenAI
+transcribes that recording if `OPENAI_API_KEY` is set (the log says so), else the transliteration goes on.
+
+WAV (push-to-talk on the PC, the phone app's hands-free turns) is read directly; anything else — the phone app's
+tap-to-talk sends AAC — goes through [ffmpeg](https://ffmpeg.org/download.html), which must be on your PATH. Live
+dictation into a session tab and the full-duplex prototype stream to OpenAI's realtime transcription whatever the
+choice, and need `OPENAI_API_KEY`.
 
 `voice.fullDuplex` (default off, prototype): push-to-talk becomes a conversation. Your speech is transcribed while
 you speak (the realtime dictation route; partials in the companion log), and pressing F8 while Kepler thinks or

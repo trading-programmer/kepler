@@ -14,7 +14,7 @@
 // service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; mutedPipelines() the muted
 // GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
 // as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
-// receive(state, saved), error(errors, paths), connections(list), embeddings(d), bgHealth(map), service(m),
+// receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), bgHealth(map), service(m),
 // plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
 function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -34,6 +34,7 @@ const said = (v) => (Array.isArray(v) ? v.join(", ") || "empty" : typeof v === "
 let data = null;                          // GET /api/settings: { groups, settings, restartPending, models }
 let conns = null, bg = null;              // the connections, the background tasks: null until read
 let emb = null, reembedAsked = false;     // the embeddings' space and re-embed (GET /api/embeddings), a Re-embed on its way
+let stm = null, stmBusy = false, stmNote = null; // the offline speech model (GET /api/settings/stt-model), an action on its way, its refusal
 let plugs = null;                         // the plugins (core/plugins.js pluginSummaries): null until read
 let group = kept.group ?? null;           // the group picked (kept)
 let advanced = kept.advanced === true;    // "Show advanced" (kept)
@@ -191,6 +192,33 @@ function introSection() {
   if (!intro) return "";
   return sec("Getting to know you", `<div class="st-pad"><p class="st-help">A conversation with ${esc(who)} about how you work and how you like to be talked to; from it ${esc(who)} writes your profile, which the chat, the voice, Teams drafts, the sessions and the morning edition follow. Skipped, ${esc(who)} stays neutral. You can talk again at any time, and read, change or delete the profile.</p>
     <div class="st-acts"><button type="button" class="btn sm primary" data-intro-start>Talk</button><button type="button" class="btn sm" data-intro-profile>Your profile</button></div></div>`);
+}
+// ── General: the offline speech model (assistant/sttModel.js) — downloaded here before Listening can be this computer,
+// removed once it is not ──
+function sttModelSection() {
+  if (!stm) return "";
+  const s = stm, mb = (b) => `${Math.round(b / 1e6)} MB`, ok = s.support?.ok === true;
+  const inUse = current(entry("voice.stt.provider")) === "local";
+  const [dot, head] = !ok ? ["missing", "Not available on this computer"]
+    : s.state === "ready" ? ["ok", `Downloaded: ${mb(s.total)} on this computer`]
+    : s.state === "downloading" ? ["", `Downloading: ${mb(s.done)} of ${mb(s.total)}`]
+    : s.state === "failed" ? ["error", "The download failed"]
+    : ["off", `Not downloaded (${mb(s.total)})`];
+  const why = !ok ? s.support?.detail : s.state === "failed" ? s.error : null;
+  const btn = !ok || s.state === "downloading" ? ""
+    : s.state === "ready" ? `<button type="button" class="btn sm${armed.has("sttRemove") ? " primary" : ""}" data-stt-model="remove"${stmBusy || inUse ? " disabled" : ""} title="${inUse ? "Switch Listening to OpenAI or Off first" : "Delete the model's files"}">${armed.has("sttRemove") ? "Click again to remove" : "Remove"}</button>`
+    : `<button type="button" class="btn sm primary" data-stt-model="download"${stmBusy ? " disabled" : ""}>${s.state === "failed" ? "Try again" : "Download"}</button>`;
+  const bar = s.state === "downloading" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : "";
+  return sec("Offline speech recognition", `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(s.name)}</div>
+      <div class="st-help st-in">${esc(head)}. Listening on this computer instead of OpenAI: free, nothing leaves it, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. Downloaded, pick “This computer (offline)” under Voice › Listening. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
+      ${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
+    <div class="st-c">${btn}</div></div>`);
+}
+function sttModelAction(action) {
+  stmBusy = true;
+  stmNote = null;
+  post({ type: "orbit:sttModel", action });
+  render();
 }
 // While General shows, the service's state every 3 s (none while an action runs: its answer comes by itself).
 const svcShows = () => inVsCode && active() && !!data && !q && group === "general";
@@ -372,7 +400,7 @@ function groupView(g) {
   if (g.id === "plugins") return head + pluginsView();
   const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows]
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [rows, pairSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -517,6 +545,8 @@ root.addEventListener("click", (ev) => {
     return;
   }
   if (b.hasAttribute("data-reembed")) { reembedAsked = true; post({ type: "orbit:reembed" }); render(); return; }
+  if (d.sttModel === "download") { sttModelAction("download"); return; }
+  if (d.sttModel === "remove") { if (armedTwice("sttRemove")) sttModelAction("remove"); return; }
   if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
   if (b.hasAttribute("data-pair-hide")) { pairing = null; render(); return; }
   if (d.goto) {
@@ -534,6 +564,8 @@ root.addEventListener("change", (ev) => {
   if (el.tagName !== "SELECT" || !el.dataset.path) return;
   const e = entry(el.dataset.path);
   const o = choices(e).find((x) => String(x.value) === el.value);
+  // Offline listening picked before its model is there: the download starts, and the save says to pick it once ready.
+  if (e.path === "voice.stt.provider" && o.value === "local" && stm?.support?.ok && ["absent", "failed"].includes(stm.state)) sttModelAction("download");
   save(e.path, follows(e) && o.value === "" ? null : o.value);
 });
 root.addEventListener("keydown", (ev) => {
@@ -582,6 +614,12 @@ return {
   },
   // The embeddings' space and a re-embed's progress.
   embeddings(d) { emb = d; reembedAsked = false; render(); },
+  // The offline speech model's state, or why an action on it was refused (the state follows).
+  sttModel(d, error) {
+    if (d) { stm = d; stmBusy = false; }
+    if (error) { stmNote = error; stmBusy = false; }
+    render();
+  },
   bgHealth(map) { bg = map; bgBusy.clear(); render(); },
   // The plugins as the server has them: a switch sent shows as sent until they say the same.
   plugins(list) {

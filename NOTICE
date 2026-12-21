@@ -20,6 +20,10 @@ It includes or uses the following third-party material:
 - Live satellite imagery (Live Earth plugin, downloaded at run time, not distributed): GOES-East/West (NOAA),
   Himawari-9 (JMA), Meteosat (EUMETSAT) GeoColor imagery via CIRA/RAMMB SLIDER (Colorado State University).
 
+- NVIDIA Parakeet TDT 0.6B v3 (offline speech recognition, downloaded at run time when the owner picks it, not
+  distributed), in the int8 ONNX export of the sherpa-onnx project — CC BY 4.0, NVIDIA. sherpa-onnx-node (an optional
+  npm dependency) — Apache License 2.0, the Next-gen Kaldi team.
+
 Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
 part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or
 endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.

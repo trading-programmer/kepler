@@ -30,7 +30,7 @@ test("the word tables: every key the page uses, German complete", () => {
   for (const step of ["identity", "models", "memory", "voice", "code", "plugins", "phone", "vscode", "done"]) used.add(`step.${step}`).add(`title.${step}`);
   for (const c of CATEGORY_ORDER) used.add(`cat.${c}`);
   for (const p of ["voyage", "openai", "ollama", "local"]) used.add(`provider.${p}`);
-  for (const k of ["claudeCli", "git", "sox"]) used.add(`tool.${k}`);
+  for (const k of ["claudeCli", "git", "sox", "ffmpeg"]) used.add(`tool.${k}`);
   assert.deepEqual([...used].filter((k) => !(k in STRINGS.en)), []);
   assert.deepEqual(Object.keys(STRINGS.de).sort(), Object.keys(STRINGS.en).sort());
   for (const [k, v] of Object.entries(STRINGS.en)) {

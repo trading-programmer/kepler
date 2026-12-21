@@ -920,6 +920,7 @@
       case "orbit:settingsError": settingsStation.error(m.errors, m.paths); break;
       case "orbit:settingsConnections": settingsStation.connections(m.data); break;
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
+      case "orbit:sttModel": settingsStation.sttModel(m.data, m.error); break;
       case "orbit:pluginsRegistry": marketStation.registry(m); break;
       case "orbit:pluginResult": settingsStation.pluginResult(m); marketStation.result(m); break;
       case "orbit:connectionResult": settingsStation.connectionResult(m); break;

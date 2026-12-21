@@ -26,6 +26,8 @@ import {
 import { PROVIDERS } from "../core/providers.js";
 import { agent } from "../assistant/agents/index.js";
 import { agentModels } from "../assistant/agents/acp.js";
+import { STT_PROVIDERS } from "../assistant/stt.js";
+import { offlineStt } from "../assistant/sttLocal.js";
 
 const SETUP_DIR = fileURLToPath(new URL("../setup/", import.meta.url));
 const KEPLER_DIR = fileURLToPath(new URL("../", import.meta.url));
@@ -132,6 +134,15 @@ export default function createSetupRouter({
 
   router.get("/api/setup/tools", handle((req) => checkTools({ fresh: req.query.fresh === "1", ...(runner ? { runner } : {}) })));
 
+  // The offline speech model for step 4: its state (polled while it downloads) and its download, answered at once.
+  router.get("/api/setup/stt-model", handle(() => offlineStt().state()));
+  router.post("/api/setup/stt-model", handle(() => {
+    const o = offlineStt(), s = o.support();
+    if (!s.ok) throw Object.assign(new Error(s.detail), { status: 409 });
+    o.model.download().catch(() => { /* the status keeps the error */ });
+    return o.state();
+  }));
+
   // Step 1: who the owner is and how the assistant speaks.
   router.put("/api/setup/identity", handle((req) => {
     const b = onlyKeys(req.body, ["ownerName", "assistantName", "language", "timezone", "location", "about"]);
@@ -228,7 +239,9 @@ export default function createSetupRouter({
     const t = onlyKeys(b.tts ?? { provider: "none" }, ["provider", "voice", "model", "instructions"], "tts");
     const s = onlyKeys(b.stt ?? { provider: "none" }, ["provider"], "stt");
     const ttsProvider = oneOf(t.provider, "Speech output", ["openai", "elevenlabs", "none"]);
-    const sttProvider = oneOf(s.provider, "Speech input", ["openai", "none"]);
+    const sttProvider = oneOf(s.provider, "Speech input", STT_PROVIDERS);
+    const offlineWhy = sttProvider === "local" ? offlineStt().problem() : null;
+    if (offlineWhy) throw badRequest(offlineWhy);
     const openaiKey = b.openaiKey ? apiKey(b.openaiKey, "The OpenAI API key") : null;
     const elevenlabsKey = b.elevenlabsKey ? apiKey(b.elevenlabsKey, "The ElevenLabs API key") : null;
     const tts = { provider: ttsProvider, voice: null, model: null, instructions: null };

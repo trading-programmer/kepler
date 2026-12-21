@@ -48,6 +48,7 @@
   },
   "optionalDependencies": {
     "node-record-lpcm16": "^1.0.1",
+    "sherpa-onnx-node": "^2.0.4",
     "uiohook-napi": "^1.5.4"
   }
 }

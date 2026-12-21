@@ -931,10 +931,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       const d = await settingsRead("the embeddings", "/api/embeddings", "orbit:embeddings", onlyNew);
       if (d) reembedding = d.reembed?.state === "running";
     }
+    // The offline speech model's state: every 5 s while it downloads.
+    let sttDownloading = false;
+    async function sttModelRead(onlyNew) {
+      const d = await settingsRead("the offline speech model", "/api/settings/stt-model", "orbit:sttModel", onlyNew);
+      if (d) sttDownloading = d.state === "downloading";
+    }
     function settingsOpened() {
       settingsRead("the settings", "/api/settings", "orbit:settings", false);
       settingsConnections(false);
       embeddingsRead(false);
+      sttModelRead(false);
       server();
       bgHealthRead(false);
     }
@@ -943,6 +950,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       settingsTicks++;
       if (settingsTicks % 3 === 0) { bgHealthRead(true); settingsConnections(true); }
       if (reembedding || settingsTicks % 3 === 0) embeddingsRead(true);
+      if (sttDownloading || settingsTicks % 3 === 0) sttModelRead(true);
     }, 5000);
     // The plugin list read again — every 10 s while the Marketplace shows (orbit:marketOpen), else every minute while the
     // orbit does (a sign-in or a key saved elsewhere changes what needs the owner: the rail's badge) — and sent when it changed.
@@ -1238,7 +1246,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       oncall(true);
       questions(true);
       if (knowledgeOpen) knowledge(true);
-      if (settingsOpen) { bgHealthRead(true); settingsConnections(true); embeddingsRead(true); }
+      if (settingsOpen) { bgHealthRead(true); settingsConnections(true); embeddingsRead(true); sttModelRead(true); }
       spotify();
       news();
       teamsChats(true);
@@ -1605,6 +1613,12 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           api("/api/embeddings/reembed", { method: "POST", timeout: 30000 })
             .catch((e) => post({ type: "orbit:error", error: "Re-embed: " + e.message }))
             .finally(() => embeddingsRead());
+          break;
+        // The offline speech model downloaded or removed; a refusal says why, the state follows either way.
+        case "orbit:sttModel":
+          api("/api/settings/stt-model", { method: msg.action === "remove" ? "DELETE" : "POST", timeout: 30000 })
+            .catch((e) => post({ type: "orbit:sttModel", error: e.message }))
+            .finally(() => sttModelRead(false));
           break;
         case "orbit:pair":
           api("/api/orbit/pair", { method: "POST" })

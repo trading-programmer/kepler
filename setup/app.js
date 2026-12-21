@@ -15,6 +15,7 @@ const LINKS = {
   ollama: "https://ollama.com/download",
   elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
   sox: "https://sourceforge.net/projects/sox/",
+  ffmpeg: "https://ffmpeg.org/download.html",
   git: "https://git-scm.com/downloads",
   tailscale: "https://tailscale.com/download",
 };
@@ -24,7 +25,8 @@ let current = null;
 let lang = "en";
 let busy = false;
 let status = null; // { kind: "ok" | "error" | "info" | "warn", text }
-let tools = null; // { claudeCli, git, sox } or "loading"
+let tools = null; // { claudeCli, git, sox, ffmpeg } or "loading"
+let sttModel = null, sttModelTimer = 0; // the offline speech model's state (GET /api/setup/stt-model), read again while it downloads
 const drafts = {};
 
 // ── Small helpers ────────────────────────────────────────────────────────────
@@ -259,7 +261,8 @@ function toolRows(keys) {
       h("span", { class: "tool-name" }, t(`tool.${k}`)),
       h("span", { class: "tool-detail" }, r.detail),
       !r.ok && k === "git" ? h("span", { class: "tool-detail" }, link(LINKS.git, t("installGit"))) : null,
-      !r.ok && k === "sox" ? h("span", { class: "tool-detail" }, link(LINKS.sox, t("installSox"))) : null);
+      !r.ok && k === "sox" ? h("span", { class: "tool-detail" }, link(LINKS.sox, t("installSox"))) : null,
+      !r.ok && k === "ffmpeg" ? h("span", { class: "tool-detail" }, link(LINKS.ffmpeg, t("installFfmpeg"))) : null);
   }));
 }
 
@@ -613,6 +616,43 @@ function listenButton(d, body) {
     d.listenCheck ? check(d.listenCheck) : null);
 }
 
+// The offline speech model: its state, read again every second while it downloads and the voice step shows; its
+// download starts on the server and goes on if the page is left.
+async function loadSttModel() {
+  try { sttModel = await api("GET", "/api/setup/stt-model"); } catch (e) { sttModel = { state: "failed", error: e.message, support: { ok: true } }; }
+  watchSttModel();
+  renderMain();
+}
+function watchSttModel() {
+  clearTimeout(sttModelTimer);
+  if (sttModel?.state === "downloading" && current === "voice") sttModelTimer = setTimeout(loadSttModel, 1000);
+}
+async function downloadSttModel() {
+  try { sttModel = await api("POST", "/api/setup/stt-model"); } catch (e) { sttModel = { ...sttModel, state: "failed", error: e.message }; }
+  watchSttModel();
+  renderMain();
+}
+const megabytes = (bytes) => `${Math.round(bytes / 1e6)} MB`;
+
+function sttModelBox() {
+  const m = sttModel;
+  if (!m) return h("div", { class: "box" }, h("p", { class: "check wait" }, t("checking")));
+  if (!m.support?.ok) return h("div", { class: "box" }, h("p", { class: "check fail", role: "status" }, t("offlineUnsupported", { detail: m.support?.detail ?? m.error })));
+  return h("div", { class: "box" },
+    h("div", { class: "box-head" }, h("h2", {}, t("offlineModel"))),
+    m.state === "ready" ? h("p", { class: "check ok", role: "status" }, t("offlineReady", { size: megabytes(m.total) }))
+      : m.state === "downloading" ? [
+        h("progress", { value: m.done, max: m.total, "aria-label": t("offlineModel") }),
+        h("p", { class: "check wait", role: "status" }, t("offlineDownloading", { done: megabytes(m.done), total: megabytes(m.total) })),
+      ] : [
+        m.error ? h("p", { class: "check fail", role: "status" }, t("offlineFailed", { error: m.error })) : null,
+        h("button", { type: "button", class: "btn", onclick: downloadSttModel }, t("offlineDownload", { size: megabytes(m.total) })),
+      ],
+    h("p", { class: "help" }, t("offlineFfmpegNote")),
+    toolRows(["ffmpeg"]),
+    h("p", { class: "help" }, t("offlineDictationNote")));
+}
+
 function renderVoice() {
   const d = voiceDraft();
   const o = S.catalog.tts.openai;
@@ -639,6 +679,8 @@ function renderVoice() {
     if (needsOpenAI && !S.secrets.OPENAI_API_KEY && !d.openaiKey.trim()) return setStatus("error", t("openaiKeyNeeded"));
     if (d.tts === "elevenlabs" && !S.secrets.ELEVENLABS_API_KEY && !d.elevenlabsKey.trim()) return setStatus("error", t("elevenKeyNeeded"));
     if (d.tts === "elevenlabs" && !d.elVoice.trim()) return setStatus("error", t("elevenVoiceNeeded"));
+    if (d.stt === "local" && sttModel?.support?.ok === false) return setStatus("error", t("offlineUnsupported", { detail: sttModel.support.detail }));
+    if (d.stt === "local" && sttModel?.state !== "ready") return setStatus("error", t("offlineWait"));
     if (needsOpenAI && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", oaBody()))) return;
     if (d.tts === "elevenlabs" && d.elevenlabsKey.trim() && !(await keyGate(d, "elevenlabsKey", "elevenlabs", elBody()))) return;
     const tts = d.tts === "openai" ? { provider: "openai", voice: d.oaVoice, model: d.oaModel, instructions: steerable(d.oaModel) ? d.oaStyle.trim() : undefined }
@@ -673,16 +715,19 @@ function renderVoice() {
       field({ key: "elModel", label: t("speechModel"), control: select(d, "elModel", el.models.map((m) => ({ value: m, label: m }))) })),
     listenButton(d, () => ({ provider: "elevenlabs", voice: d.elVoice.trim(), model: d.elModel, ...elBody() })),
   ] : null,
+  // Picked, the offline model starts downloading at once: the owner reads on while it comes.
   choice(d, "stt", t("sttLabel"), [
     { value: "openai", title: t("whisperTitle"), body: t("sttOpenAIBody", { price: usd(S.catalog.stt.openai.usdPerMinute) }) },
+    { value: "local", title: t("offlineTitle"), body: t("sttOfflineBody") },
     { value: "none", title: t("none"), body: t("sttNoneBody") },
-  ]),
+  ], { onchange: (v) => { if (v === "local" && sttModel?.support?.ok && ["absent", "failed"].includes(sttModel.state)) downloadSttModel(); } }),
+  d.stt === "local" ? sttModelBox() : null,
   needsOpenAI ? [
     keyField(d, "openaiKey", { env: "OPENAI_API_KEY", label: t("openaiKey"), onCheck: () => runCheck(d, "openaiKey", "openai", oaBody()) }),
     h("p", { class: "help" }, link(LINKS.openai, t("openaiKeyLink"))),
     check(d.openaiKeyCheck),
   ] : null,
-  d.stt === "openai" ? h("div", { class: "box" },
+  d.stt !== "none" ? h("div", { class: "box" },
     h("div", { class: "box-head" }, h("h2", {}, t("pushToTalk")), h("button", { type: "button", class: "ghost small", disabled: tools === "loading", onclick: () => loadTools(true) }, t("checkAgain"))),
     h("p", { class: "help" }, t("soxNote")),
     toolRows(["sox"])) : null,
@@ -1350,7 +1395,7 @@ function summaryRows() {
   const copilotCost = md.backgroundProvider === "copilot" ? t("costCopilotCap", { n: requests }) : t("costCopilot");
   const memCost = { voyage: t("costVoyage"), openai: t("costOpenAIEmb"), ollama: t("costFree"), local: t("costFree") }[m.provider] ?? "—";
   const ttsCost = v.tts.provider === "openai" ? t("costTts") : v.tts.provider === "elevenlabs" ? t("costEleven") : null;
-  const sttCost = v.stt.provider === "openai" ? t("costStt") : null;
+  const sttCost = v.stt.provider === "openai" ? t("costStt") : v.stt.provider === "local" ? t("costFree") : null;
   return [
     { step: "identity", what: t("step.identity"), value: S.steps.identity ? [id.ownerName, id.language === "de" ? "Deutsch" : "English", id.timezone, id.location?.name].filter(Boolean).join(" · ") : t("notYet"), cost: "", required: true },
     { step: "models", what: t("step.models"), required: true,
@@ -1360,7 +1405,7 @@ function summaryRows() {
       ].filter(Boolean).join(" · ") : t("notYet"),
       cost: S.steps.models ? [used.has("claude") ? claudeCost : null, used.has("copilot") ? copilotCost : null].filter(Boolean).join(" · ") : "" },
     { step: "memory", what: t("step.memory"), value: S.steps.memory ? t(`provider.${m.provider}`) : t("notYetLocal"), cost: S.steps.memory ? memCost : t("costFree") },
-    { step: "voice", what: t("step.voice"), value: skippedOr("voice", [`${t("speaks")}: ${v.tts.provider && v.tts.provider !== "none" ? `${v.tts.provider} (${v.tts.voice})` : t("off")}`, `${t("listens")}: ${v.stt.provider === "openai" ? "Whisper" : t("off")}`].join(" · ")), cost: [ttsCost, sttCost].filter(Boolean).join(" + ") },
+    { step: "voice", what: t("step.voice"), value: skippedOr("voice", [`${t("speaks")}: ${v.tts.provider && v.tts.provider !== "none" ? `${v.tts.provider} (${v.tts.voice})` : t("off")}`, `${t("listens")}: ${v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")}`].join(" · ")), cost: [ttsCost, sttCost].filter(Boolean).join(" + ") },
     { step: "code", what: t("step.code"), value: S.steps.code ? t("codeSummary", { roots: code.repoRoots.length, repos: code.atlasRepos.length }) : t("notYet"), cost: code.atlasRepos.length ? t("costAtlas") : "" },
     { step: "plugins", what: t("step.plugins"), value: on.length ? on.map((p) => p.name).join(", ") : t("none"), cost: on.map((p) => p.setup?.cost).filter(Boolean).join(" · ") },
     { step: "phone", what: t("step.phone"), value: S.secrets.KEPLER_LAN_TOKEN ? t("phoneReady") : skippedOr("phone", t("phoneNotPaired")), cost: "" },
@@ -1476,7 +1521,7 @@ const RENDER = {
 
 const ON_ENTER = {
   models: () => { if (!tools) loadTools(); },
-  voice: () => { if (!tools) loadTools(); },
+  voice: () => { if (!tools) loadTools(); loadSttModel(); },
   code: () => { const d = codeDraft(); if (!d.scan && d.roots.size) scanRepos(d); },
 };
 

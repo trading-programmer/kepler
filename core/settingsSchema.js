@@ -14,7 +14,8 @@
 // - task: a switch whose background task is registered only at start — turned on while the task is not running,
 //   it takes a restart; turned off, it stops at once.
 // - via: the route whose function the save goes through, when saving does more than set the key ("/feature" starts
-//   or stops the feature's background task, "/silent" also stops the voice mid-sentence).
+//   or stops the feature's background task, "/silent" also stops the voice mid-sentence, "/stt" loads or lets go of the
+//   offline speech recognizer).
 // - check(value, next): why the value does not go with the others it must fit — next(path) is what a setting would
 //   be after the save (the Holodeck's model and thinking are a pair).
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
@@ -24,6 +25,7 @@
 
 import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";
+import { offlineStt } from "../assistant/sttLocal.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -125,9 +127,13 @@ export const SETTINGS = [
     { path: "voice.tts.model", label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },
     { path: "voice.tts.instructions", label: "Speaking style", help: "How the voice should sound, in your words (OpenAI gpt-4o-mini-tts only), e.g. calm, dry and quietly confident. Empty: its natural voice.", type: "textarea", default: "" },
     {
-      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, dictation): OpenAI, or nobody.", type: "select", default: "openai",
-      options: [{ value: "openai", label: "OpenAI" }, { value: "none", label: "Off" }],
+      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, the phone app): OpenAI, this computer (offline, once its model is downloaded below), or nobody. Live dictation into a session tab streams to OpenAI either way.", type: "select", default: "openai",
+      options: [{ value: "openai", label: "OpenAI" }, { value: "local", label: "This computer (offline)" }, { value: "none", label: "Off" }],
+      via: "/stt",
+      // Offline only where the binding loads and the model is whole: picked before, every utterance would fail.
+      check: (value) => (value === "local" ? offlineStt().problem() : null),
     },
+    { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them.", type: "list", default: [] },
   ]),
 
   // ── Brain ──

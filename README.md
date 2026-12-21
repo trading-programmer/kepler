@@ -105,7 +105,7 @@ Kepler itself is free (Apache 2.0). You pay the providers you choose, with your 
 |---|---|---|
 | **Claude** (required) | Anthropic API, pay per use | chat on `claude-sonnet-5-5` ($2 / $10 per million tokens in/out), background on `claude-haiku-5-5` ($0.10 / $0.50). Light use: a few dollars a month. A daily budget (default $3) caps background work. |
 | Embeddings | Voyage, OpenAI, Ollama (local) or none | Voyage and OpenAI cost cents a month for a personal knowledge net |
-| Voice | OpenAI or ElevenLabs, optional | OpenAI speech ~$15 per million characters; ElevenLabs plans from ~$5 / month |
+| Voice | OpenAI or ElevenLabs, optional; listening also offline on your computer | OpenAI speech ~$15 per million characters; ElevenLabs plans from ~$5 / month; offline listening free (a ~670 MB download) |
 
 Kepler uses the Claude Agent SDK with your API key. It does not use or offer a claude.ai subscription login.
 

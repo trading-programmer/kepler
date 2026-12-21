@@ -467,14 +467,16 @@ export async function registerCopilotMcp({ server, port, run = runCopilot, confi
 let toolsCache = null;
 const TOOLS_FRESH_MS = 5 * 60_000;
 
-// { claudeCli, git, sox }: each { ok, detail }. ok null = could not be checked.
+// { claudeCli, git, sox, ffmpeg }: each { ok, detail }. ok null = could not be checked. ffmpeg: offline speech
+// recognition reads what is no WAV with it (the phone app's tap-to-talk sends AAC).
 export async function checkTools({ fresh = false, runner = run } = {}) {
   if (!fresh && toolsCache && Date.now() - toolsCache.at < TOOLS_FRESH_MS) return toolsCache.result;
   const cli = agentSdkCli();
-  const [claude, git, sox] = await Promise.all([
+  const [claude, git, sox, ffmpeg] = await Promise.all([
     cli?.file ? runner(cli.file, [...cli.args, "--version"], { env: { ...process.env, DISABLE_AUTOUPDATER: "1" } }) : null,
     runner("git", ["--version"]),
     runner("sox", ["--version"]),
+    runner("ffmpeg", ["-version"]),
   ]);
   const result = {
     claudeCli: !cli ? { ok: false, detail: "The Claude Agent SDK is not installed: run npm install in the Kepler folder." }
@@ -482,6 +484,7 @@ export async function checkTools({ fresh = false, runner = run } = {}) {
       : claude.ok ? { ok: true, detail: claude.out } : { ok: false, detail: `The Agent SDK's CLI did not start: ${claude.error}` },
     git: git.ok ? { ok: true, detail: git.out } : { ok: false, detail: git.error === "not found" ? "git is not installed or not on PATH" : git.error },
     sox: sox.ok ? { ok: true, detail: sox.out.replace(/^.*?(SoX v)/, "$1") } : { ok: false, detail: sox.error === "not found" ? "SoX is not on PATH" : sox.error },
+    ffmpeg: ffmpeg.ok ? { ok: true, detail: ffmpeg.out.replace(/\s+Copyright.*$/, "") } : { ok: false, detail: ffmpeg.error === "not found" ? "ffmpeg is not on PATH" : ffmpeg.error },
   };
   toolsCache = { at: Date.now(), result };
   return result;

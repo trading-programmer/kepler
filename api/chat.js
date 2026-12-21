@@ -413,7 +413,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
     try {
       const transcript = typed || (audio ? (await transcribe(audio.buffer, { filename, contentType })).trim() : '');
-      tlog(`${typed ? 'typed' : audio ? 'whisper done' : 'attachments only'}: "${transcript.slice(0, 60)}"${attached ? ` +${attached} attached` : ''}`);
+      tlog(`${typed ? 'typed' : audio ? 'transcribed' : 'attachments only'}: "${transcript.slice(0, 60)}"${attached ? ` +${attached} attached` : ''}`);
       sendEvent({ type: 'latency', stage: 'transcript', ms: Date.now() - t0 });
       const callId = callCardId(chatId);
       if (!(callId && transcript === CALL_START)) sendEvent({ type: 'transcript', text: transcript });

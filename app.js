@@ -14,6 +14,7 @@ import createSetupRouter from "./api/setup.js";
 import { startBackgroundTasks, stopBackgroundTasks } from "./background.js";
 import { cleanupOrphanedTtsFiles } from "./assistant/tts.js";
 import { prewarmChat } from "./assistant/chatAgent.js";
+import { prewarmStt } from "./assistant/stt.js";
 import { serveToolsMcp } from "./assistant/toolsMcp.js";
 import { watchLoopLag } from "./core/loopLag.js";
 import { watchLoopHolds } from "./core/loopWatch.js";
@@ -140,6 +141,7 @@ const server = app.listen(PORT, () => {
     Promise.resolve().then(() => s.fn()).catch((e) => console.error(`[plugins] ${s.plugin}: onStart failed: ${e.stack ?? e.message}`));
   }
   prewarmChat().catch(e => console.warn("[kepler] chat prewarm failed:", e.message));
+  prewarmStt(); // the offline recognizer, when it is the choice: its failure is logged, the server runs on
 });
 
 // The setup in the default browser on a first start (KEPLER_NO_BROWSER=1 keeps it closed, e.g. on a server).

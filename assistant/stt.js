@@ -1,12 +1,17 @@
-// Speech to text over OpenAI Whisper, for the voice companion (push-to-talk) and the phone's /api/voice/ask. Config
-// `voice.stt.provider`: "openai" (OPENAI_API_KEY) or "none". No side effects on import.
+// Speech to text for the voice companion (push-to-talk) and the phone's /api/voice/ask. Config `voice.stt.provider`:
+// "openai" (Whisper, OPENAI_API_KEY), "local" (offline on this computer, assistant/sttLocal.js) or "none" — read at
+// every call, so a switch in Settings holds from the next utterance on. No side effects on import.
 
 import axios from "axios";
 import FormData from "form-data";
-import { getConfig } from "../core/config.js";
+import { getConfig, patchConfig } from "../core/config.js";
 import { workspaceSetting } from "../core/workspace.js";
 import { assistantName, ownerName, language } from "../core/identity.js";
 import { listRepos } from "../git/repoRegistry.js";
+import { offlineStt } from "./sttLocal.js";
+import { vocabularyTerms as termsOf } from "./sttCorrect.js";
+
+export const STT_PROVIDERS = ["openai", "local", "none"];
 
 const WHISPER_URL = "https://api.openai.com/v1/audio/transcriptions";
 
@@ -29,21 +34,30 @@ const SILENCE_HALLUCINATIONS = {
 
 export function sttProvider(cfg = getConfig()) {
   const provider = cfg.voice?.stt?.provider ?? "openai";
-  if (provider !== "openai" && provider !== "none") throw new Error(`voice.stt.provider "${provider}" is unknown: use openai or none`);
+  if (!STT_PROVIDERS.includes(provider)) throw new Error(`voice.stt.provider "${provider}" is unknown: use ${STT_PROVIDERS.join(", ")}`);
   return provider;
 }
 
+// The OpenAI key for Whisper and for the live dictation (assistant/dictation.js), which streams to OpenAI whatever
+// transcribes the rest: offline recognition does not stream.
 export function openaiKey() {
-  if (sttProvider() === "none") throw new Error("Speech input is off (voice.stt.provider is none)");
+  const provider = sttProvider();
+  if (provider === "none") throw new Error("Speech input is off (voice.stt.provider is none)");
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) throw new Error("OPENAI_API_KEY is not set: add it in Settings › Connections");
+  if (!key) {
+    throw new Error(provider === "local"
+      ? "Live dictation streams to OpenAI, also with offline speech recognition: OPENAI_API_KEY is not set (Settings › Connections)"
+      : "OPENAI_API_KEY is not set: add it in Settings › Connections");
+  }
   return key;
 }
 
-// A spelling hint for the names Whisper otherwise mangles: the assistant's and the owner's, and the owner's repos.
-// The workspace's `whisperVocabulary` setting replaces it. On near-silent clips Whisper echoes the prompt — guarded in
-// transcribe().
-export function vocabularyPrompt() {
+// The owner's own words to spell right (Settings › Voice), for either provider.
+const ownWords = () => (getConfig().voice?.stt?.vocabulary ?? []).map((w) => String(w).trim()).filter(Boolean);
+
+// A spelling hint for the names speech recognition otherwise mangles: the assistant's and the owner's, and the owner's
+// repos. The workspace's `whisperVocabulary` setting replaces it.
+function spellingHint() {
   const own = workspaceSetting("whisperVocabulary", null);
   if (own) return own;
   let repos = [];
@@ -51,19 +65,61 @@ export function vocabularyPrompt() {
   return [assistantName(), ownerName(), "Claude Code", "VS Code", "Git", ...repos].join(", ") + ".";
 }
 
+// Whisper's prompt: the hint and the owner's own words. On near-silent clips Whisper echoes the prompt — guarded in
+// transcribeWhisper().
+export function vocabularyPrompt() {
+  const words = ownWords();
+  return words.length ? `${spellingHint()} ${words.join(", ")}.` : spellingHint();
+}
+
+// What offline recognition corrects near misses to: the hint's names and the owner's own words.
+export const vocabularyTerms = () => termsOf(spellingHint(), ownWords());
+
 /**
- * Transcribe an audio buffer via OpenAI Whisper.
+ * Transcribe an audio buffer with the configured provider.
  *
  * @param {Buffer} audioBuffer
  * @param {object} [opts]
  * @param {string} [opts.filename="audio.wav"] — Whisper uses the extension to pick a decoder.
  * @param {string} [opts.contentType="audio/wav"]
  * @param {string} [opts.language] — default: the owner's language; auto-detect hallucinates on short clips.
- * @param {string} [opts.model="whisper-1"]
+ * @param {string} [opts.model="whisper-1"] — Whisper's.
  * @returns {Promise<string>} transcript text (may be empty).
  */
 export async function transcribe(audioBuffer, opts = {}) {
-  const key = openaiKey();
+  if (sttProvider() === "local") return transcribeOffline(audioBuffer, opts);
+  return transcribeWhisper(audioBuffer, opts, openaiKey());
+}
+
+// On this computer. A transcript in another script the guard cannot read as a command goes to Whisper after all when an
+// OpenAI key is there (assistant/sttLocal.js says so in the log); without one it stays transliterated.
+function transcribeOffline(audioBuffer, opts) {
+  const { filename = "audio.wav", contentType = "audio/wav", language: lang = language() } = opts;
+  const key = process.env.OPENAI_API_KEY?.trim();
+  return offlineStt().transcribe(audioBuffer, {
+    filename, contentType, language: lang, terms: vocabularyTerms(),
+    fallback: key ? () => transcribeWhisper(audioBuffer, opts, key) : null,
+  });
+}
+
+// Settings' switch (api/settings.js, via "/stt"): saved, then the offline recognizer loaded at once when it is the
+// choice — the next utterance finds it warm — and let go when it is not (it holds about 800 MB).
+export function setSttProvider(provider) {
+  patchConfig({ voice: { stt: { provider } } });
+  if (provider === "local") warmOffline("Settings");
+  else offlineStt().release();
+}
+
+// At start (app.js): offline recognition warmed when it is the choice.
+export function prewarmStt() {
+  if (getConfig().voice?.stt?.provider === "local") warmOffline("start");
+}
+
+function warmOffline(why) {
+  offlineStt().warm().catch((e) => console.warn(`[stt] the offline recognizer did not load (${why}): ${e.message}`));
+}
+
+async function transcribeWhisper(audioBuffer, opts, key) {
   const {
     filename = "audio.wav",
     contentType = "audio/wav",

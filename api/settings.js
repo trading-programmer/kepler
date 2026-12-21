@@ -15,6 +15,8 @@ import { checkOpenAICosts } from "../core/openaiCosts.js";
 import { bgHealth } from "../background.js";
 import { setFeature, setSilentMode } from "./system.js";
 import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
+import { setSttProvider, sttProvider } from "../assistant/stt.js";
+import { offlineStt } from "../assistant/sttLocal.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
 // fresh by the plugin (ctx.settings()), so none waits for a restart. One kept at a path the schema has (a built-in
@@ -50,10 +52,11 @@ function allEntries() {
 const byPathOf = (entries) => new Map(entries.map((e) => [e.path, e]));
 
 // The routes that do more than save the key: a feature's switch starts or stops its background task with it; silent
-// mode also stops the voice mid-sentence.
+// mode also stops the voice mid-sentence; listening loads or lets go of the offline recognizer.
 const VIA = {
   "/feature": (entry, value) => setFeature(entry.path.split(".")[0], value),
   "/silent": (entry, value) => setSilentMode(value),
+  "/stt": (entry, value) => setSttProvider(value),
 };
 
 // A config patch for patchConfig: { "a.b": v } as { a: { b: v } }.
@@ -132,7 +135,7 @@ const truthy = (v) => /^(1|true)$/i.test(String(v ?? "").trim());
 const CLOUDS = [["CLAUDE_CODE_USE_BEDROCK", "Amazon Bedrock"], ["CLAUDE_CODE_USE_VERTEX", "Google Vertex AI"], ["CLAUDE_CODE_USE_FOUNDRY", "Microsoft Foundry"]];
 const EMBEDDERS = { voyage: ["Voyage", "VOYAGE_API_KEY"], openai: ["OpenAI", "OPENAI_API_KEY"], ollama: ["Ollama", null], local: ["this computer", null] };
 const SPEAKERS = { openai: ["OpenAI", "OPENAI_API_KEY"], elevenlabs: ["ElevenLabs", "ELEVENLABS_API_KEY"], none: ["off", null] };
-const LISTENERS = { openai: ["OpenAI", "OPENAI_API_KEY"], none: ["off", null] };
+const LISTENERS = { openai: ["OpenAI", "OPENAI_API_KEY"], local: ["this computer (offline)", null], none: ["off", null] };
 
 // The core connections whose key is set right here (Settings › Connections), each with its check: id → { env, label,
 // help, prefix, check(key) }. The other core keys come from the setup wizard.
@@ -176,11 +179,15 @@ export function connections(summaries = pluginSummaries()) {
   });
 
   const [ttsName, ttsKey] = providerOf(SPEAKERS, cfg.voice?.tts?.provider ?? "openai", "voice.tts.provider");
-  const [sttName, sttKey] = providerOf(LISTENERS, cfg.voice?.stt?.provider ?? "openai", "voice.stt.provider");
+  const listening = cfg.voice?.stt?.provider ?? "openai";
+  const [sttName, sttKey] = providerOf(LISTENERS, listening, "voice.stt.provider");
   const part = (what, name, env) => `${what}: ${name}${env ? isSecretSet(env) ? "" : ` (${env} not set)` : ""}`;
+  // Offline listening needs no key but its model, and the binding on this computer.
+  const offline = listening === "local" ? offlineStt().state() : null;
+  const offlineWhy = !offline ? null : !offline.support.ok ? "not available on this computer" : offline.state !== "ready" ? "its model is not downloaded" : null;
   rows.push({
-    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)), open: "general",
-    detail: `${part("speaking", ttsName, ttsKey)} · ${part("listening", sttName, sttKey)}`,
+    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)) && !offlineWhy, open: "general",
+    detail: `${part("speaking", ttsName, ttsKey)} · ${part("listening", sttName, sttKey)}${offlineWhy ? ` (${offlineWhy})` : ""}`,
   });
 
   const token = isSecretSet("KEPLER_LAN_TOKEN");
@@ -238,6 +245,29 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // The offline speech model (Settings › General): its state, its download — answered at once, its progress read
+  // here — and its removal, not while offline listening is the choice.
+  router.get("/settings/stt-model", (req, res) => {
+    try { res.json(offlineStt().state()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post("/settings/stt-model", (req, res) => {
+    try {
+      const o = offlineStt(), s = o.support();
+      if (!s.ok) return res.status(409).json({ error: s.detail });
+      o.model.download().catch(() => { /* the status keeps the error */ });
+      res.status(202).json(o.state());
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
+  router.delete("/settings/stt-model", async (req, res) => {
+    try {
+      if (sttProvider() === "local") return res.status(409).json({ error: "Offline listening is the choice: switch Listening to OpenAI or Off first" });
+      const o = offlineStt();
+      o.release();
+      await o.model.remove();
+      res.json(o.state());
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
 
   router.get("/settings/connections", (req, res) => {

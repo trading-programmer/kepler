@@ -6,6 +6,7 @@ import { GROUPS, SETTINGS, KNOWN_MODELS, settingError } from "../../core/setting
 import { FEATURES } from "../../api/system.js";
 import { PROVIDERS } from "../../assistant/mailCalendar.js";
 import { DEFAULT_QUERY } from "../../integrations/google/gmail.js";
+import { STT_PROVIDERS } from "../../assistant/stt.js";
 
 // Blocks and keys no code reads (the inventory of 2026-11-03), and the ones read only to be ignored.
 const DEAD_BLOCKS = ["storyPlanner", "worldDesk", "retrospective", "timeCapsule", "knowledge", "gdrive", "scanChannels", "reflection"];
@@ -62,6 +63,7 @@ test("a via, a task and a defaultFrom each point at something real", () => {
   const byPath = new Map(SETTINGS.map((e) => [e.path, e]));
   for (const e of SETTINGS) {
     if (e.via === "/feature") assert.ok(e.path.endsWith(".enabled") && FEATURES.includes(e.path.split(".")[0]) && e.path.split(".").length === 2, e.path);
+    else if (e.via === "/stt") assert.equal(e.path, "voice.stt.provider");
     else if (e.via !== undefined) assert.equal(e.via, "/silent", e.path);
     if (e.task !== undefined) assert.equal(e.type, "bool", e.path);
     if (e.defaultFrom !== undefined) assert.equal(byPath.get(e.defaultFrom)?.type, e.type, `${e.path} follows ${e.defaultFrom}`);
@@ -73,6 +75,7 @@ test("the copies of other modules' values match them", () => {
   const byPath = new Map(SETTINGS.map((e) => [e.path, e]));
   assert.equal(byPath.get("mail.gmailQuery").default, DEFAULT_QUERY);
   assert.deepEqual(byPath.get("mailCalendar.provider").options.map((o) => o.value), PROVIDERS);
+  assert.deepEqual(byPath.get("voice.stt.provider").options.map((o) => o.value), STT_PROVIDERS);
 });
 
 test("removed features have no entries; the contract's defaults hold", () => {

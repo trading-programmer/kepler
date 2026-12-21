@@ -71,6 +71,7 @@ h3 { margin: 0; font: 600 14.5px var(--sans); color: var(--ink); }
 .box { margin: 18px 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8,12,22,.55); }
 .box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .box-head h2, .box-head h3 { margin: 0; }
+.box progress { display: block; width: 100%; margin: 8px 0 0; accent-color: var(--green); }
 details.box summary { cursor: pointer; font: 600 14.5px var(--sans); color: var(--said); }
 details.box[open] summary { margin-bottom: 6px; }
 
