@@ -201,7 +201,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
   router.get('/chat/history', (req, res) => {
     const chatId = req.query.chatId || 'dashboard:owner';
-    const history = getChatMemory(chatId);
+    // A done-notice is shown by its proactive row; its entry in the thread is for the prompts (assistant/memory.js).
+    const history = getChatMemory(chatId).filter(e => e.via !== 'notice');
     // Merge proactive messages only into the dashboard chat — they're
     // produced by the server, not tied to any other chat thread.
     if (chatId === DASHBOARD_CHAT) {
@@ -406,9 +407,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         sendEvent({ type: 'expects_reply', reply: false, error: e.message });
       }
     };
-    // A client that hung up (barge-in aborts the stream) cancels the turn: nothing more is synthesized, and the
-    // half-heard answer is not remembered as if it had been delivered.
-    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; turn.cancelled = true; voiceTurns.delete(turnId); });
+    // A client that hung up (barge-in aborts the stream, a dropped connection) hears nothing more: nothing more is
+    // synthesized. The answer is still kept in the thread — what of it the owner did not hear comes with their next
+    // turn (heard / unheard).
+    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); });
     sendEvent({ type: 'turn', id: turnId });
 
     try {
@@ -592,7 +594,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         await emitAudio(finalText);
       }
 
-      if (finalText && !turn.cancelled) {
+      if (finalText) {
         try { remember(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }), ...(pictures?.length && { pictures }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {

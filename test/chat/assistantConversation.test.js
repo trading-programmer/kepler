@@ -214,6 +214,19 @@ test("side answers: only the front desk's, only since the session's last turn", 
   assert.match(sideAnswers([{ ts: "2026-12-05T12:00:00Z", via: "front", question: "q", reply: "r" }], null), /- \w+: q\n {2}you: r/);
 });
 
+test("side answers carry the done-notices that went out since the session's last turn: 'is it done?' finds them", () => {
+  const memory = [
+    { ts: "2026-12-05T10:00:00Z", via: "notice", reply: "“Old task” is done." },
+    { ts: "2026-12-05T12:00:00Z", via: "front", question: "Pause the music", reply: "Music paused." },
+    { ts: "2026-12-05T12:05:00Z", via: "notice", reply: "billing main with “KQL retry” is done. The retry is in." },
+    { ts: "2026-12-05T12:06:00Z", via: "session", question: "q", reply: "r" },
+  ];
+  const side = sideAnswers(memory, "2026-12-05T11:00:00Z");
+  assert.match(side, /front desk answered these itself:\n- \w+: Pause the music\n {2}you: Music paused\.\n\nSince your last turn these reports went to \w+ in your name/);
+  assert.match(side, /\n- billing main with “KQL retry” is done\. The retry is in\.$/);
+  assert.doesNotMatch(side, /Old task|you: r/);
+});
+
 test("a call inside withTurn has its own turn; the shared one is untouched", async () => {
   turn.forOwner = false;
   turn.question = "a colleague's question";

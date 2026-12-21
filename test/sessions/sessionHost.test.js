@@ -201,10 +201,12 @@ test("a sub-agent in the background goes on after its call answered, until its t
   );
   await tick();
   assert.equal(tab.items().find((i) => i.id === "ag2").agent.state, "running");
+  assert.equal(host.inBackground(meta.key), true, "what a job of the operator's waits for");
   queries[0].emit({ type: "system", subtype: "task_notification", task_id: "k2", status: "completed", summary: "Seats live in the webview state", output_file: "x", usage: { total_tokens: 9000, tool_uses: 14, duration_ms: 300000 } });
   await tick();
   const a = tab.items().find((i) => i.id === "ag2").agent;
   assert.equal(a.state, "done");
+  assert.equal(host.inBackground(meta.key), false);
   assert.equal(a.result, "Seats live in the webview state");
   assert.equal(a.toolUses, 14);
 });

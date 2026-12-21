@@ -143,3 +143,35 @@ test("a dictation that never started leaves listening through release, so the ne
   v.press();
   assert.equal(v.state, "listening");
 });
+
+test("a stream the phone hung up on mid-answer still keeps the answer in the thread", async () => {
+  let release, remembered;
+  const gate = new Promise((r) => { release = r; });
+  const kept = new Promise((r) => { remembered = r; });
+  const cut = express();
+  cut.use(express.json());
+  cut.use("/api", createChatRouter({
+    cfg: {},
+    ask: async () => { await gate; return { text: "The deploy went through at 09:12.", toolsUsed: [], toolDetails: [] }; },
+    remember: (chatId, entry) => remembered({ chatId, ...entry }),
+    speak: async () => Buffer.from("mp3"),
+  }));
+  const srv = cut.listen(0);
+  try {
+    const ctrl = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/voice/ask-stream`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
+      body: JSON.stringify({ text: "Did the deploy go through?", chatId: "test:hangup" }),
+    });
+    await res.body.getReader().read(); // the turn's id: the stream is open
+    ctrl.abort(); // the phone hangs up: a barge-in, a dropped connection
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    let timer;
+    const entry = await Promise.race([kept, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the answer was not kept")), 3000); })]);
+    clearTimeout(timer);
+    assert.deepEqual([entry.chatId, entry.question, entry.reply], ["test:hangup", "Did the deploy go through?", "The deploy went through at 09:12."]);
+  } finally {
+    srv.close();
+  }
+});

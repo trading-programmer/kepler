@@ -20,6 +20,7 @@ import {
   insertProactiveMessage,
   setProactiveAudioPath,
   setProactiveRoute,
+  markProactiveDispatched,
 } from "../core/db.js";
 import { emitVoiceReady } from "./proactiveBus.js";
 
@@ -94,6 +95,32 @@ export async function pushToPhone({ message, severity = "high", sources = [], tr
     severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, dispatchedAt: new Date().toISOString(),
   });
   return { id, pushOk: !quiet, pushReason: quiet ? "silent mode or mute window" : null };
+}
+
+/**
+ * A done-notice for work the owner set going (assistant/operator.js): on the phone
+ * always, as pushToPhone puts it, and spoken at the PC as well where the voice route
+ * would speak it. One row for both — its audio claimed by the companion like a voice
+ * row's — so neither the chat nor the phone shows it twice.
+ * deps: a test's stand-ins for the route and the speech.
+ */
+export async function pushDone({ message, severity = "high", sources = [], triggerSource, cfg }, { route = pickRoute, voice = deliverVoice } = {}) {
+  const quiet = cfg?.silentMode || inMuteWindow(cfg);
+  const speak = !quiet && (await route({ severity, cfg })) === "voice";
+  const id = insertProactiveMessage({
+    severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, dispatchedAt: speak ? null : new Date().toISOString(),
+  });
+  if (!speak) return { id, route: quiet ? "chat" : "phone", spoken: false };
+  try {
+    const audioPath = await voice({ id, message });
+    setProactiveAudioPath(id, audioPath);
+    emitVoiceReady({ id, audioPath });
+    return { id, route: "phone", spoken: true };
+  } catch (e) {
+    console.warn("[proactive] TTS failed, the notice stays on the phone and in the chat:", e.message);
+    markProactiveDispatched(id);
+    return { id, route: "phone", spoken: false, error: e.message };
+  }
 }
 
 /**

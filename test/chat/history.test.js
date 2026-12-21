@@ -32,3 +32,16 @@ test("the latest few, each cut short; without any, the history is as it was", ()
   assert.doesNotMatch(plain, /on your own/);
   assert.equal(formatHistory([], [], "Alex", now), "");
 });
+
+test("a done-notice in the thread is said once, as the assistant's own, though its proactive row is there too", () => {
+  const report = "“KQL retry” is done. The retry is in, tests green.";
+  const h = formatHistory(
+    [{ ts: at(3), question: "Any news?", reply: "Not yet." }, { ts: at(1), via: "notice", reply: report }],
+    [{ createdAt: at(1), triggerSource: "operator", message: report }],
+    "Alex", now,
+  );
+  assert.equal(h.split("The retry is in").length, 2, "once");
+  assert.match(h, /you \(as Kepler, on your own — the end of work you set going\): “KQL retry” is done\./);
+  assert.doesNotMatch(h, /Alex: undefined/);
+  assert.match(h, /Alex reads them as your latest words/);
+});

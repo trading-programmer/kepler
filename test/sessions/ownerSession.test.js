@@ -1,24 +1,27 @@
 // The owner's assistant session (assistant/ownerSession.js) against a stand-in for the session host: started or woken
 // once, a turn's reply collected from its items until its result, the deltas and tools handed on, a message sent mid-turn taking
-// the turn over, and the transcript's id kept in its own file.
+// the turn over, the transcript's id kept in its own file, and the work that runs on past a reply followed as a helper job.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ownerTurn, lastSessionTurnAt, ensureOwnerSession } from "../../assistant/ownerSession.js";
+import { ownerTurn, lastSessionTurnAt, ensureOwnerSession, followOwnTurns } from "../../assistant/ownerSession.js";
 
+// bg: a helper or a background command at work; items: what the session holds (followOwnTurns reads them).
 function fakeHost({ status = "idle", dormant = [] } = {}) {
   const watchers = new Set();
   const meta = { key: "k1", owner: true, status, sessionId: null };
   const host = {
-    started: [], sent: [],
+    started: [], sent: [], bg: false, items: [],
     list: () => (host.started.length || status !== "idle" ? [meta] : []),
     dormant: () => dormant,
     start: async (opts) => { host.started.push(opts); return meta; },
     onChange: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     emit: (event, data) => { for (const fn of watchers) fn("k1", event, data); },
     send: (key, text, opts) => { host.sent.push({ key, text, opts }); return "u1"; },
+    inBackground: () => host.bg,
+    itemsAfter: () => host.items,
     meta,
   };
   return host;
@@ -146,5 +149,49 @@ test("a session that crashed is resumed, not begun anew: its ended entry still n
   fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-old" }));
   assert.equal(await ensureOwnerSession({ host, stateFile }), "k2");
   assert.equal(host.started[0].resume, "s-old");
+});
+
+test("helpers still at work when the reply comes: their end is followed as a helper job; a reply with nothing running on is not", async () => {
+  const host = fakeHost();
+  const stateFile = tmpState();
+  const helpers = [];
+  const jobs = { helper: (j) => helpers.push(j) };
+  const quiet = ownerTurn({ text: "Is the build green?" }, { host, stateFile, jobs });
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "r1", kind: "result", ok: true });
+  await quiet;
+  assert.deepEqual(helpers, []);
+  const busy = ownerTurn({ text: "Review my two open PRs" }, { host, stateFile, jobs });
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "a:0", kind: "text", text: "Two helpers are on it." });
+  host.bg = true;
+  host.emit("item", { id: "r2", kind: "result", ok: true });
+  assert.equal((await busy).text, "Two helpers are on it.", "the reply comes at once, as before");
+  assert.deepEqual(helpers, [{ key: "k1", request: "Review my two open PRs", sentId: "r2" }]);
+});
+
+test("a turn the session takes on its own while no message is under way is followed as a helper job; one typed into its tab is not", async () => {
+  const host = fakeHost();
+  const helpers = [];
+  const stop = followOwnTurns({ host, jobs: { helper: (j) => helpers.push(j) }, log: { warn() {} } });
+  host.items = [{ id: "u1", kind: "user", text: "Watch the deploy" }, { id: "r1", kind: "result", ok: true }];
+  host.emit("meta", { owner: true, status: "idle" });
+  host.emit("meta", { owner: true, status: "working" }); // the CLI woke it: a helper ended
+  assert.deepEqual(helpers, [{ key: "k1", request: "Watch the deploy", sentId: "r1" }]);
+  host.emit("meta", { owner: true, status: "working" }); // the same turn's meta again
+  host.emit("meta", { owner: true, status: "idle" });
+  host.items.push({ id: "u2", kind: "user", text: "and the logs?" }); // typed into its tab
+  host.emit("meta", { owner: true, status: "working" });
+  assert.equal(helpers.length, 1);
+  // A message of the owner's under way (ownerTurn) is no turn of its own either.
+  host.emit("meta", { owner: true, status: "idle" });
+  host.items.push({ id: "r3", kind: "result", ok: true });
+  const turn = ownerTurn({ text: "status?" }, { host, stateFile: tmpState(), jobs: { helper: (j) => helpers.push(j) } });
+  await new Promise((r) => setImmediate(r));
+  host.emit("meta", { owner: true, status: "working" });
+  host.emit("item", { id: "r4", kind: "result", ok: true });
+  await turn;
+  assert.equal(helpers.length, 1);
+  stop();
 });
 

@@ -1,5 +1,6 @@
 // The timers plugin (plugins/timers): what a timer may be, when it rings next, what a start does with one missed while
-// Kepler was down, and a ring — a turn of its own whose answer reaches the owner unless it is NOTHING.
+// Kepler was down, and a ring — a turn of its own whose answer reaches the owner unless it is NOTHING, and one its step
+// budget cut off says the task was not finished instead of its half sentence.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { timerOf, nextOf, missedTooLong, MINUTE } from "../../plugins/timers/lib.js";
@@ -8,6 +9,8 @@ import db from "../../core/db.js";
 import { migrate } from "../../core/pluginDb.js";
 
 const NOW = Date.parse("2026-12-01T21:00:00Z");
+// ctx.import: one of Kepler's modules by its path from the root.
+const kepler = (rel) => import(new URL(`../../${rel}`, import.meta.url));
 const iso = (t) => new Date(t).toISOString();
 
 test("a timer rings at a time, in minutes, or every some minutes with an end", () => {
@@ -53,6 +56,7 @@ test("a timer set, listed, rung — its answer told unless NOTHING — and cance
     chatContext: (fn) => { context = fn; },
     notify: async (n) => { told.push(n); },
     log: { warn: () => {}, error: () => {}, info: () => {} },
+    import: kepler,
   }, {
     ask: async (prompt) => { asked.push(prompt); return { text: asked.length === 1 ? "The nightly build is green again." : "NOTHING" }; },
     remember: (chat, entry) => kept.push([chat, entry.reply]),
@@ -93,6 +97,7 @@ test("a timer cancelled while an earlier one rings does not ring", async () => {
     chatContext: () => {},
     notify: async () => {},
     log: { warn: () => {}, error: () => {}, info: () => {} },
+    import: kepler,
   }, {
     // the first ring's turn cancels the second timer, as the owner might in a turn queued meanwhile
     ask: async (prompt) => { asked.push(prompt); if (asked.length === 1) await tools.get("timerCancel").handler({ id: second }); return { text: "NOTHING" }; },
@@ -106,4 +111,30 @@ test("a timer cancelled while an earlier one rings does not ring", async () => {
   await tasks.get("clock").run();
   assert.equal(asked.length, 1);
   assert.match(asked[0], /look at the build/);
+});
+
+test("a ring has a larger step budget; one its budget cut off tells that the task was not finished, never its half sentence", async () => {
+  db.exec("DROP TABLE IF EXISTS timers_entries");
+  const tools = new Map(), tasks = new Map(), told = [], kept = [], turns = [];
+  await activate({
+    migrate: (v, sql) => migrate("timers-test-cut", v, sql),
+    db: async () => db,
+    identity: { timezone: () => "UTC", ownerName: () => "Alex Morgan", ownerFirstName: () => "Alex", assistantName: () => "Kepler" },
+    tool: (t) => tools.set(t.name, t),
+    task: (t) => tasks.set(t.name, t),
+    chatContext: () => {},
+    notify: async (n) => { told.push(n); },
+    log: { warn: () => {}, error: () => {}, info: () => {} },
+    import: kepler,
+  }, {
+    // 2026-12-21 08:48: the salvaged words of a turn that hit its budget went out as the notice
+    ask: async (prompt, ctx) => { turns.push(ctx); return { text: "Moment, ich prüfe den Git-Stand direkt", stopReason: "max-turns" }; },
+    remember: (chat, entry) => kept.push(entry.reply),
+  });
+  const id = (await tools.get("timerSet").handler({ inMinutes: 1, task: "check whether the release branch is merged" })).match(/Timer set: (t\w+)/)[1];
+  db.prepare("UPDATE timers_entries SET due_at = ? WHERE id = ?").run(Date.now() - 1000, id);
+  await tasks.get("clock").run();
+  assert.equal(turns[0].maxTurns, 30);
+  assert.deepEqual(told, [{ text: "My timer could not finish its task: check whether the release branch is merged", severity: "high" }]);
+  assert.deepEqual(kept, [told[0].text]);
 });

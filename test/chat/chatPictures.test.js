@@ -93,6 +93,7 @@ test("the owner session's turn collects what it shows and hands each on", async 
     list: () => [meta], dormant: () => [], start: async () => meta,
     onChange: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     send: () => "u1",
+    inBackground: () => false, // no helper runs on past the turn (assistant/ownerSession.js reports one as a job)
   };
   const emit = (event, data) => { for (const fn of watchers) fn("k1", event, data); };
   const handed = [];

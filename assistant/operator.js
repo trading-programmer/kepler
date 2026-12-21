@@ -1,14 +1,19 @@
 // assistant/operator.js — the assistant drives a session for the owner ("build X in your own repo / in web-app" — by
 // voice, from the phone or in chat — and it goes into that session and works it as the owner would): it gives it the
 // task, watches it, answers its questions when it is sure what the owner would say (a card to the owner otherwise, on
-// the phone too) and tells the owner when the turn is done.
+// the phone too) and tells the owner when the work is really done.
 //
 // The session: the one named — free (idle, no task of Kepler's on it), or kept asleep and woken — else a new one in the
 // repository, in Bypass (as the owner's own sessions run). Never one that merely sits idle in the repository: that is a
 // session the owner works in (2026-12-05: a spoken test task landed in the owner's own session, "the latest idle there"),
 // and never the owner's assistant session (assistant/ownerSession.js). A busy one is never taken: it is the owner's, or
-// another task's. A task holds no state over a restart of Kepler: the restart ends its session
-// too, and the owner gives it again.
+// another task's.
+//
+// Every touch of the assistant's is a job, followed to its real end and reported the same way (the owner's thread, the
+// phone, the voice at the PC; the owner asked "is it done?" too often, 2026-12-21): a task given, an errand, a question
+// answered for the owner (answerFor), the assistant session's own work that runs on after its answer (helper). Jobs are
+// kept in session_jobs (core/db/jobs.js): a restart of Kepler ends their sessions, and one still running at the next
+// start is reported as cut off — the owner gives it again.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -21,20 +26,28 @@ import { assistantName, ownerFirstName, languageName } from "../core/identity.js
 import { phrase } from "../core/i18n.js";
 import { chatModel, fastModel } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
+import { insertJob, runningJobs, setJobSession, endJob, setJobReport } from "../core/db/jobs.js";
 
 // What the operator tells the owner itself, in the owner's language.
 const PHRASES = {
   en: {
     question: "Question from {session}: {question}{options}", done: "{what} is done.", interrupted: "{what} was interrupted ({why}).",
     ended: "{what} ended before it was done.", titled: "“{title}”", sessionWith: "{session} with “{title}”",
-    noSummary: "The summary did not come about ({error}).",
+    noSummary: "The summary did not come about ({error}).", cutOff: "{what} was cut off when Kepler restarted.",
+    lastWords: "Its last words: “{text}”",
   },
   de: {
     question: "Frage von {session}: {question}{options}", done: "{what} ist fertig.", interrupted: "{what} wurde abgebrochen ({why}).",
     ended: "{what} endete, bevor es fertig war.", titled: "„{title}“", sessionWith: "{session} mit „{title}“",
-    noSummary: "Die Zusammenfassung kam nicht zustande ({error}).",
+    noSummary: "Die Zusammenfassung kam nicht zustande ({error}).", cutOff: "{what} wurde durch einen Neustart von Kepler abgebrochen.",
+    lastWords: "Seine letzten Worte: „{text}“",
   },
 };
+// After background work of a job's session ended (a helper, a background command), its real end is the quiet that
+// follows: the session takes a turn of its own on that end (sessionHost selfStart), and that turn's words are the report.
+// A session that ended is reported after it too: a Kepler that stops meanwhile (its sessions end with it) leaves the job
+// running, reported as cut off at the next start.
+const SETTLE_MS = 20_000;
 
 const CONTEXT_CHARS = 6000;
 // The line on what a session may not do on its own: a task's and a note's (assistant/sessionAside.js).
@@ -104,6 +117,8 @@ export function answerFrom(ask, text, pick) {
   const reason = chosen.replace(/^(deny|ablehnen|nein|no)\b[\s:,.;–-]*/i, "").trim();
   return { allow: false, message: reason || "The user declined this." };
 }
+// An answer as given (answerFrom), in words.
+export const answerText = (r) => (r.answers ? Object.values(r.answers).join("; ") : r.allow ? "allowed" : `denied: ${r.message}`);
 
 // What the session did and said since the task, for a judgment: its words, the tools it ran.
 function contextOf(items) {
@@ -131,9 +146,11 @@ const summary = () => {
   return `Sum up for ${owner}, as ${assistantName()} speaks to them, what a Claude Code session did on a task they gave: what is done, what is open, what they need to look at. At most two short sentences, under 40 words, to ${owner} directly; the session's words may address the assistant — never pass that on. Plain spoken words: no markdown, no backticks, no lists, no code names or file paths unless ${owner} cannot act without them. Answer in ${languageName()}.`;
 };
 
-// errandsDir(): the folder an errand's session works in (it needs no repository).
-export function createOperator({ host, llm, cards, deliver, resolveRepo, errandsDir = () => null, models = {}, log = console }) {
-  const jobs = new Map(); // session key → { key, kind?, title, task, repo, cwd, sentId, startedAt, asks: Set, cards: Map askId → cardId }
+// errandsDir(): the folder an errand's session works in (it needs no repository). settleMs: SETTLE_MS (a test's own).
+export function createOperator({ host, llm, cards, deliver, resolveRepo, errandsDir = () => null, models = {}, log = console, settleMs = SETTLE_MS }) {
+  // session key → { id (session_jobs), key, kind, title, task, session, repo, cwd, sentId, sessionId, startedAt,
+  //   asks: Set, cards: Map askId → cardId, background: background work seen, settle: the quiet's timer }
+  const jobs = new Map();
   let unsub = null;
 
   const repoOfSession = (x) => norm(x.repo ?? (x.cwd ? path.basename(x.cwd.replace(/[\\/]+$/, "")) : null));
@@ -163,6 +180,16 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     return { how: "new", cwd: r.path, repo: r.name };
   }
 
+  // A job followed from its session's item sentId on, kept in session_jobs until its end is reported. id, startedAt: a
+  // kept job's, re-attached.
+  function follow({ key, kind, title, task, session, repo = null, cwd = null, sentId, id = null, startedAt = null }) {
+    const sessionId = host.list().find((x) => x.key === key)?.sessionId ?? null;
+    id ??= insertJob({ sessionKey: key, sessionId, session, kind, title, task, repo, cwd, sentId });
+    jobs.set(key, { id, key, kind, title, task, session, repo, cwd, sentId, sessionId, startedAt: startedAt ?? new Date().toISOString(), asks: new Set(), cards: new Map(), background: false, settle: null });
+    unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
+    check(key);
+  }
+
   // the owner's task into a session: the session it went to and how it got there (free, woken, new).
   // files: absolute paths that go along with the task (a mail's attachments).
   async function assign({ task, title, session = null, repo = null, cwd = null, files = [] }) {
@@ -185,8 +212,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     // A session in the owner's Chrome (an errand's, given the go): its questions stay the owner's, as the errand's were.
     const chrome = !!host.list().find((x) => x.key === key)?.chrome;
     const sentId = host.send(key, t, { from: "kepler", context: `(${chrome ? chromeGoRules() : rules()})`, files });
-    jobs.set(key, { key, ...(chrome && { kind: "errand" }), title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
-    unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
+    follow({ key, kind: chrome ? "errand" : "assign", title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId });
     return { key, session: sessionTitle ?? name, repo: c.repo, how: c.how };
   }
 
@@ -200,9 +226,33 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     const name = clip(title || t, 80);
     const m = await host.start({ cwd, permissionMode: "bypassPermissions", title: name, chrome: true });
     const sentId = host.send(m.key, t, { from: "kepler", context: `(${errandRules()})` });
-    jobs.set(m.key, { key: m.key, kind: "errand", title: name, task: t, session: m.title ?? name, repo: "web", cwd, sentId, startedAt: new Date().toISOString(), asks: new Set(), cards: new Map() });
-    unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
+    follow({ key: m.key, kind: "errand", title: name, task: t, session: m.title ?? name, repo: "web", cwd, sentId });
     return { key: m.key, session: m.title ?? name };
+  }
+
+  // The owner's answer to a session's question, given in chat or by voice (sessionAnswer): the session goes on, and its
+  // next real end is reported — unless a task of Kepler's runs there, whose report covers it. text: the owner's words
+  // (answerFrom). → the answer as given.
+  function answerFor(key, ask, text) {
+    const s = host.list().find((x) => x.key === key);
+    if (!s) throw Object.assign(new Error(`no session ${key}`), { status: 404 });
+    const sentId = host.itemsAfter(key, null).at(-1)?.id;
+    if (!sentId) throw new Error(`${s.title ?? key} has no item to follow its work from`);
+    const r = answerFrom(ask, text, cards.pick);
+    host.answer(key, ask.id, r);
+    if (!jobs.has(key)) {
+      follow({ key, kind: "answer", title: s.title ?? key, task: `Its question: ${questionOf(ask)}\n${ownerFirstName()}'s answer: ${answerText(r)}`, session: s.title ?? key, repo: repoOfSession(s) || null, cwd: s.cwd ?? null, sentId });
+    }
+    return r;
+  }
+
+  // The assistant session's own work that runs on after its answer — a helper, a background command, a turn it takes on
+  // its own (assistant/ownerSession.js): reported when it really ends. request: what the owner asked it.
+  function helper({ key, request, sentId }) {
+    if (jobs.has(key)) return;
+    const title = clip(request, 80);
+    if (!title) throw new Error("a helper's job needs the request it works on");
+    follow({ key, kind: "helper", title, task: String(request), session: assistantName(), sentId });
   }
 
   function check(key) {
@@ -210,11 +260,31 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     if (!job) return;
     const s = host.list().find((x) => x.key === key);
     if (!s || s.status === "ended") { finish(job, { ended: true }); return; }
+    if (!job.sessionId && s.sessionId) { job.sessionId = s.sessionId; setJobSession(job.id, { sessionId: s.sessionId }); }
     const open = host.asksOf(key);
-    for (const a of open) if (!job.asks.has(a.id)) { job.asks.add(a.id); decide(job, a).catch((e) => log.warn(`[operator] the question of ${job.session} went nowhere: ${e.message}`)); }
+    // Only a task Kepler gave has its questions judged or handed on: after the owner's own answer, and in the assistant's
+    // own session, a question stays where it is asked (the orbit shows it).
+    if (job.kind === "assign" || job.kind === "errand") {
+      for (const a of open) if (!job.asks.has(a.id)) { job.asks.add(a.id); decide(job, a).catch((e) => log.warn(`[operator] the question of ${job.session} went nowhere: ${e.message}`)); }
+    }
     // A question the owner answered in the session themselves: its card goes.
     for (const askId of job.cards.keys()) if (!open.some((a) => a.id === askId)) { cards.drop(sessionOf(askId)); job.cards.delete(askId); }
-    if (s.status === "idle" && host.itemsAfter(key, job.sentId).some((i) => i.kind === "result")) finish(job);
+    // The real end: the turn over and nothing it set going still at work (an idle session's helpers ran on, 2026-12-21:
+    // "done" came too early and the turn their end started went unreported). After background work, the quiet after.
+    const busy = host.inBackground(key);
+    if (s.status !== "idle" || busy) { job.background ||= busy; clearTimeout(job.settle); job.settle = null; return; }
+    if (!job.background) {
+      if (host.itemsAfter(key, job.sentId).some((i) => i.kind === "result")) finish(job);
+      return;
+    }
+    job.settle ??= setTimeout(() => {
+      job.settle = null;
+      if (jobs.get(key) !== job) return;
+      const now = host.list().find((x) => x.key === key);
+      if (now && now.status === "idle" && !host.inBackground(key)) finish(job);
+      else check(key);
+    }, settleMs);
+    job.settle.unref?.();
   }
 
   const stillOpen = (job, askId) => jobs.get(job.key) === job && host.asksOf(job.key).some((a) => a.id === askId);
@@ -268,20 +338,25 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     if (ask) host.answer(owner.key, ask.id, answerFrom(ask, text, cards.pick));
   }
 
-  // The turn is over (or the session ended): the owner hears what came of it.
+  // A new session is named after its task, the assistant's own work after the owner's request: the name once.
+  const whatOf = (job) => (job.kind === "helper" || job.session === job.title ? phrase(PHRASES, "titled", { title: job.title }) : phrase(PHRASES, "sessionWith", { session: job.session, title: job.title }));
+
+  // The work is over (or the session ended): the owner hears what came of it.
   function finish(job, { ended = false } = {}) {
     jobs.delete(job.key);
+    clearTimeout(job.settle);
     for (const askId of job.cards.keys()) cards.drop(sessionOf(askId));
     let items = [];
     try { items = host.itemsAfter(job.key, job.sentId); } catch { /* the session is gone */ }
+    // The last turn's: after a helper ran on, the turn the session took on its own when it ended.
     const result = items.filter((i) => i.kind === "result").at(-1);
     const said = items.filter((i) => i.kind === "text" && i.text).at(-1)?.text ?? "";
-    // A new session is named after its task: the name once.
-    const what = job.session === job.title ? phrase(PHRASES, "titled", { title: job.title }) : phrase(PHRASES, "sessionWith", { session: job.session, title: job.title });
+    const what = whatOf(job);
+    const failed = ended || (result && !result.ok);
     const head = ended ? phrase(PHRASES, "ended", { what })
       : result && !result.ok ? phrase(PHRASES, "interrupted", { what, why: result.error ?? result.subtype })
       : phrase(PHRASES, "done", { what });
-    (async () => {
+    const report = () => (async () => {
       let body = "";
       // An errand's findings are the report: its options with prices and links, as the session wrote them.
       if (job.kind === "errand") body = said.length > ERRAND_REPORT_CHARS ? `${said.slice(0, ERRAND_REPORT_CHARS - 1).trimEnd()}…` : said.trim();
@@ -289,13 +364,47 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
         try { body = String((await llm({ caller: "operator-summary", model: models.summary, systemInstruction: summary(), disableThinking: true, question: `Task: ${job.task}\n\nThe session's last words:\n${said.slice(-CONTEXT_CHARS)}` })).text ?? "").trim(); }
         catch (e) { body = phrase(PHRASES, "noSummary", { error: clip(e.message, 120) }); }
       }
-      await deliver.report(body ? `${head} ${body}` : head);
+      const message = body ? `${head} ${body}` : head;
+      // Its end is kept as it goes out: a Kepler stopped before that finds the job running and reports it cut off.
+      endJob(job.id, { state: failed ? "failed" : "done", report: message });
+      await deliver.report(message);
     })().catch((e) => log.warn(`[operator] the report on ${job.session} did not go out: ${e.message}`));
+    // A session that ended may have ended with Kepler: told after the quiet a stopping Kepler does not live through.
+    if (ended) setTimeout(report, settleMs).unref?.();
+    else report();
   }
 
-  const jobOf = (key) => { const j = jobs.get(key); return j ? { title: j.title, startedAt: j.startedAt } : null; };
+  // Kepler's start: a job still running was cut off by the restart — its session's process ended with Kepler's, and a
+  // session woken from its transcript does not carry on a cut turn — and is reported so, once. One whose session runs
+  // again already, with the item its work comes after, is followed on.
+  function recover() {
+    for (const row of runningJobs()) {
+      if ([...jobs.values()].some((j) => j.id === row.id)) continue;
+      const live = row.sessionId && host.list().find((x) => x.sessionId === row.sessionId && x.status !== "ended");
+      if (live && !jobs.has(live.key) && host.itemsAfter(live.key, null).some((i) => i.id === row.sentId)) {
+        if (live.key !== row.sessionKey) setJobSession(row.id, { sessionKey: live.key });
+        follow({ ...row, key: live.key, startedAt: row.createdAt });
+        continue;
+      }
+      // Ended at once (a second recover tells it no more), told with the transcript's last words: a session that
+      // restarted Kepler as its last step wrote its report just before (2026-12-21: "pull main + restart" read as cut off).
+      const cutOff = phrase(PHRASES, "cutOff", { what: whatOf(row) });
+      endJob(row.id, { state: "cut-off", report: cutOff });
+      const tell = (last) => {
+        const message = last ? `${cutOff} ${phrase(PHRASES, "lastWords", { text: last.length > 800 ? `${last.slice(0, 800)}…` : last })}` : cutOff;
+        if (last) setJobReport(row.id, message);
+        deliver.report(message).catch((e) => log.warn(`[operator] the cut-off of "${row.title}" was not reported: ${e.message}`));
+      };
+      if (!row.sessionId) { tell(null); continue; }
+      host.transcriptLastWords(row.sessionId, row.cwd).then(tell, (e) => { log.warn(`[operator] the last words of "${row.title}" were not read: ${e.message}`); tell(null); });
+    }
+  }
 
-  return { assign, errand, answered, jobOf };
+  // The task Kepler drives in a session (the orbit's card, sessionsOverview): a task given or an errand. An answer's or
+  // a helper's job leaves the session's questions where they are asked.
+  const jobOf = (key) => { const j = jobs.get(key); return j && (j.kind === "assign" || j.kind === "errand") ? { title: j.title, startedAt: j.startedAt } : null; };
+
+  return { assign, errand, answerFor, helper, recover, answered, jobOf };
 }
 
 const operator = createOperator({
@@ -305,7 +414,14 @@ const operator = createOperator({
   cards: { create: createCard, bind: bindCard, drop: dropSession, pick: pickAnswer },
   deliver: {
     ask: async (message, card) => (await import("./proactiveDispatcher.js")).pushToPhone({ message, severity: "high", sources: ["operator"], triggerSource: "operator", cfg: getConfig(), card }),
-    report: async (message) => (await import("./proactiveDispatcher.js")).dispatchProactiveDecision({ decision: { message, severity: "high", sources: ["operator"] }, triggerSource: "operator", cfg: getConfig() }),
+    // Every done-notice, one way: into the owner's thread, where the chat's prompt and the assistant session read it
+    // (assistant/memory.js formatHistory, assistantConversation.js sideAnswers); on the phone always; spoken at the PC
+    // where the voice would speak.
+    report: async (message) => {
+      const { appendChatMemory, DASHBOARD_CHAT } = await import("./memory.js");
+      appendChatMemory(DASHBOARD_CHAT, { reply: message, via: "notice" });
+      await (await import("./proactiveDispatcher.js")).pushDone({ message, severity: "high", sources: ["operator"], triggerSource: "operator", cfg: getConfig() });
+    },
   },
   resolveRepo,
   errandsDir: () => {
@@ -315,7 +431,9 @@ const operator = createOperator({
   },
   models: { get judge() { return getConfig().operator?.model ?? chatModel(); }, get summary() { return fastModel(); } },
 });
-export const { assign, errand, jobOf } = operator;
+export const { assign, errand, answerFor, helper, jobOf } = operator;
+// Imported at start (api/sessions.js): what the restart cut off is told now.
+operator.recover();
 
 setCardHandler("operator", (owner, answer) => {
   try { operator.answered(owner, answer); } catch (e) { console.warn(`[operator] the owner's answer did not reach ${owner.label}: ${e.message}`); }

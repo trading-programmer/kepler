@@ -941,3 +941,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS session_maps (
   cursorAt TEXT,
   updatedAt TEXT NOT NULL
 )`);
+// Work Kepler set going or touched in a session for the owner (assistant/operator.js): a task given, an errand, a
+// question answered, the assistant session's helpers. Followed to its real end and reported; one still running at a
+// start was cut off by the restart.
+db.exec(`CREATE TABLE IF NOT EXISTS session_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sessionKey TEXT NOT NULL,       -- the hosted session's key while it runs
+  sessionId TEXT,                 -- its transcript once known: names the session again after a restart
+  session TEXT,                   -- its name as the owner reads it
+  kind TEXT NOT NULL,             -- assign | errand | answer | helper
+  title TEXT NOT NULL,
+  task TEXT,
+  repo TEXT,
+  cwd TEXT,
+  sentId TEXT,                    -- the session's item the job's work comes after
+  createdAt TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'running', -- running | done | failed | cut-off
+  endedAt TEXT,
+  report TEXT                     -- what the owner was told at its end
+)`);
+db.exec("CREATE INDEX IF NOT EXISTS idx_session_jobs_state ON session_jobs(state, endedAt)");

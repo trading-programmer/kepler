@@ -1,15 +1,22 @@
 // Kepler drives a session for the owner (assistant/operator.js): which session takes a task, the task with the owner's rules, a
-// question Kepler answers when they is sure and hands the owner otherwise (a card, the phone), and the report when the turn
-// is over. A fake session host, judge and phone stand in.
+// question Kepler answers when they is sure and hands the owner otherwise (a card, the phone), and the report when the work
+// is really over — every touch a job kept in session_jobs, a restart's cut-off told. A fake session host, judge and phone
+// stand in; core/db.js is in memory under node --test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createOperator, answerFrom, sessionOf, rules } from "../../assistant/operator.js";
 import { pickAnswer } from "../../assistant/deck.js";
+import { insertJob } from "../../core/db/jobs.js";
+import db from "../../core/db.js";
+import sessionTools from "../../assistant/tools/sessions.js";
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 const tick = () => new Promise((r) => setImmediate(r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SETTLE = 5;
+const lastRow = () => db.prepare("SELECT * FROM session_jobs ORDER BY id DESC LIMIT 1").get();
 
-function fakeHost({ sessions = [], asleep = [] } = {}) {
+function fakeHost({ sessions = [], asleep = [], transcripts = {} } = {}) {
   const all = new Map(sessions.map((x) => [x.key, { status: "idle", ...x, items: [], asks: [] }]));
   const watchers = new Set(), calls = { sent: [], answered: [], started: [], woken: [], modes: [] };
   let n = 0;
@@ -40,6 +47,9 @@ function fakeHost({ sessions = [], asleep = [] } = {}) {
       emit(key, "item");
     },
     asksOf: (key) => all.get(key).asks,
+    inBackground: (key) => !!all.get(key).bg,
+    // A gone session's last words on disk (a job cut off by a restart).
+    transcriptLastWords: async (sessionId) => transcripts[sessionId] ?? null,
     itemsAfter: (key, id) => { const items = all.get(key).items, i = id ? items.findIndex((x) => x.id === id) : -1; return items.slice(i + 1); },
     onChange: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     // What the session does meanwhile.
@@ -47,12 +57,16 @@ function fakeHost({ sessions = [], asleep = [] } = {}) {
     ask: (key, ask) => { const s = all.get(key); s.asks.push(ask); s.items.push({ ...ask, kind: "ask" }); s.status = "waiting"; emit(key, "item"); },
     done: (key, { ok = true } = {}) => { const s = all.get(key); s.items.push({ id: `r${++n}`, kind: "result", ok, subtype: ok ? "success" : "error_during_execution", error: ok ? null : "interrupted" }); emit(key, "item"); s.status = "idle"; emit(key, "meta"); },
     end: (key) => { all.get(key).status = "ended"; emit(key, "meta"); },
+    // A helper or a background command at work, or its end.
+    background: (key, on) => { all.get(key).bg = on; emit(key, "item"); },
+    // A turn the session takes on its own (the CLI woke it when its background work ended).
+    ownTurn: (key) => { all.get(key).status = "working"; emit(key, "meta"); },
   };
   return { host, calls };
 }
 
-function rig({ sessions, asleep, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt." } = {}) {
-  const { host, calls } = fakeHost({ sessions, asleep });
+function rig({ sessions, asleep, transcripts, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt." } = {}) {
+  const { host, calls } = fakeHost({ sessions, asleep, transcripts });
   const out = { cards: [], bound: [], dropped: [], asked: [], reports: [], llm: [] };
   const op = createOperator({
     host,
@@ -62,6 +76,7 @@ function rig({ sessions, asleep, verdict = { sure: false, why: "a product decisi
     resolveRepo: (name) => ({ "web-app": { name: "web-app", path: "C:/code/web-app" }, kepler: { name: "Kepler", path: "C:/code/Kepler" } })[String(name).toLowerCase()] ?? null,
     errandsDir: () => "C:/kepler/data/errands",
     log: { warn() {} },
+    settleMs: SETTLE,
   });
   return { op, host, calls, out };
 }
@@ -177,7 +192,7 @@ test("an interrupted turn and an ended session are reported as such", async () =
   await op.assign({ task: "y", title: "two", session: "B" });
   host.done("k1", { ok: false });
   host.end("k2");
-  await tick();
+  await sleep(SETTLE * 4); // an ended session is told after the quiet: Kepler may be stopping with it
   assert.deepEqual(out.reports.sort(), ["A with “one” was interrupted (interrupted).", "B with “two” ended before it was done."]);
 });
 
@@ -266,4 +281,121 @@ test("the owner's go to an errand's session (book it): still Chrome's, so the st
 test("an errand needs words", async () => {
   const { op } = rig();
   await assert.rejects(op.errand({ task: " ", title: "x" }), /an errand needs words/);
+});
+
+test("a turn over while its helper runs is not done yet: the turn the session takes on its own at the helper's end is the report", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }], summary: "The audit is in." });
+  await op.assign({ task: "Audit the KQL client", title: "KQL audit", session: "Billing" });
+  host.background("k1", true);
+  host.say("k1", { id: "t1", kind: "text", text: "A helper audits it; I will report." });
+  host.done("k1");
+  await sleep(SETTLE * 4);
+  assert.deepEqual(out.reports, [], "its helper still runs");
+  assert.equal(op.jobOf("k1").title, "KQL audit");
+  host.background("k1", false); // the helper ended …
+  host.ownTurn("k1"); // … and the CLI woke the session for a turn of its own
+  host.say("k1", { id: "t2", kind: "text", text: "The audit found two unbounded queries; both are bounded now." });
+  host.done("k1");
+  assert.equal(op.jobOf("k1").title, "KQL audit", "told after the quiet that follows background work");
+  await sleep(SETTLE * 4);
+  assert.deepEqual(out.reports, ["billing main with “KQL audit” is done. The audit is in."]);
+  assert.match(out.llm.at(-1).question, /two unbounded queries/);
+  assert.deepEqual([lastRow().kind, lastRow().state, lastRow().report], ["assign", "done", out.reports[0]]);
+});
+
+test("background work that ends with no turn after it: reported after the quiet", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "A", repo: "web-app" }] });
+  await op.assign({ task: "x", title: "one", session: "A" });
+  host.background("k1", true);
+  host.done("k1");
+  host.background("k1", false);
+  assert.deepEqual(out.reports, []);
+  await sleep(SETTLE * 4);
+  assert.deepEqual(out.reports, ["A with “one” is done."]);
+});
+
+test("an answer the owner gives in chat is a job: the session's next real end is reported; on a task of Kepler's it adds none", async () => {
+  const { op, host, calls, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }, { key: "k2", title: "web main", repo: "web-app" }], summary: "It took the table store." });
+  host.ask("k1", QUESTION); // a session of the owner's own asks
+  assert.deepEqual(op.answerFor("k1", QUESTION, "2"), { answers: { "Which store?": "Table" } });
+  assert.deepEqual(calls.answered.at(-1), { key: "k1", id: "a1", answers: { "Which store?": "Table" } });
+  assert.equal(op.jobOf("k1"), null, "not driven: its next questions stay where they are asked");
+  assert.deepEqual([lastRow().kind, lastRow().title, lastRow().state], ["answer", "billing main", "running"]);
+  assert.match(lastRow().task, /Which store\?\nAlex's answer: Table/);
+  host.ask("k1", { ...QUESTION, id: "a2" });
+  await tick();
+  assert.equal(out.cards.length + out.llm.length, 0, "never judged, never a card");
+  host.answer("k1", "a2", { answers: { "Which store?": "Table" } }); // in its tab
+  host.say("k1", { id: "t1", kind: "text", text: "Took the table store and migrated the rows." });
+  host.done("k1");
+  await tick();
+  assert.deepEqual(out.reports, ["“billing main” is done. It took the table store."]);
+
+  await op.assign({ task: "Move the templates", title: "Templates", session: "web main" });
+  host.ask("k2", QUESTION);
+  await tick();
+  const jobs = db.prepare("SELECT COUNT(*) n FROM session_jobs").get().n;
+  op.answerFor("k2", QUESTION, "1");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM session_jobs").get().n, jobs, "the task's job goes on");
+  assert.equal(op.jobOf("k2").title, "Templates");
+  assert.ok(out.dropped.includes(sessionOf("a1")), "the question's card goes");
+});
+
+test("the assistant session's helper that runs on past its reply: its end is reported from the turn it then takes on its own", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "own", title: "Kepler", owner: true }], summary: "Both PRs are reviewed." });
+  host.say("own", { id: "r0", kind: "result", ok: true });
+  host.background("own", true);
+  op.helper({ key: "own", request: "Review my two open PRs", sentId: "r0" });
+  const jobs = db.prepare("SELECT COUNT(*) n FROM session_jobs").get().n;
+  op.helper({ key: "own", request: "Review them again", sentId: "r0" });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM session_jobs").get().n, jobs, "one at a time");
+  assert.equal(op.jobOf("own"), null);
+  host.background("own", false);
+  host.ownTurn("own");
+  host.say("own", { id: "t1", kind: "text", text: "Both reviewed: one approved, one with two comments." });
+  host.done("own");
+  await sleep(SETTLE * 4);
+  assert.deepEqual(out.reports, ["“Review my two open PRs” is done. Both PRs are reviewed."]);
+  assert.match(out.llm.at(-1).question, /one approved, one with two comments/);
+  assert.deepEqual([lastRow().kind, lastRow().session, lastRow().state], ["helper", "Kepler", "done"]);
+});
+
+test("at start, a job still running was cut off by the restart: told once; one whose session runs again is followed on", async () => {
+  db.exec("DELETE FROM session_jobs");
+  const cut = insertJob({ sessionKey: "old-1", sessionId: "s-gone", session: "billing main", kind: "assign", title: "KQL retry", task: "Add a retry", sentId: "u1" });
+  const helperJob = insertJob({ sessionKey: "old-2", session: "Kepler", kind: "helper", title: "Review my PRs", sentId: "r0" });
+  const live = insertJob({ sessionKey: "old-3", sessionId: "s-live", session: "web main", kind: "assign", title: "Templates", task: "Move them", sentId: "u7" });
+  const { op, host, out } = rig({ sessions: [{ key: "k3", title: "web main", repo: "web-app", sessionId: "s-live", status: "working" }],
+    transcripts: { "s-gone": "Retry added, tests green. Restarting Kepler now." } });
+  host.say("k3", { id: "u7", kind: "user", text: "Move them" });
+  op.recover();
+  await tick();
+  // the gone session's transcript gives its last words: a session that restarted Kepler wrote its report just before
+  const cutText = "billing main with “KQL retry” was cut off when Kepler restarted. Its last words: “Retry added, tests green. Restarting Kepler now.”";
+  assert.deepEqual(out.reports.sort(), [cutText, "“Review my PRs” was cut off when Kepler restarted."]);
+  const row = (id) => db.prepare("SELECT * FROM session_jobs WHERE id = ?").get(id);
+  assert.deepEqual([row(cut).state, row(helperJob).state, row(live).state], ["cut-off", "cut-off", "running"]);
+  assert.equal(row(cut).report, cutText);
+  assert.equal(row(live).sessionKey, "k3");
+  assert.equal(op.jobOf("k3").title, "Templates");
+  op.recover();
+  await tick();
+  assert.equal(out.reports.length, 2, "told once");
+  host.say("k3", { id: "t1", kind: "text", text: "Moved." });
+  host.done("k3");
+  await tick();
+  assert.equal(out.reports.length, 3);
+  assert.equal(row(live).state, "done");
+});
+
+test("jobsOverview: what runs and since when, what ended in the last day with its state and report", async () => {
+  db.exec("DELETE FROM session_jobs");
+  const { op, host } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }, { key: "k2", title: "web main", repo: "web-app" }] });
+  await op.assign({ task: "Add a retry to the KQL client", title: "KQL retry", session: "billing" });
+  await op.assign({ task: "Move the templates", title: "Templates", session: "web" });
+  host.done("k2", { ok: false });
+  await tick();
+  const overview = await sessionTools.find((t) => t.name === "jobsOverview").handler({});
+  assert.match(overview, /^Running:\n- "KQL retry" in billing main \(assign\) since \w{3} \d{4}-\d\d-\d\d \d\d:\d\d UTC: Add a retry to the KQL client\n/);
+  assert.match(overview, /Ended in the last 24 hours:\n- "Templates" in web main \(assign\) — failed at .+ UTC: web main with “Templates” was interrupted \(interrupted\)\.$/);
 });

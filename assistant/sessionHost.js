@@ -1131,12 +1131,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // sessions.parkAfterMinutes — idle (not working, asking nothing), no sub-agent or background task running, no tab
   // showing it — has its process ended and is kept (close keep), dormant: the orbit still shows it, a click wakes it
   // (~7 s, its history from the last compaction). 0: never. Looked at once a minute.
+  const atWork = (s) => s.items.some((i) => i.agent?.state === "running" || i.task?.state === "running");
   function park() {
     const after = parkAfterMs();
     if (!after) return;
     for (const s of [...sessions.values()]) {
       if (s.status !== "idle" || !s.sessionId || s.clients.size) continue;
-      if (s.items.some((i) => i.agent?.state === "running" || i.task?.state === "running")) continue;
+      if (atWork(s)) continue;
       const quiet = now() - Math.max(Date.parse(s.lastAt ?? s.startedAt), Date.parse(s.since ?? s.startedAt));
       if (quiet < after) continue;
       console.log(`[sessions] parked "${s.title ?? s.key}" after ${Math.round(quiet / 60_000)} min idle: its process ended, a click wakes it`);
@@ -1144,6 +1145,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     }
   }
   setInterval(park, parkEveryMs).unref();
+  // A sub-agent or a background command of the session's still at work, its turn over or not: its end wakes the
+  // session for a turn of its own (selfStart) — the work a job of the operator's waits for (assistant/operator.js).
+  const inBackground = (key) => atWork(get(key));
 
   // The models of a provider for a session on the other one (its picker): what the last session there listed, else
   // a short-lived look — an ACP agent opens a session and closes it, Claude Code answers before any prompt.
@@ -1549,6 +1553,19 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return text;
   }
 
+  // A transcript's last words (a job cut off by a restart, assistant/operator.js recover): the last text the session
+  // wrote at its top level, read from disk — the session is gone by then. null when it wrote none.
+  async function transcriptLastWords(sessionId, cwd) {
+    const history = await getSessionMessages(sessionId, { dir: cwd });
+    for (let i = history.length - 1; i >= 0; i--) {
+      const m = history[i];
+      if (m.type !== "assistant" || m.parent_tool_use_id) continue;
+      const text = textsOf(m.message?.content).join("\n").trim();
+      if (text) return text;
+    }
+    return null;
+  }
+
   // Fork from here (the owner; the CLI's /fork, at any reply): the transcript up to the reply's entry copied into
   // a new session (the SDK's forkSession: new uuids, the chain kept, no undo history), started here resumed on it with
   // this one's settings — the original goes on untouched. Claude sessions only.
@@ -1577,11 +1594,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

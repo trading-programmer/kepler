@@ -20,12 +20,17 @@ const DIRECT = /^\/(deep|opus)\s+/i;
 // Once the session answered, the next messages are its for this long: a follow-up is a talk with the one who knows.
 const STICKY_MS = 10 * 60_000;
 
-// What the front desk answered since the session's last turn: the session's own thread lacks it.
+// What the front desk answered since the session's last turn, and the done-notices that went out meanwhile
+// (assistant/operator.js): the session's own thread lacks both, and "is it done?" is answered from them.
 export function sideAnswers(memory, since) {
   const owner = ownerFirstName();
-  const missed = memory.filter((e) => e.via === "front" && (!since || e.ts > since));
-  if (!missed.length) return "";
-  return `Since your last turn your front desk answered these itself:\n${missed.map((e) => `- ${owner}: ${String(e.question ?? "").slice(0, 400)}\n  you: ${String(e.reply ?? "").slice(0, 400)}`).join("\n")}`;
+  const fresh = memory.filter((e) => !since || e.ts > since);
+  const missed = fresh.filter((e) => e.via === "front");
+  const notices = fresh.filter((e) => e.via === "notice");
+  return [
+    missed.length ? `Since your last turn your front desk answered these itself:\n${missed.map((e) => `- ${owner}: ${String(e.question ?? "").slice(0, 400)}\n  you: ${String(e.reply ?? "").slice(0, 400)}`).join("\n")}` : "",
+    notices.length ? `Since your last turn these reports went to ${owner} in your name — work you set going or touched in a session came to its end; they are what is known of it:\n${notices.map((e) => `- ${String(e.reply ?? "").slice(0, 1500)}`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
 }
 
 // Thinking aloud: what the session is doing, by the kind of step it took last.

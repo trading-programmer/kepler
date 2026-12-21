@@ -131,18 +131,22 @@ export function formatMemoryForPrompt(chatId, senderName, { turns = PROMPT_TURNS
 export function formatHistory(entries, proactive, senderName, now = Date.now()) {
   // Local timestamps with a weekday: from raw UTC ISO strings the model misreads "today" vs. "yesterday".
   const self = assistantName();
+  // A done-notice (via "notice", assistant/operator.js) is in the thread and among the proactive rows: said once.
+  const notices = new Set(entries.filter((e) => e.via === "notice").map((e) => e.reply));
   const turns = entries.map(e => {
+    if (e.via === "notice") return { ts: e.ts, text: `[${formatLocalStamp(e.ts)}] you (as ${self}, on your own — the end of work you set going): ${clip(String(e.reply ?? ""), MAX_PROACTIVE_CHARS)}` };
     const did = e.actions?.length ? e.actions.map(a => `\nyou did: ${a}`).join("") : "";
     return { ts: e.ts, text: `[${formatLocalStamp(e.ts)}] ${senderName ?? "them"}: ${e.question}${did}\nyou (as ${self}): ${e.reply}` };
   });
   const own = proactive
+    .filter((m) => !notices.has(m.message))
     .filter((m) => Date.parse(m.createdAt) >= now - PROACTIVE_WINDOW_MS)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .slice(-MAX_PROACTIVE)
     .map((m) => ({ ts: m.createdAt, text: `[${formatLocalStamp(m.createdAt)}] you (as ${self}, on your own — ${m.triggerSource ?? "proactive"}): ${clip(String(m.message ?? ""), MAX_PROACTIVE_CHARS)}` }));
   const lines = [...turns, ...own].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).map((l) => l.text);
   if (!lines.length) return "";
-  const onYourOwn = own.length ? `\nThe "on your own" lines are messages you sent into this chat unprompted (reports, handovers, alerts). ${ownerFirstName()} reads them as your latest words, so what comes next may be about one of them.` : "";
+  const onYourOwn = own.length || notices.size ? `\nThe "on your own" lines are messages you sent into this chat unprompted (reports, handovers, alerts). ${ownerFirstName()} reads them as your latest words, so what comes next may be about one of them.` : "";
 
   return `\n\n=== RECENT HISTORY IN THIS CHAT ===\n${lines.join("\n---\n")}\n=== END HISTORY ===\nDo not repeat greetings or self-introduction if you already did in this chat.${onYourOwn}\nThe "you did:" lines are the tool calls you really made in that turn and what they returned — the record of your own actions, more reliable than how you phrased it back then. A turn without them had no tool calls. When someone says a result didn't arrive, check it with your tools instead of assuming you failed, and never confess to something this record contradicts. Don't promise to behave differently next time: nothing carries such a promise forward.`;
 }

@@ -14,6 +14,7 @@ import { phrase } from "../core/i18n.js";
 import * as sessions from "./sessionHost.js";
 import { ownerSessionMcpServer } from "./tools/index.js";
 import { listenForPictures } from "./chatPictures.js";
+import * as operator from "./operator.js";
 
 const STATE_FILE = path.resolve("data", "owner-session.json");
 const TURN_MS = 30 * 60_000; // a turn that runs longer is let go (the session goes on; the orbit shows the rest)
@@ -35,10 +36,35 @@ You are ${assistantName()}, ${owner}'s daily assistant, in one long session acro
 - Messages come from ${owner}'s phone (spoken and transcribed, or typed), the orbit on the PC, your own timers (timerSet), or your quick front desk, which answers simple things itself and hands you the rest with a brief and a bridge sentence ${owner} already heard — do not repeat that sentence.
 - A <context> block after a message carries the time, the weather, what is open on ${owner}'s screens and what your plugins add for this turn; it is not ${owner}'s words.
 - Kepler's tools (mcp__kepler__*) are yours: the knowledge net (recallMemory, lookupEntity), the code atlas, the calendar and mail, timers, the backlog, the hosted sessions, and every plugin's. Your memory is that knowledge net and Claude Code's own memory files; look things up instead of guessing.
+- What you set going — a task or an answer you give a hosted session, an errand, a helper or a background command that runs past your reply — is reported to ${owner} when it really ends, on the phone and at the PC; those reports come with your next message, and jobsOverview lists them. Set no timer to check on such work.
 - Answer like the persona says: short unless ${owner} asks for more; a spoken message (marked so in its context) gets a spoken answer — a few sentences, no markup.`;
 }
 
 sessions.setOwnerExtras(() => ({ mcpServers: { kepler: ownerSessionMcpServer(() => working) }, append: appendPrompt() }));
+
+// A turn the owner session takes on its own while no message is under way — a helper or a background command it ran
+// ended, or something it set for later came due — is followed as a helper job (assistant/operator.js): its end is
+// reported. Told by its start: idle to working with no message of the owner's (typed into its tab) at the end.
+export function followOwnTurns({ host = sessions, jobs = operator, log = console } = {}) {
+  const last = new Map(); // owner session key → its status as last seen
+  return host.onChange((key, event, data) => {
+    if (event !== "meta" || !data?.owner) return;
+    const was = last.get(key);
+    last.set(key, data.status);
+    if (was !== "idle" || data.status !== "working" || takeOver) return;
+    try {
+      const items = host.itemsAfter(key, null);
+      const end = items.at(-1);
+      if (!end || end.kind === "user") return;
+      const request = items.findLast((i) => i.kind === "user" && i.text)?.text;
+      if (!request) { log.warn(`[owner-session] a turn of its own with no request before it: not followed`); return; }
+      jobs.helper({ key, request, sentId: end.id });
+    } catch (e) {
+      log.warn(`[owner-session] its own turn is not followed: ${e.message}`);
+    }
+  });
+}
+followOwnTurns();
 
 // Its transcript's id and when it last answered, kept in data/owner-session.json (a test's own file elsewhere).
 const readState = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
@@ -75,8 +101,10 @@ async function startOwnerSession(host, stateFile) {
 // calls and onPicture each picture it shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
 // over: from its message on, what the session writes is this message's, and the turn that was running ends with what it
 // had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
+// Work that runs on past the reply — helpers, background commands, a turn let go after TURN_MS — becomes a helper job
+// (assistant/operator.js): its end is reported, not lost.
 // → { text, tools: [{ name, input }], pictures: [{ url, caption? }], sessionId }
-export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE } = {}) {
+export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
   takeOver?.();
   working = text;
@@ -91,7 +119,10 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
     const finish = (fn) => { if (settled) return; settled = true; clearTimeout(timer); off(); unlisten(); if (takeOver === handOff) { takeOver = null; working = null; } fn(); };
     const handOff = () => finish(() => { const r = result(); resolve(r.text ? r : { ...r, text: phrase(CONTINUED, "on") }); });
     takeOver = handOff;
-    const timer = setTimeout(() => finish(() => resolve(result("(the turn runs on in the session — the orbit shows it)"))), TURN_MS);
+    const timer = setTimeout(() => finish(() => {
+      jobs.helper({ key, request: text, sentId: mine });
+      resolve(result("(the turn runs on in the session — the orbit shows it)"));
+    }), TURN_MS);
     const result = (tail) => {
       const said = [...replies.values()].map((t) => t.trim()).filter(Boolean).join("\n\n");
       const meta = host.list().find((m) => m.key === key);
@@ -115,6 +146,9 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       }
       if (event !== "item" || !data) return;
       if (data.kind === "result") {
+        // Helpers or background commands it set going run on past this reply: their end wakes the session for a turn of
+        // its own, which nobody here waits for.
+        if (host.inBackground(key)) jobs.helper({ key, request: text, sentId: data.id });
         finish(() => (data.ok === false && !replies.size ? reject(new Error(data.error || "the assistant session's turn failed")) : resolve(result())));
         return;
       }

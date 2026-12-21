@@ -256,19 +256,21 @@ export function insertProactiveMessage({
 // Voice messages are only worth speaking while fresh. Older unclaimed rows
 // (companion was down, or the server died between insert and TTS) are never
 // claimed and get retired to 'chat' — text stays in the dashboard history.
+// A done-notice (pushDone) is a 'phone' row that is spoken too: claimed the same
+// way while undispatched, and retired without losing its route (the phone shows it).
 const PROACTIVE_VOICE_MAX_AGE_MS = 15 * 60_000;
 
 const _claimNextPendingVoice = db.prepare(`
   SELECT id, createdAt, severity, message, audioPath, sourcesJson, triggerSource
   FROM proactive_messages
-  WHERE route = 'voice' AND dispatchedAt IS NULL AND audioPath IS NOT NULL AND createdAt >= @cutoff
+  WHERE route IN ('voice', 'phone') AND dispatchedAt IS NULL AND audioPath IS NOT NULL AND createdAt >= @cutoff
   ORDER BY createdAt ASC
   LIMIT 1
 `);
 
 const _retireStaleVoice = db.prepare(`
-  UPDATE proactive_messages SET route = 'chat', dispatchedAt = @now
-  WHERE route = 'voice' AND dispatchedAt IS NULL AND createdAt < @cutoff
+  UPDATE proactive_messages SET route = CASE route WHEN 'voice' THEN 'chat' ELSE route END, dispatchedAt = @now
+  WHERE route IN ('voice', 'phone') AND dispatchedAt IS NULL AND createdAt < @cutoff
   RETURNING id, audioPath
 `);
 

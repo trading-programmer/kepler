@@ -18,11 +18,18 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS timers_entries (
   last_result TEXT
 )`;
 const NOTHING = /^\s*NOTHING\b/i;
+// A ring does its task alone, in one turn: more steps than a chat answer's (config maxTurns, 10 by default).
+const RING_TURNS = 30;
+const PHRASES = {
+  en: { unfinished: "My timer could not finish its task: {task}" },
+  de: { unfinished: "Mein Timer konnte seine Aufgabe nicht zu Ende bringen: {task}" },
+};
 
 // deps: the tests' stand-ins for a turn (ask) and the thread (remember); Kepler passes none.
 export default async function activate(ctx, deps = {}) {
   await ctx.migrate(1, SCHEMA);
   const db = await ctx.db();
+  const { phrase } = await ctx.import("core/i18n.js");
   const rowOf = (r) => ({ id: r.id, task: r.task, dueAt: r.due_at, everyMs: r.every_ms, untilAt: r.until_at, runsLeft: r.runs_left, createdAt: r.created_at, lastRunAt: r.last_run_at, lastResult: r.last_result });
   const all = () => db.prepare("SELECT * FROM timers_entries ORDER BY due_at").all().map(rowOf);
   const save = (t) => db.prepare("UPDATE timers_entries SET due_at = ?, runs_left = ?, last_run_at = ?, last_result = ? WHERE id = ?").run(t.dueAt, t.runsLeft, t.lastRunAt ?? null, t.lastResult ?? null, t.id);
@@ -36,7 +43,8 @@ export default async function activate(ctx, deps = {}) {
     description: "Sets yourself a timer, to wake up later and do something: at a time, in some minutes, or every some minutes until a time "
       + "or for a number of times. Write the task as an instruction to yourself, with what you need to know then (what to look at, what to "
       + "do, what to tell the owner). When it rings you run a turn of your own with all your tools and tell the owner in a sentence. Use it "
-      + "whenever the owner asks you to look again later, keep watching something, or remind them — and when you yourself want to check back.",
+      + "whenever the owner asks you to look again later, keep watching something, or remind them — and when you yourself want to check back. "
+      + "Not to check on a session's work you gave, answered or set going yourself: its end is reported to the owner on its own (jobsOverview).",
     schema: {
       task: z.string().min(3).max(1000).describe("what to do when it rings, as an instruction to yourself"),
       at: z.string().optional().describe("when it rings, ISO 8601 with its offset"),
@@ -87,7 +95,15 @@ export default async function activate(ctx, deps = {}) {
     const prompt = `/quick [Your own timer ${t.id}, set ${when(t.createdAt)}${t.everyMs ? `, every ${Math.round(t.everyMs / 60_000)} min` : ""}. It is ${when(Date.now())}.]\n`
       + `The task you gave yourself: ${t.task}\n\n${owner} did not write this: you woke yourself. Do the task now with your tools. Then answer in one or two `
       + `short sentences what you did or what ${owner} should know — that answer is spoken or pushed to ${owner}. If there is nothing worth telling, answer only NOTHING.`;
-    const { text } = await ask(prompt, { chatId: DASHBOARD_CHAT, senderName: ctx.identity.ownerName(), interactive: true });
+    const { text, stopReason } = await ask(prompt, { chatId: DASHBOARD_CHAT, senderName: ctx.identity.ownerName(), interactive: true, maxTurns: RING_TURNS });
+    // Cut off by its budget, the turn's last words are a half sentence ("One moment, I'll check …", 2026-12-21): the
+    // owner hears that the task was not done, not that.
+    if (stopReason === "max-turns") {
+      const notice = phrase(PHRASES, "unfinished", { task: t.task });
+      appendChatMemory(DASHBOARD_CHAT, { question: `⏰ ${t.task}`, reply: notice, sender: ctx.identity.assistantName() });
+      await ctx.notify({ text: notice, severity: "high" });
+      return `unfinished: cut off after ${RING_TURNS} steps`;
+    }
     const said = (text ?? "").trim();
     if (said && !NOTHING.test(said)) {
       appendChatMemory(DASHBOARD_CHAT, { question: `⏰ ${t.task}`, reply: said, sender: ctx.identity.assistantName() });
