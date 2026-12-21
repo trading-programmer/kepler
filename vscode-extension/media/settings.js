@@ -35,6 +35,7 @@ let data = null;                          // GET /api/settings: { groups, settin
 let conns = null, bg = null;              // the connections, the background tasks: null until read
 let emb = null, reembedAsked = false;     // the embeddings' space and re-embed (GET /api/embeddings), a Re-embed on its way
 let stm = null, stmBusy = false, stmNote = null; // the offline speech model (GET /api/settings/stt-model), an action on its way, its refusal
+let stmWant = false; // Listening picked as this computer while its model is not there yet: saved once the download is done
 let plugs = null;                         // the plugins (core/plugins.js pluginSummaries): null until read
 let group = kept.group ?? null;           // the group picked (kept)
 let advanced = kept.advanced === true;    // "Show advanced" (kept)
@@ -211,7 +212,7 @@ function sttModelSection() {
   const bar = s.state === "downloading" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : "";
   return sec("Offline speech recognition", `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(s.name)}</div>
       <div class="st-help st-in">${esc(head)}. Listening on this computer instead of OpenAI: free, nothing leaves it, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. Downloaded, pick “This computer (offline)” under Voice › Listening. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
-      ${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
+      ${bar}${stmWant ? '<div class="st-help st-in">Listening switches to this computer once the download is done.</div>' : ""}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
     <div class="st-c">${btn}</div></div>`);
 }
 function sttModelAction(action) {
@@ -564,8 +565,16 @@ root.addEventListener("change", (ev) => {
   if (el.tagName !== "SELECT" || !el.dataset.path) return;
   const e = entry(el.dataset.path);
   const o = choices(e).find((x) => String(x.value) === el.value);
-  // Offline listening picked before its model is there: the download starts, and the save says to pick it once ready.
-  if (e.path === "voice.stt.provider" && o.value === "local" && stm?.support?.ok && ["absent", "failed"].includes(stm.state)) sttModelAction("download");
+  // Offline listening picked before its model is there: the download starts (or runs on) and the choice is saved once
+  // the model is ready — sent now, the server refuses it, and the owner had to wait and pick it again (2026-12-21).
+  if (e.path === "voice.stt.provider" && o.value === "local" && stm?.support?.ok && stm.state !== "ready") {
+    if (["absent", "failed"].includes(stm.state)) sttModelAction("download");
+    stmWant = true;
+    stmNote = null;
+    render();
+    return;
+  }
+  if (e.path === "voice.stt.provider") stmWant = false; // another choice drops the waiting one
   save(e.path, follows(e) && o.value === "" ? null : o.value);
 });
 root.addEventListener("keydown", (ev) => {
@@ -617,7 +626,10 @@ return {
   // The offline speech model's state, or why an action on it was refused (the state follows).
   sttModel(d, error) {
     if (d) { stm = d; stmBusy = false; }
-    if (error) { stmNote = error; stmBusy = false; }
+    if (error) { stmNote = error; stmBusy = false; stmWant = false; }
+    // the choice that waited for the download: saved now it is done, dropped when it failed
+    if (stmWant && stm?.state === "ready") { stmWant = false; save("voice.stt.provider", "local"); }
+    else if (stmWant && stm?.state === "failed") stmWant = false;
     render();
   },
   bgHealth(map) { bg = map; bgBusy.clear(); render(); },
