@@ -27,6 +27,11 @@
 .fls-hacts { margin-left: auto; display: flex; gap: 6px; }
 .fls-n { margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk); color: var(--soft); font-size: 12px; line-height: 1.45; }
 .fls-n.bad { border-color: rgba(255,107,107,.35); color: var(--red); }
+.fls-setup { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--amber-edge, rgba(255,184,107,.4)); background: var(--amber-soft, rgba(255,184,107,.10)); color: var(--said); }
+.fls-setup h3 { margin: 0 0 8px; font: 600 14px var(--display, var(--sans)); color: var(--ink); }
+.fls-setup ol { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.5; }
+.fls-setup b { color: var(--ink); font-weight: 500; }
+.fls-setup code { font: 11.5px var(--mono); color: var(--ink); background: var(--sunk); padding: 1px 5px; border-radius: 5px; }
 .fls-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fls-none { margin: 6px 0; color: var(--dim); font-size: 12px; }
 .fls-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }

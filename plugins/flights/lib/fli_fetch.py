@@ -2,8 +2,10 @@
 
 Kepler runs it as `python -I fli_fetch.py` with one search as JSON on stdin and reads one JSON object from stdout:
   {"fli": "<version>", "ignored": ["bags"], "results": [{"out", "ret", "ok": true, "price", ...} | {"ok": false, "error"}]}
-`--check` prints {"fli": "<version>", "python": "<version>"} and nothing is fetched. Without fli it exits 2 with
-{"error": "fli-missing"}; a search Kepler cannot read exits 3 with {"error": "..."}.
+`--check` imports all a fetch needs and prints {"fli": "<version>", "python": "<version>"}; nothing is fetched.
+What is missing is an {"error": ...} with its own exit code: 4 "python-too-old" (below 3.10, fli's own floor), 2
+"fli-missing", 5 "fli-too-old" (without the search-page transport of 0.11); a search Kepler cannot read exits 3.
+Python 2 or below 3.6 cannot parse this file at all: Kepler reads that SyntaxError as too old a Python.
 
 Each date pair is one round-trip search with top_n=1: Google's outbound page carries every outbound's cheapest round-trip
 total, so expanding only the cheapest outbound (one more page) finds the pair's best itinerary — two page fetches a pair,
@@ -14,6 +16,8 @@ import json
 import logging
 import platform
 import sys
+
+MIN_PYTHON = (3, 10)
 
 
 def emit(stream, data):
@@ -38,25 +42,29 @@ def leg_view(result):
 
 
 def main():
+    python = platform.python_version()
+    if sys.version_info < MIN_PYTHON:
+        emit(sys.stdout, {"error": "python-too-old", "python": python})
+        return 4
     try:
         import importlib.metadata as metadata
 
         import fli  # noqa: F401
     except ImportError as e:
-        emit(sys.stdout, {"error": "fli-missing", "detail": str(e)})
+        emit(sys.stdout, {"error": "fli-missing", "python": python, "detail": str(e)})
         return 2
     version = metadata.version("flights")
-    if "--check" in sys.argv:
-        emit(sys.stdout, {"fli": version, "python": platform.python_version()})
-        return 0
     try:
         from fli.core.builders import build_flight_segments
         from fli.models import Airport, BagsFilter, FlightSearchFilters, MaxStops, PassengerInfo, SortBy
         from fli.search import SearchFlights
         from fli.search._tfs import unsupported_filters
     except ImportError as e:
-        emit(sys.stdout, {"error": f"fli {version} lacks what this script uses ({e}); it was written for fli 0.11"})
-        return 3
+        emit(sys.stdout, {"error": "fli-too-old", "fli": version, "python": python, "detail": str(e)})
+        return 5
+    if "--check" in sys.argv:
+        emit(sys.stdout, {"fli": version, "python": python})
+        return 0
 
     try:
         search = json.loads(sys.stdin.buffer.read().decode("utf-8"))

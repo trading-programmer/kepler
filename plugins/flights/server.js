@@ -2,7 +2,8 @@
 // or round trip, candidate dates, passengers, nonstop, carry-on, the times a day it runs. Each run prices every date pair
 // through the source (lib/source.js: fli in a Python child process) and keeps it (lib/store.js); a best price well below
 // the search's own history is told to the owner, once per new low (lib/plan.js cheapness). A search ends on its own once
-// its last outbound date has passed.
+// its last outbound date has passed. It needs Python 3.10+ with fli: what is missing is an error that says how
+// to fix it (lib/source.js), shown in the station, in Settings' Test connection and as a failed run's error.
 import { SCHEMA, createStore } from "./lib/store.js";
 import { searchOf, combosOf, shapeOf, localAt, nextSlot, isDue, hasEnded, cheapness, MIN_POINTS } from "./lib/plan.js";
 import * as source from "./lib/source.js";
@@ -23,17 +24,24 @@ export default async function activate(ctx, deps = {}) {
   const tz = () => ctx.identity.timezone();
   const today = () => localAt(clock(), tz()).date;
   const settings = () => ctx.settings();
-  const python = () => {
-    const p = String(settings().python ?? "").trim();
-    if (!p) throw new Error("No Python is set: give its command or path in the plugin's settings (README)");
-    return p;
-  };
+  const python = () => source.interpreterOf(settings().python);
   const money = (price, currency) => new Intl.NumberFormat(ctx.identity.locale(), { style: "currency", currency, maximumFractionDigits: 0 }).format(price);
   const dayOf = (d) => new Intl.DateTimeFormat(ctx.identity.locale(), { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
   const changed = (data = {}) => ctx.orbit.broadcast("changed", data).catch(() => {});
 
-  // The source's health as last seen: a check (Python, fli) or the last run's error.
-  let health = { checkedAt: null, ok: null, detail: null };
+  // The source's health as last seen: a check (Python, fli) or the last run's error. setup: Python or fli is missing.
+  let health = { checkedAt: null, ok: null, detail: null, setup: false };
+  const failing = (at, e) => ({ checkedAt: at, ok: false, detail: e.message, setup: e.setup === true });
+  async function checkNow() {
+    const at = new Date(clock()).toISOString();
+    try {
+      const c = await src.checkSource({ python: python() });
+      health = { checkedAt: at, ok: true, detail: `${c.source} on Python ${c.python}`, setup: false };
+    } catch (e) {
+      health = failing(at, e);
+    }
+    return health;
+  }
 
   // ── a run ──
   async function alertIfCheap(s, runId, best) {
@@ -58,9 +66,9 @@ export default async function activate(ctx, deps = {}) {
     let res;
     try {
       res = await src.fetchQuotes({ python: python(), search: s, combos, currency: settings().currency, country: settings().country });
-      health = { checkedAt: at, ok: true, detail: res.source };
+      health = { checkedAt: at, ok: true, detail: health.ok && health.detail?.startsWith(res.source) ? health.detail : res.source, setup: false };
     } catch (e) {
-      health = { checkedAt: at, ok: false, detail: e.message };
+      health = failing(at, e);
       store.failed(s.id, e.message);
       ctx.log.warn(`[flights] ${s.origin}-${s.destination}: ${e.message}`);
       return { error: e.message };
@@ -130,13 +138,15 @@ export default async function activate(ctx, deps = {}) {
     };
   }
   const overview = () => ({ now: new Date(clock()).toISOString(), today: today(), timezone: tz(), minPoints: MIN_POINTS, searches: store.searches().map(summary) });
+  // What the station's setup guide names: the versions needed and the interpreter Kepler starts, and whether it is the default.
+  const requires = () => ({ python: source.MIN_PYTHON, fli: source.MIN_FLI, command: source.commandOf(python()), fromSetting: !!String(settings().python ?? "").trim() });
   const own = (id) => {
     const s = store.search(Number(id));
     if (!s) throw new Error("that search is gone");
     return s;
   };
 
-  ctx.orbit.on("overview", () => ({ ...overview(), health, settings: { currency: settings().currency, country: settings().country || null } }));
+  ctx.orbit.on("overview", () => ({ ...overview(), health, requires: requires(), settings: { currency: settings().currency, country: settings().country || null } }));
   ctx.orbit.on("detail", (d) => {
     const s = own(d?.id), latest = store.latestRun(s.id);
     return { search: summary(s), runs: store.runs(s.id), quotes: latest ? store.quotes(latest.id) : [] };
@@ -177,15 +187,10 @@ export default async function activate(ctx, deps = {}) {
     kick();
     return { queued: s.id };
   });
-  // Whether Python and fli are there, asked of the source itself.
-  ctx.orbit.on("check", async () => {
-    const at = new Date(clock()).toISOString();
-    try {
-      const c = await src.checkSource({ python: python() });
-      health = { checkedAt: at, ok: true, detail: `${c.source} on Python ${c.python}` };
-    } catch (e) {
-      health = { checkedAt: at, ok: false, detail: e.message };
-    }
-    return health;
+  // Whether Python and fli are there, asked of the source itself: the station's Check Python and Settings' Test connection.
+  ctx.orbit.on("check", () => checkNow());
+  ctx.testConnection(async () => {
+    const h = await checkNow();
+    return { ok: h.ok, detail: h.detail };
   });
 }

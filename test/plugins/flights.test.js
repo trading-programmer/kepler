@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { searchOf, combosOf, localAt, latestSlot, nextSlot, isDue, hasEnded, cheapness, median, RETRY_MS, MIN_POINTS } from "../../plugins/flights/lib/plan.js";
-import { runScript, answerOf } from "../../plugins/flights/lib/source.js";
+import { runScript, answerOf, interpreterOf, commandOf } from "../../plugins/flights/lib/source.js";
 import activate from "../../plugins/flights/server.js";
 import db from "../../core/db.js";
 import { migrate } from "../../core/pluginDb.js";
@@ -80,7 +80,8 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
   for (const t of ["flights_searches", "flights_runs", "flights_quotes"]) db.exec(`DROP TABLE IF EXISTS ${t}`);
   db.prepare("DELETE FROM plugin_migrations WHERE plugin = ?").run("flights-test");
   const handlers = new Map(), tasks = new Map(), told = [], asked = [];
-  let now = Date.parse("2026-12-21T08:30:00Z"), price = 300, fail = null, none = false;
+  let now = Date.parse("2026-12-21T08:30:00Z"), price = 300, fail = null, none = false, missing = null, testConnection = null;
+  const setupError = (m) => Object.assign(new Error(m), { setup: true });
   const leg = (d, t, airline, code) => ({ depart: `${d}T${t}`, arrive: `${d}T18:50`, from: "CGN", to: "PMI", stops: 0, minutes: 140, airline, flights: [code] });
   await activate({
     migrate: (v, sql) => migrate("flights-test", v, sql),
@@ -92,12 +93,16 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
     orbit: { on: (k, fn) => handlers.set(k, fn), broadcast: async () => {} },
     notify: async (n) => { told.push(n); },
     log: { info: () => {}, warn: () => {}, error: () => {} },
+    testConnection: (fn) => { testConnection = fn; },
   }, {
     now: () => now,
-    checkSource: async () => ({ source: "fli 0.11.1", python: "3.12.10" }),
+    checkSource: async ({ python }) => {
+      if (missing) throw setupError(missing);
+      return { source: "fli 0.11.1", python: `3.12.10 (${python})` };
+    },
     fetchQuotes: async ({ search, combos, currency, country }) => {
       asked.push({ combos, currency, country, nonstop: search.nonstop });
-      if (fail) throw new Error(fail);
+      if (fail) throw setupError(fail);
       if (none) return { source: "fli 0.11.1", ignored: [], results: combos.map((c) => ({ ...c, ok: true, price: null })) };
       return {
         source: "fli 0.11.1", ignored: ["bags"],
@@ -145,7 +150,7 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
   await watch();
   assert.equal(send("detail", { id }).runs.length, 10);
   assert.match(send("overview").searches[0].lastError, /Python was not found/);
-  assert.equal(send("overview").health.ok, false);
+  assert.deepEqual([send("overview").health.ok, send("overview").health.setup], [false, true], "Python missing is the setup's to fix");
   await watch();
   assert.equal(asked.length, 11, "not again at once");
   now += RETRY_MS;
@@ -186,7 +191,14 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
   assert.deepEqual(send("detail", { id }).quotes.map((q) => q.price), [null]);
   none = false;
 
-  assert.deepEqual(await send("check"), { checkedAt: new Date(now).toISOString(), ok: true, detail: "fli 0.11.1 on Python 3.12.10" });
+  // Python or fli missing: the station's check and Settings' Test connection say so, and the station knows what to show.
+  assert.deepEqual(await send("check"), { checkedAt: new Date(now).toISOString(), ok: true, detail: "fli 0.11.1 on Python 3.12.10 (python)", setup: false });
+  missing = 'fli is not installed in "python" (Python 3.12.10). Run python -m pip install flights';
+  assert.deepEqual(await testConnection(), { ok: false, detail: missing });
+  assert.deepEqual(send("overview").health, { checkedAt: new Date(now).toISOString(), ok: false, detail: missing, setup: true });
+  assert.deepEqual(send("overview").requires, { python: "3.10", fli: "0.11", command: "python", fromSetting: true });
+  missing = null;
+  assert.deepEqual(await testConnection(), { ok: true, detail: "fli 0.11.1 on Python 3.12.10 (python)" });
 
   // Past its last outbound date: ended, never fetched again, Run now refused.
   now = Date.parse("2027-05-23T08:30:00Z");
@@ -201,10 +213,26 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
   assert.throws(() => send("detail", { id }), /gone/);
 });
 
-test("the source: a missing Python or fli is an error that says what to do", async () => {
-  await assert.rejects(runScript({ python: "kepler-no-such-python", timeoutMs: 10_000 }), /Python was not found \("kepler-no-such-python"\)/);
-  assert.throws(() => answerOf({ code: 2, stdout: '{"error": "fli-missing", "detail": "No module named \'fli\'"}\n', stderr: "" }, "py"), /fli is not installed for this Python \("py"\): run py -m pip install flights/);
-  assert.throws(() => answerOf({ code: 1, stdout: "", stderr: "Traceback (most recent call last):\n  ...\nRuntimeError: boom\n" }, "python"), /failed \(exit 1\): .*RuntimeError: boom/);
+test("the source: the interpreter it starts, and a missing Python or fli as an error that says what to do", async () => {
+  assert.equal(interpreterOf("", "win32"), "python");
+  assert.equal(interpreterOf(undefined, "linux"), "python3");
+  assert.equal(interpreterOf("  C:/tools/fli/Scripts/python.exe ", "win32"), "C:/tools/fli/Scripts/python.exe", "the setting as given");
+  assert.equal(commandOf("C:/Program Files/Python312/python.exe"), '"C:/Program Files/Python312/python.exe"');
+
+  // A setup problem carries setup: true (the station shows its install steps) and says what fixes it.
+  const setup = (re) => (e) => e.setup === true && re.test(e.message);
+  await assert.rejects(runScript({ python: "kepler-no-such-python", timeoutMs: 10_000 }),
+    setup(/^Python was not found: "kepler-no-such-python" is no program on this computer's PATH\. Flights needs Python 3\.10 or newer with fli installed: install Python, run kepler-no-such-python -m pip install flights, or give/));
+  const py39 = "C:/Program Files/Python39/python.exe";
+  const answer = (stdout, code, stderr = "") => () => answerOf({ code, stdout, stderr }, py39);
+  assert.throws(answer('{"error": "python-too-old", "python": "3.9.13"}', 4), setup(/^"C:\/Program Files\/Python39\/python\.exe" is Python 3\.9\.13\. Flights needs Python 3\.10 or newer/));
+  assert.throws(answer('{"error": "fli-missing", "python": "3.12.10", "detail": "No module named \'fli\'"}', 2),
+    setup(/^fli is not installed in ".*" \(Python 3\.12\.10\)\. Run "C:\/Program Files\/Python39\/python\.exe" -m pip install flights — not with --user/));
+  assert.throws(answer('{"error": "fli-too-old", "fli": "0.9.2", "python": "3.12.10"}', 5), setup(/^fli 0\.9\.2 in ".*" is too old: Flights needs fli 0\.11 or newer\. Run ".*" -m pip install -U flights/));
+  assert.throws(answer("", 1, '  File "fli_fetch.py", line 52\n    emit(sys.stdout, {"error": f"x"})\nSyntaxError: invalid syntax\n'), setup(/is too old a Python to run Flights' script/));
+  assert.throws(answer("", 9009, "Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Manage App Execution Aliases.\n"),
+    setup(/is only Windows' placeholder for the Microsoft Store, not an installed Python/));
+  assert.throws(answer("", 1, "Traceback (most recent call last):\n  ...\nRuntimeError: boom\n"), (e) => !e.setup && /failed \(exit 1\): .*RuntimeError: boom/.test(e.message), "a crash is no setup problem");
   assert.throws(() => answerOf({ code: 3, stdout: '{"error": "unreadable search: KeyError: \'XXX\'"}', stderr: "" }, "python"), /refused: unreadable search/);
   assert.deepEqual(answerOf({ code: 0, stdout: 'noise\n{"fli": "0.11.1", "python": "3.12.10"}\n', stderr: "" }, "python"), { fli: "0.11.1", python: "3.12.10" });
 });

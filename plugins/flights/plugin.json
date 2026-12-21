@@ -2,7 +2,7 @@
   "id": "flights",
   "name": "Flights",
   "version": "0.1.0",
-  "description": "Watches flight prices on Google Flights for the trips you set up — candidate dates, nonstop, passengers — keeps their history, and tells you when a price is clearly below its usual.",
+  "description": "Watches flight prices on Google Flights for the trips you set up — candidate dates, nonstop, passengers — keeps their history, and tells you when a price is clearly below its usual. Needs Python 3.10 or newer with the fli library.",
   "author": "Kepler contributors",
   "license": "Apache-2.0",
   "kepler": ">=0.4.0",
@@ -16,9 +16,9 @@
     {
       "key": "python",
       "label": "Python",
-      "help": "The Python 3.10+ that has fli installed (pip install flights): a command on the PATH or a full path, e.g. a virtual environment's python.exe. It runs isolated (python -I), so fli must not be a --user install.",
+      "help": "The Python Kepler starts for fli: a command on the PATH or a full path, e.g. a virtual environment's interpreter. Empty: python on Windows, python3 on macOS and Linux. It needs Python 3.10 or newer with fli installed (pip install flights, not --user: Kepler runs it isolated, python -I). Test connection says what it found.",
       "type": "text",
-      "default": "python"
+      "default": ""
     },
     {
       "key": "currency",
@@ -36,9 +36,14 @@
     }
   ],
   "setup": {
-    "summary": "Asks Google Flights for the prices of the trips you set up in the Flights station, through the open-source fli library in Python.",
+    "summary": "Asks Google Flights for the prices of the trips you set up, through fli, an open-source Python library. **It needs Python 3.10 or newer with fli installed on this computer**: Kepler starts that Python for every price check. No account or key.",
     "cost": "Free. Each date combination costs two page loads on Google Flights per run.",
     "docsUrl": "https://github.com/punitarani/fli",
-    "steps": ["Install Python 3.10 or newer.", "Run **python -m pip install flights** (not with --user).", "Open the Flights station and press **Check Python**."]
+    "steps": [
+      "Install **Python 3.10 or newer** ([python.org](https://www.python.org/downloads/) or your package manager). On Windows tick *Add python.exe to PATH* in the installer.",
+      "Install fli into that Python: `python -m pip install flights` on Windows, `python3 -m pip install flights` on macOS and Linux. Not with `--user`: Kepler runs Python isolated (`python -I`), which leaves the user site-packages out. A virtual environment of its own works too.",
+      "How Kepler finds the interpreter: the **Python** setting below. Empty, it starts `python` on Windows and `python3` on macOS and Linux, as found on the PATH. Otherwise give a command or a full path, e.g. `C:/tools/fli/Scripts/python.exe` or `/home/you/fli/bin/python` (a full path: `~` is not expanded).",
+      "Switch the plugin on, restart Kepler, and press **Test connection**: it names the fli and Python versions it found, or what is missing and the command that fixes it. The Flights station checks the same when it opens."
+    ]
   }
 }

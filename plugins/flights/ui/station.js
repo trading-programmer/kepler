@@ -221,14 +221,29 @@
       </form>`;
     }
 
+    // Python or fli missing: what is wrong and the steps that fix it, naming the interpreter Kepler starts.
+    function setupHTML(d) {
+      const r = d.requires;
+      return `<section class="fls-setup" role="alert" aria-label="Setup">
+        <h3>Flights needs Python ${esc(r.python)} or newer with fli</h3>
+        <p class="fls-n bad">${esc(d.health.detail)}</p>
+        <ol>
+          <li>Install <b>Python ${esc(r.python)} or newer</b> — from python.org or your package manager; on Windows tick <i>Add python.exe to PATH</i>.</li>
+          <li>Install fli into that Python: <code>${esc(r.command)} -m pip install flights</code>. Not with <code>--user</code>: Kepler runs Python isolated (<code>-I</code>), which leaves the user site-packages out.</li>
+          <li>Kepler starts <code>${esc(r.command)}</code>${r.fromSetting ? ", the plugin's Python setting" : ": the default, python on Windows and python3 elsewhere, looked up on the PATH"}. For another interpreter, a virtual environment's for one, give its command or full path in the plugin's Python setting (Marketplace › Flights).</li>
+        </ol>
+        <button type="button" class="btn sm primary" data-fls="check">Check again</button>
+      </section>`;
+    }
+
     function draw() {
       const d = st.data;
       if (!d) { el.innerHTML = `<p class="fls-none">${esc(st.note || "Loading…")}</p>`; return; }
       const h = d.health, live = d.searches.filter((s) => !s.endedAt).length;
-      const src = h.checkedAt ? (h.ok ? h.detail : "price source failing") : "checking Python…";
+      const src = h.checkedAt ? (h.ok ? h.detail : h.setup ? "Python or fli missing" : "price source failing") : "checking Python…";
       el.innerHTML = `<div class="fls-head"><h1>${ICON}Flights</h1><span class="fls-tally">${live} watched · ${esc(src)} · ${esc(d.settings.currency)}${d.settings.country ? `, market ${esc(d.settings.country)}` : ""}</span>
           <span class="fls-hacts"><button type="button" class="btn sm" data-fls="check">Check Python</button><button type="button" class="btn sm primary" data-fls="new">New search</button></span></div>
-        ${h.ok === false ? `<p class="fls-n bad">${esc(h.detail)}</p>` : ""}${st.note ? `<p class="fls-n bad">${esc(st.note)}</p>` : ""}
+        ${h.ok === false ? (h.setup ? setupHTML(d) : `<p class="fls-n bad">${esc(h.detail)}</p>`) : ""}${st.note ? `<p class="fls-n bad">${esc(st.note)}</p>` : ""}
         <div class="fls-grid"><nav class="fls-list" aria-label="Watched trips">${d.searches.map(cardHTML).join("") || '<p class="fls-none">Nothing watched yet.</p>'}</nav>
           <section class="fls-main">${st.edit ? formHTML() : detailHTML()}</section></div>`;
       if (!st.edit) drawChart();

@@ -5,7 +5,19 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const SCRIPT = fileURLToPath(new URL("./fli_fetch.py", import.meta.url));
+export const MIN_PYTHON = "3.10"; // fli's own floor (its Requires-Python)
+export const MIN_FLI = "0.11"; // the search-page transport the script uses (fli.search._tfs)
 const tail = (s) => s.trim().split(/\r?\n/).slice(-4).join(" · ").slice(-600);
+
+// The interpreter Kepler starts: the plugin's Python setting, or by default the name Python has on this system's PATH.
+export const interpreterOf = (setting, platform = process.platform) => String(setting ?? "").trim() || (platform === "win32" ? "python" : "python3");
+// The interpreter as a command to type: quoted when its path has a space.
+export const commandOf = (python) => (/\s/.test(python) ? `"${python}"` : python);
+const pipOf = (python, upgrade = false) => `${commandOf(python)} -m pip install ${upgrade ? "-U " : ""}flights`;
+
+// What the owner must set up (Python, fli) rather than a fetch that failed: the station shows its install guide.
+const setupError = (message) => Object.assign(new Error(message), { setup: true });
+const NEEDS = `Flights needs Python ${MIN_PYTHON} or newer with fli installed`;
 
 // One run of the script: its exit code and what it wrote. A Python that is not there is an error that says so.
 export function runScript({ python, args = [], input = "", timeoutMs }) {
@@ -14,7 +26,7 @@ export function runScript({ python, args = [], input = "", timeoutMs }) {
     try {
       child = spawn(python, ["-I", SCRIPT, ...args], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
-      reject(new Error(`Python could not be started ("${python}"): ${e.message}`));
+      reject(setupError(`Python could not be started ("${python}"): ${e.message}. ${NEEDS}; give its command or full path in the plugin's Python setting.`));
       return;
     }
     let stdout = "", stderr = "", done = false;
@@ -30,9 +42,9 @@ export function runScript({ python, args = [], input = "", timeoutMs }) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      reject(new Error(e.code === "ENOENT"
-        ? `Python was not found ("${python}"). Install Python 3.10 or newer with fli (README), or set the Python path in the plugin's settings.`
-        : `Python could not be started ("${python}"): ${e.message}`));
+      reject(setupError(e.code === "ENOENT"
+        ? `Python was not found: "${python}" is no program on this computer's PATH. ${NEEDS}: install Python, run ${pipOf(python)}, or give the interpreter's command or full path in the plugin's Python setting.`
+        : `Python could not be started ("${python}"): ${e.message}. ${NEEDS}; give its command or full path in the plugin's Python setting.`));
     });
     child.on("close", (code) => {
       if (done) return;
@@ -45,18 +57,26 @@ export function runScript({ python, args = [], input = "", timeoutMs }) {
   });
 }
 
-// The script's answer, or the error it reports — fli missing above all, with the command that installs it.
+// The script's answer, or what it reports missing — each with what fixes it.
 export function answerOf({ code, stdout, stderr }, python) {
   const line = stdout.trim().split(/\r?\n/).at(-1) ?? "";
   let data = null;
   try { data = line ? JSON.parse(line) : null; } catch { /* not the script's JSON: the exit code and stderr say why */ }
-  if (data?.error === "fli-missing") throw new Error(`fli is not installed for this Python ("${python}"): run ${python} -m pip install flights`);
+  // Windows' "python" without a Python installed: the Microsoft Store's placeholder, which exits 9009.
+  if (!data && (code === 9009 || /Microsoft Store/i.test(stderr))) {
+    throw setupError(`"${python}" is only Windows' placeholder for the Microsoft Store, not an installed Python. ${NEEDS}: install Python (python.org), run python -m pip install flights, or give an installed interpreter's full path in the plugin's Python setting.`);
+  }
+  // Python 2, or 3 below 3.6, cannot even parse the script.
+  if (!data && /SyntaxError/.test(stderr)) throw setupError(`"${python}" is too old a Python to run Flights' script. ${NEEDS}: give a newer one in the plugin's Python setting.`);
+  if (data?.error === "python-too-old") throw setupError(`"${python}" is Python ${data.python}. ${NEEDS} (fli's minimum): install a newer Python and give it in the plugin's Python setting.`);
+  if (data?.error === "fli-missing") throw setupError(`fli is not installed in "${python}" (Python ${data.python}). Run ${pipOf(python)} — not with --user: Kepler runs Python isolated (-I), which leaves the user site-packages out.`);
+  if (data?.error === "fli-too-old") throw setupError(`fli ${data.fli} in "${python}" is too old: Flights needs fli ${MIN_FLI} or newer. Run ${pipOf(python, true)}.`);
   if (data?.error) throw new Error(`the price fetch refused: ${data.error}`);
   if (code !== 0 || !data) throw new Error(`the price fetch failed (exit ${code})${stderr.trim() ? `: ${tail(stderr)}` : ""}`);
   return data;
 }
 
-// Whether the source works here: fli's and Python's versions.
+// Whether the source works here: Python and fli there, new enough, with their versions. Throws what is missing.
 export async function checkSource({ python }) {
   const a = answerOf(await runScript({ python, args: ["--check"], timeoutMs: 30_000 }), python);
   return { source: `fli ${a.fli}`, python: a.python };
