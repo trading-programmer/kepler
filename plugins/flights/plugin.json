@@ -1,0 +1,44 @@
+{
+  "id": "flights",
+  "name": "Flights",
+  "version": "0.1.0",
+  "description": "Watches flight prices on Google Flights for the trips you set up — candidate dates, nonstop, passengers — keeps their history, and tells you when a price is clearly below its usual.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.4.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/flights.js", "ui/station.js"], "styles": ["ui/flights.css"] },
+  "settings": [
+    {
+      "key": "python",
+      "label": "Python",
+      "help": "The Python 3.10+ that has fli installed (pip install flights): a command on the PATH or a full path, e.g. a virtual environment's python.exe. It runs isolated (python -I), so fli must not be a --user install.",
+      "type": "text",
+      "default": "python"
+    },
+    {
+      "key": "currency",
+      "label": "Currency",
+      "help": "The ISO code prices are asked in, e.g. EUR, USD, GBP. A search's history compares prices in one currency only.",
+      "type": "text",
+      "default": "EUR"
+    },
+    {
+      "key": "country",
+      "label": "Market",
+      "help": "The country Google Flights prices for (two letters, e.g. DE, US). Empty: the one your connection seems to come from — over a VPN that may be another country.",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "setup": {
+    "summary": "Asks Google Flights for the prices of the trips you set up in the Flights station, through the open-source fli library in Python.",
+    "cost": "Free. Each date combination costs two page loads on Google Flights per run.",
+    "docsUrl": "https://github.com/punitarani/fli",
+    "steps": ["Install Python 3.10 or newer.", "Run **python -m pip install flights** (not with --user).", "Open the Flights station and press **Check Python**."]
+  }
+}

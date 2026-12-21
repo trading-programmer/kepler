@@ -122,6 +122,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Morning edition | a newspaper about your work every morning | — |
 | Wire | a live feed of what changes in Jira, Confluence, git, pull requests, pipelines, Teams, your calendar and the watchdog, bundled into stories | the plugins of the tools you want in it |
 | Meeting notes | records a meeting on your click (or when Teams uses the microphone and you say yes), transcribes it on your PC, writes the notes and keeps the lasting facts | Windows; a one-time download of ~510 MB (whisper.cpp) |
+| Flights | watches the prices of the trips you set up on Google Flights, keeps their history, tells you when one is clearly below its usual | Python 3.10+ with fli (`pip install flights`) |
 | Watchdog | learns what to watch from your tools, alerts when something is off | the tools you connect |
 | Swarm | Keplers share what they learn over Nostr; a team circle on its own relay | — (a relay of your own: [setup](plugins/swarm/relay/README.md)) |
 | Holodeck | 3D holograms of systems and things | — |
