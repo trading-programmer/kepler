@@ -291,7 +291,7 @@ export default function createSessionsRouter() {
     model: () => getConfig().sessions?.sketchModel || chatModel(),
   })));
 
-  // Dictation for the composer (assistant/dictation.js): Kepler records, the realtime transcription writes as the owner speaks —
+  // Dictation for the composer (assistant/dictation.js): Kepler records, the live transcription writes as the owner speaks —
   // the live text over SSE, the settled transcript as the stop's answer.
   router.post("/dictation", handle((req, res) => {
     const gone = new AbortController();

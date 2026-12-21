@@ -115,3 +115,19 @@ test("removed: gone, absent again; not while it downloads", async () => {
   assert.equal((await done.remove()).state, "absent");
   assert.ok(!fs.existsSync(done.folder));
 });
+
+test("a file with its own url comes from there; a set downloaded before that file was added lacks only it", async () => {
+  const vad = Buffer.from("silero");
+  const WITH_VAD = { ...MODEL, files: { ...MODEL.files, vad: { file: "vad.onnx", size: vad.length, sha256: createHash("sha256").update(vad).digest("hex"), url: "https://vad.example.org/pinned/vad.onnx" } } };
+  const dir = path.join(root, "upgraded");
+  const old = createSttModel({ dir, model: MODEL, fetchImpl: fakeFetch().fetchImpl });
+  await old.download();
+  const urls = [];
+  const m = createSttModel({ dir, model: WITH_VAD, fetchImpl: async (url) => { urls.push(url); return new Response(vad); } });
+  assert.equal(m.status().state, "absent");
+  assert.equal(m.missingBytes(), vad.length);
+  assert.equal((await m.download()).state, "ready");
+  assert.deepEqual(urls, ["https://vad.example.org/pinned/vad.onnx"]);
+  assert.equal(m.missingBytes(), 0);
+  assert.equal(path.basename(m.paths().vad), "vad.onnx");
+});

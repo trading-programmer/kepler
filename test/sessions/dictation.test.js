@@ -173,3 +173,61 @@ test("cancel throws the recording away", async () => {
   assert.deepEqual(events.at(-1), ["end", { text: "" }]);
   assert.throws(() => d.cancel(), (e) => e.status === 409);
 });
+
+// Provider routing: read at each start; "local" runs the offline live transcription (assistant/sttLive.js), "openai"
+// OpenAI's socket, each recording at its own rate.
+function routed(choice) {
+  const mic = { stream: new EventEmitter(), stop() { setImmediate(() => mic.stream.emit("end")); } };
+  const seen = { rates: [], connects: 0, offline: 0, audio: [] };
+  let handlers = null;
+  const live = { rate: 16000, audio: (d) => seen.audio.push(d.length), settle: async () => "Offline text.", close() { seen.closed = true; } };
+  const ws = { readyState: 1, sent: [], send(x) { ws.sent.push(JSON.parse(x)); }, close() { ws.readyState = 3; ws.onclose?.(); } };
+  const d = createDictation({
+    provider: () => choice.value,
+    record: ({ rate }) => { seen.rates.push(rate); return mic; },
+    connect: async () => { seen.connects++; return ws; },
+    offline: async (h) => { seen.offline++; handlers = h; return live; },
+  });
+  const start = async () => { const s = d.start(); await tick(); mic.stream.emit("data", Buffer.alloc(8)); return s; };
+  return { d, seen, start, ws, handlers: () => handlers };
+}
+
+test("with provider local the dictation is offline: no socket, the microphone at 16 kHz, the segments' text live, the settled text on stop", async () => {
+  const choice = { value: "local" };
+  const { d, seen, start, handlers } = routed(choice);
+  const events = tab(d);
+  assert.deepEqual(await start(), { recording: true });
+  assert.deepEqual([seen.connects, seen.offline, seen.rates], [0, 1, [16000]]);
+  assert.deepEqual(seen.audio, [8], "the audio goes to the offline transcription");
+  handlers().onText("Ich glaube");
+  handlers().onText("Ich glaube, wir sollten den Commit");
+  assert.deepEqual(events.filter(([e]) => e === "text").map(([, x]) => x.text), ["", "Ich glaube", "Ich glaube, wir sollten den Commit"]);
+  assert.deepEqual(await d.stop(), { text: "Offline text." });
+  assert.deepEqual(events.at(-1), ["end", { text: "Offline text." }]);
+});
+
+test("with provider openai it streams to OpenAI at 24 kHz as before; the choice is read at each start", async () => {
+  const choice = { value: "openai" };
+  const { d, seen, start, ws } = routed(choice);
+  await start();
+  assert.deepEqual([seen.connects, seen.offline, seen.rates], [1, 0, [24000]]);
+  assert.equal(ws.sent[0].type, "session.update");
+  d.cancel();
+  choice.value = "local";
+  await start();
+  assert.deepEqual([seen.connects, seen.offline, seen.rates], [1, 1, [24000, 16000]]);
+  d.cancel();
+  assert.equal(seen.closed, true, "cancel closes the offline transcription");
+});
+
+test("an offline transcription that cannot open fails the start and holds no next one; the microphone never opens", async () => {
+  const opened = [];
+  const d = createDictation({
+    provider: () => "local",
+    record: () => { opened.push(1); return { stream: new EventEmitter(), stop() {} }; },
+    offline: async () => { throw Object.assign(new Error("The offline speech model is not downloaded"), { status: 500 }); },
+  });
+  await assert.rejects(d.start(), { status: 500, message: /not downloaded/ });
+  await assert.rejects(d.start(), { status: 500 }, "not 409");
+  assert.equal(opened.length, 0);
+});

@@ -1,4 +1,5 @@
-// Speech to text for the voice companion (push-to-talk) and the phone's /api/voice/ask. Config `voice.stt.provider`:
+// Speech to text for the voice companion (push-to-talk), the phone's /api/voice/ask and, offline, live dictation's
+// segments (assistant/sttLive.js). Config `voice.stt.provider`:
 // "openai" (Whisper, OPENAI_API_KEY), "local" (offline on this computer, assistant/sttLocal.js) or "none" — read at
 // every call, so a switch in Settings holds from the next utterance on. No side effects on import.
 
@@ -8,7 +9,7 @@ import { getConfig, patchConfig } from "../core/config.js";
 import { workspaceSetting } from "../core/workspace.js";
 import { assistantName, ownerName, language } from "../core/identity.js";
 import { listRepos } from "../git/repoRegistry.js";
-import { offlineStt } from "./sttLocal.js";
+import { offlineStt, wavFromPcm } from "./sttLocal.js";
 import { vocabularyTerms as termsOf } from "./sttCorrect.js";
 
 export const STT_PROVIDERS = ["openai", "local", "none"];
@@ -38,17 +39,11 @@ export function sttProvider(cfg = getConfig()) {
   return provider;
 }
 
-// The OpenAI key for Whisper and for the live dictation (assistant/dictation.js), which streams to OpenAI whatever
-// transcribes the rest: offline recognition does not stream.
+// The OpenAI key for Whisper and for OpenAI's live dictation (assistant/dictation.js).
 export function openaiKey() {
-  const provider = sttProvider();
-  if (provider === "none") throw new Error("Speech input is off (voice.stt.provider is none)");
+  if (sttProvider() === "none") throw new Error("Speech input is off (voice.stt.provider is none)");
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) {
-    throw new Error(provider === "local"
-      ? "Live dictation streams to OpenAI, also with offline speech recognition: OPENAI_API_KEY is not set (Settings › Connections)"
-      : "OPENAI_API_KEY is not set: add it in Settings › Connections");
-  }
+  if (!key) throw new Error("OPENAI_API_KEY is not set: add it in Settings › Connections");
   return key;
 }
 
@@ -102,6 +97,15 @@ function transcribeOffline(audioBuffer, opts) {
   });
 }
 
+// A live dictation's segment (assistant/sttLive.js): 16 kHz samples, offline, with transcribeOffline's fallback.
+export function transcribeSegment(samples) {
+  const key = process.env.OPENAI_API_KEY?.trim();
+  return offlineStt().transcribePcm({ samples, sampleRate: 16000 }, {
+    language: language(), terms: vocabularyTerms(),
+    fallback: key ? () => transcribeWhisper(wavFromPcm(samples, 16000), {}, key) : null,
+  });
+}
+
 // Settings' switch (api/settings.js, via "/stt"): saved, then the offline recognizer loaded at once when it is the
 // choice — the next utterance finds it warm — and let go when it is not (it holds about 800 MB).
 export function setSttProvider(provider) {
@@ -110,10 +114,21 @@ export function setSttProvider(provider) {
   else offlineStt().release();
 }
 
-// At start (app.js): offline recognition warmed when it is the choice.
+// At start (app.js): offline recognition warmed when it is the choice. A model downloaded before this Kepler added a
+// small file to it (the VAD) gets that file first: without it the model is not whole, and listening would stop until
+// the owner downloaded again.
 export function prewarmStt() {
-  if (getConfig().voice?.stt?.provider === "local") warmOffline("start");
+  if (getConfig().voice?.stt?.provider !== "local") return;
+  const { model } = offlineStt();
+  const missing = model.missingBytes();
+  if (missing > 0 && missing < SMALL_MISSING_BYTES) {
+    console.log(`[stt] the offline speech model lacks ${Math.round(missing / 1e5) / 10} MB of files this Kepler needs: fetching them`);
+    model.download().then(() => warmOffline("start"), () => {}); // download() logs its failure
+    return;
+  }
+  warmOffline("start");
 }
+const SMALL_MISSING_BYTES = 50e6;
 
 function warmOffline(why) {
   offlineStt().warm().catch((e) => console.warn(`[stt] the offline recognizer did not load (${why}): ${e.message}`));

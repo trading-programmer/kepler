@@ -1,5 +1,5 @@
 // The offline speech model: NVIDIA's Parakeet TDT 0.6B v3 (25 European languages, CC BY 4.0) as sherpa-onnx exports it,
-// int8. Not in the repository: downloaded on the owner's click into data/models/, file by file from a pinned Hugging Face
+// int8, with Silero VAD v5 (MIT), which cuts live dictation into the segments Parakeet decodes. Not in the repository: downloaded on the owner's click into data/models/, file by file from a pinned Hugging Face
 // revision, each kept only when its size and SHA-256 sum are the pinned ones; a marker written last says the set is
 // whole. The files come as they are (no archive to unpack), so Node alone can fetch and check them on every platform.
 
@@ -9,14 +9,20 @@ import path from "node:path";
 import { renameOverAsync } from "../core/renameOver.js";
 
 const REVISION = "47ae16ffe8296c615b38407145d645adf5f9e8c0";
+const VAD_REVISION = "fba88cd2e921609e7675c3aaf51e0b9b295da4bc";
 export const PARAKEET = {
   name: "NVIDIA Parakeet TDT 0.6B v3 (int8)",
   folder: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
   revision: REVISION,
   base: `https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/${REVISION}`,
-  // Smallest first: a download that cannot work fails within a second, not after the encoder's 650 MB.
+  // Smallest first: a download that cannot work fails within a second, not after the encoder's 650 MB. A file with its
+  // own url comes from elsewhere than base, pinned the same way.
   files: {
     tokens: { file: "tokens.txt", size: 93_939, sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
+    vad: {
+      file: "silero_vad_v5.onnx", size: 2_313_101, sha256: "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396",
+      url: `https://huggingface.co/csukuangfj/vad/resolve/${VAD_REVISION}/silero_vad_v5.onnx`,
+    },
     joiner: { file: "joiner.int8.onnx", size: 6_355_277, sha256: "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98" },
     decoder: { file: "decoder.int8.onnx", size: 11_845_274, sha256: "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5" },
     encoder: { file: "encoder.int8.onnx", size: 653_312_901, sha256: "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8" },
@@ -60,7 +66,11 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     };
   }
 
-  // The files' paths by role (encoder, decoder, joiner, tokens); throws while the model is not whole.
+  // What of the set is not there in its pinned size, in bytes: a whole set's 0. A set downloaded before a newer Kepler
+  // added a file (the VAD) lacks only that file (assistant/stt.js prewarmStt fetches it).
+  const missingBytes = () => specs.filter((s) => fs.statSync(fileOf(s), { throwIfNoEntry: false })?.size !== s.size).reduce((n, s) => n + s.size, 0);
+
+  // The files' paths by role (encoder, decoder, joiner, tokens, vad); throws while the model is not whole.
   function paths() {
     if (!ready()) throw new Error("The offline speech model is not downloaded: download it in Settings › General › Offline speech recognition");
     return Object.fromEntries(Object.entries(model.files).map(([role, spec]) => [role, fileOf(spec)]));
@@ -84,7 +94,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
 
   // One file streamed to <file>.part, its hash taken on the way; renamed only when size and hash are the pinned ones.
   async function fetchFile(spec, onBytes) {
-    const file = fileOf(spec), part = `${file}.part`, url = `${model.base}/${spec.file}`;
+    const file = fileOf(spec), part = `${file}.part`, url = spec.url ?? `${model.base}/${spec.file}`;
     const ctrl = new AbortController();
     let timer = setTimeout(() => ctrl.abort(), stallMs);
     const hash = createHash("sha256"), out = fs.createWriteStream(part);
@@ -153,5 +163,5 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     return status();
   }
 
-  return { status, paths, download, remove, folder };
+  return { status, paths, download, remove, missingBytes, folder };
 }

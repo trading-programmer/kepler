@@ -127,12 +127,13 @@ export const SETTINGS = [
     { path: "voice.tts.model", label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },
     { path: "voice.tts.instructions", label: "Speaking style", help: "How the voice should sound, in your words (OpenAI gpt-4o-mini-tts only), e.g. calm, dry and quietly confident. Empty: its natural voice.", type: "textarea", default: "" },
     {
-      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, the phone app): OpenAI, this computer (offline, once its model is downloaded below), or nobody. Live dictation into a session tab streams to OpenAI either way.", type: "select", default: "openai",
+      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, the phone app, live dictation): OpenAI, this computer (offline, once its model is downloaded below), or nobody.", type: "select", default: "openai",
       options: [{ value: "openai", label: "OpenAI" }, { value: "local", label: "This computer (offline)" }, { value: "none", label: "Off" }],
       via: "/stt",
       // Offline only where the binding loads and the model is whole: picked before, every utterance would fail.
       check: (value) => (value === "local" ? offlineStt().problem() : null),
     },
+    { path: "voice.stt.segmentPauseMs", label: "Dictation pause (ms)", help: "Offline live dictation writes what you said at each pause this long. Shorter comes sooner but cuts sentences into pieces the recognizer guesses worse.", type: "number", min: 300, max: 3000, step: 50, default: 500, advanced: true },
     { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them.", type: "list", default: [] },
   ]),
 

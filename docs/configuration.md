@@ -151,8 +151,9 @@ it may ask for its folder on `DYLD_LIBRARY_PATH` / `LD_LIBRARY_PATH`).
 
 The model is not in the repository. Settings › General › Offline speech recognition (or the setup's voice step, as
 soon as you pick it) downloads it, about 670 MB, file by file from a pinned Hugging Face revision into
-`data/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/`, and keeps a file only when its size and SHA-256 are the
-pinned ones; Remove deletes it again (not while it is the choice). Listening can be set to it once the model is there,
+`data/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` — with Silero VAD v5 (MIT, 2 MB, from its own pinned
+revision) for live dictation — and keeps a file only when its size and SHA-256 are the pinned ones (a model downloaded
+before the VAD came along fetches it at the next start); Remove deletes it again (not while it is the choice). Listening can be set to it once the model is there,
 and a switch holds from the next utterance on: the recognizer (about 800 MB of memory) loads when it is picked or at
 start, and is let go when something else is picked.
 
@@ -165,12 +166,18 @@ word (stop, yes, next, back, … in the owner's language) or a vocabulary word; 
 transcribes that recording if `OPENAI_API_KEY` is set (the log says so), else the transliteration goes on.
 
 WAV (push-to-talk on the PC, the phone app's hands-free turns) is read directly; anything else — the phone app's
-tap-to-talk sends AAC — goes through [ffmpeg](https://ffmpeg.org/download.html), which must be on your PATH. Live
-dictation into a session tab and the full-duplex prototype stream to OpenAI's realtime transcription whatever the
-choice, and need `OPENAI_API_KEY`.
+tap-to-talk sends AAC — goes through [ffmpeg](https://ffmpeg.org/download.html), which must be on your PATH.
+
+Live dictation (a session tab, the bar, the intro, the full-duplex prototype) follows the choice too. With `openai` it
+streams to OpenAI's realtime transcription, the words about half a second behind. With `local` the server's recording
+goes through Silero VAD: at each pause of `voice.stt.segmentPauseMs` (default 500, at least 300; shorter pauses cut
+sentences into pieces the model guesses worse) and after 12 s of speech without one, that segment is decoded and its
+text appended — in our test 0.2–0.6 s after the pause for a short segment, about 1 s for a long one. The model writes
+each segment as a sentence; where a segment ends with a period and the next opens with a function word of your
+language ("und", "weil", "the", "because", …), the period goes and the word is lower-cased, nothing else is.
 
 `voice.fullDuplex` (default off, prototype): push-to-talk becomes a conversation. Your speech is transcribed while
-you speak (the realtime dictation route; partials in the companion log), and pressing F8 while Kepler thinks or
+you speak (the server's live dictation route, either provider; partials in the companion log), and pressing F8 while Kepler thinks or
 speaks cuts in — playback stops, the answer stream is aborted, and the next turn's context carries only the part
 you actually heard, never the queued rest. Stage latencies are logged against a budget (first audio under 800 ms
 after speech ends, playback stopped under 200 ms after cutting in). Barge-in is by key, not by voice: the

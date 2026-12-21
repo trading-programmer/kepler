@@ -1,12 +1,15 @@
-// assistant/dictation.js — the owner speaks instead of typing in a session tab. A VS Code webview may not open the
-// microphone, so the server records (SoX, as the voice companion does) and streams the audio to OpenAI's realtime
-// transcription (gpt-live-transcribe): the words come back about half a second behind and the tab writes them into its
-// composer as they come. The stop commits the audio and returns the transcript the model settles on. One recording at a
-// time; one left running stops recording after MAX_MS and holds the next start no longer.
+// assistant/dictation.js — the owner speaks instead of typing in a session tab, the intro and the bar, and the voice
+// companion's full-duplex turn. A VS Code webview may not open the microphone, so the server records (SoX, as the voice
+// companion does) and streams the audio to a live transcription — voice.stt.provider's, read at each start: OpenAI's
+// realtime transcription (gpt-live-transcribe), the words about half a second behind; or, with "local", this computer
+// (assistant/sttLive.js), a segment at each pause. The clients write the text into their field as it comes. The stop
+// returns the settled transcript. One recording at a time; one left running stops recording after MAX_MS and holds the
+// next start no longer.
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { vocabularyPrompt, openaiKey } from "./stt.js";
+import { vocabularyPrompt, openaiKey, sttProvider } from "./stt.js";
+import { openOfflineLive } from "./sttLive.js";
 import { language } from "../core/identity.js";
 
 // SoX on Windows finds no default device without its waveaudio driver ("no default audio device configured"); the
@@ -29,8 +32,8 @@ function loadRecorder() {
 // process, so a SoX that cannot start (spawn ENOENT) would throw past everything and end the server: it goes to the
 // stream, where start() reports it. On Windows the stop ends SoX's whole tree: Chocolatey's sox on PATH is a shim that
 // starts the real sox.exe, and the recorder's own stop ends the shim only — the real one would go on recording.
-export function soxRecord(lib = loadRecorder(), { platform = process.platform, killTree = taskkillTree } = {}) {
-  const rec = lib.record({ sampleRate: RATE, channels: 1, audioType: "raw", silence: "60.0", threshold: 0, recorder: "sox" });
+export function soxRecord(lib = loadRecorder(), { platform = process.platform, killTree = taskkillTree, rate = RATE } = {}) {
+  const rec = lib.record({ sampleRate: rate, channels: 1, audioType: "raw", silence: "60.0", threshold: 0, recorder: "sox" });
   const stream = rec.stream();
   rec.process.on("error", (e) => stream.emit("error", e));
   return { stream, stop: () => (platform === "win32" && rec.process.pid ? killTree(rec.process.pid) : rec.stop()) };
@@ -53,22 +56,53 @@ function openSocket() {
   });
 }
 
-// record, connect: the microphone and the socket (a test hands in fakes); maxMs: how long one may record.
-export function createDictation({ record = soxRecord, connect = openSocket, maxMs = MAX_MS } = {}) {
-  let current = null; // { rec, ws, text, final, error, stopped, ended, settled, timer }
+// OpenAI's realtime transcription on its socket, as a live transcription: { rate, audio, settle, close } as
+// assistant/sttLive.js's. stopped(): the dictation ended, so a closing socket is no error.
+function realtimeTranscription(ws, { onText, onError, stopped }) {
+  let text = "", final = null, error = null, settle;
+  const settled = new Promise((r) => { settle = r; });
+  const failed = (message) => { error = message; onError(message); settle(); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "conversation.item.input_audio_transcription.delta") { text += m.delta ?? ""; onText(text.trim()); }
+    else if (m.type === "conversation.item.input_audio_transcription.completed") { final = (m.transcript ?? "").trim(); settle(); }
+    else if (m.type === "error") failed(m.error?.message ?? "the transcription failed");
+  };
+  ws.onclose = () => { if (!stopped()) failed(error ?? "OpenAI closed the transcription"); settle(); };
+  ws.send(JSON.stringify({
+    type: "session.update",
+    session: { type: "transcription", audio: { input: {
+      format: { type: "audio/pcm", rate: RATE },
+      transcription: { model: MODEL, languages: [language()], prompt: vocabularyPrompt() },
+      turn_detection: null, // the model streams as audio comes; the stop commits it
+    } } },
+  }));
+  return {
+    rate: RATE,
+    audio(d) { if (ws.readyState === 1) ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: Buffer.from(d).toString("base64") })); },
+    // The audio committed, the model's settled text (what streamed in, if it settles on nothing).
+    async settle() {
+      if (ws.readyState === 1 && !error) {
+        ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        await Promise.race([settled, new Promise((r) => setTimeout(r, 8000))]);
+      }
+      ws.close();
+      return final || text.trim();
+    },
+    close: () => ws.close(),
+  };
+}
+
+// Offline: no model or binding here is the start's error, said as it is.
+const openOffline = (handlers) => openOfflineLive(handlers).catch((e) => { throw fail(500, e.message); });
+
+// record, connect: the microphone and OpenAI's socket; offline: the offline live transcription; provider: the choice
+// (a test hands in fakes); maxMs: how long one may record.
+export function createDictation({ record = ({ rate }) => soxRecord(undefined, { rate }), connect = openSocket, offline = openOffline, provider = sttProvider, maxMs = MAX_MS } = {}) {
+  let current = null; // { rec, live, text, error, stopped, ended, timer }
   const clients = new Set();
   const sse = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const emit = (event, data) => { for (const res of clients) sse(res, event, data); };
-
-  function onServer(c, m) {
-    if (m.type === "conversation.item.input_audio_transcription.delta") { c.text += m.delta ?? ""; emit("text", { text: c.text.trim() }); }
-    else if (m.type === "conversation.item.input_audio_transcription.completed") { c.final = (m.transcript ?? "").trim(); c.settle(); }
-    else if (m.type === "error") {
-      c.error = m.error?.message ?? "the transcription failed";
-      emit("error", { error: c.error });
-      c.settle();
-    }
-  }
 
   // Answers once the microphone is live: SoX takes most of a second to start, and words spoken before that are lost —
   // the tab shows "recording" only from here on. signal: the tab stopped waiting — it shows no recording, so there is
@@ -76,44 +110,39 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
   async function start({ signal } = {}) {
     if (current?.stopped) cancel(); // the time limit stopped it, and nobody came for its text
     if (current) throw fail(409, "A dictation is recording already");
-    const c = { text: "", final: null, error: null, stopped: false };
+    const c = { text: "", error: null, stopped: false };
     current = c;
-    c.settled = new Promise((r) => { c.settle = r; });
+    const handlers = {
+      onText: (text) => { c.text = text; emit("text", { text }); },
+      onError: (error) => { c.error = error; emit("error", { error }); },
+      stopped: () => c.stopped,
+    };
     try {
-      c.ws = await connect();
+      c.live = provider() === "local" ? await offline(handlers) : realtimeTranscription(await connect(), handlers);
     } catch (e) {
       if (current === c) current = null;
       throw e;
     }
-    // Stopped while the socket opened (a short F8 tap): no microphone opens for it — it recorded unseen till a restart.
+    // Stopped while the transcription opened (a short F8 tap): no microphone opens for it — it recorded unseen till a
+    // restart.
     if (c.stopped) {
-      c.ws.close();
+      c.live.close();
       throw fail(409, "The dictation was stopped before the microphone started");
     }
-    c.ws.onmessage = (e) => onServer(c, JSON.parse(e.data));
-    c.ws.onclose = () => { if (!c.stopped) { c.error ??= "OpenAI closed the transcription"; emit("error", { error: c.error }); } c.settle(); };
-    c.ws.send(JSON.stringify({
-      type: "session.update",
-      session: { type: "transcription", audio: { input: {
-        format: { type: "audio/pcm", rate: RATE },
-        transcription: { model: MODEL, languages: [language()], prompt: vocabularyPrompt() },
-        turn_detection: null, // the model streams as audio comes; the stop commits it
-      } } },
-    }));
     // No recorder (the optional package missing, SoX's spawn refused): nothing is recording, so nothing may hold the next
-    // start — the socket closed quietly, the dictation let go, the reason passed on.
+    // start — the transcription closed quietly, the dictation let go, the reason passed on.
     try {
-      c.rec = record();
+      c.rec = record({ rate: c.live.rate });
     } catch (e) {
       c.stopped = true;
       current = null;
-      c.ws.close();
+      c.live.close();
       throw e;
     }
     let live;
     const first = new Promise((r) => { live = r; });
     c.rec.stream.on("data", (d) => {
-      if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: Buffer.from(d).toString("base64") }));
+      c.live.audio(d);
       c.audio = true;
       live();
     });
@@ -130,7 +159,7 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
     if (signal?.aborted) c.error ??= "the tab stopped waiting";
     if (c.error || !c.audio) {
       finish();
-      c.ws.close();
+      c.live.close();
       throw fail(500, `The microphone did not start: ${c.error ?? "no audio within 5 s"}`);
     }
     return { recording: true };
@@ -150,17 +179,12 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
     return c;
   }
 
-  // The transcript: the audio committed, the model's settled text (what streamed in, if it settles on nothing).
+  // The transcript, settled once the last audio is in.
   async function stop() {
     const c = finish();
-    if (!c.ws) { emit("end", { text: "" }); return { text: "" }; } // its socket still opening: nothing was recorded
+    if (!c.live) { emit("end", { text: "" }); return { text: "" }; } // its transcription still opening: nothing was recorded
     await Promise.race([c.ended, new Promise((r) => setTimeout(r, 1500))]);
-    if (c.ws.readyState === 1 && !c.error) {
-      c.ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-      await Promise.race([c.settled, new Promise((r) => setTimeout(r, 8000))]);
-    }
-    c.ws.close();
-    const text = c.final || c.text.trim();
+    const text = await c.live.settle();
     emit("end", { text });
     if (!text && c.error) throw fail(502, c.error);
     return { text };
@@ -168,7 +192,7 @@ export function createDictation({ record = soxRecord, connect = openSocket, maxM
 
   function cancel() {
     const c = finish();
-    c.ws?.close();
+    c.live?.close();
     emit("end", { text: "" });
     return { ok: true };
   }

@@ -207,3 +207,35 @@ export function guardForeignScript(text, terms, { language = "en", commonWords =
     replaced: [...asCommand.replaced, ...asTerm.replaced],
   };
 }
+
+// ── joining live dictation's segments ──────────────────────────────────────────────────────────────────────────────
+
+// Words that rarely open a sentence but often follow a pause inside one (conjunctions, articles, prepositions, personal
+// pronouns), per language. Not "I" (always capitalised) nor German "Sie"/"Ihr" (the polite you is capitalised).
+export const FUNCTION_WORDS = {
+  en: ["and", "or", "but", "because", "that", "which", "who", "than", "as", "if", "when", "whether", "though", "although",
+    "since", "until", "unless", "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "from", "by", "about",
+    "into", "we", "you", "he", "she", "it", "they", "not"],
+  de: ["und", "oder", "aber", "denn", "sondern", "weil", "dass", "ob", "wenn", "als", "wie", "damit", "obwohl", "während",
+    "bis", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "ich", "wir", "du",
+    "er", "es", "man", "mich", "mir", "uns", "sich", "nicht", "zu", "zum", "zur", "in", "im", "an", "am", "auf", "aus",
+    "für", "von", "vom", "bei", "nach", "über", "unter", "vor", "um", "durch", "gegen", "ohne", "mit"],
+};
+
+/**
+ * The live text with the next segment joined on. Parakeet writes each segment as a sentence — capitalised, often with a
+ * period — though the pause that cut it may lie inside one ("… sollten. Den Commit …"). Only when the text ends with a
+ * single period and the segment opens with one of the language's function words is the period dropped and that word
+ * lower-cased; nothing else is lower-cased (German nouns are capitalised). A language without a list joins as it is.
+ */
+export function joinSegment(text, segment, language = "en") {
+  const next = String(segment ?? "").trim();
+  if (!next) return text;
+  if (!text) return next;
+  const first = /^\p{L}+/u.exec(next)?.[0];
+  const words = FUNCTION_WORDS[language];
+  if (first && words?.includes(first.toLowerCase()) && /[^.]\.$/u.test(text)) {
+    return `${text.slice(0, -1)} ${first.toLowerCase()}${next.slice(first.length)}`;
+  }
+  return `${text} ${next}`;
+}

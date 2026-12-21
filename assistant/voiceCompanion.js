@@ -425,7 +425,8 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
 
 // --- Full-duplex turn (prototype) ---
 // F8 down cuts in: the answer stream is aborted, playback killed, the heard part kept. Speech then streams
-// through the server's dictation (realtime transcription, partials logged as they come); F8 up is the endpoint.
+// through the server's dictation (OpenAI's realtime transcription, or offline a segment at each pause — either way the
+// whole text so far as the partial, logged as it comes); F8 up is the endpoint.
 let dictationStream = null;
 let dictationGen = 0; // a key released while dictation is still starting must not leave the mic open behind it
 async function startFullDuplex() {

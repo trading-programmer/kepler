@@ -3,7 +3,8 @@
 // greedy decoding on four threads. In the voice lab (2026-12, German phone recordings) it was as accurate as OpenAI's
 // whisper-1 and about twice as fast. The recognizer loads on first use (or when Settings picks it) and stays warm;
 // decoding runs on the binding's own threads (decodeAsync), never on the event loop. The transcript then goes through
-// assistant/sttCorrect.js: near misses of the vocabulary corrected, one in the wrong script read as a command.
+// assistant/sttCorrect.js: near misses of the vocabulary corrected, one in the wrong script read as a command. Live
+// dictation comes here segment by segment (assistant/sttLive.js), cut by the binding's Silero VAD.
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -14,6 +15,8 @@ import { createSttModel } from "./sttModel.js";
 import { correct, commonWordsOf, guardForeignScript, inForeignScript } from "./sttCorrect.js";
 
 const RATE = 16000;
+// Silero's window at 16 kHz (32 ms): the VAD judges one at a time.
+export const VAD_FRAME = 512;
 // The lab's measure (0.9 s a sentence on four); more threads buy little on a model this size.
 const THREADS = Math.min(4, os.availableParallelism());
 // ffmpeg's output for about 35 minutes of audio (16 kHz float): far beyond a spoken turn.
@@ -60,6 +63,17 @@ export function pcmFromWav(buf) {
     off = body + size + (size & 1);
   }
   return null;
+}
+
+// Samples back into a 16-bit mono WAV: a live segment for Whisper, when the guard hands it on.
+export function wavFromPcm(samples, sampleRate) {
+  const buf = Buffer.alloc(44 + samples.length * 2);
+  buf.write("RIFF", 0, "ascii"); buf.writeUInt32LE(36 + samples.length * 2, 4); buf.write("WAVEfmt ", 8, "ascii");
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36, "ascii"); buf.writeUInt32LE(samples.length * 2, 40);
+  for (let i = 0; i < samples.length; i++) buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), 44 + i * 2);
+  return buf;
 }
 
 function samplesOf(data, { format, channels, rate, bits }) {
@@ -194,9 +208,15 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
    * phonetic code and the command words; fallback: Whisper for this recording, null without an OpenAI key — asked only
    * when the transcript is in another script the guard cannot read as a command, and said in the log.
    */
-  async function transcribe(audio, { filename = "audio.wav", contentType = "audio/wav", language = "en", terms = [], fallback = null } = {}) {
-    const { tokens } = model.paths(); // first: a model not there is said as that, before any decoding
+  async function transcribe(audio, { filename = "audio.wav", contentType = "audio/wav", ...opts } = {}) {
+    model.paths(); // first: a model not there is said as that, before any decoding
     const pcm = pcmFromWav(audio) ?? await ffmpegPcm(audio, { filename, contentType, ffmpeg });
+    return transcribePcm(pcm, opts);
+  }
+
+  // The same for samples already read ({ samples, sampleRate }): a live dictation's segment.
+  async function transcribePcm(pcm, { language = "en", terms = [], fallback = null } = {}) {
+    const { tokens } = model.paths();
     const raw = await serially(() => recognize(pcm));
     const opts = { language, commonWords: commonWords(tokens) };
     if (inForeignScript(raw)) {
@@ -217,7 +237,30 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
     return fixed.text;
   }
 
-  return { model, support, problem, state, warm, release, transcribe };
+  /**
+   * Silero VAD for one live dictation: speech(frame) takes the next VAD_FRAME samples (16 kHz) and answers whether the
+   * speaker is speaking. The binding's own segmenter is held at its most direct — speech starts after 100 ms above 0.5,
+   * ends at the first frame under 0.35 — so the pause that ends a segment is assistant/sttLive.js's to count; the
+   * segments it keeps meanwhile are dropped as they come.
+   */
+  function vad() {
+    const { vad: file } = model.paths();
+    const s = support();
+    if (!s.ok) throw new Error(s.detail);
+    const v = new binding.Vad({
+      sileroVad: { model: file, threshold: 0.5, minSilenceDuration: 0, minSpeechDuration: 0.1, windowSize: VAD_FRAME, maxSpeechDuration: 30 },
+      sampleRate: RATE, numThreads: 1, provider: "cpu", debug: 0,
+    }, 60);
+    return {
+      speech(frame) {
+        v.acceptWaveform(frame);
+        while (!v.isEmpty()) v.pop();
+        return v.isDetected();
+      },
+    };
+  }
+
+  return { model, support, problem, state, warm, release, transcribe, transcribePcm, vad };
 }
 
 let live = null;

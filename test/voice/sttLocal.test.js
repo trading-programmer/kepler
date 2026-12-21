@@ -163,3 +163,29 @@ test("what it cannot do is said: no model, a model that does not load, no ffmpeg
   await assert.rejects(noFfmpeg.transcribe(Buffer.from("not a wav"), { filename: "audio.m4a", contentType: "audio/mp4" }),
     /reads WAV itself; this recording is audio\/mp4, which needs ffmpeg/);
 });
+
+test("live dictation's VAD: the binding's Silero on the model's file, judged frame by frame, its own segments dropped", () => {
+  const made = [];
+  const binding = {
+    Vad: class {
+      constructor(config, seconds) { made.push({ config, seconds }); this.queue = []; this.on = false; }
+      acceptWaveform(frame) { this.on = frame[0] > 0.5; if (!this.on) this.queue.push("segment"); }
+      isEmpty() { return this.queue.length === 0; }
+      pop() { this.queue.shift(); }
+      isDetected() { return this.on; }
+    },
+  };
+  const model = { ...fakeModel(), paths: () => ({ ...PATHS, vad: path.join(dir, "vad.onnx") }) };
+  const v = createOfflineStt({ model, sherpa: () => binding }).vad();
+  assert.equal(v.speech(new Float32Array(512).fill(1)), true);
+  assert.equal(v.speech(new Float32Array(512)), false);
+  const { sileroVad, sampleRate } = made[0].config;
+  assert.deepEqual([sileroVad.model, sileroVad.windowSize, sileroVad.threshold, sileroVad.minSilenceDuration, sampleRate], [path.join(dir, "vad.onnx"), 512, 0.5, 0, 16000]);
+});
+
+test("a live segment's samples are decoded and corrected like a recording", async () => {
+  const { load, seen } = fakeSherpa(["Hallo Keppler."]);
+  const o = createOfflineStt({ model: fakeModel(), sherpa: load });
+  assert.equal(await o.transcribePcm({ samples: new Float32Array(1600), sampleRate: 16000 }, { language: "de", terms: ["Kepler"] }), "Hallo Kepler.");
+  assert.equal(seen.waves[0].samples.length, 1600);
+});

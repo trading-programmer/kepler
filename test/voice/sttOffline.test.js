@@ -149,7 +149,7 @@ test("a switch holds from the next utterance on; the recognizer is let go and co
   setSttProvider("local");
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(created, 2, "let go on the switch away, loaded again on the switch back");
-  assert.throws(() => openaiKey(), /Live dictation streams to OpenAI, also with offline speech recognition/);
+  assert.throws(() => openaiKey(), /OPENAI_API_KEY is not set/);
   assert.equal((await choose("none")).status, 200);
   await assert.rejects(transcribe(wav()), /Speech input is off/);
 });
