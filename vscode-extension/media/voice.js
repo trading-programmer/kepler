@@ -1,5 +1,6 @@
 // media/voice.js — a session's voice (the headset in the composer, assistant/sessionHost.js setVoice). Talk: what the
-// session answers is summed up and spoken here — the first it writes after a message, a turn's end, a question.
+// session writes is summed up and spoken here, each text once it is whole (one still waiting gives way to a newer one),
+// and what it asks.
 // Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the session
 // once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last (CLIENT). The
 // owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
@@ -60,7 +61,7 @@
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
-    let answerDue = false, saidTo = null; // the next text is the first after a message; the item said last
+    let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     let mic = null, opening = false, hearing = false, heard = "";
 
     // ── speaking ──
@@ -71,7 +72,7 @@
       post({ type: "talk", id: asked.id, after: asked.after });
       draw();
     }
-    function say(id, after = null) { queue.push({ id, after }); next(); }
+    function say(id, after = null, step = false) { queue.push({ id, after, step }); next(); }
     // A sentence of it, or its end.
     function onTalk({ key: of, id, audio, error, end }) {
       if (of !== key() || asked?.id !== id) return;
@@ -114,7 +115,12 @@
     function onItem(it, before) {
       if (!mode || !here) return;
       if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
-      else if (it.kind === "text" && !it.streaming && it.text?.trim() && answerDue) { answerDue = false; saidTo = it.id; say(it.id); }
+      else if (it.kind === "text" && !it.streaming && it.text?.trim() && (!before || before.streaming)) {
+        queue = queue.filter((q) => !q.step); // overtaken before its turn came
+        say(it.id, null, !answerDue);
+        answerDue = false;
+        saidTo = it.id;
+      }
       else if (it.kind === "ask" && it.state === "open" && !before) { say(it.id, saidTo); saidTo = it.id; }
       else if (it.kind === "result") { if (it.ok) say(it.id, saidTo); saidTo = null; answerDue = false; }
     }
