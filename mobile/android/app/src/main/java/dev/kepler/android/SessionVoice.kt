@@ -106,7 +106,8 @@ object SessionSound {
 
     fun stop() { player?.release(); player = null; rest() }
 
-    private fun load(bytes: ByteArray) {
+    private fun load(data: ByteArray) {
+        val bytes = if (SessionVoice.call) CallSound.clearer(data) else data
         player?.release()
         player = MediaPlayer().apply {
             setAudioAttributes(attributes())
