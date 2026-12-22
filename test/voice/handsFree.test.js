@@ -54,12 +54,13 @@ test("a lone command word is done at its first pause and never sent: Ruhe for th
 });
 
 test("while the voice plays, its own echo is not taken for the owner; other words are", async () => {
-  const { hands, hear, sent } = await setup(["der Build ist grün", "Warte mal"]);
+  // Each stretch is recognized twice: a first look at who speaks, and whole.
+  const { hands, hear, sent } = await setup(["der Build", "der Build ist grün", "Warte", "Warte mal"]);
   hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
-  await hear(960, true, { speaking: true });
-  assert.deepEqual(types(await hear(1920, false)), ["text", "nothing"]);
-  await hear(960, true, { speaking: true });
-  await hear(1920, false);
+  assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "echo"]);
+  assert.deepEqual(types(await hear(1920, false)), ["nothing"]);
+  assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "speech"]);
+  assert.deepEqual(types(await hear(1920, false)), ["text", "sent"]);
   assert.deepEqual(sent.map((s) => s[1]), ["Warte mal"]);
 });
 

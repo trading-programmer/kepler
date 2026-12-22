@@ -2,14 +2,14 @@
 // session answers is summed up and spoken here — a turn's end, the answer to a message sent into a running turn, a
 // question. Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the
 // session once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last
-// (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough or its own echo
-// lets it go on.
+// (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
+// Something over the voice lowers it until its words tell the owner from its own echo.
 // The page itself records in the browser on this computer: its echo cancelling takes Kepler's voice out of the microphone.
 // On the phone the app does (window.keplerApp.voice; the page may not over plain http), and keeps this page running with
 // the screen off. A VS Code webview has no microphone.
 //   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
 (function () {
-  const RATE = 16000, TAIL_MS = 600; // the room's echo of the voice after its end
+  const RATE = 16000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, "0")).join("");
   // This tab's id: a reload keeps it, another tab has its own.
@@ -188,11 +188,14 @@
       mic = null;
       hearing = false;
       heard = "";
+      player.volume = 1;
       if (m) { m.off(); fetch(`/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`, { method: "DELETE" }).catch(() => {}); }
       if (playing && held) start();
       draw();
     }
     function onHeard(e) {
+      player.volume = e.type === "maybe" ? LOW : 1;
+      if (e.type === "maybe" || e.type === "echo") return;
       if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) { held = true; player.pause(); } }
       else if (e.type === "text") heard = e.text;
       else if (e.type === "error") showError(e.error);

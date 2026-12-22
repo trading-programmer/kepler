@@ -5,6 +5,8 @@
 // microphone at a time: hands-free on in another session takes it over.
 //
 // The page posts a piece of 16 kHz 16-bit mono audio every ~200 ms and takes what happened since from the answer:
+//   { type: "maybe" }           something while its own voice plays, the owner or its echo: the page lowers it
+//   { type: "echo" }            … it was the echo: as loud as before
 //   { type: "speech" }          the owner began to speak: the page stops its voice at once
 //   { type: "text", text }      their words so far
 //   { type: "sent", text }      … went into the session
@@ -22,6 +24,8 @@ const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 export const END_MS = 1500;       // quiet for this long: the message is over
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking …
 const ONSET_SPEAKING_MS = 256;    // … while Kepler's voice plays, a rest of it the page's echo cancelling left is shorter
+const PEEK_MS = 640;              // … and this much of it is recognized to tell the two apart, again with as much more
+const LEAD_MS = 400;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
 const ECHO_SHARE = 0.7;           // this many of the words are what the voice was saying: its echo
 const COMMANDS = {
@@ -51,15 +55,28 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
   async function open(key, { id, client }) {
     await engine().warm();
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, said: "", chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, said: "", chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, run: 0, silent: 0 }); };
+    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [] }); };
+    const sure = () => { m.sure = true; tell({ type: "speech" }); };
+    const theirs = (text) => words(text).length > 0 && !isEcho(text, m.said);
+    // Over Kepler's voice only words that are not its own are the owner's.
+    async function peek() {
+      const frames = m.frames, samples = new Float32Array(frames.length * VAD_FRAME);
+      frames.forEach((f, i) => samples.set(f, i * VAD_FRAME));
+      m.peeking = true;
+      try {
+        const text = await transcribe(samples);
+        if (m.frames === frames && m.over && !m.sure && words(text).length) { if (theirs(text)) sure(); else tell({ type: "echo" }); }
+      } catch (e) { tell({ type: "error", error: `Speech recognition: ${e.message}` }); } finally { m.peeking = false; m.peekAt = frames.length + PEEK_MS / FRAME_MS; }
+    }
+
     // What they said, once they are quiet and every stretch of it is transcribed.
     function end() {
       const text = m.text.trim(), over = m.over;
       reset();
       const command = commandOf(text);
-      if (!command && (!words(text).length || (over && isEcho(text, m.said)))) { tell({ type: "nothing" }); return; }
+      if (!command && (!words(text).length || (over && !theirs(text)))) { tell({ type: "nothing" }); return; }
       try {
         if (command === "stop") Promise.resolve(interrupt(key)).catch((e) => tell({ type: "error", error: e.message }));
         else if (!command) send(key, text, m.client);
@@ -73,13 +90,21 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
         const speech = vad.speech(frame);
         m.run = speech ? m.run + FRAME_MS : 0;
         m.silent = speech ? 0 : m.silent + FRAME_MS;
-        if (!m.heard && m.run >= (m.speaking ? ONSET_SPEAKING_MS : ONSET_MS)) { m.heard = true; m.over = m.speaking; tell({ type: "speech" }); }
+        if (!m.sure) m.frames.push(frame);
+        if (!m.heard && m.frames.length > (LEAD_MS + m.run) / FRAME_MS) m.frames.shift();
+        if (!m.heard && m.run >= (m.speaking ? ONSET_SPEAKING_MS : ONSET_MS)) {
+          m.heard = true;
+          m.over = m.speaking;
+          m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
+          if (m.over) tell({ type: "maybe" }); else sure();
+        }
+        if (m.over && !m.sure && !m.peeking && speech && m.frames.length >= m.peekAt) peek();
         return speech;
       },
       onSegment({ samples }) {
         m.pending++;
         const job = transcribe(samples);
-        m.chain = m.chain.then(() => job).then((t) => { m.text = joinSegment(m.text, t, language()); m.heard = true; if (m.text) tell({ type: "text", text: m.text }); }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
+        m.chain = m.chain.then(() => job).then((t) => { m.text = joinSegment(m.text, t, language()); m.heard = true; if (m.over && !m.sure && theirs(m.text)) sure(); if (m.text && (m.sure || !m.over)) tell({ type: "text", text: m.text }); }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
           .then(() => { m.pending--; settled(); });
       },
     });

@@ -325,6 +325,7 @@ html[data-device] .vbar { padding: 6px 6px 6px 14px; font-size: 13px; }
 html[data-device] .vbar button { min-height: 40px; padding: 0 12px; }
 html[data-device=phone] .vbar { flex-wrap: wrap; row-gap: 2px; }
 html[data-device=phone] .vbar .v-state { flex: 1 0 calc(100% - 130px); }
+html[data-device=phone] .vbar .v-off { margin-left: auto; font-size: 20px; }
 /* the session's: attach, the settings (shrinking, cut short), the mic, stop, send — always within the width */
 html[data-device] .chat .crow { flex-wrap: nowrap; min-width: 0; }
 html[data-device] .crow .cfg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
