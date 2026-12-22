@@ -131,3 +131,12 @@ test("a file with its own url comes from there; a set downloaded before that fil
   assert.equal(m.missingBytes(), 0);
   assert.equal(path.basename(m.paths().vad), "vad.onnx");
 });
+
+test("a part file that cannot be written fails the download, never Kepler: a disk full, a file a scanner holds", async () => {
+  // the review of 2026-12-22: the part's write stream had no error handler — an open or write error was an uncaught
+  // exception, and app.js ends the process on one
+  const m = fresh({ fetchImpl: fakeFetch().fetchImpl });
+  fs.mkdirSync(path.join(m.folder, "tokens.txt.part"), { recursive: true }); // opened as a file it fails (EISDIR)
+  await assert.rejects(m.download(), /tokens\.txt/);
+  assert.equal(m.status().state, "failed");
+});

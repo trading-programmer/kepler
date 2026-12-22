@@ -98,23 +98,29 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     const ctrl = new AbortController();
     let timer = setTimeout(() => ctrl.abort(), stallMs);
     const hash = createHash("sha256"), out = fs.createWriteStream(part);
+    // An open or write error (a disk full, the part held by a scanner) fails this file: unheard it was an uncaught
+    // exception, and app.js ends Kepler on one.
+    let broken = null;
+    out.on("error", (e) => { broken ??= e; ctrl.abort(); });
     let got = 0;
     try {
       const res = await fetchImpl(url, { signal: ctrl.signal, redirect: "follow" });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} ${res.statusText ?? ""}`.trim());
       for await (const chunk of res.body) {
+        if (broken) throw broken;
         clearTimeout(timer);
         timer = setTimeout(() => ctrl.abort(), stallMs);
         hash.update(chunk);
         got += chunk.length;
         onBytes(chunk.length);
-        if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", resolve));
+        if (!out.write(chunk)) await new Promise((resolve, reject) => { out.once("drain", resolve); out.once("error", reject); });
       }
       await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+      if (broken) throw broken;
     } catch (e) {
       if (!out.closed) await new Promise((resolve) => { out.once("close", resolve); out.destroy(); });
-      await fs.promises.rm(part, { force: true });
-      const why = ctrl.signal.aborted ? `no data for ${Math.round(stallMs / 1000)} s` : e.cause?.message ? `${e.message} (${e.cause.message})` : e.message;
+      await fs.promises.rm(part, { force: true }).catch((x) => console.warn(`[stt] ${part} left behind: ${x.message}`));
+      const why = broken ? broken.message : ctrl.signal.aborted ? `no data for ${Math.round(stallMs / 1000)} s` : e.cause?.message ? `${e.message} (${e.cause.message})` : e.message;
       throw new Error(`${spec.file} from ${new URL(url).host}: ${why}`);
     } finally {
       clearTimeout(timer);
