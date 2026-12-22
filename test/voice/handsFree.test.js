@@ -59,9 +59,25 @@ test("while the voice plays, its own echo is not taken for the owner; other word
   hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
   assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "echo"]);
   assert.deepEqual(types(await hear(1920, false)), ["nothing"]);
-  assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "speech"]);
-  assert.deepEqual(types(await hear(1920, false)), ["text", "sent"]);
+  assert.deepEqual(types(await hear(960, true, { speaking: true })), []);
+  assert.deepEqual(types(await hear(1920, false)), ["speech", "text", "sent"]);
   assert.deepEqual(sent.map((s) => s[1]), ["Warte mal"]);
+});
+
+test("said into the voice's echo: the echo is dropped, the words after it stop the voice and are sent", async () => {
+  const { hands, hear, sent } = await setup(["der Build ist", "und die Tests", "laufen Moment mal", "Moment mal, das reicht"]);
+  hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
+  assert.deepEqual(types(await hear(2560, true, { speaking: true })), ["maybe", "echo", "speech"]);
+  await hear(1920, false);
+  assert.deepEqual(sent.map((s) => s[1]), ["Moment mal, das reicht"]);
+});
+
+test("Ruhe into the voice's echo cuts it off", async () => {
+  const { hands, hear, sent } = await setup(["der Build ist", "die Tests Ruhe", "Tests Ruhe"]);
+  hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
+  const events = types([...await hear(1920, true, { speaking: true }), ...await hear(800, false)]);
+  assert.deepEqual(events, ["maybe", "echo", "speech", "text", "quiet"]);
+  assert.deepEqual(sent, []);
 });
 
 test("a noise is nothing: the page's voice goes on", async () => {

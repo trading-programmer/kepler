@@ -5,7 +5,8 @@
 // microphone at a time: hands-free on in another session takes it over.
 //
 // The page posts a piece of 16 kHz 16-bit mono audio every ~200 ms and takes what happened since from the answer:
-//   { type: "maybe" }           something while its own voice plays, the owner or its echo: the page lowers it
+//   { type: "maybe" }           something while its own voice plays, the owner or its echo: the page lowers it,
+//                               once: where the echo comes through, it stays loud until the words tell
 //   { type: "echo" }            … it was the echo: as loud as before
 //   { type: "speech" }          the owner began to speak: the page stops its voice at once
 //   { type: "text", text }      their words so far
@@ -25,7 +26,7 @@ export const END_MS = 1500;       // quiet for this long: the message is over
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking …
 const ONSET_SPEAKING_MS = 256;    // … while Kepler's voice plays, a rest of it the page's echo cancelling left is shorter
 const PEEK_MS = 640;              // … and this much of it is recognized to tell the two apart, again with as much more
-const LEAD_MS = 400;              // with this much from before it, for the first word
+const LEAD_MS = 500;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
 const ECHO_SHARE = 0.6;           // this many of the words are what the voice was saying, or close to it: its echo
 const COMMANDS = {
@@ -42,8 +43,13 @@ export function commandOf(text) {
 }
 // Whether what was heard is the voice's own words, misheard ones too ("bestellen" for "bestimmen").
 export function isEcho(text, said) {
-  const w = words(text), of = [...new Set(words(said))];
-  return w.length > 0 && w.filter((x) => of.some((y) => alike(x, y))).length / w.length >= ECHO_SHARE;
+  const w = words(text);
+  return w.length > 0 && 1 - foreign(text, said).length / w.length >= ECHO_SHARE;
+}
+// The words of it the voice did not say.
+function foreign(text, said) {
+  const of = [...new Set(words(said))];
+  return words(text).filter((x) => !of.some((y) => alike(x, y)));
 }
 function alike(a, b) {
   if (a === b) return true;
@@ -67,38 +73,49 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
   async function open(key, { id, client }) {
     await engine().warm();
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, said: "", chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, said: "", chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
     const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [] }); };
     const sure = () => { m.sure = true; tell({ type: "speech" }); };
     const theirs = (text) => words(text).length > 0 && !isEcho(text, m.said);
-    // Over Kepler's voice only words that are not its own are the owner's.
+    const command = (text) => commandOf(m.over ? foreign(text, m.said).join(" ") : text);
+    // Over Kepler's voice only words that are not its own are the owner's. The echo is dropped, so that what they say
+    // into it does not drown in it; one strange word may be a misheard one of it: the next look tells.
     async function peek() {
-      const frames = m.frames, samples = new Float32Array(frames.length * VAD_FRAME);
+      const frames = m.frames, upTo = frames.length, samples = new Float32Array(frames.length * VAD_FRAME);
       frames.forEach((f, i) => samples.set(f, i * VAD_FRAME));
       m.peeking = true;
       try {
         const text = await transcribe(samples);
-        if (m.frames === frames && m.over && !m.sure && words(text).length) { if (theirs(text)) sure(); else tell({ type: "echo" }); }
-      } catch (e) { tell({ type: "error", error: `Speech recognition: ${e.message}` }); } finally { m.peeking = false; m.peekAt = frames.length + PEEK_MS / FRAME_MS; }
+        if (m.frames !== frames || m.sure || !words(text).length) return;
+        if (command(text) || (theirs(text) && foreign(text, m.said).length > 1)) sure();
+        else if (!theirs(text)) {
+          if (!m.leaks) tell({ type: "echo" });
+          m.leaks = true;
+          m.frames = frames.slice(Math.max(0, upTo - Math.round(LEAD_MS / FRAME_MS)));
+          segment(m.frames);
+        }
+      } catch (e) { tell({ type: "error", error: `Speech recognition: ${e.message}` }); } finally { m.peeking = false; m.peekAt = m.frames.length + PEEK_MS / FRAME_MS; }
     }
 
     // What they said, once they are quiet and every stretch of it is transcribed.
     function end() {
-      const text = m.text.trim(), over = m.over;
+      const text = m.text.trim(), order = command(text);
       reset();
-      const command = commandOf(text);
-      if (!command && (!words(text).length || (over && !theirs(text)))) { tell({ type: "nothing" }); return; }
+      if (!words(text).length) { tell({ type: "nothing" }); return; }
       try {
-        if (command === "stop") Promise.resolve(interrupt(key)).catch((e) => tell({ type: "error", error: e.message }));
-        else if (!command) send(key, text, m.client);
-        tell(command ? { type: command } : { type: "sent", text });
+        if (order === "stop") Promise.resolve(interrupt(key)).catch((e) => tell({ type: "error", error: e.message }));
+        else if (!order) send(key, text, m.client);
+        tell(order ? { type: order } : { type: "sent", text });
       } catch (e) { tell({ type: "error", error: e.message }); }
     }
-    const settled = () => { if (mic === m && m.heard && !m.pending && (m.silent >= endMs || commandOf(m.text))) end(); };
-    const segmenter = createSegmenter({
+    const settled = () => { if (mic === m && m.heard && !m.pending && (m.silent >= endMs || command(m.text))) end(); };
+    let begun = null; // frames a new segmenter begins with: speech already
+    const segment = (frames = []) => { m.segmenter = segmenter(); begun = frames; for (const f of frames) m.segmenter.push(f); begun = null; };
+    const segmenter = () => createSegmenter({
       pauseMs: pauseMs(),
       vad(frame) {
+        if (begun) return true;
         const speech = vad.speech(frame);
         m.run = speech ? m.run + FRAME_MS : 0;
         m.silent = speech ? 0 : m.silent + FRAME_MS;
@@ -108,7 +125,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
           m.heard = true;
           m.over = m.speaking;
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
-          if (m.over) tell({ type: "maybe" }); else sure();
+          if (!m.over) sure(); else if (!m.leaks) tell({ type: "maybe" });
         }
         if (m.over && !m.sure && !m.peeking && speech && m.frames.length >= m.peekAt) peek();
         return speech;
@@ -116,11 +133,17 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
       onSegment({ samples }) {
         m.pending++;
         const job = transcribe(samples);
-        m.chain = m.chain.then(() => job).then((t) => { m.text = joinSegment(m.text, t, language()); m.heard = true; if (m.over && !m.sure && theirs(m.text)) sure(); if (m.text && (m.sure || !m.over)) tell({ type: "text", text: m.text }); }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
+        m.chain = m.chain.then(() => job).then((t) => {
+          m.heard = true;
+          if (m.over && !m.sure) { if (!command(t) && !theirs(t)) return; sure(); }
+          m.text = joinSegment(m.text, t, language());
+          if (m.text) tell({ type: "text", text: m.text });
+        }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
           .then(() => { m.pending--; settled(); });
       },
     });
-    Object.assign(m, { segmenter, settled });
+    segment();
+    m.settled = settled;
     mic = m;
     return { id };
   }
