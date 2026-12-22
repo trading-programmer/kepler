@@ -231,7 +231,7 @@
     // ── the bar ──
     function draw() {
       const on = !!mode && live;
-      button.setAttribute("aria-pressed", String(on));
+      button.setAttribute("aria-pressed", String(on && here));
       button.disabled = !live;
       bar.hidden = !on;
       if (!on) return;
@@ -260,19 +260,21 @@
     }
     const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.unlock(); } };
     const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); if (!mic) hold(); draw(); };
+    const take = () => choose(!mode || (mode === "hands" && !canListen()) ? "talk" : mode);
     async function choose(m) {
       unlock();
       if (m !== "hands") { deaf(); set(m); return; }
       if (await listen()) set("hands");
     }
-    button.addEventListener("click", () => { if (mode) off(); else choose("talk"); });
+    // Spoken elsewhere, the headset brings it here.
+    button.addEventListener("click", () => { if (mode && here) off(); else take(); });
     el("vOff").addEventListener("click", off);
     seg.addEventListener("click", (e) => { const v = e.target.closest("[data-voice]")?.dataset.voice; if (v && (v !== mode || !here)) choose(v); });
     cutB.addEventListener("click", () => {
       const act = cutB.dataset.act;
       if (act === "cut") cut();
       else if (act === "play") start();
-      else if (act) choose(mode === "hands" && !canListen() ? "talk" : mode);
+      else if (act) take();
       draw();
     });
 

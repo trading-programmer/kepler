@@ -54,8 +54,8 @@ test("a lone command word is done at its first pause and never sent: Ruhe for th
 });
 
 test("while the voice plays, its own echo is not taken for the owner; other words are", async () => {
-  // Each stretch is recognized twice: a first look at who speaks, and whole.
-  const { hands, hear, sent } = await setup(["der Build", "der Build ist grün", "Warte", "Warte mal"]);
+  // Each stretch is recognized a few times: who speaks, while it lasts and as it ends, and whole.
+  const { hands, hear, sent } = await setup(["der Build", "ist grün", "der Build ist grün", "Warte", "Warte mal", "Warte mal"]);
   hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
   assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "echo"]);
   assert.deepEqual(types(await hear(1920, false)), ["nothing"]);
@@ -73,10 +73,10 @@ test("said into the voice's echo: the echo is dropped, the words after it stop t
 });
 
 test("Ruhe into the voice's echo cuts it off", async () => {
-  const { hands, hear, sent } = await setup(["der Build ist", "die Tests Ruhe", "Tests Ruhe"]);
+  const { hands, hear, sent } = await setup(["der Build ist", "die Tests Rue"]);
   hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
   const events = types([...await hear(1920, true, { speaking: true }), ...await hear(800, false)]);
-  assert.deepEqual(events, ["maybe", "echo", "speech", "text", "quiet"]);
+  assert.deepEqual(events, ["maybe", "echo", "quiet"]);
   assert.deepEqual(sent, []);
 });
 
@@ -96,8 +96,18 @@ test("one microphone: another session takes it over, the page before is told", a
   assert.equal(hands.listening(), null);
 });
 
+test("a short Ruhe or Stopp over the voice counts, too short for a stretch of its own", async () => {
+  const { hands, hear, sent, stopped } = await setup(["Rue.", "Stopp."]);
+  hands.saying("k1", "Der Build ist grün.");
+  assert.deepEqual(types([...await hear(192, true, { speaking: true }), ...await hear(384, false, { speaking: true })]), ["maybe", "quiet"]);
+  await hear(1920, false);
+  assert.deepEqual(types([...await hear(192, true, { speaking: true }), ...await hear(1920, false)]), ["maybe", "speech", "stop"]);
+  assert.deepEqual([sent, stopped], [[], ["k1"]]);
+});
+
 test("the command words, and an echo by its words", () => {
   assert.deepEqual(["Ruhe!", "stumm", "Still.", "Stop", "Stopp.", "Abbrechen", "stop it", "Ja"].map(commandOf), ["quiet", "quiet", "quiet", "stop", "stop", "stop", null, null]);
+  assert.deepEqual([commandOf("Rue."), commandOf("Rue.", true), commandOf("Shop", true)], [null, "quiet", null]);
   assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
   assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
   assert.equal(isEcho("Ihren Standort bestellen.", "Er warnt die Schiffe, damit sie ihren Standort bestimmen."), true);

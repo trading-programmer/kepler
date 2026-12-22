@@ -23,9 +23,9 @@ import { language } from "../core/identity.js";
 
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 export const END_MS = 1500;       // quiet for this long: the message is over
-const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking …
-const ONSET_SPEAKING_MS = 256;    // … while Kepler's voice plays, a rest of it the page's echo cancelling left is shorter
-const PEEK_MS = 640;              // … and this much of it is recognized to tell the two apart, again with as much more
+const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking
+const PEEK_MS = 640;              // over Kepler's voice this much of it is recognized to tell the two apart, again with as much more …
+const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
 const LEAD_MS = 500;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
 const ECHO_LIKE = 0.68;           // its letters run this close to a stretch of what the voice says: its echo (echoes measured 0.76 and up, replies 0.58 at most)
@@ -36,10 +36,12 @@ const COMMANDS = {
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const words = (t) => String(t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-// A single word that is a command, else null.
-export function commandOf(text) {
+// A single word that is a command, else null. over: said over Kepler's voice, where a word close to "Ruhe" is that (on its
+// own it is heard as "Rue"); stop has to be right.
+export function commandOf(text, over = false) {
   const w = words(text);
-  return w.length === 1 ? Object.keys(COMMANDS).find((c) => COMMANDS[c].includes(w[0])) ?? null : null;
+  if (w.length !== 1) return null;
+  return Object.keys(COMMANDS).find((c) => COMMANDS[c].includes(w[0])) ?? (over && COMMANDS.quiet.some((q) => distance(w[0], q) < 2) ? "quiet" : null);
 }
 // Whether what was heard is the voice's own words. By letters, not words: an echo is misheard and cut elsewhere ("ist intern
 // ein Hochdruckpulanlader" for "ist im Kern eine Hochdruck-Brühanlage"), and a reply takes up its words. One
@@ -70,9 +72,12 @@ function alike(a, b) {
   if (a === b) return true;
   const most = Math.floor(Math.max(a.length, b.length) / 3);
   if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > most) return false;
+  return distance(a, b) <= most;
+}
+function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) row = steps(a, b, i, row, i);
-  return row[b.length] <= most;
+  return row[b.length];
 }
 
 // send(key, text, client), interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the
@@ -84,22 +89,26 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
   async function open(key, { id, client }) {
     await engine().warm();
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, said: "", chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, word: "", said: "", chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [] }); };
+    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "" }); };
     const sure = () => { m.sure = true; tell({ type: "speech" }); };
     const theirs = (text) => words(text).length > 0 && !isEcho(text, m.said);
-    const command = (text) => commandOf(m.over ? foreign(text, m.said).join(" ") : text);
+    // "Ruhe" counts as soon as it is said, "Stop" once nothing follows it.
+    const command = (text) => commandOf(m.over ? foreign(text, m.said).join(" ") : text, m.over);
     // Over Kepler's voice only words that are not its own are the owner's. The echo is dropped, so that what they say
     // into it does not drown in it; one strange word may be a misheard one of it: the next look tells.
     async function peek() {
       const frames = m.frames, upTo = frames.length, samples = new Float32Array(frames.length * VAD_FRAME);
       frames.forEach((f, i) => samples.set(f, i * VAD_FRAME));
       m.peeking = true;
+      m.looked = upTo;
       try {
         const text = await transcribe(samples);
         if (m.frames !== frames || m.sure || !words(text).length) return;
-        if (command(text) || (theirs(text) && foreign(text, m.said).length > 1)) sure();
+        if (command(text) === "quiet") { reset(); segment(); tell({ type: "quiet" }); return; }
+        if (command(text)) m.word = text; // so short that it may be no stretch of its own
+        if (m.word || (theirs(text) && foreign(text, m.said).length > 1)) sure();
         else if (!theirs(text)) {
           if (!m.leaks) tell({ type: "echo" });
           m.leaks = true;
@@ -111,7 +120,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
 
     // What they said, once they are quiet and every stretch of it is transcribed.
     function end() {
-      const text = m.text.trim(), order = command(text);
+      const text = m.text.trim() || m.word, order = command(text);
       reset();
       if (!words(text).length) { tell({ type: "nothing" }); return; }
       try {
@@ -132,13 +141,14 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
         m.silent = speech ? 0 : m.silent + FRAME_MS;
         if (!m.sure) m.frames.push(frame);
         if (!m.heard && m.frames.length > (LEAD_MS + m.run) / FRAME_MS) m.frames.shift();
-        if (!m.heard && m.run >= (m.speaking ? ONSET_SPEAKING_MS : ONSET_MS)) {
+        if (!m.heard && m.run >= ONSET_MS) {
           m.heard = true;
           m.over = m.speaking;
+          m.looked = 0;
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
           if (!m.over) sure(); else if (!m.leaks) tell({ type: "maybe" });
         }
-        if (m.over && !m.sure && !m.peeking && speech && m.frames.length >= m.peekAt) peek();
+        if (m.over && !m.sure && !m.peeking && (speech ? m.frames.length >= m.peekAt : m.silent >= HUSH_MS && m.silent < HUSH_MS + FRAME_MS && m.looked < m.frames.length)) peek();
         return speech;
       },
       onSegment({ samples }) {
