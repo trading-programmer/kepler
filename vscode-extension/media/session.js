@@ -677,7 +677,7 @@ function mountChat(root, pane) {
       }
       case "text": {
         const shown = it.streaming ? "" : picsIn(it.text, read).map(picHTML).join(""); // the images it names, once it is whole
-        return `<div class="e text${pinnedClass(it)}" data-id="${id}"><i class="tl"></i>${timeTag(it)}${it.streaming ? "" : pinTag(it) + forkTag()}<div class="md${it.streaming ? " caret" : ""}">${md(it.text)}</div>${shown ? `<div class="t-pics">${shown}</div>` : ""}</div>`;
+        return `<div class="e text${pinnedClass(it)}" data-id="${id}"><i class="tl"></i>${timeTag(it)}${it.streaming || it.said ? "" : pinTag(it) + forkTag()}<div class="md${it.streaming ? " caret" : ""}">${md(it.text)}</div>${shown ? `<div class="t-pics">${shown}</div>` : ""}</div>`;
       }
       // The model's thinking, when the API shows it; often it does not, and the block stays empty.
       case "thinking": return it.streaming ? `<div class="e thinking" data-id="${id}"><i class="tl"></i>Thinking…</div>`

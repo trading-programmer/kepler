@@ -26,6 +26,7 @@ import { ownerFirstName } from "../core/identity.js";
 import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
+import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { reviewOf } from "./roundReview.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
@@ -165,6 +166,7 @@ function promptAppend(s) {
   const parts = [
     profile ? `## Who you work for\n${ownerFirstName()}'s own profile, from getting to know them. Follow it in how you talk, plan, ask and report; what they ask for in the moment comes first.\n${profile}` : null,
     picturesRule(),
+    sayRule(ownerFirstName()),
     s.chrome ? chromeRule() : null,
   ].filter(Boolean);
   return parts.join("\n\n");
@@ -625,6 +627,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return "thinking";
   }
 
+  // What Claude said through its say tool (assistant/sayTool.js): text like any other, but no place to fork or pin at.
+  const saidItem = (id, text, streaming) => ({ id, kind: "text", text: String(text ?? ""), said: true, ...(streaming && { streaming }) });
+
   // The SDK's messages become items. Text and thinking stream in (content_block deltas, keyed by the API message and
   // the block's index); a tool call is keyed by its tool_use id, so its result (in the next user message) finds it.
   // A text read back is keyed the same way, so it has the id it had live (a pin finds it after a resume):
@@ -686,7 +691,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
           // A tool call while Claude still writes it (a long Write or Edit took minutes with nothing to see): its row at
           // once, "composing", with what its input names so far; the whole call replaces it under the same id.
           s.composing.set(id, { toolId: b.id, json: "", shownAt: 0 });
-          upsert(s, { id: b.id, kind: "tool", name: b.name, input: {}, state: "composing", chars: 0 });
+          if (b.name === SAY_TOOL) upsert(s, saidItem(b.id, "", true));
+          else upsert(s, { id: b.id, kind: "tool", name: b.name, input: {}, state: "composing", chars: 0 });
         }
       } else if (e.type === "content_block_delta") {
         const id = `${s.message}:${e.index}`, b = s.blocks.get(id);
@@ -699,6 +705,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
           if (tool?.state === "composing" && Date.now() - c.shownAt >= COMPOSING_EVERY_MS) {
             c.shownAt = Date.now();
             upsert(s, { ...tool, input: partialInput(c.json), chars: c.json.length });
+          } else if (tool?.said && Date.now() - c.shownAt >= COMPOSING_EVERY_MS) {
+            c.shownAt = Date.now();
+            upsert(s, saidItem(c.toolId, partialInput(c.json).text ?? "", true));
           }
         }
       } else if (e.type === "content_block_stop") {
@@ -712,7 +721,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       s.blocksSeen.set(m.message.id, first + content.length);
       content.forEach((b, i) => {
         const id = `${m.message.id}:${first + i}`;
-        if (b.type === "tool_use") upsert(s, { id: b.id, kind: "tool", name: b.name, input: b.input, state: "running", at: m.timestamp });
+        if (b.type === "tool_use" && b.name === SAY_TOOL) upsert(s, { ...saidItem(b.id, b.input.text), at: m.timestamp });
+        else if (b.type === "tool_use") upsert(s, { id: b.id, kind: "tool", name: b.name, input: b.input, state: "running", at: m.timestamp });
         // Not streamed (a transcript read back, a turn without partial messages): the whole text at once — the CLI
         // splits an API message into one SDK message per block, each block at index 0, so its index is the count.
         else if ((b.type === "text" || b.type === "thinking") && !s.streamed.has(m.message.id)) upsert(s, { id, kind: kindOf(s, m.message.id, b), text: b.text ?? b.thinking ?? "", at: m.timestamp });
@@ -723,6 +733,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
         if (b.type !== "tool_result") continue;
         const tool = itemOf(s, b.tool_use_id);
+        if (tool?.said) continue;
         if (tool?.name === "Write") keepOriginal(s, tool, m.tool_use_result);
         // A sub-agent in the foreground ends with its call; one in the background answers at once and goes on.
         if (tool?.agent && !tool.agent.background) endAgent(tool.agent, b.is_error ? "failed" : "done");
@@ -741,7 +752,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       s.busy = false;
       s.retry = null;
       // A call the turn ended while Claude still wrote it (interrupted): never made.
-      for (const c of s.composing.values()) { const tool = itemOf(s, c.toolId); if (tool?.state === "composing") upsert(s, { ...tool, state: "stopped", unwritten: true }); }
+      for (const c of s.composing.values()) { const tool = itemOf(s, c.toolId); if (tool?.state === "composing") upsert(s, { ...tool, state: "stopped", unwritten: true }); else if (tool?.streaming) upsert(s, saidItem(tool.id, tool.text)); }
       s.composing.clear();
       endRound(s);
       s.costUsd = m.total_cost_usd ?? s.costUsd;
@@ -945,8 +956,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // and its readOnlyHint tells the CLI it changes nothing.
         // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either. So is a page's
         // picture (kepler-view, assistant/pageShot.js): read only, pages on this computer only.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...(extra.mcpServers ?? {}) },
-        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...sayServer(), ...(extra.mcpServers ?? {}) },
+        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
         // edit's repo or file, a command after the session's repo. No opinion on the call itself; a failure lets it run.

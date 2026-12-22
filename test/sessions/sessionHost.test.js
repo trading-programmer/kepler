@@ -775,6 +775,33 @@ test("a second thinking block of a reply is what Claude says before its tool cal
   assert.deepEqual(snap.items.filter((i) => i.kind !== "tool").map((i) => [i.kind, i.text]), [["thinking", "Hm"], ["text", "A faster one."]]);
 });
 
+test("what Claude says through its say tool is text, word for word, live and read back; no tool row, no question", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "How far are you?");
+  const name = "mcp__kepler-chat__say", text = "Half way: the \"slow\" test is next.";
+  const ev = (event) => ({ type: "stream_event", parent_tool_use_id: null, event });
+  const entries = [
+    { type: "assistant", uuid: "u1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "t1", name, input: { text } }] } },
+    { type: "user", uuid: "u2", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "Said." }] } },
+  ];
+  queries[0].emit({ type: "system", subtype: "init", session_id: "s-say", model: "m", mcp_servers: [] }, ev({ type: "message_start", message: { id: "m1" } }),
+    ev({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name } }),
+    ev({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text }).slice(0, 18) } }), ...entries);
+  await tick();
+  const items = tab.events.filter((e) => e.event === "item" && e.data.id === "t1").map((e) => [e.data.kind, e.data.text, !!e.data.streaming]);
+  assert.deepEqual([items[0], items.at(-1)], [["text", "", true], ["text", text, false]]);
+  assert.ok(items.every(([kind]) => kind === "text"));
+  assert.equal((await queries[0].options.canUseTool(name, { text }, {})).behavior, "allow");
+  assert.match(queries[0].options.systemPrompt.append, /goes through say/);
+
+  const second = fakeSdk(entries);
+  const resumed = await second.host.start({ cwd: process.cwd(), resume: "s-say" });
+  const snap = watch(t, second.host, resumed.key).events.find((e) => e.event === "snapshot").data;
+  assert.deepEqual(snap.items.map((i) => [i.kind, i.text]), [["text", text]]);
+});
+
 test("a pin needs the session's transcript: before its first message it is refused", async () => {
   const { host } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });
