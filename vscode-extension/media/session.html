@@ -353,6 +353,11 @@
   .vbar .v-act { color: var(--ice); border: 1px solid var(--ice-edge); }
   .v-seg { display: flex; border: 1px solid var(--edge); border-radius: 8px; padding: 1px; }
   .v-seg button[aria-checked="true"] { color: var(--said); background: var(--edge); }
+  .vbar { flex-wrap: wrap; }
+  .vbar .v-mine[data-on="true"] { color: var(--ice); }
+  .v-who { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0 2px; color: var(--mute); line-height: 1.4; }
+  .v-who[hidden] { display: none; }
+  .v-who span { flex: 1 1 240px; }
   .vbar .v-off { font-size: 16px; line-height: 1; padding: 4px 8px; }
   .u-wait { margin-top: 4px; font-size: 11px; color: var(--dim); }
   .u-imgs, .u-files { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -588,7 +593,9 @@
         <i class="v-dot" aria-hidden="true"></i><span class="v-state" id="vState" aria-live="polite"></span>
         <button type="button" class="v-act" id="vCut" hidden></button>
         <div class="v-seg" id="vSeg" role="radiogroup" aria-label="Voice"><button type="button" role="radio" data-voice="talk" title="The answers are spoken; you type or dictate">Talk</button><button type="button" role="radio" data-voice="hands">Hands-free</button></div>
+        <button type="button" class="v-mine" id="vMine" aria-expanded="false" aria-controls="vWho" hidden>Only me</button>
         <button type="button" class="v-off" id="vOff" title="Voice off" aria-label="Voice off">×</button>
+        <div class="v-who" id="vWho" hidden><span id="vWhoText" aria-live="polite"></span><button type="button" class="v-act" data-who="learn"></button><button type="button" data-who="toggle"></button><button type="button" data-who="forget">Forget my voice</button></div>
       </div>
       <div class="tray" id="tray" hidden></div>
       <label for="msg" hidden>Message</label>

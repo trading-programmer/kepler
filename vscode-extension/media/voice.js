@@ -10,7 +10,7 @@
 // only the echo of what plays as a call — and keeps this page running with the screen off. A VS Code webview has no microphone.
 //   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
 (function () {
-  const RATE = 16000, KEEP = 10 * RATE, RETRY_MS = 15_000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
+  const RATE = 16000, KEEP = 10 * RATE, TEACH_S = 30, RETRY_MS = 15_000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
   // Heard and sent, for one who does not look: a soft tone (16 kHz, 8 bit).
   let tone = null;
@@ -57,16 +57,17 @@
 
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
     const CLIENT = `${TAB}-${pane ?? 0}`;
-    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg");
+    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg"), whoB = el("vMine"), whoBox = el("vWho");
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     let mic = null, opening = false, hearing = false, heard = "";
+    let who = null, teaching = null; // who: whose voice counts, as Kepler has it (assistant/ownerVoice.js); teaching: what is said while it learns the owner's
 
     // ── speaking ──
     function next() {
-      if (playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
+      if (teaching !== null || playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
       if (clips.length) { play(clips.shift()); return; }
       asked = queue.shift();
       post({ type: "talk", id: asked.id, after: asked.after });
@@ -139,6 +140,7 @@
         source.parts.length = 0; // what came while Kepler got ready
         mic = { id, of, ...source };
         pump(mic);
+        whose().then(draw, (e) => showError(`Your voice: ${e.message}`));
       } catch (e) {
         source?.off();
         showError(`Hands-free: ${e.name === "NotAllowedError" ? "this page may not use the microphone (the browser's site settings)" : e.message}`);
@@ -248,12 +250,86 @@
       draw();
     }
 
+    // ── only the owner's voice ──
+    const DEVICE = window.keplerApp ? "phone" : "computer";
+    const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+    async function whose(url = "", opts) { who = await ask(`/api/owner-voice${url}`, opts); drawWho(); }
+    function drawWho() {
+      const has = who?.learned.includes(DEVICE);
+      whoB.dataset.on = String(!!who?.on);
+      const [learn, toggle, forget] = whoBox.querySelectorAll("[data-who]");
+      learn.textContent = has ? "Learn it again" : "Learn my voice";
+      toggle.textContent = who?.on ? "Hear everyone" : "Hear only me";
+      learn.hidden = teaching !== null || !who;
+      toggle.hidden = teaching !== null || !who?.learned.length;
+      forget.hidden = toggle.hidden;
+      el("vWhoText").textContent = teaching ?? (!who ? "" : has ? (who.on ? "Only your voice is heard." : "Everyone near the microphone is heard.")
+        : `Talk for half a minute, about anything, with nobody else speaking: then only your voice is heard${who.learned.length ? " here too" : ""}. It stays on Kepler's computer.${who.model.state === "ready" ? "" : ` Downloads ${Math.round(who.model.total / 1e6)} MB once.`}`);
+    }
+    const teach = (text) => { teaching = text; drawWho(); };
+    async function learn() {
+      const back = !!mic;
+      let source = null;
+      cut();
+      deaf();
+      teach("Getting ready…");
+      try {
+        if (who.model.state !== "ready") {
+          await whose("/model", json("POST"));
+          while (who.model.state === "downloading") {
+            teach(`Downloading the voice filter… ${Math.round((who.model.done / who.model.total) * 100)} %`);
+            await new Promise((r) => setTimeout(r, 1000));
+            await whose();
+          }
+          if (who.model.state !== "ready") throw new Error(who.model.error);
+        }
+        source = await (window.keplerApp ? appSource() : pageSource());
+        source.parts.length = 0;
+        const took = [];
+        for (let n = 0, heardAt = Date.now(); n < TEACH_S * RATE; ) {
+          teach(`Talk now, about anything: ${Math.ceil(TEACH_S - n / RATE)} s`);
+          await new Promise((r) => setTimeout(r, 250));
+          for (const p of source.parts.splice(0)) { took.push(p.pcm); n += p.pcm.length; heardAt = Date.now(); }
+          if (Date.now() - heardAt > 5000) throw new Error("the microphone went silent");
+        }
+        source.off();
+        source = null;
+        teach("Learning your voice…");
+        await whose(`/learn?device=${DEVICE}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Blob(took) });
+        sentTone();
+      } catch (e) { showError(`Your voice: ${e.message}`); }
+      source?.off();
+      teaching = null;
+      drawWho();
+      if (back && mode === "hands" && here) await listen();
+      next();
+    }
+    // The microphone opens anew: it is told at its start whose voice counts.
+    async function change(url, opts) {
+      const back = !!mic;
+      try { await whose(url, opts); } catch (e) { showError(`Your voice: ${e.message}`); return; }
+      if (back) { deaf(); await listen(); }
+    }
+    whoB.addEventListener("click", () => {
+      whoBox.hidden = !whoBox.hidden;
+      whoB.setAttribute("aria-expanded", String(!whoBox.hidden));
+      if (!whoBox.hidden && teaching === null) whose().catch((e) => showError(`Your voice: ${e.message}`));
+    });
+    whoBox.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-who]")?.dataset.who;
+      if (act === "learn") learn();
+      else if (act === "toggle") change("", json("POST", { on: !who.on }));
+      else if (act === "forget") change("", json("DELETE"));
+    });
+
     // ── the bar ──
     function draw() {
       const on = !!mode && live;
       button.setAttribute("aria-pressed", String(on && here));
       button.disabled = !live;
       bar.hidden = !on;
+      whoB.hidden = !here || (mode !== "hands" && teaching === null);
+      if (whoB.hidden) { whoBox.hidden = true; whoB.setAttribute("aria-expanded", "false"); }
       if (!on) return;
       const ready = mode !== "hands" || mic || opening;
       const [cls, text] = !here ? ["off", "Speaks in another window or on another device"]
@@ -262,7 +338,7 @@
         : playing ? ["speak", held ? "Ready to speak" : "Speaking"]
         : asked ? ["busy", "Summing up…"]
         : !ready ? ["off", "The microphone is off"]
-        : mode === "hands" ? ["hear", "Listening"] : ["on", "Speaks the answers"];
+        : mode === "hands" ? ["hear", who?.on ? "Listening to you only" : "Listening"] : ["on", "Speaks the answers"];
       bar.dataset.state = cls;
       state.textContent = text;
       state.title = text;

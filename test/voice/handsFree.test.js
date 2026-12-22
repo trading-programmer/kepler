@@ -8,10 +8,11 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 const FRAME = 512; // 32 ms
 const audio = (ms, loud) => { const b = Buffer.alloc(Math.round(ms / 32) * FRAME * 2); if (loud) for (let i = 0; i < b.length; i += 2) b.writeInt16LE(9000, i); return b; };
 
-async function setup(texts, { key = "k1", endMs } = {}) {
+const EVERYONE = { on: () => false, release() {} };
+async function setup(texts, { key = "k1", endMs, owner = EVERYONE } = {}) {
   const sent = [], stopped = [], taken = [];
   const hands = createHandsFree({
-    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k),
+    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner,
     engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }),
     transcribe: async () => texts.shift() ?? "", pauseMs: () => 500, endMs,
   });
@@ -90,6 +91,18 @@ test("a Ruhe misheard over the voice ends it and is not sent; a short reply is, 
   await hear(640, true);
   await hear(1920, false);
   assert.deepEqual(sent.map((s) => s[1]), ["Ja.", "Yeah."]);
+});
+
+test("only the owner's voice: someone else's is nothing, over Kepler's voice the owner's stops it at once", async () => {
+  let me = false;
+  const owner = { on: () => true, warm: async () => {}, release() {}, owns: async () => me };
+  const { hands, hear, sent } = await setup(["Moment mal", "Moment mal"], { owner });
+  hands.saying("k1", "Der Build ist grün.");
+  assert.deepEqual(types([...await hear(2560, true, { speaking: true }), ...await hear(1920, false)]), []);
+  me = true;
+  assert.equal(types(await hear(1280, true, { speaking: true }))[0], "speech");
+  assert.equal(types(await hear(2560, false)).at(-1), "sent");
+  assert.deepEqual(sent.map((s) => s[1]), ["Moment mal"]);
 });
 
 test("a noise is nothing: the page's voice goes on", async () => {

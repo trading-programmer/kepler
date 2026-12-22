@@ -5,6 +5,7 @@ import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
 import { readout, talk, warmTalk } from "../assistant/sessionReadout.js";
 import { createHandsFree } from "../assistant/handsFree.js";
+import { ownerVoice } from "../assistant/ownerVoice.js";
 import { aside } from "../assistant/sessionAside.js";
 import { sessionMap } from "../assistant/sessionMap.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
@@ -310,6 +311,19 @@ export default function createSessionsRouter() {
     if (!Buffer.isBuffer(req.body)) throw Object.assign(new Error("listen: 16 kHz 16-bit mono audio as application/octet-stream"), { status: 400 });
     return handsFree.push(req.params.key, req.params.id, req.body, { speaking: req.query.speaking === "1" });
   }));
+  // Whose voice hands-free hears (assistant/ownerVoice.js): its state; the model's download; the owner talking for half a
+  // minute, as audio like the microphone's; the filter on or off; their voice forgotten.
+  router.get("/owner-voice", handle(() => ownerVoice().state()));
+  router.post("/owner-voice/model", handle(() => { ownerVoice().model.download().catch(() => { /* the status keeps the error */ }); return ownerVoice().state(); }));
+  router.post("/owner-voice/learn", express.raw({ type: "application/octet-stream", limit: "4mb" }), handle((req) => {
+    if (!Buffer.isBuffer(req.body) || !/^[a-z]{2,20}$/.test(req.query.device ?? "")) throw Object.assign(new Error("learn: ?device= and 16 kHz 16-bit mono audio as application/octet-stream"), { status: 400 });
+    return ownerVoice().learn(Float32Array.from({ length: req.body.length >> 1 }, (_, i) => req.body.readInt16LE(i * 2) / 32768), req.query.device);
+  }));
+  router.post("/owner-voice", handle((req) => {
+    if (typeof req.body?.on !== "boolean") throw Object.assign(new Error("owner-voice: { on }"), { status: 400 });
+    return ownerVoice().set(req.body.on);
+  }));
+  router.delete("/owner-voice", handle(() => ownerVoice().forget()));
   router.delete("/sessions/:key/listen/:id", handle((req) => { handsFree.close(req.params.id); return { ok: true }; }));
   // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): its timeline and conversation; a
   // question about the session (its answer may put a note into it); a note the owner sends into it. Each answered with

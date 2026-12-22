@@ -1,7 +1,7 @@
 // assistant/handsFree.js — hands-free in a session (the chat's voice bar, media/voice.js): the page's microphone stays
 // open and sends its audio here as it comes; Silero VAD (assistant/sttLocal.js) says when the owner speaks, each stretch
 // is transcribed offline, and once they have been quiet for END_MS what they said goes into the session — more words
-// after that are the next message. A lone word is a command: "Ruhe" cuts the voice off, "Stop" stops the turn. One
+// after that are the next message. Where the owner's voice is learned, only it counts (assistant/ownerVoice.js). A lone word is a command: "Ruhe" cuts the voice off, "Stop" stops the turn. One
 // microphone at a time: hands-free on in another session takes it over.
 //
 // The page posts a piece of 16 kHz 16-bit mono audio every ~200 ms and takes what happened since from the answer:
@@ -19,6 +19,7 @@ import { createSegmenter, segmentPauseMs, RATE } from "./sttLive.js";
 import { offlineStt, VAD_FRAME } from "./sttLocal.js";
 import { transcribeSegment } from "./stt.js";
 import { joinSegment } from "./sttCorrect.js";
+import { ownerVoice, createOwnerGate } from "./ownerVoice.js";
 import { language } from "../core/identity.js";
 
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
@@ -91,13 +92,13 @@ function distance(a, b) {
 }
 
 // send(key, text, client), interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the
-// microphone now; engine, transcribe, pauseMs, endMs, now: a test's own.
-export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
+// microphone now; owner: whose voice counts; engine, transcribe, pauseMs, endMs, now: a test's own.
+export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = ownerVoice(), engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
   let mic = null; // { id, key, client, … }: the one microphone open
 
   // Rejects when offline recognition cannot run here (no model): said when it is switched on.
   async function open(key, { id, client }) {
-    await engine().warm();
+    await Promise.all([engine().warm(), owner.on() && owner.warm()]);
     if (mic && mic.key !== key) onTaken(mic.key);
     const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, said: "", chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
@@ -149,7 +150,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
       pauseMs: pauseMs(),
       vad(frame) {
         if (begun) return true;
-        const speech = vad.speech(frame);
+        const { speech, firm } = judged ?? { speech: vad.speech(frame), firm: false };
         m.run = speech ? m.run + FRAME_MS : 0;
         m.silent = speech ? 0 : m.silent + FRAME_MS;
         if (!m.sure) m.frames.push(frame);
@@ -159,7 +160,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
           m.over = m.speaking;
           m.looked = 0;
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
-          if (!m.over) sure(); else if (!m.leaks) tell({ type: "maybe" });
+          if (!m.over || firm) sure(); else if (!m.leaks) tell({ type: "maybe" });
         }
         if (speech) m.spoke = m.frames.length;
         if (m.over && !m.sure && !m.peeking && (speech ? m.frames.length >= m.peekAt : m.silent >= HUSH_MS && m.looked < m.spoke)) peek();
@@ -180,6 +181,28 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
     });
     segment();
     m.settled = settled;
+    // Only the owner's voice: each frame waits for whose it is, someone else's comes on as silence.
+    let judged = null, carry = new Float32Array(0), told = false;
+    const gate = owner.on() ? createOwnerGate({
+      owns: owner.owns,
+      out(frame, { speech, firm, tag }) {
+        if (mic !== m) return;
+        judged = { speech, firm };
+        m.speaking = tag;
+        m.segmenter.push(frame);
+        m.settled();
+      },
+      onError(e) { if (!told) tell({ type: "error", error: `The voice filter failed, everyone is heard now: ${e.message}` }); told = true; },
+    }) : null;
+    m.hear = (samples, speaking) => {
+      if (!gate) { m.speaking = speaking; m.segmenter.push(samples); return; }
+      const all = new Float32Array(carry.length + samples.length);
+      all.set(carry);
+      all.set(samples, carry.length);
+      let at = 0;
+      for (; at + VAD_FRAME <= all.length; at += VAD_FRAME) { const frame = all.slice(at, at + VAD_FRAME); gate.push(frame, vad.speech(frame), speaking); }
+      carry = all.slice(at);
+    };
     mic = m;
     return { id };
   }
@@ -190,15 +213,14 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
     const m = mic, n = pcm.length >> 1, samples = new Float32Array(n);
     for (let i = 0; i < n; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768;
     m.at = now();
-    m.speaking = speaking;
-    m.segmenter.push(samples);
+    m.hear(samples, speaking);
     m.settled();
     return { events: m.events.splice(0) };
   }
 
   return {
     open, push,
-    close(id) { if (mic?.id === id) mic = null; },
+    close(id) { if (mic?.id === id) { mic = null; owner.release(); } },
     // What Kepler's voice says in the session, against its echo.
     saying(key, text) { if (mic?.key === key) mic.said = text; },
     listening: () => (mic && now() - mic.at < GONE_MS ? mic.key : null),
