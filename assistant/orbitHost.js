@@ -392,7 +392,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // ide: what the editor showed as the message was sent (the VS Code extension tells the chat; session.js drawIde).
         case "send":
           voice = msg.client ?? voice;
-          call("/api/sessions/" + key() + "/messages", { method: "POST", body: { text: msg.text, images: msg.images || [], files: msg.files || [], ide: msg.ide || null, client: msg.client ?? null }, timeout: 30000 });
+          call("/api/sessions/" + key() + "/messages", { method: "POST", body: { text: msg.text, images: msg.images || [], files: msg.files || [], ide: msg.ide || null, ...(msg.client && { client: msg.client }) }, timeout: 30000 });
           break;
         // Files to attach: the client's picker, from the session's folder; they go by path.
         case "attach": {

@@ -34,6 +34,7 @@ app.post("/api/sessions", (req, res) => { starts.push(req.body); res.json({ key:
 // A chat's stream: each ask's key and cursor kept (what the page has: since, from — and whole, the items it holds cut,
 // when it names any); its snapshot at rev 7, a delta when asked for one.
 const streamAsks = [];
+let voiceStream = null; // k-voice's open stream, for the test to write into
 app.get("/api/sessions/:key/stream", (req, res) => {
   streamAsks.push([req.params.key, req.query.since ?? null, req.query.from ?? null, ...(req.query.whole ? [req.query.whole] : [])]);
   streams.set(req.params.key, res);
@@ -50,6 +51,11 @@ app.get("/api/sessions/:key/stream", (req, res) => {
 data: {"error":"no session"}
 
 `); return res.end(); }
+  if (req.params.key === "k-voice") {
+    voiceStream = res;
+    res.write(`event: snapshot\ndata: ${JSON.stringify({ meta: { key: "k-voice", status: "idle" }, items: [], rev: 7 })}\n\n`);
+    return;
+  }
   const meta = SESSIONS.find((s) => s.key === req.params.key);
   res.write(`event: snapshot\ndata: ${JSON.stringify({ meta, items: [], rev: 7, ...(req.query.since != null && { since: Number(req.query.since) }) })}\n\n`);
 });
@@ -59,6 +65,14 @@ app.get("/api/sessions/:key/commands", (req, res) => (req.params.key === "k-cold
 // A message sent from a chat, as Kepler gets it.
 const messagePosts = [];
 app.post("/api/sessions/:key/messages", (req, res) => { messagePosts.push([req.params.key, req.body]); res.json({ ok: true }); });
+// A session's voice (assistant/sessionHost.js setVoice): its stream says the new meta; what it says of an item.
+const voicePosts = [];
+app.post("/api/sessions/k-voice/voice", (req, res) => {
+  voicePosts.push(req.body);
+  voiceStream.write(`event: meta\ndata: ${JSON.stringify({ key: "k-voice", voice: req.body.mode, voiceAt: req.body.client })}\n\n`);
+  res.json({ ok: true });
+});
+app.post("/api/sessions/k-voice/talk", (req, res) => res.json({ text: `said ${req.body.id} after ${req.body.after}`, audio: "bXAz" }));
 // A move to the background (assistant/sessionHost.js background): the call kept; one Claude Code refuses says why.
 const bgMoves = [];
 app.post("/api/sessions/:key/background", (req, res) => {
@@ -897,6 +911,24 @@ test("a message sent with what the editor shows carries it to Kepler, path, line
   const end = Date.now() + 3000;
   while (messagePosts.length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(messagePosts, [["k2", { text: "Why?", images: [], files: [], ide }], ["k2", { text: "And?", images: [], files: [], ide: null }]]);
+  await c.post({ type: "host:bye" });
+  c.close();
+});
+
+test("the session's voice: switched on by a chat, its messages carry who speaks, what it says comes back for the page to play — and its stream goes on while the page is covered", async () => {
+  const c = await client("session");
+  await c.next((g) => g.event === "hello");
+  await c.post({ type: "host:visible", visible: true }, { type: "host:bind", meta: { key: "k-voice" } }, { type: "ready" });
+  await c.next((g) => g.type === "snapshot");
+  const n = messagePosts.length;
+  await c.post({ type: "voice", mode: "talk", client: "tab-0" }, { type: "send", text: "Hi", client: "tab-0" }, { type: "talk", id: "r1", after: "t1" });
+  assert.deepEqual((await c.next((g) => g.type === "talk")).data, { key: "k-voice", id: "r1", text: "said r1 after t1", audio: "bXAz" });
+  assert.deepEqual(voicePosts, [{ mode: "talk", client: "tab-0" }]);
+  assert.equal(messagePosts[n][1].client, "tab-0");
+  await c.next((g) => g.type === "meta" && g.data.voiceAt === "tab-0");
+  await c.post({ type: "host:visible", visible: false });
+  voiceStream.write('event: item\ndata: {"id":"i1","kind":"result","ok":true,"rev":8}\n\n');
+  assert.equal((await c.next((g) => g.type === "item")).data.id, "i1");
   await c.post({ type: "host:bye" });
   c.close();
 });
