@@ -36,6 +36,14 @@ test("the owner talks for a while: their print is kept, only they pass, off and 
   assert.equal(fs.existsSync(file), false);
 });
 
+test("a voice from farther off has to be more alike than one near the microphone", async (t) => {
+  const { file } = voice(t);
+  fs.writeFileSync(file, JSON.stringify({ on: true, prints: { phone: { print: [1, 0], least: 0.38, level: -17 } } }));
+  const at = (x) => createOwnerVoice({ file, model: {}, embedder: { embed: async () => [x, Math.sqrt(1 - x * x)] } });
+  const near = speech(1280, 0.15), far = speech(1280, 0.05); // -16 and -26 dB
+  assert.deepEqual([await at(0.42).owns(near, 1280), await at(0.42).owns(far, 1280), await at(0.55).owns(far, 1280)], [true, false, true]);
+});
+
 test("what the VAD adds after a word is no speech, a quieter word is", () => {
   const heard = speechOf({ speech: () => true });
   assert.deepEqual([ME, ME, 0.001, 0.001, 0.1].map((x) => heard(speech(MS, x))), [true, true, false, false, true]);
