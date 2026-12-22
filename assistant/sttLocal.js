@@ -22,7 +22,7 @@ const THREADS = Math.min(4, os.availableParallelism());
 // ffmpeg's output for about 35 minutes of audio (16 kHz float): far beyond a spoken turn.
 const MAX_PCM_BYTES = 128 << 20;
 
-function loadSherpa() {
+export function loadSherpa(what = "Offline speech recognition") {
   try {
     return createRequire(import.meta.url)("sherpa-onnx-node");
   } catch (e) {
@@ -31,7 +31,7 @@ function loadSherpa() {
     const lines = e.message.split("\n").map((l) => l.trim());
     const hint = lines.find((l) => /^export (DYLD|LD)_LIBRARY_PATH=/.test(l));
     const why = lines[0].replace(/\.?\s*Tried$/, "");
-    throw new Error(`Offline speech recognition is not available on this computer (${process.platform}-${process.arch}): sherpa-onnx-node did not load (${why}). `
+    throw new Error(`${what} is not available on this computer (${process.platform}-${process.arch}): sherpa-onnx-node did not load (${why}). `
       + `It is an optional dependency with builds for Windows (x64, arm64, ia32), macOS (x64, arm64) and Linux (x64, arm64): run npm install in the Kepler folder${hint ? `, then ${hint}` : ""}.`);
   }
 }

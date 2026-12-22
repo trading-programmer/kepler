@@ -937,11 +937,23 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       const d = await settingsRead("the offline speech model", "/api/settings/stt-model", "orbit:sttModel", onlyNew);
       if (d) sttDownloading = d.state === "downloading";
     }
+    // The offline voices, as often while one downloads. Another voice there: the settings again, whose Offline voice
+    // offers it.
+    let ttsDownloading = false, ttsVoicesSeen = null;
+    async function ttsVoicesRead(onlyNew) {
+      const d = await settingsRead("the offline voices", "/api/settings/tts-voices", "orbit:ttsVoices", onlyNew);
+      if (!d) return;
+      ttsDownloading = [d.phonemizer, ...d.starters].some((x) => x.state === "downloading");
+      const seen = JSON.stringify(d.voices);
+      if (ttsVoicesSeen !== null && seen !== ttsVoicesSeen) settingsRead("the settings", "/api/settings", "orbit:settings", false);
+      ttsVoicesSeen = seen;
+    }
     function settingsOpened() {
       settingsRead("the settings", "/api/settings", "orbit:settings", false);
       settingsConnections(false);
       embeddingsRead(false);
       sttModelRead(false);
+      ttsVoicesRead(false);
       server();
       bgHealthRead(false);
     }
@@ -951,6 +963,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       if (settingsTicks % 3 === 0) { bgHealthRead(true); settingsConnections(true); }
       if (reembedding || settingsTicks % 3 === 0) embeddingsRead(true);
       if (sttDownloading || settingsTicks % 3 === 0) sttModelRead(true);
+      if (ttsDownloading || settingsTicks % 3 === 0) ttsVoicesRead(true);
     }, 5000);
     // The plugin list read again — every 10 s while the Marketplace shows (orbit:marketOpen), else every minute while the
     // orbit does (a sign-in or a key saved elsewhere changes what needs the owner: the rail's badge) — and sent when it changed.
@@ -1246,7 +1259,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       oncall(true);
       questions(true);
       if (knowledgeOpen) knowledge(true);
-      if (settingsOpen) { bgHealthRead(true); settingsConnections(true); embeddingsRead(true); sttModelRead(true); }
+      if (settingsOpen) { bgHealthRead(true); settingsConnections(true); embeddingsRead(true); sttModelRead(true); ttsVoicesRead(true); }
       spotify();
       news();
       teamsChats(true);
@@ -1619,6 +1632,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           api("/api/settings/stt-model", { method: msg.action === "remove" ? "DELETE" : "POST", timeout: 30000 })
             .catch((e) => post({ type: "orbit:sttModel", error: e.message }))
             .finally(() => sttModelRead(false));
+          break;
+        // The offline voices: the phonemizer or a starter voice downloaded, a starter voice removed, a sample heard.
+        case "orbit:ttsVoices":
+          api(`/api/settings/tts-voices${msg.action === "remove" ? `/${encodeURIComponent(msg.voice)}` : ""}`, msg.action === "remove" ? { method: "DELETE", timeout: 30000 } : { method: "POST", body: { voice: msg.voice ?? null }, timeout: 30000 })
+            .catch((e) => post({ type: "orbit:ttsVoices", error: e.message }))
+            .finally(() => ttsVoicesRead(false));
+          break;
+        case "orbit:ttsSample":
+          api("/api/setup/voice/preview", { method: "POST", body: { provider: "local", voice: msg.voice }, timeout: 60000 })
+            .then((r) => post({ type: "orbit:ttsSample", voice: msg.voice, audio: r.audio, error: r.ok ? null : r.detail }))
+            .catch((e) => post({ type: "orbit:ttsSample", voice: msg.voice, error: e.message }));
           break;
         case "orbit:pair":
           api("/api/orbit/pair", { method: "POST" })

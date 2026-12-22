@@ -37,14 +37,14 @@ test("every entry is whole: its group, a type, a label and help, no secret", () 
     assert.equal(typeof e.advanced, "boolean", e.path);
     assert.equal(typeof e.restart, "boolean", e.path);
     if (e.unit !== undefined) assert.ok(UNITS.includes(e.unit), `${e.path}: unit ${e.unit}`);
-    if (e.type === "select") assert.ok(e.options?.length && e.options.every((o) => o.value !== undefined && o.label), e.path);
+    if (e.type === "select" && typeof e.options !== "function") assert.ok(e.options?.length && e.options.every((o) => o.value !== undefined && o.label), e.path);
     if (e.type === "number" && e.min !== undefined && e.max !== undefined) assert.ok(e.min <= e.max, e.path);
   }
 });
 
 test("every default passes its own entry's check; null only where the code has none", () => {
   for (const e of SETTINGS) {
-    if (e.default === null) assert.ok(["model", "text", "number"].includes(e.type), `${e.path}: null default on a ${e.type}`);
+    if (e.default === null) assert.ok(["model", "text", "number"].includes(e.type) || typeof e.options === "function", `${e.path}: null default on a ${e.type}`);
     else assert.equal(settingError(e, e.default), null, `${e.path}: default ${JSON.stringify(e.default)}`);
   }
 });
@@ -64,6 +64,7 @@ test("a via, a task and a defaultFrom each point at something real", () => {
   for (const e of SETTINGS) {
     if (e.via === "/feature") assert.ok(e.path.endsWith(".enabled") && FEATURES.includes(e.path.split(".")[0]) && e.path.split(".").length === 2, e.path);
     else if (e.via === "/stt") assert.equal(e.path, "voice.stt.provider");
+    else if (e.via === "/tts") assert.equal(e.path, "voice.tts.provider");
     else if (e.via !== undefined) assert.equal(e.via, "/silent", e.path);
     if (e.task !== undefined) assert.equal(e.type, "bool", e.path);
     if (e.defaultFrom !== undefined) assert.equal(byPath.get(e.defaultFrom)?.type, e.type, `${e.path} follows ${e.defaultFrom}`);

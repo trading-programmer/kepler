@@ -414,7 +414,7 @@ export async function buildDoctorReport({
       add("voice-keys", "Voice keys", "warn", `voice is configured (${[tts && `speech: ${tts}`, stt && `listening: ${stt}`].filter(Boolean).join(", ")}) but ${voiceKeys.join(" and ")} is not set`,
         "Add the key in Settings › Connections, or switch voice off there.");
     } else {
-      add("voice-keys", "Voice keys", "ok", `voice configured (${[tts && `speech: ${tts}`, stt && `listening: ${stt}`].filter(Boolean).join(", ")}); its key is set`);
+      add("voice-keys", "Voice keys", "ok", `voice configured (${[tts && `speech: ${tts}`, stt && `listening: ${stt}`].filter(Boolean).join(", ")})${tts === "openai" || stt === "openai" || tts === "elevenlabs" ? "; its key is set" : "; no key needed"}`);
     }
   }
 

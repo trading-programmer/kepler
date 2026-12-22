@@ -921,6 +921,8 @@
       case "orbit:settingsConnections": settingsStation.connections(m.data); break;
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
       case "orbit:sttModel": settingsStation.sttModel(m.data, m.error); break;
+      case "orbit:ttsVoices": settingsStation.ttsVoices(m.data, m.error); break;
+      case "orbit:ttsSample": settingsStation.ttsSample(m); break;
       case "orbit:pluginsRegistry": marketStation.registry(m); break;
       case "orbit:pluginResult": settingsStation.pluginResult(m); marketStation.result(m); break;
       case "orbit:connectionResult": settingsStation.connectionResult(m); break;
@@ -3045,7 +3047,7 @@
     if (!akSaid.get(id)?.busy) return;
     if (error) { akSaid.delete(id); akRedrawKey(id); akNote(`Read aloud: ${error}`); return; }
     const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-    akSaid.set(id, { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })) });
+    akSaid.set(id, { url: URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" })) });
     akPlay(id);
   }
 

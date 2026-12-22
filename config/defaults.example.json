@@ -29,7 +29,7 @@
     "ollamaUrl": "http://127.0.0.1:11434"
   },
   "voice": {
-    "_comment": "tts.provider: openai (OPENAI_API_KEY) | elevenlabs (ELEVENLABS_API_KEY) | none. stt.provider: openai | none.",
+    "_comment": "tts.provider: openai (OPENAI_API_KEY) | elevenlabs (ELEVENLABS_API_KEY) | local (offline, tts.localVoice) | none. stt.provider: openai | local | none.",
     "tts": {
       "provider": "none",
       "voice": "",

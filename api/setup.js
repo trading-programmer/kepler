@@ -28,6 +28,7 @@ import { agent } from "../assistant/agents/index.js";
 import { agentModels } from "../assistant/agents/acp.js";
 import { STT_PROVIDERS } from "../assistant/stt.js";
 import { offlineStt } from "../assistant/sttLocal.js";
+import { localTts } from "../assistant/ttsLocal.js";
 
 const SETUP_DIR = fileURLToPath(new URL("../setup/", import.meta.url));
 const KEPLER_DIR = fileURLToPath(new URL("../", import.meta.url));
@@ -143,6 +144,16 @@ export default function createSetupRouter({
     return o.state();
   }));
 
+  // The offline voices for step 4, the same way: { voice } a starter voice, without one the phonemizer alone.
+  router.get("/api/setup/tts-voices", handle(() => localTts().state()));
+  router.post("/api/setup/tts-voices", handle((req) => {
+    const b = onlyKeys(req.body ?? {}, ["voice"]);
+    const o = localTts(), s = o.support();
+    if (!s.ok) throw Object.assign(new Error(s.detail), { status: 409 });
+    o.download(b.voice ?? null).catch(() => { /* the status keeps the error */ });
+    return o.state();
+  }));
+
   // Step 1: who the owner is and how the assistant speaks.
   router.put("/api/setup/identity", handle((req) => {
     const b = onlyKeys(req.body, ["ownerName", "assistantName", "language", "timezone", "location", "about"]);
@@ -238,13 +249,14 @@ export default function createSetupRouter({
     const b = onlyKeys(req.body, ["tts", "stt", "openaiKey", "elevenlabsKey"]);
     const t = onlyKeys(b.tts ?? { provider: "none" }, ["provider", "voice", "model", "instructions"], "tts");
     const s = onlyKeys(b.stt ?? { provider: "none" }, ["provider"], "stt");
-    const ttsProvider = oneOf(t.provider, "Speech output", ["openai", "elevenlabs", "none"]);
+    const ttsProvider = oneOf(t.provider, "Speech output", ["openai", "elevenlabs", "local", "none"]);
     const sttProvider = oneOf(s.provider, "Speech input", STT_PROVIDERS);
     const offlineWhy = sttProvider === "local" ? offlineStt().problem() : null;
     if (offlineWhy) throw badRequest(offlineWhy);
     const openaiKey = b.openaiKey ? apiKey(b.openaiKey, "The OpenAI API key") : null;
     const elevenlabsKey = b.elevenlabsKey ? apiKey(b.elevenlabsKey, "The ElevenLabs API key") : null;
-    const tts = { provider: ttsProvider, voice: null, model: null, instructions: null };
+    // An offline voice has its own key: the other providers' voice stays as it is.
+    const tts = ttsProvider === "local" ? { provider: ttsProvider } : { provider: ttsProvider, voice: null, model: null, instructions: null };
     if (ttsProvider === "openai") {
       const o = CATALOG.tts.openai;
       tts.model = oneOf(t.model ?? o.models[0].id, "The OpenAI speech model", o.models.map((m) => m.id));
@@ -255,6 +267,11 @@ export default function createSetupRouter({
       tts.voice = text(t.voice, "The ElevenLabs voice id", { max: 40, required: true });
       if (!/^[A-Za-z0-9]{8,40}$/.test(tts.voice)) throw badRequest("The ElevenLabs voice id is letters and digits (copy it from the voice's page)");
       if (!elevenlabsKey && !isSecretSet("ELEVENLABS_API_KEY")) throw badRequest("The ElevenLabs API key is needed for this choice");
+    }
+    if (ttsProvider === "local") {
+      const why = localTts().problem(t.voice);
+      if (why) throw badRequest(why);
+      tts.localVoice = t.voice;
     }
     if ((ttsProvider === "openai" || sttProvider === "openai") && !openaiKey && !isSecretSet("OPENAI_API_KEY")) throw badRequest("The OpenAI API key is needed for this choice");
     if (openaiKey) setSecret("OPENAI_API_KEY", openaiKey);
@@ -339,8 +356,17 @@ export default function createSetupRouter({
   // A sample of the chosen voice (step 4), before anything is saved. Short and fixed, so it costs next to nothing.
   router.post("/api/setup/voice/preview", handle(async (req) => {
     const b = onlyKeys(req.body, ["provider", "voice", "model", "key", "language", "instructions"]);
-    const provider = oneOf(b.provider, "Speech output", ["openai", "elevenlabs"]);
+    const provider = oneOf(b.provider, "Speech output", ["openai", "elevenlabs", "local"]);
     const lang = oneOf(b.language ?? "en", "language", ["en", "de"]);
+    const name = getConfig().identity?.assistantName?.trim() || "Kepler";
+    const sampleIn = (l) => (l === "de" ? `Hallo, ich bin ${name}. So klinge ich.` : `Hello, I'm ${name}. This is how I sound.`);
+    if (provider === "local") {
+      const o = localTts(), why = o.problem(b.voice);
+      if (why) throw badRequest(why);
+      // In the voice's own language: one trained on English cannot read German.
+      const { language } = o.voices().find((v) => v.id === b.voice);
+      try { return { ok: true, audio: (await o.synthesize({ text: sampleIn(language), voice: b.voice })).toString("base64") }; } catch (e) { return { ok: false, detail: e.message }; }
+    }
     let voice, model;
     if (provider === "openai") {
       model = oneOf(b.model, "The OpenAI speech model", CATALOG.tts.openai.models.map((m) => m.id));
@@ -353,10 +379,8 @@ export default function createSetupRouter({
     const env = provider === "openai" ? "OPENAI_API_KEY" : "ELEVENLABS_API_KEY";
     const key = b.key ? apiKey(b.key, "The key") : process.env[env]?.trim();
     if (!key) throw badRequest("Enter the key first");
-    const name = getConfig().identity?.assistantName?.trim() || "Kepler";
-    const sample = lang === "de" ? `Hallo, ich bin ${name}. So klinge ich.` : `Hello, I'm ${name}. This is how I sound.`;
     const instructions = provider === "openai" ? speechStyle(b.instructions, model) : null;
-    return previewSpeech({ provider, voice, model, key, text: sample, instructions: instructions ?? "" }, { fetch });
+    return previewSpeech({ provider, voice, model, key, text: sampleIn(lang), instructions: instructions ?? "" }, { fetch });
   }));
 
   router.post("/api/setup/geocode", handle(async (req) => {
@@ -484,7 +508,7 @@ export function readState({ supervised }) {
     },
     memory: { provider: emb.provider ?? null, model: emb.model ?? null, ollamaUrl: emb.ollamaUrl ?? null },
     voice: {
-      tts: { provider: cfg.voice?.tts?.provider ?? null, voice: cfg.voice?.tts?.voice ?? null, model: cfg.voice?.tts?.model ?? null, instructions: cfg.voice?.tts?.instructions ?? null },
+      tts: { provider: cfg.voice?.tts?.provider ?? null, voice: cfg.voice?.tts?.voice ?? null, model: cfg.voice?.tts?.model ?? null, instructions: cfg.voice?.tts?.instructions ?? null, localVoice: cfg.voice?.tts?.localVoice ?? null },
       stt: { provider: cfg.voice?.stt?.provider ?? null },
     },
     code: {

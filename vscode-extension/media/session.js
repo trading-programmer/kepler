@@ -1145,7 +1145,7 @@ function mountChat(root, pane) {
       return;
     }
     const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-    said.set(id, { text, url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })) });
+    said.set(id, { text, url: URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" })) });
     play(id);
   }
   // Deltas come per token (the host gathers them a little): a streaming text redraws at most ten times a second and

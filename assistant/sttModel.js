@@ -2,8 +2,10 @@
 // int8, with Silero VAD v5 (MIT), which cuts live dictation into the segments Parakeet decodes. Not in the repository: downloaded on the owner's click into data/models/, file by file from a pinned Hugging Face
 // revision, each kept only when its size and SHA-256 sum are the pinned ones; a marker written last says the set is
 // whole. The files come as they are (no archive to unpack), so Node alone can fetch and check them on every platform.
+// The offline voices and their phonemizer (assistant/ttsLocal.js, phonemizer.js) come through the same download.
 
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { renameOverAsync } from "../core/renameOver.js";
@@ -34,8 +36,10 @@ const SPARE_BYTES = 100e6; // what the disk must keep free beyond the download
 
 const mb = (bytes) => `${Math.round(bytes / 1e6)} MB`;
 
-// dir: where models are kept; model: what to fetch (a test's own small one); fetchImpl, stallMs: a test's own.
+// dir: where models are kept; model: what to fetch (a test's own small one) — what it is called in messages, its log tag
+// and where the owner downloads it are the speech model's unless it says so; fetchImpl, stallMs: a test's own.
 export function createSttModel({ dir = path.resolve("data", "models"), model = PARAKEET, fetchImpl = fetch, stallMs = STALL_MS } = {}) {
+  const { what = "offline speech model", tag = "stt", from = "Settings › General › Offline speech recognition" } = model;
   const folder = path.join(dir, model.folder);
   const specs = Object.values(model.files);
   const total = specs.reduce((n, s) => n + s.size, 0);
@@ -72,7 +76,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
 
   // The files' paths by role (encoder, decoder, joiner, tokens, vad); throws while the model is not whole.
   function paths() {
-    if (!ready()) throw new Error("The offline speech model is not downloaded: download it in Settings › General › Offline speech recognition");
+    if (!ready()) throw new Error(`The ${what} is not downloaded: download it in ${from}`);
     return Object.fromEntries(Object.entries(model.files).map(([role, spec]) => [role, fileOf(spec)]));
   }
 
@@ -89,7 +93,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     if (!bytes) return;
     const { bavail, bsize } = await fs.promises.statfs(folder);
     const free = bavail * bsize;
-    if (free < bytes + SPARE_BYTES) throw new Error(`Not enough free disk space for the offline speech model: ${mb(bytes)} to download, ${mb(free)} free in ${folder}`);
+    if (free < bytes + SPARE_BYTES) throw new Error(`Not enough free disk space for the ${what}: ${mb(bytes)} to download, ${mb(free)} free in ${folder}`);
   }
 
   // One file streamed to <file>.part, its hash taken on the way; renamed only when size and hash are the pinned ones.
@@ -113,13 +117,13 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
         hash.update(chunk);
         got += chunk.length;
         onBytes(chunk.length);
-        if (!out.write(chunk)) await new Promise((resolve, reject) => { out.once("drain", resolve); out.once("error", reject); });
+        if (!out.write(chunk)) await once(out, "drain");
       }
       await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
       if (broken) throw broken;
     } catch (e) {
       if (!out.closed) await new Promise((resolve) => { out.once("close", resolve); out.destroy(); });
-      await fs.promises.rm(part, { force: true }).catch((x) => console.warn(`[stt] ${part} left behind: ${x.message}`));
+      await fs.promises.rm(part, { force: true }).catch((x) => console.warn(`[${tag}] ${part} left behind: ${x.message}`));
       const why = broken ? broken.message : ctrl.signal.aborted ? `no data for ${Math.round(stallMs / 1000)} s` : e.cause?.message ? `${e.message} (${e.cause.message})` : e.message;
       throw new Error(`${spec.file} from ${new URL(url).host}: ${why}`);
     } finally {
@@ -154,18 +158,18 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     if (ready()) return Promise.resolve(status());
     const r = { done: 0, error: null, finished: false };
     run = r;
-    console.log(`[stt] downloading the offline speech model (${mb(total)}) into ${folder}`);
+    console.log(`[${tag}] downloading the ${what} (${mb(total)}) into ${folder}`);
     r.promise = fetchAll(r).then(
-      () => { r.finished = true; console.log("[stt] the offline speech model is downloaded and checked"); return status(); },
-      (e) => { r.finished = true; r.error = e.message; console.warn(`[stt] the offline speech model's download failed: ${e.message}`); throw e; });
+      () => { r.finished = true; console.log(`[${tag}] the ${what} is downloaded and checked`); return status(); },
+      (e) => { r.finished = true; r.error = e.message; console.warn(`[${tag}] the ${what}'s download failed: ${e.message}`); throw e; });
     return r.promise;
   }
 
   async function remove() {
-    if (run && !run.finished) throw Object.assign(new Error("The offline speech model is downloading: remove it once the download has ended"), { status: 409 });
+    if (run && !run.finished) throw Object.assign(new Error(`The ${what} is downloading: remove it once the download has ended`), { status: 409 });
     await fs.promises.rm(folder, { recursive: true, force: true });
     run = null;
-    console.log(`[stt] the offline speech model is removed (${folder})`);
+    console.log(`[${tag}] the ${what} is removed (${folder})`);
     return status();
   }
 

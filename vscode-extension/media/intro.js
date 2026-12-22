@@ -63,7 +63,7 @@ function mountIntro({ post, avatar }) {
     post({ type: "orbit:keplerSpeak", id, text });
     return new Promise((resolve) => speeches.set(id, (m) => {
       if (m.error || !m.audio) { reading(resolve); return; }
-      voiceEl.src = `data:audio/mpeg;base64,${m.audio}`;
+      voiceEl.src = `data:audio/${m.audio.startsWith("UklGR") ? "wav" : "mpeg"};base64,${m.audio}`;
       voiceEl.onended = () => { done(); resolve(); };
       voiceEl.onerror = () => { reading(resolve); };
       voiceEl.play().catch(() => { reading(resolve); });

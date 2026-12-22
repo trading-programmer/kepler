@@ -13,6 +13,9 @@ import { getConfig, patchConfig } from "../core/config.js";
 import { assistantName, ownerFirstName, language, languageName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
 import { isSecretSet } from "../core/secrets.js";
+import { offlineStt } from "./sttLocal.js";
+import { ttsConfig } from "./tts.js";
+import { localTts } from "./ttsLocal.js";
 
 const MAX_QUESTIONS = 14;            // the interviewer closes by itself after about 10–12; this is the hard end
 const PROFILE_MAX_CHARS = 4000;
@@ -58,8 +61,8 @@ export function skipIntroduction() {
 export async function voiceReady({ tools } = {}) {
   const v = getConfig().voice ?? {};
   const ttsProvider = v.tts?.provider ?? "openai", sttProvider = v.stt?.provider ?? "openai";
-  const tts = ttsProvider !== "none" && isSecretSet(ttsProvider === "elevenlabs" ? "ELEVENLABS_API_KEY" : "OPENAI_API_KEY");
-  let stt = sttProvider !== "none" && isSecretSet("OPENAI_API_KEY");
+  const tts = ttsProvider === "local" ? !localTts().problem(ttsConfig().voice) : ttsProvider !== "none" && isSecretSet(ttsProvider === "elevenlabs" ? "ELEVENLABS_API_KEY" : "OPENAI_API_KEY");
+  let stt = sttProvider === "local" ? !offlineStt().problem() : sttProvider !== "none" && isSecretSet("OPENAI_API_KEY");
   if (stt) {
     const t = tools ?? await (await import("../core/setup.js")).checkTools();
     stt = t.sox?.ok === true;

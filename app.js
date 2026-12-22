@@ -12,7 +12,7 @@ import createApiRouter from "./api/index.js";
 import { createOrbitPages } from "./api/orbit.js";
 import createSetupRouter from "./api/setup.js";
 import { startBackgroundTasks, stopBackgroundTasks } from "./background.js";
-import { cleanupOrphanedTtsFiles } from "./assistant/tts.js";
+import { cleanupOrphanedTtsFiles, prewarmTts } from "./assistant/tts.js";
 import { prewarmChat } from "./assistant/chatAgent.js";
 import { prewarmStt } from "./assistant/stt.js";
 import { serveToolsMcp } from "./assistant/toolsMcp.js";
@@ -142,6 +142,7 @@ const server = app.listen(PORT, () => {
   }
   prewarmChat().catch(e => console.warn("[kepler] chat prewarm failed:", e.message));
   prewarmStt(); // the offline recognizer, when it is the choice: its failure is logged, the server runs on
+  prewarmTts(); // the offline voice, the same way
 });
 
 // The setup in the default browser on a first start (KEPLER_NO_BROWSER=1 keeps it closed, e.g. on a server).

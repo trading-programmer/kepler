@@ -7,15 +7,16 @@
 // restart, secret: false, via?, task?, defaultFrom?, check?, plugin?, copilot?, shownFor? }.
 // - type: bool | number | text | textarea | select | list (strings) | model (a model id, KNOWN_MODELS to pick from) | days.
 // - default: what the code uses when the key is missing. null where the code has no value of its own: a model then
-//   is the CLI's default, a text or number means none (the help says what that does).
+//   is the CLI's default, a text, a number or a select with changing options means none (the help says what that does).
 // - defaultFrom: missing, the key follows this other setting (the session miner's model follows the fast model).
 // - advanced: tuning (intervals, batch sizes, thresholds, models); the switches and choices stay in front.
 // - restart: Kepler reads the key only when it starts.
 // - task: a switch whose background task is registered only at start — turned on while the task is not running,
 //   it takes a restart; turned off, it stops at once.
 // - via: the route whose function the save goes through, when saving does more than set the key ("/feature" starts
-//   or stops the feature's background task, "/silent" also stops the voice mid-sentence, "/stt" loads or lets go of the
-//   offline speech recognizer).
+//   or stops the feature's background task, "/silent" also stops the voice mid-sentence, "/stt" and "/tts" load or let go
+//   of the offline speech recognizer and voice).
+// - options: a select's choices, [{ value, label }], or a function answering them where they change while Kepler runs.
 // - check(value, next): why the value does not go with the others it must fit — next(path) is what a setting would
 //   be after the save (the Holodeck's model and thinking are a pair).
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
@@ -27,6 +28,7 @@ import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";
 import { dayError } from "./away.js";
 import { offlineStt } from "../assistant/sttLocal.js";
+import { localTts } from "../assistant/ttsLocal.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -124,8 +126,15 @@ export const SETTINGS = [
   ]),
   ...section("general", "Voice", [
     {
-      path: "voice.tts.provider", label: "Speech", help: "Who speaks the assistant's answers: OpenAI, ElevenLabs, or no voice at all.", type: "select", default: "openai",
-      options: [{ value: "openai", label: "OpenAI" }, { value: "elevenlabs", label: "ElevenLabs" }, { value: "none", label: "No voice" }],
+      path: "voice.tts.provider", label: "Speech", help: "Who speaks the assistant's answers: OpenAI, ElevenLabs, this computer (offline, with a voice picked below), or no voice at all.", type: "select", default: "openai",
+      options: [{ value: "openai", label: "OpenAI" }, { value: "elevenlabs", label: "ElevenLabs" }, { value: "local", label: "This computer (offline)" }, { value: "none", label: "No voice" }],
+      via: "/tts",
+      check: (value, next) => (value === "local" ? localTts().problem(next("voice.tts.localVoice")) : null),
+    },
+    {
+      path: "voice.tts.localVoice", label: "Offline voice", help: "The voice this computer speaks with: one of those under Offline voices below.", type: "select", default: null,
+      options: () => localTts().voices().filter((v) => !v.problem).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
+      check: (value, next) => (value === null && next("voice.tts.provider") !== "local" ? null : localTts().problem(value)),
     },
     { path: "voice.tts.voice", label: "Voice", help: "The voice's name (OpenAI: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse) or an ElevenLabs voice id.", type: "text", default: "fable" },
     { path: "voice.tts.model", label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },
@@ -390,6 +399,9 @@ export const SETTINGS = [
   ]),
 ];
 
+// A select's options: a list, or read when asked for (the offline voices in their folder).
+export const optionsOf = (entry) => (typeof entry.options === "function" ? entry.options() : entry.options);
+
 // Why a value does not do for its setting, or null when it does. null itself is no value here — it resets.
 export function settingError(entry, value) {
   switch (entry.type) {
@@ -408,7 +420,7 @@ export function settingError(entry, value) {
       return null;
     case "select":
       if (entry.copilot && typeof value === "string" && value.startsWith(COPILOT_MODEL) && value.length > COPILOT_MODEL.length) return null;
-      return entry.options.some((o) => o.value === value) ? null : `must be one of ${entry.options.map((o) => o.value).join(", ")}`;
+      return optionsOf(entry).some((o) => o.value === value) ? null : `must be one of ${optionsOf(entry).map((o) => o.value).join(", ")}`;
     case "list":
       return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim()) ? null : "must be a list of non-empty texts";
     case "model":

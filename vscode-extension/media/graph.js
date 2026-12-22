@@ -347,7 +347,8 @@ function b64ToUrl(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+  // An offline voice is a WAV: "RIFF" is "UklGR" in base64.
+  return URL.createObjectURL(new Blob([bytes], { type: b64.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
 }
 function releaseChunk() {
   player.onloadedmetadata = player.onended = player.onerror = null;

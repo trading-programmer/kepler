@@ -7,7 +7,7 @@
 import express from "express";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
-import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, lookup, effective } from "../core/settingsSchema.js";
+import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, optionsOf, lookup, effective } from "../core/settingsSchema.js";
 import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet, setSecret, deleteSecret } from "../core/secrets.js";
 import { apiKey } from "../core/setup.js";
@@ -17,6 +17,8 @@ import { setFeature, setSilentMode } from "./system.js";
 import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
 import { setSttProvider, sttProvider } from "../assistant/stt.js";
 import { offlineStt } from "../assistant/sttLocal.js";
+import { setTtsProvider, ttsConfig } from "../assistant/tts.js";
+import { localTts } from "../assistant/ttsLocal.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
 // fresh by the plugin (ctx.settings()), so none waits for a restart. One kept at a path the schema has (a built-in
@@ -52,11 +54,12 @@ function allEntries() {
 const byPathOf = (entries) => new Map(entries.map((e) => [e.path, e]));
 
 // The routes that do more than save the key: a feature's switch starts or stops its background task with it; silent
-// mode also stops the voice mid-sentence; listening loads or lets go of the offline recognizer.
+// mode also stops the voice mid-sentence; listening and speech load or let go of the offline recognizer and voice.
 const VIA = {
   "/feature": (entry, value) => setFeature(entry.path.split(".")[0], value),
   "/silent": (entry, value) => setSilentMode(value),
   "/stt": (entry, value) => setSttProvider(value),
+  "/tts": (entry, value) => setTtsProvider(value),
 };
 
 // A config patch for patchConfig: { "a.b": v } as { a: { b: v } }.
@@ -83,8 +86,8 @@ function settingsState(copilotModels = []) {
   const entries = allEntries(), byPath = byPathOf(entries);
   return {
     groups: GROUPS,
-    // check is code: it stays here.
-    settings: entries.map(({ check, ...entry }) => ({ ...entry, value: effective(cfg, entry, byPath), isDefault: !lookup(cfg, entry.path).found })),
+    // check is code: it stays here, as options do that are read when asked for.
+    settings: entries.map(({ check, ...entry }) => ({ ...entry, ...(entry.options && { options: optionsOf(entry) }), value: effective(cfg, entry, byPath), isDefault: !lookup(cfg, entry.path).found })),
     restartPending: [...restartBase.keys()],
     models: KNOWN_MODELS,
     // [{ id, label, usage }] for the fields with copilot: true; empty without Copilot here.
@@ -134,7 +137,7 @@ const truthy = (v) => /^(1|true)$/i.test(String(v ?? "").trim());
 // Claude through a cloud of its own: the Claude CLI's environment variables (documented, not set up here).
 const CLOUDS = [["CLAUDE_CODE_USE_BEDROCK", "Amazon Bedrock"], ["CLAUDE_CODE_USE_VERTEX", "Google Vertex AI"], ["CLAUDE_CODE_USE_FOUNDRY", "Microsoft Foundry"]];
 const EMBEDDERS = { voyage: ["Voyage", "VOYAGE_API_KEY"], openai: ["OpenAI", "OPENAI_API_KEY"], ollama: ["Ollama", null], local: ["this computer", null] };
-const SPEAKERS = { openai: ["OpenAI", "OPENAI_API_KEY"], elevenlabs: ["ElevenLabs", "ELEVENLABS_API_KEY"], none: ["off", null] };
+const SPEAKERS = { openai: ["OpenAI", "OPENAI_API_KEY"], elevenlabs: ["ElevenLabs", "ELEVENLABS_API_KEY"], local: ["this computer (offline)", null], none: ["off", null] };
 const LISTENERS = { openai: ["OpenAI", "OPENAI_API_KEY"], local: ["this computer (offline)", null], none: ["off", null] };
 
 // The core connections whose key is set right here (Settings › Connections), each with its check: id → { env, label,
@@ -184,10 +187,11 @@ export function connections(summaries = pluginSummaries()) {
   const part = (what, name, env) => `${what}: ${name}${env ? isSecretSet(env) ? "" : ` (${env} not set)` : ""}`;
   // Offline listening needs no key but its model, and the binding on this computer.
   const offline = listening === "local" ? offlineStt().state() : null;
+  const speechWhy = cfg.voice?.tts?.provider === "local" ? localTts().problem(ttsConfig(cfg).voice) : null;
   const offlineWhy = !offline ? null : !offline.support.ok ? "not available on this computer" : offline.state !== "ready" ? "its model is not downloaded" : null;
   rows.push({
-    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)) && !offlineWhy, open: "general",
-    detail: `${part("speaking", ttsName, ttsKey)} · ${part("listening", sttName, sttKey)}${offlineWhy ? ` (${offlineWhy})` : ""}`,
+    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)) && !offlineWhy && !speechWhy, open: "general",
+    detail: `${part("speaking", ttsName, ttsKey)}${speechWhy ? ` (${speechWhy})` : ""} · ${part("listening", sttName, sttKey)}${offlineWhy ? ` (${offlineWhy})` : ""}`,
   });
 
   const token = isSecretSet("KEPLER_LAN_TOKEN");
@@ -267,6 +271,28 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
       o.release();
       await o.model.remove();
       res.json(o.state());
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
+
+  // The offline voices (Settings › General): what is there and what can be downloaded — the phonemizer they need, with a
+  // starter voice or alone ({ voice }) — answered at once, the progress read here; a starter voice removed, not the one
+  // that speaks.
+  router.get("/settings/tts-voices", (req, res) => {
+    try { res.json(localTts().state()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post("/settings/tts-voices", (req, res) => {
+    try {
+      const o = localTts(), s = o.support();
+      if (!s.ok) return res.status(409).json({ error: s.detail });
+      o.download(req.body?.voice ?? null).catch(() => { /* the status keeps the error */ });
+      res.status(202).json(o.state());
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
+  router.delete("/settings/tts-voices/:id", async (req, res) => {
+    try {
+      const conf = ttsConfig();
+      if (conf.provider === "local" && conf.voice === req.params.id) return res.status(409).json({ error: "This voice is speaking: pick another one first" });
+      res.json(await localTts().remove(req.params.id));
     } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
 

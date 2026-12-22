@@ -14,7 +14,7 @@
 // service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; mutedPipelines() the muted
 // GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
 // as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
-// receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), bgHealth(map), service(m),
+// receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), ttsVoices(d, error), ttsSample(m), bgHealth(map), service(m),
 // plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
 function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -36,6 +36,8 @@ let conns = null, bg = null;              // the connections, the background tas
 let emb = null, reembedAsked = false;     // the embeddings' space and re-embed (GET /api/embeddings), a Re-embed on its way
 let stm = null, stmBusy = false, stmNote = null; // the offline speech model (GET /api/settings/stt-model), an action on its way, its refusal
 let stmWant = false; // Listening picked as this computer while its model is not there yet: saved once the download is done
+let ttv = null, ttvBusy = false, ttvNote = null; // the offline voices (GET /api/settings/tts-voices), an action on its way, its refusal
+let ttvSample = null;                     // the voice whose sample is on its way or playing
 let plugs = null;                         // the plugins (core/plugins.js pluginSummaries): null until read
 let group = kept.group ?? null;           // the group picked (kept)
 let advanced = kept.advanced === true;    // "Show advanced" (kept)
@@ -91,6 +93,7 @@ function choices(e) {
     xs = [{ value: "", label: `${base}${e.isDefault && e.value ? ` · ${e.value}` : ""}` }, ...xs];
   }
   const v = current(e);
+  if (e.type === "select" && v == null) xs = [{ value: "", label: "None picked" }, ...xs];
   return v == null || v === "" || xs.some((o) => String(o.value) === String(v)) ? xs : [...xs, { value: v, label: String(v) }];
 }
 // The choice a select shows: the "follows" one while the setting is unset.
@@ -219,6 +222,45 @@ function sttModelAction(action) {
   stmBusy = true;
   stmNote = null;
   post({ type: "orbit:sttModel", action });
+  render();
+}
+// ── General: the offline voices (assistant/ttsLocal.js) — the starter voices and the phonemizer downloaded, a voice heard
+// and picked; the owner's own ones are folders this only lists ──
+function ttsVoicesSection() {
+  if (!ttv) return "";
+  const s = ttv, mb = (b) => `${Math.round(b / 1e6)} MB`;
+  const intro = `<div class="st-pad"><p class="st-help">Speech on this computer instead of OpenAI or ElevenLabs: free, offline and quick. A voice of your own works too: train one with <a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noreferrer">Piper</a> or get one elsewhere, and put its .onnx and .onnx.json into a folder of their own in <code>${esc(s.folder)}</code>.</p></div>`;
+  if (!s.support.ok) return sec("Offline voices", `${intro}<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot missing"></i>Not available on this computer</div><div class="st-err st-in">${esc(s.support.detail)}</div></div></div>`);
+  const speaking = current(entry("voice.tts.provider")) === "local" ? current(entry("voice.tts.localVoice")) : null;
+  const btn = (action, voice, label, { primary = false, off = ttvBusy, title = "" } = {}) => `<button type="button" class="btn sm${primary ? " primary" : ""}" data-tts="${action}" data-voice="${esc(voice)}"${off ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
+  const line = (dot, name, help, why, bar, acts) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(name)}</div>
+    <div class="st-help st-in">${esc(help)}</div>${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}</div><div class="st-c">${acts}</div></div>`;
+  // One that can be downloaded: how far it is, what went wrong, its button.
+  const item = (m, voice, name, what) => {
+    const loading = m.state === "downloading";
+    return line(loading ? "" : m.state === "failed" ? "error" : "off", name, `${what} ${loading ? `Downloading: ${mb(m.done)} of ${mb(m.total)}` : `Not downloaded (${mb(m.total)})`}.`, m.state === "failed" ? m.error : null,
+      loading ? `<progress class="st-prog" value="${m.done}" max="${m.total}" aria-label="Download"></progress>` : "", loading ? "" : btn("download", voice, m.state === "failed" ? "Try again" : "Download", { primary: true }));
+  };
+  const usable = s.phonemizer.state === "ready";
+  const rows = s.voices.map((v) => (v.problem ? line("error", v.label, "This folder holds no voice that works.", v.problem, "", "")
+    : line(v.id === speaking ? "ok" : "off", v.label, `${v.starter ? "Starter voice" : "Your own voice"}, language: ${v.language}.${v.id === speaking ? " It speaks now." : ""}`, null, "",
+      `${btn("sample", v.id, ttvSample === v.id ? "Playing…" : "Listen", { off: !usable || ttvSample !== null })}${v.id === speaking ? "" : btn("use", v.id, "Use", { primary: true, off: !usable })}${v.starter && v.id !== speaking ? btn("remove", v.id, armed.has(`ttsRemove:${v.id}`) ? "Click again to remove" : "Remove") : ""}`)));
+  const more = s.starters.filter((x) => x.state !== "ready").map((x) => item(x, x.id, x.label, `Starter voice, language: ${x.language}, licence ${x.license}.`));
+  const ph = usable ? "" : item(s.phonemizer, "", "Phonemizer", "Every offline voice needs it: it turns text into sounds (espeak-ng, licence GPL-3.0). It is not part of the program and comes from npm, with the first starter voice or on its own.");
+  return sec("Offline voices", `${intro}${ph}${rows.join("")}${more.join("")}${ttvNote ? `<div class="st-pad"><div class="st-err st-in">${esc(ttvNote)}</div></div>` : ""}`);
+}
+function ttsAction(action, voice) {
+  ttvNote = null;
+  if (action === "use") useVoice(voice);
+  else if (action === "sample") { ttvSample = voice; post({ type: "orbit:ttsSample", voice }); }
+  else { ttvBusy = true; post({ type: "orbit:ttsVoices", action, voice: voice || null }); }
+  render();
+}
+// An offline voice picked: it and Speech on this computer saved together, since the one is refused without the other.
+function useVoice(id) {
+  const changes = { "voice.tts.localVoice": id, "voice.tts.provider": "local" };
+  for (const [path, value] of Object.entries(changes)) { failed.delete(path); saved.delete(path); pending.set(path, value); }
+  post({ type: "orbit:settingsSave", changes });
   render();
 }
 // While General shows, the service's state every 3 s (none while an action runs: its answer comes by itself).
@@ -401,7 +443,7 @@ function groupView(g) {
   if (g.id === "plugins") return head + pluginsView();
   const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, sttModelSection()]
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, ttsVoicesSection(), sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [rows, pairSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -548,6 +590,7 @@ root.addEventListener("click", (ev) => {
   if (b.hasAttribute("data-reembed")) { reembedAsked = true; post({ type: "orbit:reembed" }); render(); return; }
   if (d.sttModel === "download") { sttModelAction("download"); return; }
   if (d.sttModel === "remove") { if (armedTwice("sttRemove")) sttModelAction("remove"); return; }
+  if (d.tts) { if (d.tts !== "remove" || armedTwice(`ttsRemove:${d.voice}`)) ttsAction(d.tts, d.voice); return; }
   if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
   if (b.hasAttribute("data-pair-hide")) { pairing = null; render(); return; }
   if (d.goto) {
@@ -573,6 +616,11 @@ root.addEventListener("change", (ev) => {
     stmNote = null;
     render();
     return;
+  }
+  // Offline speech picked before a voice was: the first one there, which its own row then shows.
+  if (e.path === "voice.tts.provider" && o.value === "local" && !current(entry("voice.tts.localVoice"))) {
+    const first = ttv?.voices.find((v) => !v.problem);
+    if (first) { useVoice(first.id); return; }
   }
   if (e.path === "voice.stt.provider") stmWant = false; // another choice drops the waiting one
   save(e.path, follows(e) && o.value === "" ? null : o.value);
@@ -631,6 +679,21 @@ return {
     if (stmWant && stm?.state === "ready") { stmWant = false; save("voice.stt.provider", "local"); }
     else if (stmWant && stm?.state === "failed") stmWant = false;
     render();
+  },
+  // The offline voices' state, or why an action on them was refused (the state follows).
+  ttsVoices(d, error) {
+    if (d) ttv = d;
+    if (error) ttvNote = error;
+    ttvBusy = false;
+    render();
+  },
+  // A voice's sample, to be heard here, or why there is none.
+  ttsSample({ voice, audio, error }) {
+    const over = (why) => { ttvNote = why; if (ttvSample === voice) ttvSample = null; render(); };
+    if (error) { over(error); return; }
+    const player = new Audio(`data:audio/wav;base64,${audio}`);
+    player.onended = () => over(null);
+    player.play().catch((e) => over(`The sample does not play: ${e.message}`));
   },
   bgHealth(map) { bg = map; bgBusy.clear(); render(); },
   // The plugins as the server has them: a switch sent shows as sent until they say the same.

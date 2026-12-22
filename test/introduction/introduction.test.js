@@ -109,3 +109,29 @@ test("the introduction that comes by itself goes to one page: the first takes it
   assert.equal(claimIntroduction(t0 + 32 * 60_000), true, "given back");
   releaseIntroduction();
 });
+
+test("speech without an OpenAI key: offline listening and an offline voice count once they are ready", async () => {
+  const { voiceReady } = await import("../../assistant/introduction.js");
+  const { _useOfflineSttForTests } = await import("../../assistant/sttLocal.js");
+  const { _useLocalTtsForTests } = await import("../../assistant/ttsLocal.js");
+  const cfg = getConfig(), voice = cfg.voice, key = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const tools = { sox: { ok: true } };
+  try {
+    cfg.voice = { tts: { provider: "local", localVoice: "mine" }, stt: { provider: "local" } };
+    _useOfflineSttForTests({ problem: () => null });
+    _useLocalTtsForTests({ problem: (id) => (id === "mine" ? null : "not there") });
+    assert.deepEqual(await voiceReady({ tools }), { tts: true, stt: true });
+    assert.deepEqual(await voiceReady({ tools: { sox: { ok: false } } }), { tts: true, stt: false }, "nothing records without SoX");
+    _useOfflineSttForTests({ problem: () => "not downloaded" });
+    _useLocalTtsForTests({ problem: () => "not downloaded" });
+    assert.deepEqual(await voiceReady({ tools }), { tts: false, stt: false });
+    cfg.voice = { tts: { provider: "openai" }, stt: { provider: "openai" } };
+    assert.deepEqual(await voiceReady({ tools }), { tts: false, stt: false }, "OpenAI still needs its key");
+  } finally {
+    _useOfflineSttForTests(null);
+    _useLocalTtsForTests(null);
+    if (voice === undefined) delete cfg.voice; else cfg.voice = voice;
+    if (key !== undefined) process.env.OPENAI_API_KEY = key;
+  }
+});

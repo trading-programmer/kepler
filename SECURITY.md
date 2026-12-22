@@ -37,7 +37,7 @@ what installs; installing from your own URL is your call. Plugin dependencies ar
 ## Your data and third parties
 
 Kepler sends text to the providers you configure: Anthropic (Claude), and optionally an embeddings provider (Voyage,
-OpenAI or a local Ollama), a voice provider (OpenAI, ElevenLabs) and the services your plugins connect to. The Live
+OpenAI or a local Ollama), a voice provider (OpenAI, ElevenLabs; an offline voice sends nothing) and the services your plugins connect to. The Live
 Earth plugin downloads public satellite images; it sends nothing about you.
 
 ## The Swarm plugin

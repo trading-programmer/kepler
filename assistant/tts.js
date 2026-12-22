@@ -1,11 +1,13 @@
-// Text to speech: config `voice.tts` { provider: "openai" | "elevenlabs" | "none", voice, model }. Secrets
-// OPENAI_API_KEY, ELEVENLABS_API_KEY. Every provider answers MP3.
+// Text to speech: config `voice.tts` { provider: "openai" | "elevenlabs" | "local" | "none", voice, model, localVoice }.
+// Secrets OPENAI_API_KEY, ELEVENLABS_API_KEY. The two services answer MP3; "local" (offline on this computer,
+// assistant/ttsLocal.js) a WAV, which every player here tells by its first bytes, whatever the file is called.
 
 import axios from "axios";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { getConfig } from "../core/config.js";
+import { getConfig, patchConfig } from "../core/config.js";
+import { localTts } from "./ttsLocal.js";
 
 const DEFAULTS = {
   openai: { voice: "fable", model: "gpt-4o-mini-tts" },
@@ -17,7 +19,9 @@ export function ttsConfig(cfg = getConfig()) {
   const v = cfg.voice?.tts ?? {};
   const provider = v.provider ?? "openai";
   if (provider === "none") return { provider };
-  if (!Object.hasOwn(DEFAULTS, provider)) throw new Error(`voice.tts.provider "${provider}" is unknown: use openai, elevenlabs or none`);
+  // Its own key: the other providers' voice (a name, an id) stays for the switch back.
+  if (provider === "local") return { provider, voice: v.localVoice || null, model: null, instructions: null };
+  if (!Object.hasOwn(DEFAULTS, provider)) throw new Error(`voice.tts.provider "${provider}" is unknown: use openai, elevenlabs, local or none`);
   return {
     provider,
     voice: v.voice || cfg.tts?.defaultVoiceId || DEFAULTS[provider].voice,
@@ -29,6 +33,22 @@ export function ttsConfig(cfg = getConfig()) {
 
 export const ttsEnabled = (cfg = getConfig()) => ttsConfig(cfg).provider !== "none";
 
+// The provider picked in Settings: the offline voice loads as it is picked, and is let go when another is.
+export function setTtsProvider(provider) {
+  patchConfig({ voice: { tts: { provider } } });
+  if (provider === "local") warmOffline("Settings");
+  else localTts().release();
+}
+
+// At start (app.js): the offline voice warmed when it is the choice.
+export function prewarmTts() {
+  if (getConfig().voice?.tts?.provider === "local") warmOffline("start");
+}
+
+function warmOffline(why) {
+  localTts().warm(ttsConfig().voice).catch((e) => console.warn(`[tts] the offline voice did not load (${why}): ${e.message}`));
+}
+
 function secret(name) {
   const k = process.env[name]?.trim();
   if (!k) throw new Error(`${name} is not set: add it in Settings › Connections`);
@@ -39,6 +59,7 @@ function secret(name) {
 function request({ text, voiceId, modelId, responseType }) {
   const conf = ttsConfig();
   if (conf.provider === "none") throw new Error("Speech output is off (voice.tts.provider is none)");
+  if (conf.provider === "local") throw new Error("Offline speech has no stream: use synthesize()");
   const voice = voiceId || conf.voice;
   const model = modelId || conf.model;
   if (conf.provider === "elevenlabs") {
@@ -58,13 +79,16 @@ function request({ text, voiceId, modelId, responseType }) {
   });
 }
 
-// Synthesize speech. Returns a Buffer of audio/mpeg.
+// Synthesize speech. Returns a Buffer: MP3, or a WAV from an offline voice.
 // markState=false for audio the voice companion plays: it reports the real playback start itself, so the HUD avatar
 // moves with the sound.
 export async function synthesize({ text, voiceId, modelId, markState = true }) {
-  const res = await request({ text, voiceId, modelId, responseType: "arraybuffer" });
+  const conf = ttsConfig();
+  const audio = conf.provider === "local"
+    ? await localTts().synthesize({ text, voice: conf.voice })
+    : Buffer.from((await request({ text, voiceId, modelId, responseType: "arraybuffer" })).data);
   if (markState) import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {});
-  return Buffer.from(res.data);
+  return audio;
 }
 
 // Stream TTS audio directly to a temp file. Resolves with { filePath, done } as

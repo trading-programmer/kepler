@@ -26,6 +26,7 @@ let lang = "en";
 let busy = false;
 let status = null; // { kind: "ok" | "error" | "info" | "warn", text }
 let tools = null; // { claudeCli, git, sox, ffmpeg } or "loading"
+let ttsVoices = null, ttsVoicesTimer = 0; // the offline voices (GET /api/setup/tts-voices), read again while one downloads
 let sttModel = null, sttModelTimer = 0; // the offline speech model's state (GET /api/setup/stt-model), read again while it downloads
 const drafts = {};
 
@@ -590,6 +591,7 @@ function voiceDraft() {
     oaModel: v.tts.provider === "openai" && v.tts.model ? v.tts.model : o.models[0].id,
     oaStyle: v.tts.provider === "openai" && v.tts.instructions ? v.tts.instructions : "",
     elVoice: v.tts.provider === "elevenlabs" && v.tts.voice ? v.tts.voice : "",
+    localVoice: v.tts.localVoice ?? "",
     elModel: v.tts.provider === "elevenlabs" && v.tts.model ? v.tts.model : S.catalog.tts.elevenlabs.models[0],
     stt: v.stt.provider ?? "none",
     openaiKey: "", elevenlabsKey: "",
@@ -605,7 +607,7 @@ function listenButton(d, body) {
       renderMain();
       try {
         const r = await api("POST", "/api/setup/voice/preview", { ...body(), language: lang });
-        if (r.ok) await new Audio(`data:audio/mpeg;base64,${r.audio}`).play();
+        if (r.ok) await new Audio(`data:audio/${r.audio.startsWith("UklGR") ? "wav" : "mpeg"};base64,${r.audio}`).play();
         else d.listenCheck = r;
       } catch (e) {
         d.listenCheck = { ok: false, detail: e.message };
@@ -631,6 +633,41 @@ async function downloadSttModel() {
   try { sttModel = await api("POST", "/api/setup/stt-model"); } catch (e) { sttModel = { ...sttModel, state: "failed", error: e.message }; }
   watchSttModel();
   renderMain();
+}
+// The offline voices, the same way; the phonemizer comes with the first voice downloaded.
+async function readTtsVoices(voice) {
+  const req = voice === undefined ? ["GET", "/api/setup/tts-voices"] : ["POST", "/api/setup/tts-voices", { voice }];
+  try { ttsVoices = await api(...req); } catch (e) { ttsVoices = { ...(ttsVoices ?? { phonemizer: { state: "failed" }, voices: [], starters: [] }), support: ttsVoices?.support ?? { ok: false, detail: e.message }, error: e.message }; }
+  const loading = [ttsVoices.phonemizer, ...ttsVoices.starters].some((x) => x.state === "downloading");
+  clearTimeout(ttsVoicesTimer);
+  if (loading && current === "voice") ttsVoicesTimer = setTimeout(readTtsVoices, 1000);
+  const d = voiceDraft(), usable = ttsVoices.voices.filter((v) => !v.problem);
+  if (!usable.some((v) => v.id === d.localVoice)) d.localVoice = (usable.find((v) => v.language.startsWith(lang)) ?? usable[0])?.id ?? "";
+  renderMain();
+}
+function ttsVoicesBox(d) {
+  const o = ttsVoices;
+  if (!o) return h("div", { class: "box" }, h("p", { class: "check wait" }, t("checking")));
+  if (!o.support.ok) return h("div", { class: "box" }, h("p", { class: "check fail", role: "status" }, t("offlineVoicesUnsupported", { detail: o.support.detail })));
+  const usable = o.voices.filter((v) => !v.problem), ready = o.phonemizer.state === "ready";
+  const download = (m, voice, name) => (m.state === "downloading" ? [
+    h("progress", { value: m.done, max: m.total, "aria-label": name }),
+    h("p", { class: "check wait", role: "status" }, `${name}: ${t("offlineDownloading", { done: megabytes(m.done), total: megabytes(m.total) })}`),
+  ] : [
+    m.state === "failed" ? h("p", { class: "check fail", role: "status" }, `${name}: ${t("offlineFailed", { error: m.error })}`) : null,
+    h("button", { type: "button", class: "btn", onclick: () => readTtsVoices(voice) }, t("offlineVoiceDownload", { name, size: megabytes(m.total) })),
+  ]);
+  const missing = o.starters.filter((x) => x.state !== "ready").sort((a, b) => (b.language === lang) - (a.language === lang));
+  return h("div", { class: "box" },
+    h("div", { class: "box-head" }, h("h2", {}, t("offlineVoices"))),
+    o.error ? h("p", { class: "check fail", role: "status" }, o.error) : null,
+    usable.length ? field({ key: "localVoice", label: t("voice"), control: select(d, "localVoice", usable.map((v) => ({ value: v.id, label: `${v.label} (${v.language})` }))) }) : null,
+    usable.length && ready ? listenButton(d, () => ({ provider: "local", voice: d.localVoice })) : null,
+    o.voices.filter((v) => v.problem).map((v) => h("p", { class: "check fail" }, `${v.label}: ${v.problem}`)),
+    !ready && (usable.length || ["downloading", "failed"].includes(o.phonemizer.state)) ? download(o.phonemizer, null, t("phonemizer")) : null,
+    missing.map((x) => download(x, x.id, `${x.label} (${x.language})`)),
+    ready ? null : h("p", { class: "help" }, t("phonemizerNote")),
+    h("p", { class: "help" }, t("offlineVoicesOwn", { folder: o.folder })));
 }
 const megabytes = (bytes) => `${Math.round(bytes / 1e6)} MB`;
 
@@ -679,12 +716,15 @@ function renderVoice() {
     if (needsOpenAI && !S.secrets.OPENAI_API_KEY && !d.openaiKey.trim()) return setStatus("error", t("openaiKeyNeeded"));
     if (d.tts === "elevenlabs" && !S.secrets.ELEVENLABS_API_KEY && !d.elevenlabsKey.trim()) return setStatus("error", t("elevenKeyNeeded"));
     if (d.tts === "elevenlabs" && !d.elVoice.trim()) return setStatus("error", t("elevenVoiceNeeded"));
+    if (d.tts === "local" && ttsVoices?.support.ok === false) return setStatus("error", t("offlineVoicesUnsupported", { detail: ttsVoices.support.detail }));
+    if (d.tts === "local" && !(d.localVoice && ttsVoices?.phonemizer.state === "ready")) return setStatus("error", t("offlineVoiceWait"));
     if (d.stt === "local" && sttModel?.support?.ok === false) return setStatus("error", t("offlineUnsupported", { detail: sttModel.support.detail }));
     if (d.stt === "local" && sttModel?.state !== "ready") return setStatus("error", t("offlineWait"));
     if (needsOpenAI && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", oaBody()))) return;
     if (d.tts === "elevenlabs" && d.elevenlabsKey.trim() && !(await keyGate(d, "elevenlabsKey", "elevenlabs", elBody()))) return;
     const tts = d.tts === "openai" ? { provider: "openai", voice: d.oaVoice, model: d.oaModel, instructions: steerable(d.oaModel) ? d.oaStyle.trim() : undefined }
-      : d.tts === "elevenlabs" ? { provider: "elevenlabs", voice: d.elVoice.trim(), model: d.elModel } : { provider: "none" };
+      : d.tts === "elevenlabs" ? { provider: "elevenlabs", voice: d.elVoice.trim(), model: d.elModel }
+        : d.tts === "local" ? { provider: "local", voice: d.localVoice } : { provider: "none" };
     await save(() => api("PUT", "/api/setup/voice", {
       tts, stt: { provider: d.stt },
       openaiKey: needsOpenAI ? d.openaiKey.trim() || undefined : undefined,
@@ -695,8 +735,10 @@ function renderVoice() {
   choice(d, "tts", t("ttsLabel"), [
     { value: "openai", title: "OpenAI", body: t("ttsOpenAIBody", { price: usd(o.models[0].usdPerMChars) }) },
     { value: "elevenlabs", title: "ElevenLabs", body: t("ttsElevenBody", { price: usd(el.planFromUsdPerMonth) }) },
+    { value: "local", title: t("offlineTitle"), body: t("ttsOfflineBody") },
     { value: "none", title: t("none"), body: t("ttsNoneBody") },
   ]),
+  d.tts === "local" ? ttsVoicesBox(d) : null,
   d.tts === "openai" ? h("div", { class: "grid2" },
     field({ key: "oaVoice", label: t("voice"), control: select(d, "oaVoice", o.voices.filter((v) => steerable(d.oaModel) || !o.steerableOnly.includes(v)).map((v) => ({ value: v, label: v }))) }),
     field({ key: "oaModel", label: t("speechModel"), control: select(d, "oaModel", o.models.map((m) => ({ value: m.id, label: `${m.id} — ${t("perMChars", { price: usd(m.usdPerMChars) })}` }))) })) : null,
@@ -1394,7 +1436,7 @@ function summaryRows() {
   const claudeCost = md.backgroundProvider === "claude" ? t("costClaude", { cap: usd(daily), month: usd(Math.round(daily * 30)) }) : t("costPerUse");
   const copilotCost = md.backgroundProvider === "copilot" ? t("costCopilotCap", { n: requests }) : t("costCopilot");
   const memCost = { voyage: t("costVoyage"), openai: t("costOpenAIEmb"), ollama: t("costFree"), local: t("costFree") }[m.provider] ?? "—";
-  const ttsCost = v.tts.provider === "openai" ? t("costTts") : v.tts.provider === "elevenlabs" ? t("costEleven") : null;
+  const ttsCost = v.tts.provider === "openai" ? t("costTts") : v.tts.provider === "elevenlabs" ? t("costEleven") : v.tts.provider === "local" ? t("costFree") : null;
   const sttCost = v.stt.provider === "openai" ? t("costStt") : v.stt.provider === "local" ? t("costFree") : null;
   return [
     { step: "identity", what: t("step.identity"), value: S.steps.identity ? [id.ownerName, id.language === "de" ? "Deutsch" : "English", id.timezone, id.location?.name].filter(Boolean).join(" · ") : t("notYet"), cost: "", required: true },
@@ -1405,7 +1447,7 @@ function summaryRows() {
       ].filter(Boolean).join(" · ") : t("notYet"),
       cost: S.steps.models ? [used.has("claude") ? claudeCost : null, used.has("copilot") ? copilotCost : null].filter(Boolean).join(" · ") : "" },
     { step: "memory", what: t("step.memory"), value: S.steps.memory ? t(`provider.${m.provider}`) : t("notYetLocal"), cost: S.steps.memory ? memCost : t("costFree") },
-    { step: "voice", what: t("step.voice"), value: skippedOr("voice", [`${t("speaks")}: ${v.tts.provider && v.tts.provider !== "none" ? `${v.tts.provider} (${v.tts.voice})` : t("off")}`, `${t("listens")}: ${v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")}`].join(" · ")), cost: [ttsCost, sttCost].filter(Boolean).join(" + ") },
+    { step: "voice", what: t("step.voice"), value: skippedOr("voice", [`${t("speaks")}: ${v.tts.provider && v.tts.provider !== "none" ? v.tts.provider === "local" ? `${t("offlineShort")}, ${v.tts.localVoice}` : `${v.tts.provider} (${v.tts.voice})` : t("off")}`, `${t("listens")}: ${v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")}`].join(" · ")), cost: [ttsCost, sttCost].filter(Boolean).join(" + ") },
     { step: "code", what: t("step.code"), value: S.steps.code ? t("codeSummary", { roots: code.repoRoots.length, repos: code.atlasRepos.length }) : t("notYet"), cost: code.atlasRepos.length ? t("costAtlas") : "" },
     { step: "plugins", what: t("step.plugins"), value: on.length ? on.map((p) => p.name).join(", ") : t("none"), cost: on.map((p) => p.setup?.cost).filter(Boolean).join(" · ") },
     { step: "phone", what: t("step.phone"), value: S.secrets.KEPLER_LAN_TOKEN ? t("phoneReady") : skippedOr("phone", t("phoneNotPaired")), cost: "" },
@@ -1521,7 +1563,7 @@ const RENDER = {
 
 const ON_ENTER = {
   models: () => { if (!tools) loadTools(); },
-  voice: () => { if (!tools) loadTools(); loadSttModel(); },
+  voice: () => { if (!tools) loadTools(); loadSttModel(); readTtsVoices(); },
   code: () => { const d = codeDraft(); if (!d.scan && d.roots.size) scanRepos(d); },
 };
 

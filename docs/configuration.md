@@ -140,12 +140,36 @@ names the model. Changing the provider later means re-embedding what is stored: 
 
 ## Voice
 
-`voice.tts.provider`: `openai`, `elevenlabs` (`ELEVENLABS_API_KEY`, `voice.tts.voice` = a voice id) or `none`.
+`voice.tts.provider`: `openai`, `elevenlabs` (`ELEVENLABS_API_KEY`, `voice.tts.voice` = a voice id), `local`
+(offline, below; `voice.tts.localVoice` = the voice's folder) or `none`.
 `voice.stt.provider`: `openai`, `local` (offline, below) or `none`. `voice.stt.vocabulary`: names and terms speech
 recognition should spell right, beside your name, the assistant's and your repositories (`workspace.whisperVocabulary`,
 a sentence of your own, replaces that list): OpenAI gets them as a hint, offline recognition corrects near misses to
 them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on your PATH; push-to-talk on the PC
 (F8) needs it too and runs on Windows only.
+
+### Offline voices
+
+`voice.tts.provider: "local"` speaks on the computer Kepler runs on, with no account: a [Piper](https://github.com/OHF-Voice/piper1-gpl)
+voice through sherpa-onnx's Node binding (the optional dependency offline recognition uses too). Each voice is a folder
+in `data/voices/` with one `.onnx` and its `.onnx.json`; `voice.tts.localVoice` names the folder. On a laptop a sentence
+of four seconds is ready in about 0.15 s once the voice is loaded, which happens when it is picked or at start.
+
+**A voice to start with.** Settings › General › Offline voices (or the setup's voice step) downloads Thorsten (German)
+or Joe (English), both CC0, about 63 MB each, from a pinned revision of the Piper project's voices.
+
+**The phonemizer.** Piper voices speak phonemes, not letters. What turns text into them is espeak-ng, as the npm
+package `piper-phonemize` 1.6.1 compiles it to WebAssembly. It is licensed under GPL-3.0-or-later, so it is neither in
+this repository nor in `package.json`: the first starter voice, or its own button, downloads it (9 MB) into
+`data/models/`. As with every model, a file is kept only when its size and SHA-256 are the pinned ones.
+
+**A voice of your own.** Any single Piper voice trained on espeak phonemes works, unchanged: make a folder such as
+`data/voices/my-voice/`, put the exported `.onnx` and `.onnx.json` in it, and pick it in Settings. To train one, follow
+[Piper's training guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md): recordings of one speaker
+with their text, on a GPU, best started from an existing checkpoint in your language. Use only a voice you have the
+right to use. Kepler leaves your files as they are and keeps a copy with the metadata sherpa-onnx needs in
+`data/models/voices/`; a voice with several speakers speaks with its default one, and a folder that holds no voice that
+works says why in Settings.
 
 ### Offline speech recognition
 

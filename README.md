@@ -53,7 +53,7 @@ Kepler grew into a personal engineering aide around that screen. All of it is op
   what, which facts are about which code.
 - **Research.** Ask a question; Kepler searches the knowledge net, the atlas, your repositories and your plugins'
   sources (Jira, Confluence, …) and writes an answer with references.
-- **Voice.** Push-to-talk on the PC, spoken answers (OpenAI or ElevenLabs), dictation into any chat.
+- **Voice.** Push-to-talk on the PC, spoken answers (OpenAI, ElevenLabs or an offline voice, your own if you like), dictation into any chat.
 - **The Android app.** The same orbit on your phone or tablet, push-to-talk, notifications for what needs you.
 - **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a live wire of
   what changes in your tools, a watchdog that learns what to watch from your tools, the Holodeck (3D holograms of
@@ -105,7 +105,7 @@ Kepler itself is free (Apache 2.0). You pay the providers you choose, with your 
 |---|---|---|
 | **Claude** (required) | Anthropic API, pay per use | chat on `claude-sonnet-5-5` ($2 / $10 per million tokens in/out), background on `claude-haiku-5-5` ($0.10 / $0.50). Light use: a few dollars a month. A daily budget (default $3) caps background work. |
 | Embeddings | Voyage, OpenAI, Ollama (local) or none | Voyage and OpenAI cost cents a month for a personal knowledge net |
-| Voice | OpenAI or ElevenLabs, optional; listening also offline on your computer | OpenAI speech ~$15 per million characters; ElevenLabs plans from ~$5 / month; offline listening free (a ~670 MB download) |
+| Voice | OpenAI or ElevenLabs, optional; speaking and listening also offline on your computer | OpenAI speech ~$15 per million characters; ElevenLabs plans from ~$5 / month; offline free (a ~65 MB voice, ~670 MB for listening) |
 
 Kepler uses the Claude Agent SDK with your API key. It does not use or offer a claude.ai subscription login.
 
