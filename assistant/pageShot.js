@@ -45,9 +45,10 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round(n)));
 
 /**
  * The page photographed → { data (Buffer), mime, width, height, title }. selector: only that element (with a little room);
- * fullPage: the whole page's height (capped), else the window's.
+ * fullPage: the whole page's height (capped), else the window's. prepare({ value, sleep }): what a caller of its own does in
+ * the settled page before the picture (plugins/own-time opens a view), its answer returned as `found` — never the tool's.
  */
-export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SHOT_HEIGHT, fullPage = false, selector = null, waitMs = 0 }) {
+export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SHOT_HEIGHT, fullPage = false, selector = null, waitMs = 0, prepare = null }) {
   return withChromium({ exe, profile, scripts: true, timeoutMs: LOOK_TIMEOUT_MS }, async ({ call, next }) => {
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await call("Page.enable");
@@ -58,6 +59,7 @@ export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SH
     await Promise.race([next("Page.lifecycleEvent", (p) => p.name === "networkAlmostIdle" && p.loaderId === nav.loaderId), sleep(SETTLE_MS)]);
     if (waitMs > 0) await sleep(Math.min(waitMs, MAX_WAIT_MS));
     const value = async (expression) => (await call("Runtime.evaluate", { expression, returnByValue: true })).result?.value;
+    const found = prepare ? await prepare({ value, sleep }) : undefined;
     let clip = null;
     if (selector) {
       const at = `document.querySelector(${JSON.stringify(selector)})`;
@@ -77,18 +79,18 @@ export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SH
     const shoot = async (format) => Buffer.from((await call("Page.captureScreenshot", { format, ...(format === "jpeg" && { quality: 82 }), ...(clip && { clip, captureBeyondViewport: true }) })).data, "base64");
     let data = await shoot("png"), mime = "image/png";
     if (data.length > MAX_PNG_BYTES) { data = await shoot("jpeg"); mime = "image/jpeg"; }
-    return { data, mime, width: Math.round(clip?.width ?? width), height: Math.round(clip?.height ?? height), title: String(await value("document.title") ?? ""), at: String(await value("location.href") ?? url) };
+    return { data, mime, width: Math.round(clip?.width ?? width), height: Math.round(clip?.height ?? height), title: String(await value("document.title") ?? ""), at: String(await value("location.href") ?? url), ...(found !== undefined && { found }) };
   });
 }
 
 /** The tool's work: the URL checked, a browser of its own, the picture; capture is the browser's part (a test's stand-in). */
-export async function shootPage({ url, width, height, fullPage, selector, waitMs } = {}, { browser = findChromium, capture = capturePage } = {}) {
+export async function shootPage({ url, width, height, fullPage, selector, waitMs, prepare } = {}, { browser = findChromium, capture = capturePage } = {}) {
   const href = checkPageUrl(url);
   const w = width == null ? SHOT_WIDTH : clamp(width, 320, MAX_WIDTH), h = height == null ? SHOT_HEIGHT : clamp(height, 240, MAX_HEIGHT);
   const exe = browser();
   const dir = drawingDir("kepler-shot-");
   try {
-    const { at, ...shot } = await capture({ exe, profile: dir, url: href, width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0 });
+    const { at, ...shot } = await capture({ exe, profile: dir, url: href, width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0, ...(prepare && { prepare }) });
     // Where the page ended: a redirect off this computer was photographed but is not shown (a login page out there).
     if (at) try { checkPageUrl(at); } catch { throw new Error(`it redirected to ${at}, off this computer`); }
     return { url: href, ...shot };

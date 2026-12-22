@@ -1,0 +1,33 @@
+{
+  "id": "own-time",
+  "name": "Own time",
+  "version": "0.1.0",
+  "description": "An evening the assistant has for itself: no task, a notebook of its own, free to read back through your days and look at Kepler. In the morning it brings something up — or nothing.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.7.0",
+  "category": "productivity",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/station.js"], "styles": ["ui/own-time.css"] },
+  "settings": [
+    { "key": "evenings", "label": "Every evening", "help": "Begins by itself at its hour. Off, it only has time when you give it some: Start now in its station, or say so in the chat.", "type": "bool", "default": true },
+    { "key": "time", "label": "Begins at", "help": "Local time (HH:MM), best when you are done for the day. Kepler was off then: it still begins within six hours.", "type": "text", "default": "21:30" },
+    { "key": "tellAt", "label": "Speaks up at", "help": "When it brings up what caught it in the evening (HH:MM): on your phone, and spoken at the PC. Started by you, it speaks up right after.", "type": "text", "default": "08:30" },
+    { "key": "eyes", "label": "Look at Kepler", "help": "It may take pictures of Kepler's own views — the orbit, a station, an open session, as on the PC or on the phone — in a browser of its own. It opens views and nothing else. Needs Chrome, Chromium or Edge.", "type": "bool", "default": true },
+    { "key": "presses", "label": "Notice what you use", "help": "Which buttons and views you press in the orbit, with the time, kept on this computer for 60 days: how it sees what gets used and what does not. Never what you type. Its station can forget them.", "type": "bool", "default": true },
+    { "key": "model", "label": "Model", "help": "A Claude model. Empty: the deep-work model — this is about thinking, a small one mostly sums up.", "type": "model", "default": "" },
+    { "key": "days", "label": "Days it can read back", "help": "How far back the conversations, notes and logs in its room go. The notebook goes back to its first page.", "type": "number", "default": 7, "min": 1, "max": 30, "advanced": true }
+  ],
+  "setup": {
+    "summary": "Gives the assistant time without a task. It reads your conversations with it and with Claude Code in their wording, what Kepler recorded and Kepler's own source, all as **copies with the secrets blacked out**, looks at Kepler with its own eyes, and writes a notebook only it adds to. It can change and send nothing. When something caught it, it tells you in the morning.",
+    "cost": "One long Claude call an evening, a few minutes. With Claude Opus 5.6 an evening came to 1 to 4 dollars at API prices; it counts against the background budget.",
+    "steps": [
+      "Switch the plugin on and restart Kepler.",
+      "Open **Own time** in the orbit's rail and press **Start now** to see one at once.",
+      "Leave **Every evening** on, or switch it off and give it time when you like."
+    ]
+  }
+}
