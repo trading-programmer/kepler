@@ -1,6 +1,11 @@
 // The morning edition: on the configured weekdays, once the configured time has passed, the front page of the owner's
 // day and one page per area of their work; the News station's routes.
 
+const PHRASES = {
+  en: { back: "Welcome back. What happened since {since} is on one page, in News." },
+  de: { back: "Schön, dass du wieder da bist. Was seit dem {since} war, steht auf einer Seite in der Zeitung." },
+};
+
 // The pickers (plugin.json choices: "auto"). Desks: the repos the edition follows by folder — a page per repo, or a
 // whole folder as one page. Your teams: the teams Jira knows on the board the Jira & Confluence plugin follows, or why
 // there are none to pick yet.
@@ -41,13 +46,20 @@ export default async function activate(ctx) {
     run: async () => {
       const c = getConfig().morningBriefing ?? {};
       const now = new Date();
-      const { publishesOn } = await import("../../assistant/edition.js");
-      const { generateBriefing, todayBriefingExists } = await import("../../assistant/briefing.js");
+      const { publishesOn, awaySince } = await import("../../assistant/edition.js");
+      const { generateBriefing, todayBriefingExists, isFallbackBriefing } = await import("../../assistant/briefing.js");
       if (!publishesOn(now) || todayBriefingExists()) return; // a day without an edition flows into the next one's
       const hour = c.hour ?? 8, minute = c.minute ?? 30;
       if (now.getHours() < hour || (now.getHours() === hour && now.getMinutes() < minute)) return;
       if (c.requiresWorkNetwork && !(await (await import("../../background.js")).workNetworkNow())) return;
-      await generateBriefing();
+      const since = awaySince(now);
+      const edition = await generateBriefing();
+      // Every other edition waits in its station; the one about the whole time away says that it is there.
+      if (since && !isFallbackBriefing(edition)) {
+        const { phrase } = await import("../../core/i18n.js");
+        const day = new Date(since).toLocaleDateString(ctx.identity.locale(), { day: "numeric", month: "long", timeZone: ctx.identity.timezone() });
+        await ctx.notify({ text: phrase(PHRASES, "back", { since: day }), severity: "med" });
+      }
     },
   });
 

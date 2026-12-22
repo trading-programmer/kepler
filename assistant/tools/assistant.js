@@ -1,9 +1,31 @@
-// assistant/tools/assistant.js — the colleague mode's offers (the mail and calendar tools are the mail-calendar
+// assistant/tools/assistant.js — the owner away from work and back (core/away.js), the colleague mode's offers (the mail and calendar tools are the mail-calendar
 // plugin's), and the front desk's hand-over to the owner's assistant session (assistant/assistantConversation.js).
 
 import { z } from "zod";
 
 export default [
+  {
+    name: 'setAway',
+    description: "The owner is away from work (a holiday, a leave) until a day, or back early. While they are away their work reaches them only when something is really down or somebody needs them personally, and the edition of their first day back covers the whole time. Call it when they say they are or will be away; when they did not say when they are back at work, ask for the day first. It ends by itself on that day.",
+    schema: {
+      back: z.string().nullable().describe('The first day they work again, YYYY-MM-DD; null ends the time away now'),
+      from: z.string().optional().describe('The first day away, YYYY-MM-DD; today when left out'),
+    },
+    jsonSchema: {
+      back: { type: ['string', 'null'], description: 'The first day they work again, YYYY-MM-DD; null ends the time away now' },
+      from: { type: 'string', description: 'The first day away, YYYY-MM-DD; today when left out' },
+    },
+    required: ['back'],
+    handler: async ({ back, from }) => {
+      const { setAway } = await import('../../core/away.js');
+      const a = setAway({ back, from });
+      if (!back) return `Noted: the owner is not away any more.${a ? ' The next edition covers the whole time away.' : ''}`;
+      return `Noted: away from ${a.from}, back at work on ${a.back}. Until then only what is really down or needs them personally gets through.`;
+    },
+    ownerOnly: true,
+    dashboardOnly: false,
+    condition: () => true,
+  },
   {
     name: 'respondToOffer',
     fastLane: true,

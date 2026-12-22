@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS oncall_rounds (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,             -- survey | morning | change | outlier
   triggerJson TEXT NOT NULL,
-  state TEXT NOT NULL,            -- running | quiet | held | alerted | failed | unreached
+  state TEXT NOT NULL,            -- running | quiet | held | kept | alerted | failed | unreached
   runId TEXT,
   verdictJson TEXT,
   cardId TEXT,

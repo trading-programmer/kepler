@@ -6,6 +6,7 @@ import { getConfig } from "../../../core/config.js";
 import { REPO_ROOT } from "../../../core/workspace.js";
 import { phrase } from "../../../core/i18n.js";
 import { ownerFirstName } from "../../../core/identity.js";
+import { awayNow } from "../../../core/away.js";
 import { createCard, bindCard, setCardHandler, dropSession } from "../../../assistant/deck.js";
 import { getRound, updateRound, getSignal, updateSignal, addIgnore, readUnkeptAnswers, ANSWER_DAYS } from "./store.js";
 
@@ -67,8 +68,11 @@ export function showCard(round) {
 }
 
 // A card on the deck and a notification on the owner's channels (voice at the PC, the chat, the phone), unless muted:
-// then it waits for the first tick after.
+// then it waits for the first tick after. While the owner is away from work only an incident it is sure of; anything
+// else is kept for the edition of their first day back, not sent after them then.
+const canWait = (v) => !!awayNow() && !(v.kind === "incident" && v.confidence === "high");
 export async function deliver(round, { isMuted = muted, push = null } = {}) {
+  if (canWait(round.verdict)) { updateRound(round.id, { state: "kept" }); return false; }
   if (await isMuted()) { if (round.state !== "held") updateRound(round.id, { state: "held" }); return false; }
   const cardId = showCard(round);
   const send = push ?? (async (message) => {

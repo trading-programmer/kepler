@@ -1322,7 +1322,7 @@
   // report's handover: the stream's `asks`; the owner's offer: the cockpit's), the other sessions waiting for the owner (the day's
   // meetings stay in sight on the horizon below). Over the orbit, on-call is a satellite and a question of Kepler's a moon by the sun; either opens the same
   // as a sheet. An on-call alert and a report count as needing the owner; a fact check does not (it blocks no work). ──
-  const RCLS = { running: "run", quiet: "ok", held: "alert", alerted: "alert", failed: "fail", unreached: "dim" };
+  const RCLS = { running: "run", quiet: "ok", held: "alert", kept: "alert", alerted: "alert", failed: "fail", unreached: "dim" };
   const ADVICE = { true: "True", false: "False", backlog: "Backlog", text: "In other words", unknown: "Don't know" };
   const drafts = {}; // ask id → what he typed, over the redraws
   const keplerNeeds = () => asks.filter((a) => a.kind === "oncall" || a.kind === "report").length + (cockpit?.github?.length ?? 0);

@@ -22,6 +22,7 @@ import { dispatchProactiveDecision } from "../../../assistant/proactiveDispatche
 import { sourceLabels } from "../../../assistant/mailCalendar.js";
 import { filterJenkinsToOwnerRepos } from "../../../git/identityResolver.js";
 import { formatLocalDayTime as fmtTime, formatLocalStamp } from "../../../core/localTime.js";
+import { awayRule } from "../../../core/away.js";
 
 export const configKey = "brainProactive";
 // The periodic floor when the config names none: a config with only `enabled`
@@ -235,6 +236,7 @@ async function evaluateInner({ symbol, config }) {
   const userPrompt = [
     `Now: ${formatLocalStamp(new Date())} (all times below in ${timezone()})`,
     "",
+    ...section("## Away", awayRule()),
     `## State of the day (last ${hours}h)`,
     "",
     "### Git",

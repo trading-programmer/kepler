@@ -19,6 +19,7 @@ import { formatLocalStamp } from "../core/localTime.js";
 import { atlasDigest, nodesInText } from "./atlas/index.js";
 import { turn } from "./tools/turn.js";
 import { contributions } from "../core/plugins.js";
+import { awayNote } from "../core/away.js";
 import { homeLocation, ownerFirstName, assistantName, languageName, timezone, renderTemplate } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
 import { MCP_FACTORIES, OUTWARD_TOOLS, toolRegistry, coreMcpServer, coreTools, dashMcpServer, dashTools, executeAgentTool, getToolDetails, resetToolDetails, frontDeskTools, frontDeskMcpServer } from "./tools/index.js";
@@ -297,6 +298,9 @@ export async function buildContext(question, ctx = {}) {
     }
   }
 
+  // The owner away from work (core/away.js): the assistant knows it in every turn of theirs.
+  const awayBlock = (isDashboard || ctx.voice) && !ctx.systemPromptOverride && awayNote() ? `\n${awayNote()}\n` : "";
+
   // An open offer: the owner's next dashboard/voice message may answer a question the assistant asked on its own —
   // without this block "yes, do it" would have no context.
   let offerBlock = "";
@@ -338,16 +342,16 @@ export async function buildContext(question, ctx = {}) {
     ? ctx.systemPromptOverride
     : SYSTEM_PROMPT + dashboardOverrideBlock + voiceBlock + workBlock + profileBlock + memoryBlock + styleBlock + templateBlock
       // Cold dashboard/voice turns (screenshots, deep mode) pace like pooled ones.
-      + (isDashboard || ctx.voice ? "\n\n" + pacingRule() : "")) + nowStamp + weatherBlock + offerBlock + pluginBlock + backlogBlock;
+      + (isDashboard || ctx.voice ? "\n\n" + pacingRule() : "")) + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock;
 
   // Pooled (pre-warmed) calls need a system prompt that is identical across
   // turns: the per-turn blocks move into a <context> prefix of the user message.
   const staticPrompt = ctx.systemPromptOverride ? null
     : SYSTEM_PROMPT + dashboardOverrideBlock + voiceBlock + workBlock + profileBlock + styleBlock + turnContextNote();
-  const dynamicContext = (memoryBlock + templateBlock + nowStamp + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
+  const dynamicContext = (memoryBlock + templateBlock + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
   // The same per-turn blocks without the conversation: what the owner's assistant session gets with each message
   // (assistant/ownerSession.js) — it keeps the conversation itself.
-  const turnBlocks = (nowStamp + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
+  const turnBlocks = (nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock).trim();
 
   // The owner's channels — the dashboard and voice — have every tool (tools/index.js buildSdkTools).
 

@@ -25,6 +25,7 @@
 
 import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";
+import { dayError } from "./away.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
@@ -74,6 +75,9 @@ export const SETTINGS = [
     { path: "identity.aliases", label: "Other names", help: "Other spellings of your name, logins and e-mail addresses that count as you in commits and chats.", type: "list", default: [] },
     { path: "identity.about", label: "About you", help: "Your role, your work, your projects: what the assistant should know about you in every conversation.", type: "textarea", default: "" },
     { path: "identity.timezone", label: "Time zone", help: "An IANA time zone such as America/New_York; empty, this computer's.", type: "text", default: null, check: timeZoneError },
+    { path: "away.from", label: "Away from", help: "The first day you are away from work (YYYY-MM-DD). Saying so in the chat fills in both days.", type: "text", default: null, check: dayError },
+    { path: "away.back", label: "Back on", help: "The first day you work again (YYYY-MM-DD). Until then work reaches you only when something is really down or somebody needs you personally; the edition of that day covers the whole time. Empty: you are not away.", type: "text", default: null,
+      check: (value, next) => dayError(value) ?? (value && !next("away.from") ? "needs the first day away too (Away from)" : value && value <= next("away.from") ? "must be after Away from" : null) },
     { path: "identity.location.name", label: "Home", help: "Where you are, by name: the weather and the morning edition use it.", type: "text", default: null },
     { path: "identity.location.lat", label: "Latitude", help: "Your home's latitude, for the weather.", type: "number", min: -90, max: 90, step: 0.0001, default: null, advanced: true },
     { path: "identity.location.lon", label: "Longitude", help: "Your home's longitude, for the weather.", type: "number", min: -180, max: 180, step: 0.0001, default: null, advanced: true },

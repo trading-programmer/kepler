@@ -126,6 +126,12 @@ chat's provider; with both choices on Copilot, Kepler needs no Claude at all.
 this machine's), `location` (`{ name, lat, lon }`, for the weather), `about` (a few lines the prompts use), `aliases`
 (other spellings of your name, your git and chat logins).
 
+`away`: `{ "from": "2026-12-19", "back": "2027-01-04" }`, a time away from work; say it in the chat ("I'm on holiday
+until the 4th") or fill in Settings › You. Until `back`, the first working day, work reaches you only when something is
+really down or somebody needs you personally: the proactive check judges with that in mind, the watchdog sends only
+incidents it is sure of and keeps the rest. The edition of that day covers the whole time (at most 30 days). Your own
+sessions, timers and projects go on as ever; the orbit looks as on any day.
+
 ## Memory (embeddings)
 
 `embeddings.provider`: `voyage` (`VOYAGE_API_KEY`), `openai` (`OPENAI_API_KEY`), `ollama` (`embeddings.ollamaUrl`,

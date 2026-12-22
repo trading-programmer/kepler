@@ -9,6 +9,7 @@
 
 import path from "node:path";
 import { getConfig } from "../core/config.js";
+import { wasAway } from "../core/away.js";
 import { isPluginActive } from "../core/plugins.js";
 import { language, languageName, LANGUAGES, ownerFirstName, timezone, homeLocation } from "../core/identity.js";
 import { readGitEventsInRange, readGithubRunsSince, readGroupMessagesSince, readMemoriesByEntity, readBriefingTimes } from "../core/db.js";
@@ -129,10 +130,22 @@ export function nextEditionAt(now = new Date()) {
   return null;
 }
 
+// The first edition after the owner was away from work (core/away.js) covers all of it, however many came out meanwhile:
+// since the last one before it, at most 30 days back (what the chats and mails are kept for). null for any other.
+export function awaySince(now = new Date(), times = readBriefingTimes()) {
+  const away = wasAway(now), today = formatLocalIsoDate(now);
+  if (!away || times.some((t) => formatLocalIsoDate(t) >= away.back && formatLocalIsoDate(t) < today)) return null;
+  const before = times.find((t) => formatLocalIsoDate(t) < away.from);
+  const oldest = now.getTime() - 30 * 86_400_000;
+  return new Date(Math.max(before ? Date.parse(before) : Date.parse(`${away.from}T00:00:00Z`), oldest)).toISOString();
+}
+
 // What an edition covers: everything since the edition of an earlier day — a Monday's since Friday's, the weekend in
 // it; a day without one in the next —, at most a week back; with none before, the day before. times: the stored
 // editions' generatedAt, newest first (readBriefingTimes).
 export function editionSince(now = new Date(), times = readBriefingTimes()) {
+  const away = awaySince(now, times);
+  if (away) return away;
   const today = formatLocalIsoDate(now);
   const last = times.find((t) => formatLocalIsoDate(t) < today);
   if (!last) return new Date(now.getTime() - 24 * 3600_000).toISOString();
@@ -140,7 +153,7 @@ export function editionSince(now = new Date(), times = readBriefingTimes()) {
 }
 
 // ── the material ──
-const MAX_COMMITS = 40, MAX_FACTS = 12, MAX_GROUP = 250, MAX_STORIES = 40, MAX_IN_PROGRESS = 40;
+const MAX_COMMITS = 40, MAX_FACTS = 12, MAX_GROUP = 250, MAX_GROUP_LONG = 700, MAX_STORIES = 40, MAX_IN_PROGRESS = 40;
 const cut = (s, n) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 function commitLines(commits) {
@@ -221,7 +234,7 @@ function deskBlock(d) {
 // those in progress or review.
 function sharedBlock({ since, use }) {
   const parts = [];
-  const groups = use.teams ? readGroupMessagesSince(since, MAX_GROUP) : [];
+  const groups = use.teams ? readGroupMessagesSince(since, Date.now() - Date.parse(since) > 7 * 86_400_000 ? MAX_GROUP_LONG : MAX_GROUP) : [];
   if (groups.length) parts.push(`=== Teams groups (${groups.length} messages) ===`, ...groups.map((m) => `- ${formatLocalDayTime(m.ts)} [${m.chatTopic ?? "group"}] ${m.sender ?? "?"}: ${cut(m.message, 300)}`));
   let sprint = 0;
   if (use.jira) {

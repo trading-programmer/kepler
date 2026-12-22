@@ -49,7 +49,7 @@ const I = {
 };
 // A round's state: its dot and its word.
 const ROUND = {
-  running: ["run", "running"], quiet: ["ok", "quiet"], held: ["alert", "alert held (muted)"], alerted: ["alert", "alerted"],
+  running: ["run", "running"], quiet: ["ok", "quiet"], held: ["alert", "alert held (muted)"], kept: ["alert", "kept while you are away"], alerted: ["alert", "alerted"],
   failed: ["fail", "failed — no verdict"], unreached: ["dim", "sources unreached"],
 };
 const ANSWER = { right: ["ok", "right"], wrong: ["fail", "wrong"], ignore: ["dim", "ignored"], ok: ["ok", "noted"], other: ["dim", "answered"] };

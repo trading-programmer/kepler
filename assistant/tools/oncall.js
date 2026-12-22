@@ -41,12 +41,14 @@ export default [
       const { readRounds, activeIgnores } = await store();
       const since = new Date(Date.now() - (days ?? 7) * 86_400_000).toISOString();
       const rounds = readRounds({ state: "alerted", since, limit: 50 });
+      const kept = readRounds({ state: "kept", since, limit: 50 });
       const open = rounds.filter((r) => !r.answer);
       const done = rounds.filter((r) => r.answer);
       const ignores = activeIgnores();
       return [
         `Open (${open.length}):`, ...(open.length ? open.map(finding) : ["none"]),
         `Answered (${done.length}):`, ...(done.length ? done.map((r) => `${finding(r)} → ${answerOf(r)}`) : ["none"]),
+        ...(kept.length ? [`Not sent, the owner was away (${kept.length}):`, ...kept.map(finding)] : []),
         `Active ignores (${ignores.length}):`, ...(ignores.length ? ignores.map((i) => `${i.what} — ${i.until ? `until ${day(i.until)}` : "for good"}${i.reason ? `; ${i.reason}` : ""}`) : ["none"]),
       ].join("\n");
     },

@@ -9,6 +9,7 @@ import { readRecentEvents } from '../git/gitActivity.js';
 import { readTeamsFeed, insertBriefing, getBriefingForDate, countMemories, readLearningSince, readTeamsCountsBySender, readOwnerReplyTimestampsSince } from '../core/db.js';
 import { dispatchChat, chatModel } from '../core/llm.js';
 import { getConfig } from '../core/config.js';
+import { awayNote } from '../core/away.js';
 import { isPluginActive, contributions } from '../core/plugins.js';
 import { ownerFirstName, assistantName, timezone, LANGUAGES } from '../core/identity.js';
 import { ownerProfile } from './introduction.js';
@@ -16,7 +17,7 @@ import { aggregateUsage } from '../core/usage.js';
 import { getWeatherForBriefing } from './weather.js';
 import { isReserved } from './claudeReserve.js';
 import { formatLocalTime, formatLocalLongDate, formatLocalDayTime } from '../core/localTime.js';
-import { writeDesks, editionSince, translateEdition, publishesOn, primaryLanguage, secondLanguage, words } from './edition.js';
+import { writeDesks, editionSince, awaySince, translateEdition, publishesOn, primaryLanguage, secondLanguage, words } from './edition.js';
 
 // The model that writes the edition: morningBriefing.model, else the chat model.
 export const deskModel = () => getConfig().morningBriefing?.model || chatModel();
@@ -129,7 +130,7 @@ let lastFallbackAttemptAt = 0;
 
 // A fallback: the front page unwritten (the model was out of reach), or the desk pages (edition.js) or their translation
 // missing.
-const isFallbackBriefing = (briefing) => !!briefing && (briefing.content?.startsWith(FALLBACK_HEADER) || briefing.pages == null);
+export const isFallbackBriefing = (briefing) => !!briefing && (briefing.content?.startsWith(FALLBACK_HEADER) || briefing.pages == null);
 
 const writer = (systemInstruction) => async ({ prompt }) => (await dispatchChat({
   question: prompt, systemInstruction, model: deskModel(), caller: 'briefing', maxTurns: 1, useCase: 'briefing',
@@ -181,6 +182,8 @@ export async function generateBriefing({ force = false } = {}) {
   const since = editionSince(now);
   const windowHours = Math.ceil(Math.max(24, (now - Date.parse(since)) / 3600_000));
   const sinceStamp = formatLocalDayTime(since);
+  // The first day back at work (core/away.js): weeks on one page, so more of each source, and what waits comes first.
+  const comesBack = !!awaySince(now), most = (n) => (comesBack ? n * 4 : n);
 
   console.log('[briefing] generating morning briefing...');
   const sources = {};
@@ -197,7 +200,7 @@ export async function generateBriefing({ force = false } = {}) {
     try {
       const { recentMail, formatMail } = await import('./mail.js');
       const { sourceLabels } = await import('./mailCalendar.js');
-      sources.mail = formatMail(recentMail({ hours: windowHours, limit: 25 }));
+      sources.mail = formatMail(recentMail({ hours: windowHours, limit: most(25) }));
       sources.mailLabel = sourceLabels().mailShort;
     } catch (e) {
       console.warn('[briefing] mail read failed:', e.message);
@@ -220,7 +223,7 @@ export async function generateBriefing({ force = false } = {}) {
     if (isPluginActive('watchdog')) {
       const owner = ownerFirstName();
       const { readRounds } = await import('../brain/modules/onCall/store.js');
-      sources.oncall = readRounds({ state: 'alerted', since, limit: 20 })
+      sources.oncall = [...readRounds({ state: 'alerted', since, limit: most(20) }), ...readRounds({ state: 'kept', since, limit: most(20) })]
         .map((r) => `- ${formatLocalDayTime(r.alertedAt ?? r.createdAt)} ${r.verdict.kind}${r.verdict.scope ? ` [${r.verdict.scope}]` : ''}: ${r.verdict.title} — ${r.verdict.message}${r.answer ? ` (${owner}: ${r.answer}${r.reason ? `, ${r.reason}` : ''})` : ' (not answered yet)'}`)
         .join('\n');
     }
@@ -235,10 +238,10 @@ export async function generateBriefing({ force = false } = {}) {
   let ownerRepliesByChat = new Map();
   if (isPluginActive('teams')) {
     try {
-      sources.teams = readTeamsFeed(50)
+      sources.teams = readTeamsFeed(most(50))
         .map((t) => ({ from: t.from || t.sender, chatId: t.chatId, preview: (t.body || t.message || '').slice(0, 150), ts: t.ts || t.timestamp }))
         .filter((t) => t.ts && t.ts >= since);
-      ownerRepliesByChat = readOwnerReplyTimestampsSince(new Date(Date.now() - 7 * 86_400_000).toISOString());
+      ownerRepliesByChat = readOwnerReplyTimestampsSince(new Date(Math.min(Date.parse(since), Date.now() - 7 * 86_400_000)).toISOString());
       sources.contactMetrics = aggregateContactMetrics(7);
     } catch (e) {
       console.warn('[briefing] Teams read failed:', e.message);
@@ -247,7 +250,7 @@ export async function generateBriefing({ force = false } = {}) {
   }
 
   try {
-    sources.git = readRecentEvents({ hours: windowHours, limit: 50 })
+    sources.git = readRecentEvents({ hours: windowHours, limit: most(50) })
       .map((e) => ({ repo: e.repo, branch: e.refs || null, message: e.subject, author: e.author, ts: e.ts || e.timestamp }));
   } catch (e) {
     console.warn('[briefing] git events failed:', e.message);
@@ -341,7 +344,11 @@ export async function generateBriefing({ force = false } = {}) {
   if (sources.contactMetrics?.length) sections.push(`## Contact Interactions (last 7 days)\n${formatContactMetrics(sources.contactMetrics)}`);
 
   const language = LANGUAGES[lang].name;
-  const frontPrompt = `Write the front page of ${owner}'s morning newspaper. Today is ${briefingHeaderDate(now)}.
+  // Whether the owner is away, or back today: a fact the page is written around, not advice.
+  const absence = comesBack
+    ? `${owner} is back at work today and was away since the last edition they read (${sinceStamp}): this page is all they get about that time. Tell the whole of it, by topic and not by day, how each thing ended rather than its steps. The story right after the weather is what waits for ${owner}: who turned to them personally while they were away and is not answered (✓) yet, about what, and since when — a request that was to wait for their return above all. That is a fact about their inbox, not a task.`
+    : awayNote(now) && `${awayNote(now)} It is no working day for them: a meeting of today is not theirs to attend, and a request that waits for their return is not pending.`;
+  const frontPrompt = `Write the front page of ${owner}'s morning newspaper. Today is ${briefingHeaderDate(now)}.${absence ? ` ${absence}` : ''}
 
 Here is the raw data:
 
@@ -349,7 +356,7 @@ ${sections.join('\n\n')}
 
 Every event line carries an explicit weekday and date stamp (e.g. "Tue 21.07 19:42"). Use ONLY these stamps for any temporal wording — never invent relative phrasing like "last night" or "this morning" unless the stamp matches yesterday or today relative to the date above. An event from two days ago is named by its weekday, not guessed.
 
-Write it in ${language}, in markdown, under 400 words: first a section "## ${words(lang).weather}" with the weather in one line (left out when there is no weather), then one "## " heading per story or topic, the biggest story first (its heading is the paper's headline); names, ticket keys, repos and product names stay as they are. It is PURE INFORMATION: a factual digest of what happened since the edition before (${sinceStamp}) and which topics are moving. Do NOT create tasks, recommendations, calls to action, "you should", priority rankings or a plan for the day — ${owner} manages their own work. Items marked "✓" or "✓ ${owner} replied …" are already answered — do not list them as outstanding; mention them only when they matter for context. Contact Interactions: "manual replies" were written by ${owner}, with no draft by ${name}, so they say nothing about ${name}'s drafts; judge ${name} only where "${name} drafted N×" is present (a high diverge rate: ${owner} overrides the drafts; a low one with thumbs-up: they fit).`;
+Write it in ${language}, in markdown, under ${comesBack ? 700 : 400} words: first a section "## ${words(lang).weather}" with the weather in one line (left out when there is no weather), then one "## " heading per story or topic, the biggest story first (its heading is the paper's headline); names, ticket keys, repos and product names stay as they are. It is PURE INFORMATION: a factual digest of what happened since the edition before (${sinceStamp}) and which topics are moving. Do NOT create tasks, recommendations, calls to action, "you should", priority rankings or a plan for the day — ${owner} manages their own work. Items marked "✓" or "✓ ${owner} replied …" are already answered — do not list them as outstanding; mention them only when they matter for context. Contact Interactions: "manual replies" were written by ${owner}, with no draft by ${name}, so they say nothing about ${name}'s drafts; judge ${name} only where "${name} drafted N×" is present (a high diverge rate: ${owner} overrides the drafts; a low one with thumbs-up: they fit).`;
 
   let content;
   try {
