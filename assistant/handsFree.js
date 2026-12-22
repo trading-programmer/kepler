@@ -89,9 +89,9 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
   async function open(key, { id, client }) {
     await engine().warm();
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, word: "", said: "", chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, said: "", chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "" }); };
+    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
     const sure = () => { m.sure = true; tell({ type: "speech" }); };
     const theirs = (text) => words(text).length > 0 && !isEcho(text, m.said);
     // "Ruhe" counts as soon as it is said, "Stop" once nothing follows it.
@@ -112,7 +112,10 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
         else if (!theirs(text)) {
           if (!m.leaks) tell({ type: "echo" });
           m.leaks = true;
-          m.frames = frames.slice(Math.max(0, upTo - Math.round(LEAD_MS / FRAME_MS)));
+          const from = Math.max(0, upTo - Math.round(LEAD_MS / FRAME_MS));
+          m.frames = frames.slice(from);
+          m.looked -= from;
+          m.spoke -= from;
           segment(m.frames);
         }
       } catch (e) { tell({ type: "error", error: `Speech recognition: ${e.message}` }); } finally { m.peeking = false; m.peekAt = m.frames.length + PEEK_MS / FRAME_MS; }
@@ -148,13 +151,15 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
           if (!m.over) sure(); else if (!m.leaks) tell({ type: "maybe" });
         }
-        if (m.over && !m.sure && !m.peeking && (speech ? m.frames.length >= m.peekAt : m.silent >= HUSH_MS && m.silent < HUSH_MS + FRAME_MS && m.looked < m.frames.length)) peek();
+        if (speech) m.spoke = m.frames.length;
+        if (m.over && !m.sure && !m.peeking && (speech ? m.frames.length >= m.peekAt : m.silent >= HUSH_MS && m.looked < m.spoke)) peek();
         return speech;
       },
       onSegment({ samples }) {
         m.pending++;
-        const job = transcribe(samples);
+        const job = transcribe(samples), { turn } = m;
         m.chain = m.chain.then(() => job).then((t) => {
+          if (m.turn !== turn) return; // said and done: a "Ruhe" that counted already
           m.heard = true;
           if (m.over && !m.sure) { if (!command(t) && !theirs(t)) return; sure(); }
           m.text = joinSegment(m.text, t, language());

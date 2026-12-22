@@ -11,6 +11,19 @@
 (function () {
   const RATE = 16000, KEEP = 10 * RATE, RETRY_MS = 15_000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  // Heard and sent, for one who does not look: a soft tone (16 kHz, 8 bit).
+  let tone = null;
+  function sentTone() {
+    if (!tone) {
+      const n = 0.16 * RATE, b = new Uint8Array(44 + n), v = new DataView(b.buffer), text = (at, t) => { for (let i = 0; i < t.length; i++) b[at + i] = t.charCodeAt(i); };
+      text(0, "RIFF"); v.setUint32(4, 36 + n, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, RATE, true); v.setUint32(28, RATE, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); text(36, "data"); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) b[44 + i] = 128 + 26 * Math.sin((2 * Math.PI * (i < n / 2 ? 660 : 880) * i) / RATE) * Math.sin((Math.PI * i) / n);
+      tone = new Audio(URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+    }
+    tone.currentTime = 0;
+    tone.play().catch(() => {}); // the page not clicked yet: no tone
+  }
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, "0")).join("");
   // This tab's id: a reload keeps it, another tab has its own.
   const TAB = (() => {
@@ -222,6 +235,7 @@
       else {
         hearing = false;
         heard = "";
+        if (e.type === "sent") sentTone();
         if (e.type !== "nothing") cut();
         else if (playing && held) start();
       }
