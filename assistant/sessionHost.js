@@ -616,6 +616,15 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     s.compaction = { id, boundary: true }; // its summary comes next
   }
 
+  // What Claude says to the owner before a tool call often comes as a second thinking block of the reply, never with a
+  // text block beside it (568 of 568 such replies, 2026-12): that one is text.
+  function kindOf(s, message, b) {
+    if (b.type !== "thinking") return b.type;
+    if (s.thoughtIn === message) return "text";
+    s.thoughtIn = message;
+    return "thinking";
+  }
+
   // The SDK's messages become items. Text and thinking stream in (content_block deltas, keyed by the API message and
   // the block's index); a tool call is keyed by its tool_use id, so its result (in the next user message) finds it.
   // A text read back is keyed the same way, so it has the id it had live (a pin finds it after a resume):
@@ -669,9 +678,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       } else if (e.type === "content_block_start") {
         const b = e.content_block, id = `${s.message}:${e.index}`;
         if (b.type === "text" || b.type === "thinking") {
-          s.blocks.set(id, { kind: b.type, text: "" });
+          const kind = kindOf(s, s.message, b);
+          s.blocks.set(id, { kind, text: "" });
           s.streamed.add(s.message);
-          upsert(s, { id, kind: b.type, text: "", streaming: true });
+          upsert(s, { id, kind, text: "", streaming: true });
         } else if (b.type === "tool_use") {
           // A tool call while Claude still writes it (a long Write or Edit took minutes with nothing to see): its row at
           // once, "composing", with what its input names so far; the whole call replaces it under the same id.
@@ -701,12 +711,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       const content = m.message.content ?? [], first = s.blocksSeen.get(m.message.id) ?? 0;
       s.blocksSeen.set(m.message.id, first + content.length);
       content.forEach((b, i) => {
-        // A reply's transcript entry (its uuid; one entry per block, as above), live or read back: where a fork cuts.
-        if (b.type === "text" && m.uuid) s.entries.set(`${m.message.id}:${first + i}`, m.uuid);
+        const id = `${m.message.id}:${first + i}`;
         if (b.type === "tool_use") upsert(s, { id: b.id, kind: "tool", name: b.name, input: b.input, state: "running", at: m.timestamp });
         // Not streamed (a transcript read back, a turn without partial messages): the whole text at once — the CLI
         // splits an API message into one SDK message per block, each block at index 0, so its index is the count.
-        else if ((b.type === "text" || b.type === "thinking") && !s.streamed.has(m.message.id)) upsert(s, { id: `${m.message.id}:${first + i}`, kind: b.type, text: b.text ?? b.thinking ?? "", at: m.timestamp });
+        else if ((b.type === "text" || b.type === "thinking") && !s.streamed.has(m.message.id)) upsert(s, { id, kind: kindOf(s, m.message.id, b), text: b.text ?? b.thinking ?? "", at: m.timestamp });
+        // A reply's transcript entry (its uuid; one entry per block, as above), live or read back: where a fork cuts.
+        if (m.uuid && itemOf(s, id)?.kind === "text") s.entries.set(id, m.uuid);
       });
     } else if (m.type === "user") {
       for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {

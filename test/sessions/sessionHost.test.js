@@ -755,6 +755,26 @@ test("a pin holds over a restart and a resume: his prompt and Claude's reply are
   assert.deepEqual(second.host.pinsOf(resumed.key).map((p) => p.id), ["m1:1"]);
 });
 
+test("a second thinking block of a reply is what Claude says before its tool call: text, live and read back", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "What second model?");
+  const ev = (event) => ({ type: "stream_event", parent_tool_use_id: null, event });
+  const block = (index, text) => [ev({ type: "content_block_start", index, content_block: { type: "thinking", thinking: "" } }), ev({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: text } }), ev({ type: "content_block_stop", index })];
+  const entries = [["u1", { type: "thinking", thinking: "Hm" }], ["u2", { type: "thinking", thinking: "A faster one." }], ["u3", { type: "tool_use", id: "t1", name: "Read", input: {} }]]
+    .map(([uuid, b]) => ({ type: "assistant", uuid, parent_tool_use_id: null, timestamp: "2026-12-22T21:12:27.000Z", message: { id: "m1", content: [b] } }));
+  queries[0].emit({ type: "system", subtype: "init", session_id: "s-said", model: "m", mcp_servers: [] }, ev({ type: "message_start", message: { id: "m1" } }), ...block(0, "Hm"), entries[0], ...block(1, "A faster one."), entries[1], entries[2]);
+  await tick();
+  const last = new Map(tab.events.filter((e) => e.event === "item").map((e) => [e.data.id, e.data]));
+  assert.deepEqual(["m1:0", "m1:1"].map((id) => [last.get(id).kind, last.get(id).text]), [["thinking", "Hm"], ["text", "A faster one."]]);
+
+  const second = fakeSdk(entries);
+  const resumed = await second.host.start({ cwd: process.cwd(), resume: "s-said" });
+  const snap = watch(t, second.host, resumed.key).events.find((e) => e.event === "snapshot").data;
+  assert.deepEqual(snap.items.filter((i) => i.kind !== "tool").map((i) => [i.kind, i.text]), [["thinking", "Hm"], ["text", "A faster one."]]);
+});
+
 test("a pin needs the session's transcript: before its first message it is refused", async () => {
   const { host } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });
