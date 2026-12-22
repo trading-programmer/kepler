@@ -305,10 +305,25 @@ private fun chromeOf(json: String): OrbitChrome {
     )
 }
 
+/**
+ * A WebView whose page counts as seen while [awake], the screen off or not: of an unseen page Android stops the timers,
+ * and with them its way back to the server after a break in the network (SessionVoice).
+ */
+class AwakeWebView(ctx: Context) : WebView(ctx) {
+    var awake = false
+        set(on) {
+            if (field == on) return
+            field = on
+            super.onWindowVisibilityChanged(if (on) VISIBLE else windowVisibility)
+        }
+
+    override fun onWindowVisibilityChanged(visibility: Int) = super.onWindowVisibilityChanged(if (awake) VISIBLE else visibility)
+}
+
 /** The page's WebView, its dictation. Main thread only. */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
-    val view = WebView(ctx)
+    val view = AwakeWebView(ctx)
     // Dictation answers into this page.
     internal val dictation = Dictation(ctx) { d -> view.post { view.evaluateJavascript("window.keplerOrbit && keplerOrbit.dictation($d)", null) } }
     private val script = { js: String -> view.post { if (!destroyed) view.evaluateJavascript(js, null) }; Unit }
@@ -389,6 +404,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     /** The page's word on a session's voice; switched off while nobody sees the page, it rests now. */
     internal fun voice(ctx: Context, mode: String, title: String) {
         SessionVoice.set(ctx, mode, title)
+        view.awake = SessionVoice.mode != SessionVoice.Mode.Off
         if (SessionVoice.mode == SessionVoice.Mode.Off && live == false) view.onPause()
     }
 

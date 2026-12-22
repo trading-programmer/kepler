@@ -9,7 +9,7 @@
 // only the echo of what plays as a call — and keeps this page running with the screen off. A VS Code webview has no microphone.
 //   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
 (function () {
-  const RATE = 16000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
+  const RATE = 16000, KEEP = 10 * RATE, RETRY_MS = 15_000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, "0")).join("");
   // This tab's id: a reload keeps it, another tab has its own.
@@ -126,11 +126,11 @@
       } finally { opening = false; draw(); }
       return !!mic;
     }
-    // A microphone: { parts: { pcm: Int16Array, voice: whether Kepler spoke over it }[] as they come, came() → once there is one, off() }.
+    // A microphone: { parts: { pcm: Int16Array, voice: whether Kepler spoke over it }[] as they come, more() → with the next, off() }.
     function collector() {
       const parts = [];
       let wake = null;
-      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); wake?.(); wake = null; }, came: () => (parts.length ? null : new Promise((r) => { wake = r; })) };
+      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); wake?.(); wake = null; }, more: () => new Promise((r) => { wake = r; }) };
     }
     async function pageSource() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -177,11 +177,13 @@
       throw Object.assign(new Error((await res.json().catch(() => null))?.error ?? `${res.status} ${res.statusText}`), { status: res.status });
     }
     // One piece at a time, whatever came meanwhile in it: the order holds, a slow answer only makes the next one longer.
+    // After a break in the network the next audio tries again, with the last seconds only.
     async function pump(m) {
-      let failed = 0;
+      let failing = 0;
       const url = `/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`;
       while (mic === m) {
-        if (!m.parts.length) { await m.came(); continue; }
+        if (!m.parts.length) { await m.more(); continue; }
+        for (let n = m.parts.reduce((n, p) => n + p.pcm.length, 0); n > KEEP; ) n -= m.parts.shift().pcm.length;
         const voice = m.parts[0].voice, till = m.parts.findIndex((p) => p.voice !== voice);
         const parts = m.parts.splice(0, till < 0 ? m.parts.length : till);
         const pcm = new Int16Array(parts.reduce((n, p) => n + p.pcm.length, 0));
@@ -189,11 +191,12 @@
         for (const p of parts) { pcm.set(p.pcm, at); at += p.pcm.length; }
         try {
           const { events } = await ask(`${url}?speaking=${voice ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
-          failed = 0;
+          failing = 0;
           if (mic === m) for (const e of events) onHeard(e);
         } catch (e) {
           if (mic !== m) return;
-          if (e.status !== 410 && ++failed < 5) { await new Promise((r) => setTimeout(r, 500)); continue; }
+          failing ||= Date.now();
+          if (e.status !== 410 && Date.now() - failing < RETRY_MS) { m.parts.unshift(...parts); await m.more(); continue; }
           deaf();
           if (e.status !== 410) showError(`Hands-free stopped: ${e.message}`);
           return;
