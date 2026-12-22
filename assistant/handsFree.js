@@ -69,7 +69,7 @@ function foreign(text, said) {
 function alike(a, b) {
   if (a === b) return true;
   const most = Math.floor(Math.max(a.length, b.length) / 3);
-  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > most) return false;
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > most) return false;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) row = steps(a, b, i, row, i);
   return row[b.length] <= most;
