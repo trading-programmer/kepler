@@ -26,6 +26,7 @@ const ONE_VOICE = 0.25;            // a quarter of the pieces' pairs less alike 
 const LEAST = [0.3, 0.45];         // what counts as the owner lies in here, by how alike their own pieces are
 const SHORT_MS = 800;              // shorter speech tells nothing about whose it is ("Ruhe" 0.08 to 0.22, a television's words the same) …
 const NEAR_DB = 2;                 // … but the owner is nearest: as loud as they are, but for this
+const GOING_DB = 9;                // while they talk they may drop this much: a sentence gets quieter towards its end
 const FAR = 0.5;                   // speech from farther off has to be this alike: a television's passed at 0.38 to 0.44 now and then
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -111,10 +112,10 @@ export function createOwnerVoice({ file = path.resolve("data", "owner-voice.json
     return state();
   }
 
-  // Whether speech (samples, ms of it) is the owner's.
-  async function owns(samples, ms) {
+  // Whether speech (samples, ms of it) is the owner's; going: they were talking just before it.
+  async function owns(samples, ms, going = false) {
     const prints = Object.values(read().prints);
-    const db = loudest(samples), near = (p) => db >= p.level - NEAR_DB;
+    const db = loudest(samples), near = (p) => db >= p.level - (going ? GOING_DB : NEAR_DB);
     if (ms < SHORT_MS) return prints.some(near);
     const vector = unit(await embedder.embed(samples));
     return prints.some((p) => alike(vector, p.print) >= (near(p) ? p.least : FAR));
@@ -166,12 +167,12 @@ export const ownerVoice = () => (live ??= createOwnerVoice());
 const FIRST_MS = 800;   // speech this long is looked at for the first time …
 const NEXT_MS = LOOK_MS; // … the owner's own again after this much more
 const AGAIN_MS = 640;   // … someone else's after this much: the owner may talk into it
-const KEEP_MS = 480;    // of someone else's this much stays to be looked at again: the owner's first word is in it
+const KEEP_MS = 800;    // of someone else's this much stays to be looked at again: the owner's first words are in it
 const PAUSE_MS = 320;   // a pause: what there is is looked at, however short
 const FORGET_MS = 1500; // quiet for this long: whoever speaks next may be anyone
 const ALONE_MS = 1000;  // speech this long tells by itself whose it is
 
-// owns(samples, ms) → whether it is the owner; out(frame, { speech, tag }): tag as pushed with it; onError(e).
+// owns(samples, ms, going) → whether it is the owner; out(frame, { speech, tag }): tag as pushed with it; onError(e).
 export function createOwnerGate({ owns, out, onError }) {
   // fresh: ms of speech not looked at; owner, other: whose the last was; said: the owner's last speech.
   let held = [], fresh = 0, silent = 0, owner = false, other = false, said = [], looking = false;
@@ -188,7 +189,7 @@ export function createOwnerGate({ owns, out, onError }) {
     const frames = (owner && ms < ALONE_MS ? [...said, ...now] : now).slice(-Math.round(LOOK_MS / FRAME_MS));
     looking = true;
     let theirs = true;
-    try { theirs = await owns(join(frames), frames.length * FRAME_MS); } catch (e) { onError(e); }
+    try { theirs = await owns(join(frames), frames.length * FRAME_MS, owner); } catch (e) { onError(e); }
     looking = false;
     owner = theirs;
     other = !theirs && !paused;

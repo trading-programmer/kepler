@@ -42,6 +42,7 @@ test("a voice from farther off has to be more alike than one near the microphone
   const at = (x) => createOwnerVoice({ file, model: {}, embedder: { embed: async () => [x, Math.sqrt(1 - x * x)] } });
   const near = speech(1280, 0.15), far = speech(1280, 0.05); // -16 and -26 dB
   assert.deepEqual([await at(0.42).owns(near, 1280), await at(0.42).owns(far, 1280), await at(0.55).owns(far, 1280)], [true, false, true]);
+  assert.deepEqual([await at(0.42).owns(speech(1280, 0.07), 1280, true), await at(0.3).owns(speech(1280, 0.07), 1280, true)], [true, false], "in the middle of their sentence they may get quieter");
 });
 
 test("what the VAD adds after a word is no speech, a quieter word is", () => {
