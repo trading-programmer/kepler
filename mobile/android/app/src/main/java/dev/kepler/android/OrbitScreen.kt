@@ -395,7 +395,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     internal fun destroy() {
         if (destroyed) return
         destroyed = true
-        if (SessionVoice.page === script) { SessionVoice.page = null; SessionVoice.set(view.context, "", "") }
+        if (SessionVoice.page === script) { SessionVoice.page = null; SessionVoice.set(view.context, "", ""); SessionSound.stop() }
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
     }
@@ -428,6 +428,9 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
 
     /** A session's voice on this device: "talk", "hands" (its microphone too) or "" for off. */
     @JavascriptInterface fun voice(mode: String, title: String) = main.post { web.voice(ctx.applicationContext, mode, title) }
+
+    /** Its sound: "load" a sentence (base64), "play", "pause", "volume" (0 to 1); its end comes to keplerOrbit.voiceEnded(). */
+    @JavascriptInterface fun sound(action: String, data: String) = main.post { SessionSound.order(ctx.applicationContext, action, data) }
 
     @JavascriptInterface fun dictate(action: String) = main.post {
         when (action) {

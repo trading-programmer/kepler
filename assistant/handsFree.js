@@ -28,7 +28,7 @@ const ONSET_SPEAKING_MS = 256;    // … while Kepler's voice plays, a rest of i
 const PEEK_MS = 640;              // … and this much of it is recognized to tell the two apart, again with as much more
 const LEAD_MS = 500;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
-const ECHO_SHARE = 0.6;           // this many of the words are what the voice was saying, or close to it: its echo
+const ECHO_LIKE = 0.68;           // its letters run this close to a stretch of what the voice says: its echo (echoes measured 0.76 and up, replies 0.58 at most)
 const COMMANDS = {
   quiet: ["ruhe", "stumm", "still", "quiet", "mute", "silence"],
   stop: ["stop", "stopp", "abbrechen", "cancel", "abort"],
@@ -41,10 +41,25 @@ export function commandOf(text) {
   const w = words(text);
   return w.length === 1 ? Object.keys(COMMANDS).find((c) => COMMANDS[c].includes(w[0])) ?? null : null;
 }
-// Whether what was heard is the voice's own words, misheard ones too ("bestellen" for "bestimmen").
+// Whether what was heard is the voice's own words. By letters, not words: an echo is misheard and cut elsewhere ("ist intern
+// ein Hochdruckpulanlader" for "ist im Kern eine Hochdruck-Brühanlage"), and a reply takes up its words. One
+// or two words are its own as such only ("nein" is in "in einem" too).
 export function isEcho(text, said) {
   const w = words(text);
-  return w.length > 0 && 1 - foreign(text, said).length / w.length >= ECHO_SHARE;
+  if (w.length < 3) return w.length > 0 && !foreign(text, said).length;
+  return likeness(w.join(""), words(said).join("")) >= ECHO_LIKE;
+}
+// How close a comes to its best stretch of b, 0 to 1.
+function likeness(a, b) {
+  let row = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) row = steps(a, b, i, row, i);
+  return 1 - Math.min(...row) / a.length;
+}
+// The next row of the edit distance's table, its first cell given.
+function steps(a, b, i, row, first) {
+  const next = [first];
+  for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return next;
 }
 // The words of it the voice did not say.
 function foreign(text, said) {
@@ -56,11 +71,7 @@ function alike(a, b) {
   const most = Math.floor(Math.max(a.length, b.length) / 3);
   if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > most) return false;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
+  for (let i = 1; i <= a.length; i++) row = steps(a, b, i, row, i);
   return row[b.length] <= most;
 }
 

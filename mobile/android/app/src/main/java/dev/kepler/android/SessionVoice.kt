@@ -7,15 +7,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
@@ -32,7 +38,8 @@ import kotlinx.coroutines.launch
  * A session's voice on this device (the orbit page's headset, media/voice.js). The page does the talking: this keeps it
  * running with the screen off or another app in front — a foreground service holds the process and the CPU, and the orbit
  * does not pause its WebView (OrbitWeb.pace) — and lends it the microphone for hands-free, which a page over plain http
- * may not open: 16 kHz mono as it comes, handed to [page]. The phone's echo canceller takes the voice out of it.
+ * may not open: 16 kHz mono as it comes, handed to [page]. The voice is played here too ([SessionSound]): only what plays
+ * as a call does the phone take out of the microphone.
  */
 object SessionVoice {
     enum class Mode { Off, Talk, Hands }
@@ -42,6 +49,9 @@ object SessionVoice {
 
     /** Hands-free has the microphone: the wake word waits. */
     val listening get() = mode == Mode.Hands
+
+    /** The voice comes out of the loudspeaker while the microphone listens: it plays as a call (Loudspeaker). */
+    @Volatile internal var call = false
 
     /** The orbit page: a script to run in it (OrbitWeb). */
     @Volatile internal var page: ((String) -> Unit)? = null
@@ -66,7 +76,71 @@ object SessionVoice {
         page?.invoke("window.keplerOrbit && keplerOrbit.audio(null, ${kotlinx.serialization.json.JsonPrimitive(why)})")
     }
     internal fun heard(pcm: ByteArray) = page?.invoke("window.keplerOrbit && keplerOrbit.audio('${Base64.encodeToString(pcm, Base64.NO_WRAP)}')")
+    internal fun ended(error: String?) = page?.invoke("window.keplerOrbit && keplerOrbit.voiceEnded(${kotlinx.serialization.json.JsonPrimitive(error)})")
     internal fun off() = page?.invoke("window.keplerOrbit && keplerOrbit.voiceOff()")
+}
+
+/** The session's voice, a sentence at a time as the page orders it (main thread): load, play, pause, volume. */
+object SessionSound {
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+    private var volume = 1f
+    // Music pauses while it speaks, over the gaps between its sentences too.
+    private var focus: Pair<AudioManager, AudioFocusRequest>? = null
+    private val quiet = Runnable { focus?.let { (audio, f) -> audio.abandonAudioFocusRequest(f) }; focus = null }
+
+    fun order(ctx: Context, action: String, data: String) {
+        try {
+            when (action) {
+                "load" -> load(Base64.decode(data, Base64.DEFAULT))
+                "play" -> { hold(ctx); player?.start() }
+                "pause" -> { player?.takeIf { it.isPlaying }?.pause(); rest() }
+                "volume" -> { volume = data.toFloat(); player?.setVolume(volume, volume) }
+                else -> error("no sound order \"$action\"")
+            }
+        } catch (e: Exception) {
+            Log.w("SessionVoice", "sound $action", e)
+            SessionVoice.ended(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    fun stop() { player?.release(); player = null; rest() }
+
+    private fun load(bytes: ByteArray) {
+        player?.release()
+        player = MediaPlayer().apply {
+            setAudioAttributes(attributes())
+            setDataSource(object : MediaDataSource() {
+                override fun getSize() = bytes.size.toLong()
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= bytes.size) return -1
+                    val n = minOf(size, bytes.size - position.toInt())
+                    bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
+                    return n
+                }
+                override fun close() {}
+            })
+            setVolume(volume, volume)
+            setOnCompletionListener { rest(); SessionVoice.ended(null) }
+            setOnErrorListener { _, what, extra -> rest(); SessionVoice.ended("the phone could not play it ($what/$extra)"); true }
+            prepare()
+        }
+    }
+
+    private fun attributes() = AudioAttributes.Builder()
+        .setUsage(if (SessionVoice.call) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+    private fun hold(ctx: Context) {
+        main.removeCallbacks(quiet)
+        if (focus != null) return
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes()).setOnAudioFocusChangeListener { }.build()
+        audio.requestAudioFocus(f)
+        focus = audio to f
+    }
+
+    private fun rest() { main.removeCallbacks(quiet); main.postDelayed(quiet, 1500) }
 }
 
 class SessionVoiceService : Service() {
@@ -176,6 +250,7 @@ private class Loudspeaker(private val audio: AudioManager) {
     @Synchronized private fun call(want: Boolean) {
         if (want == on || closed) return
         on = want
+        SessionVoice.call = want
         audio.mode = if (want) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (want) audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let(audio::setCommunicationDevice)

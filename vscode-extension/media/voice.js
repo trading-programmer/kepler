@@ -5,8 +5,8 @@
 // (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
 // Something over the voice lowers it until its words tell the owner from its own echo.
 // The page itself records in the browser on this computer: its echo cancelling takes Kepler's voice out of the microphone.
-// On the phone the app does (window.keplerApp.voice; the page may not over plain http), and keeps this page running with
-// the screen off. A VS Code webview has no microphone.
+// On the phone the app does (window.keplerApp.voice; the page may not over plain http), plays the voice — the phone cancels
+// only the echo of what plays as a call — and keeps this page running with the screen off. A VS Code webview has no microphone.
 //   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
 (function () {
   const RATE = 16000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
@@ -22,10 +22,29 @@
   let holder = null;
   let speaker = null; // the chat of this page that speaks now: its cut()
 
+  // What plays a sentence: load(base64), play() → rejects as an audio element's does, pause(), volume(0…1), unlock().
+  function pageSound(ended) {
+    const player = new Audio();
+    player.addEventListener("ended", () => ended(null));
+    return {
+      load(audio) {
+        const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+        if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+        player.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
+      },
+      play: () => player.play(), pause: () => player.pause(), volume(v) { player.volume = v; },
+      unlock() { player.src = SILENCE; player.play().catch(() => {}); },
+    };
+  }
+  function appSound(ended) {
+    const app = window.keplerApp;
+    return { load: (audio) => app.sound("load", audio), async play() { app.onVoiceEnded = ended; app.sound("play"); }, pause: () => app.sound("pause"), volume: (v) => app.sound("volume", v), unlock() {} };
+  }
+
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
     const CLIENT = `${TAB}-${pane ?? 0}`;
     const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg");
-    const player = new Audio();
+    const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let answerDue = false, saidTo = null; // the next text answers a message sent mid-turn; the item said last
@@ -52,9 +71,7 @@
       if (speaker && speaker !== cut) speaker();
       speaker = cut;
       onSpeak();
-      const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-      if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-      player.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
+      player.load(audio);
       playing = true;
       if (!hearing) start(); else held = true;
       draw();
@@ -69,7 +86,6 @@
       });
     }
     function done() { spokeAt = Date.now(); playing = held = false; next(); }
-    player.addEventListener("ended", () => { if (playing) done(); });
     function cut() {
       if (asked) post({ type: "talkStop" });
       if (playing) { player.pause(); spokeAt = Date.now(); }
@@ -110,11 +126,11 @@
       } finally { opening = false; draw(); }
       return !!mic;
     }
-    // A microphone: { parts: Int16Array[] as they come, came() → once there is one, off() }.
+    // A microphone: { parts: { pcm: Int16Array, voice: whether Kepler spoke over it }[] as they come, came() → once there is one, off() }.
     function collector() {
       const parts = [];
       let wake = null;
-      return { parts, add(p) { parts.push(p); wake?.(); wake = null; }, came: () => (parts.length ? null : new Promise((r) => { wake = r; })) };
+      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); wake?.(); wake = null; }, came: () => (parts.length ? null : new Promise((r) => { wake = r; })) };
     }
     async function pageSource() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -165,13 +181,14 @@
       let failed = 0;
       const url = `/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`;
       while (mic === m) {
-        const parts = m.parts.splice(0);
-        if (!parts.length) { await m.came(); continue; }
-        const pcm = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+        if (!m.parts.length) { await m.came(); continue; }
+        const voice = m.parts[0].voice, till = m.parts.findIndex((p) => p.voice !== voice);
+        const parts = m.parts.splice(0, till < 0 ? m.parts.length : till);
+        const pcm = new Int16Array(parts.reduce((n, p) => n + p.pcm.length, 0));
         let at = 0;
-        for (const p of parts) { pcm.set(p, at); at += p.length; }
+        for (const p of parts) { pcm.set(p.pcm, at); at += p.pcm.length; }
         try {
-          const { events } = await ask(`${url}?speaking=${speaking() ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
+          const { events } = await ask(`${url}?speaking=${voice ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
           failed = 0;
           if (mic === m) for (const e of events) onHeard(e);
         } catch (e) {
@@ -188,13 +205,13 @@
       mic = null;
       hearing = false;
       heard = "";
-      player.volume = 1;
+      player.volume(1);
       if (m) { m.off(); fetch(`/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`, { method: "DELETE" }).catch(() => {}); }
       if (playing && held) start();
       draw();
     }
     function onHeard(e) {
-      player.volume = e.type === "maybe" ? LOW : 1;
+      player.volume(e.type === "maybe" ? LOW : 1);
       if (e.type === "maybe" || e.type === "echo") return;
       if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) { held = true; player.pause(); } }
       else if (e.type === "text") heard = e.text;
@@ -238,7 +255,7 @@
         }
       }
     }
-    const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.src = SILENCE; player.play().catch(() => {}); } };
+    const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.unlock(); } };
     const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); if (!mic) hold(); draw(); };
     async function choose(m) {
       unlock();

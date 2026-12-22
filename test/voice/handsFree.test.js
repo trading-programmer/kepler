@@ -101,4 +101,7 @@ test("the command words, and an echo by its words", () => {
   assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
   assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
   assert.equal(isEcho("Ihren Standort bestellen.", "Er warnt die Schiffe, damit sie ihren Standort bestimmen."), true);
+  const said = "Eine Espressomaschine ist im Kern eine Hochdruck-Brühanlage mit Temperaturregelung. Sie presst heißes Wasser mit etwa neun Bar durch das Pulver.";
+  assert.equal(isEcho("Die Spressemaschine ist intern ein Hochdruckpulanlader.", said), true);
+  for (const own of ["Nein.", "Moment mal, das reicht mir.", "Und was kostet so eine Maschine?", "Wie heiß ist das Wasser?", "Nimm bitte die zweite Variante."]) assert.equal(isEcho(own, said), false, own);
 });
