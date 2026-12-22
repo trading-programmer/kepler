@@ -24,6 +24,9 @@ It includes or uses the following third-party material:
   distributed), in the int8 ONNX export of the sherpa-onnx project — CC BY 4.0, NVIDIA. sherpa-onnx-node (an optional
   npm dependency) — Apache License 2.0, the Next-gen Kaldi team.
 
+- WeSpeaker CAM++, trained on VoxCeleb (hands-free's voice filter, downloaded at run time when the owner teaches it their
+  voice, not distributed), in the ONNX export of the sherpa-onnx project — CC BY 4.0, the WeSpeaker team and VoxCeleb.
+
 Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
 part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or
 endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.
