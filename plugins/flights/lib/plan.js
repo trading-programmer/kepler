@@ -3,7 +3,7 @@
 
 export const MAX_COMBOS = 30; // date pairs a run asks for: two page fetches each (~2 MB a page)
 export const MIN_POINTS = 7; // runs of its own history before a price counts as cheap or not
-export const RETRY_MS = 60 * 60_000; // a run that got nothing is tried again after this, not only at the next time
+export const RETRY_MS = 60 * 60_000; // a run that got nothing is tried again after this — twice as long after each further one
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -89,14 +89,16 @@ export function nextSlot(times, now, tz) {
   return later ? `${date} ${later}` : `${dayAfter(date)} ${times[0]}`;
 }
 
-// Whether a search runs now: not paused or over, its latest time not yet fetched, and a failed try an hour back at least.
+// Whether a search runs now: not paused or over, its latest time not yet fetched. A time of its own is always tried, once;
+// after a failed try the next in between waits 1, 2, 4, 8 … hours (failures: how many in a row), so that a Google which
+// blocks this computer is soon asked no more often than the search's own times.
 export function isDue(s, now, tz) {
   if (s.paused || s.endedAt) return false;
   const slot = latestSlot(s.times, now, tz);
   if (s.lastOkAt && localAt(Date.parse(s.lastOkAt), tz).stamp >= slot) return false;
   if (!s.lastTryAt) return true;
   const tried = Date.parse(s.lastTryAt);
-  return localAt(tried, tz).stamp < slot || now - tried >= RETRY_MS;
+  return localAt(tried, tz).stamp < slot || now - tried >= RETRY_MS * 2 ** Math.max(0, s.failures - 1);
 }
 
 // Over once its last outbound date has passed.
@@ -107,8 +109,14 @@ export function median(values) {
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
 
+// Whether the deal told last is over: the price back at least halfway from the alert's line to the usual price. A little up
+// and down around the line is still the same deal.
+export function dealOver({ price, prior, percent }) {
+  return prior.length >= MIN_POINTS && price > median(prior) * (1 - percent / 200);
+}
+
 // Whether a run's best price is worth telling: at least MIN_POINTS earlier prices of its own, the price `percent` below
-// their median, and lower than the last price told (one alert per new low).
+// their median, and lower than the last price told while that deal lasts (one alert per new low; dealOver ends it).
 export function cheapness({ price, prior, percent, alertedPrice }) {
   if (price === null || price === undefined || prior.length < MIN_POINTS) return { alert: false, median: null, below: null };
   const m = median(prior);

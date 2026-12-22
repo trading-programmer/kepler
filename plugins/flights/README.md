@@ -7,7 +7,7 @@ Watches flight prices on Google Flights for the trips you set up, keeps their hi
 - In the **Flights** station you set up a search: from and to (IATA codes), round trip or one-way, a few candidate outbound and return dates, passengers, nonstop only, carry-on, and the times a day it runs.
 - Each run asks Google Flights for every date combination and keeps the prices; a search ends on its own once its last outbound date has passed.
 - The station shows the best option now (price, airlines, flight numbers, times, stops, a link to Google Flights), the best price over time with its median, the date matrix of the latest run (darker is cheaper, the cheapest ringed) and every run.
-- With **Tell me when it is cheap** on, the assistant tells you — spoken at the PC, on the phone when you are away — when a run's best price is the set percentage (15 % by default) below the median of that search's own history: once it has 7 runs, and only once per new low.
+- With **Tell me when it is cheap** on, the assistant tells you — spoken at the PC, on the phone when you are away — when a run's best price is the set percentage (15 % by default) below the median of that search's own history: once it has 7 runs, and only once per new low. When the price has gone back near its usual, that deal is over and the next one is told again, new low or not. A run that could not price every date is not counted towards the usual price, unless the same dates are missing now.
 
 ## What you need
 
@@ -45,6 +45,8 @@ Nothing is made up and nothing falls back to another source. Every check — the
 - fli not installed in that Python, or older than 0.11: the exact `pip install` command for that interpreter.
 
 The station then shows these steps above the searches. A run that fails this way keeps the message as the search's last error and is tried again an hour later.
+
+When Google itself gives no price for any date, the search is tried again after 1, 2, 4, 8 … hours, and always at its own times; **Run now** tries at once.
 
 ## What it can and cannot do
 

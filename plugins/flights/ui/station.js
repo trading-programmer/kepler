@@ -66,7 +66,7 @@
     // The alert's state: off, collecting, or the line under which it fires.
     function alertHTML(s, runs) {
       if (!s.alert) return `<div class="fls-alert"><span class="fls-k">Alert</span><p>Off. <button type="button" class="fls-link" data-fls="edit">Switch it on</button> to hear when a price is clearly below its usual.</p></div>`;
-      const cur = s.latest?.currency, prior = runs.filter((r) => r.bestPrice !== null && r.at >= s.basisAt && r.currency === cur).map((r) => r.bestPrice);
+      const cur = s.latest?.currency, prior = runs.filter((r) => r.usual).map((r) => r.bestPrice);
       if (prior.length < st.data.minPoints) return `<div class="fls-alert"><span class="fls-k">Alert · ${s.alertPercent} % under the median</span><p>Collecting its usual price: <b>${prior.length} of ${st.data.minPoints}</b> runs so far. Until then nothing is told.</p></div>`;
       const m = MEDIAN_OF(prior);
       return `<div class="fls-alert"><span class="fls-k">Alert · ${s.alertPercent} % under the median</span>
@@ -141,7 +141,7 @@
       if (!box || !d) return;
       const s = d.search, cur = s.latest?.currency, pts = d.runs.filter((r) => r.bestPrice !== null && r.currency === cur).map((r) => ({ t: Date.parse(r.at), v: r.bestPrice, at: r.at }));
       if (pts.length < 2) { box.innerHTML = `<p class="fls-none">${pts.length ? `One price so far (${esc(money(pts[0].v, cur))}): the line` : "The line"} starts with the second run.</p>`; return; }
-      const prior = d.runs.filter((r) => r.bestPrice !== null && r.at >= s.basisAt && r.currency === cur).map((r) => r.bestPrice);
+      const prior = d.runs.filter((r) => r.usual).map((r) => r.bestPrice);
       const med = prior.length >= 2 ? MEDIAN_OF(prior) : null, fire = s.alert && prior.length >= st.data.minPoints ? med * (1 - s.alertPercent / 100) : null;
       const W = Math.max(360, box.clientWidth || 640), H = 190, L = 56, R = 104, T = 14, B = 26;
       const vals = [...pts.map((p) => p.v), ...(med !== null ? [med] : []), ...(fire !== null ? [fire] : [])];

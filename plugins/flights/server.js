@@ -1,11 +1,11 @@
 // Flights: a price watch on Google Flights. The owner sets up searches in the station (ui/station.js) — a route, one-way
 // or round trip, candidate dates, passengers, nonstop, carry-on, the times a day it runs. Each run prices every date pair
 // through the source (lib/source.js: fli in a Python child process) and keeps it (lib/store.js); a best price well below
-// the search's own history is told to the owner, once per new low (lib/plan.js cheapness). A search ends on its own once
+// the search's own history is told to the owner, once per new low of a deal (lib/plan.js cheapness, dealOver). A search ends on its own once
 // its last outbound date has passed. It needs Python 3.10+ with fli: what is missing is an error that says how
 // to fix it (lib/source.js), shown in the station, in Settings' Test connection and as a failed run's error.
-import { SCHEMA, createStore } from "./lib/store.js";
-import { searchOf, combosOf, shapeOf, localAt, nextSlot, isDue, hasEnded, cheapness, MIN_POINTS } from "./lib/plan.js";
+import { SCHEMA, SCHEMA_FAILURES, createStore } from "./lib/store.js";
+import { searchOf, combosOf, shapeOf, localAt, nextSlot, isDue, hasEnded, cheapness, dealOver, MIN_POINTS } from "./lib/plan.js";
 import * as source from "./lib/source.js";
 
 const PHRASES = {
@@ -16,6 +16,7 @@ const PHRASES = {
 // deps: the tests' stand-ins for the price source and the clock; Kepler passes none.
 export default async function activate(ctx, deps = {}) {
   await ctx.migrate(1, SCHEMA);
+  await ctx.migrate(2, SCHEMA_FAILURES);
   const db = await ctx.db();
   const store = createStore(db);
   const { phrase } = await ctx.import("core/i18n.js");
@@ -44,11 +45,16 @@ export default async function activate(ctx, deps = {}) {
   }
 
   // ── a run ──
-  async function alertIfCheap(s, runId, best) {
+  async function alertIfCheap(s, runId, best, failed) {
     const fresh = store.search(s.id);
-    const prior = store.priorPrices(s.id, fresh.basisAt, best.currency, runId);
+    const prior = store.comparable(s.id, fresh.basisAt, best.currency, runId).filter((r) => r.id !== runId).map((r) => r.price);
     const c = cheapness({ price: best.price, prior, percent: fresh.alertPercent, alertedPrice: fresh.alertedPrice });
-    if (!c.alert) return false;
+    if (!c.alert) {
+      // Not from a run that missed a date others priced: the cheap one may be the missing one.
+      const whole = failed <= store.fewestFailed(s.id, fresh.basisAt);
+      if (fresh.alertedPrice !== null && whole && dealOver({ price: best.price, prior, percent: fresh.alertPercent })) store.setAlerted(s.id, null);
+      return false;
+    }
     const text = phrase(PHRASES, "cheap", {
       from: s.origin, to: s.destination, price: money(best.price, best.currency), below: c.below, median: money(c.median, best.currency),
       when: best.ret ? `${dayOf(best.out)} – ${dayOf(best.ret)}` : dayOf(best.out),
@@ -69,14 +75,14 @@ export default async function activate(ctx, deps = {}) {
       health = { checkedAt: at, ok: true, detail: health.ok && health.detail?.startsWith(res.source) ? health.detail : res.source, setup: false };
     } catch (e) {
       health = failing(at, e);
-      store.failed(s.id, e.message);
+      store.failed(s.id, e.message, { asked: e.setup !== true });
       ctx.log.warn(`[flights] ${s.origin}-${s.destination}: ${e.message}`);
       return { error: e.message };
     }
     const answered = res.results.filter((r) => r.ok), failures = res.results.filter((r) => !r.ok);
     if (!answered.length) {
       const error = `no date pair could be priced: ${failures[0]?.error ?? "no answer"}`;
-      store.failed(s.id, error);
+      store.failed(s.id, error, { asked: true });
       ctx.log.warn(`[flights] ${s.origin}-${s.destination}: ${error}`);
       return { error };
     }
@@ -88,7 +94,7 @@ export default async function activate(ctx, deps = {}) {
     }, res.results);
     let alerted = false;
     if (s.alert && best) {
-      try { alerted = await alertIfCheap(s, runId, best); } catch (e) { ctx.log.error(`[flights] the alert for ${s.origin}-${s.destination} failed: ${e.message}`); }
+      try { alerted = await alertIfCheap(s, runId, best, failures.length); } catch (e) { ctx.log.error(`[flights] the alert for ${s.origin}-${s.destination} failed: ${e.message}`); }
     }
     return { best: best?.price ?? null, alerted };
   }
@@ -149,7 +155,9 @@ export default async function activate(ctx, deps = {}) {
   ctx.orbit.on("overview", () => ({ ...overview(), health, requires: requires(), settings: { currency: settings().currency, country: settings().country || null } }));
   ctx.orbit.on("detail", (d) => {
     const s = own(d?.id), latest = store.latestRun(s.id);
-    return { search: summary(s), runs: store.runs(s.id), quotes: latest ? store.quotes(latest.id) : [] };
+    // usual: the runs the latest price is held against, for the station's median and its count.
+    const usual = new Set(latest ? store.comparable(s.id, s.basisAt, latest.currency, latest.id).map((r) => r.id) : []);
+    return { search: summary(s), runs: store.runs(s.id).map((r) => ({ ...r, usual: usual.has(r.id) })), quotes: latest ? store.quotes(latest.id) : [] };
   });
   ctx.orbit.on("save", (d) => {
     const at = new Date(clock()).toISOString();

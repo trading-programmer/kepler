@@ -51,7 +51,7 @@ test("when a search runs: its times in the owner's zone, again after a failed tr
   assert.equal(nextSlot(["09:00", "18:00"], at("2026-12-21T12:00:00Z"), tz), "2026-12-21 18:00");
   assert.equal(nextSlot(["09:00", "18:00"], at("2026-12-21T18:00:00Z"), tz), "2026-12-22 09:00");
 
-  const s = { times: ["09:00"], paused: false, endedAt: null, lastOkAt: null, lastTryAt: null };
+  const s = { times: ["09:00"], paused: false, endedAt: null, lastOkAt: null, lastTryAt: null, failures: 0 };
   assert.equal(isDue(s, at("2026-12-21T12:00:00Z"), tz), true, "a new search runs at once");
   const ran = { ...s, lastOkAt: "2026-12-21T11:00:00Z", lastTryAt: "2026-12-21T11:00:00Z" };
   assert.equal(isDue(ran, at("2026-12-21T20:00:00Z"), tz), false, "fetched since its time");
@@ -62,6 +62,17 @@ test("when a search runs: its times in the owner's zone, again after a failed tr
   assert.equal(isDue(failed, at("2026-12-22T08:00:00Z") + RETRY_MS, tz), true, "and is tried again an hour later");
   assert.equal(isDue({ ...s, paused: true }, at("2026-12-21T12:00:00Z"), tz), false);
   assert.equal(isDue({ ...s, endedAt: "2027-05-23T00:00:00Z" }, at("2026-12-21T12:00:00Z"), tz), false);
+});
+
+test("a search that keeps failing is tried at its times, and ever later in between: Google blocking it is not asked every hour", () => {
+  const tz = "Europe/Berlin", at = (iso) => Date.parse(iso), tried = "2026-12-22T08:00:00Z";
+  const s = { times: ["09:00"], paused: false, endedAt: null, lastOkAt: "2026-12-21T08:00:00Z", lastTryAt: tried };
+  for (const [failures, hours] of [[1, 1], [2, 2], [3, 4], [4, 8]]) {
+    assert.equal(isDue({ ...s, failures }, at(tried) + hours * RETRY_MS - 60_000, tz), false, `failure ${failures}: not before ${hours} h`);
+    assert.equal(isDue({ ...s, failures }, at(tried) + hours * RETRY_MS, tz), true, `failure ${failures}: after ${hours} h`);
+  }
+  assert.equal(isDue({ ...s, failures: 9 }, at("2026-12-23T07:59:00Z"), tz), false, "days into it: nothing between its times");
+  assert.equal(isDue({ ...s, failures: 9 }, at("2026-12-23T08:00:00Z"), tz), true, "but its time counts");
 });
 
 test("cheap: its own history first, then a set percent under the median, once per new low", () => {
@@ -211,6 +222,80 @@ test("the server: runs kept with their quotes, one alert per new low, failures, 
   assert.equal(send("overview").searches.length, 0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM flights_quotes WHERE search_id = ?").get(id).n, 0);
   assert.throws(() => send("detail", { id }), /gone/);
+});
+
+// The server with a stand-in source: prices per return date (null: that pair fails), or an error for the whole fetch.
+async function rig(name) {
+  for (const t of ["flights_searches", "flights_runs", "flights_quotes"]) db.exec(`DROP TABLE IF EXISTS ${t}`);
+  db.prepare("DELETE FROM plugin_migrations WHERE plugin = ?").run(name);
+  const handlers = new Map(), tasks = new Map(), r = { now: Date.parse("2026-12-21T08:30:00Z"), prices: {}, fail: null, told: [], asked: 0 };
+  await activate({
+    migrate: (v, sql) => migrate(name, v, sql), db: async () => db, import: kepler,
+    identity: { timezone: () => "Europe/Berlin", locale: () => "en-GB" },
+    settings: () => ({ python: "python", currency: "EUR", country: "DE" }),
+    task: (t) => tasks.set(t.name, t), orbit: { on: (k, fn) => handlers.set(k, fn), broadcast: async () => {} },
+    notify: async (n) => { r.told.push(n.text); }, log: { info() {}, warn() {}, error() {} }, testConnection() {},
+  }, {
+    now: () => r.now, checkSource: async () => ({ source: "fli", python: "3.12" }),
+    fetchQuotes: async ({ combos }) => {
+      r.asked++;
+      if (r.fail) throw r.fail;
+      return { source: "fli", ignored: [], results: combos.map((c) => (r.prices[c.ret] === null ? { ...c, ok: false, error: "blocked" } : { ...c, ok: true, price: r.prices[c.ret], currency: "EUR" })) };
+    },
+  });
+  r.send = (k, d) => handlers.get(k)(d);
+  r.settle = async () => { for (let i = 0; i < 30; i++) await new Promise((ok) => setImmediate(ok)); };
+  r.later = async (ms) => { r.now += ms; await tasks.get("watch").run(); await r.settle(); };
+  // One run a day: the best pair's price (null: that pair fails), the other date's at 400.
+  r.days = async (...best) => { for (const p of best) { r.prices = { "2027-05-29": p, "2027-05-30": 400 }; await r.later(86_400_000); } };
+  r.start = async (p) => { r.prices = { "2027-05-29": p, "2027-05-30": 400 }; const { id } = r.send("save", { search: { ...PALMA, returnDates: ["2027-05-29", "2027-05-30"] } }); await r.settle(); return id; };
+  return r;
+}
+
+test("runs that missed the cheapest date lift no usual price: a normal price after them is no deal", async () => {
+  const r = await rig("flights-partial"), id = await r.start(300);
+  await r.days(300, 300, 300, 300, 300, 300);
+  await r.days(...Array(8).fill(null)); // Google cut the cheap date off: 400 was the best those days
+  await r.days(300);
+  assert.deepEqual(r.told, [], "300 is its usual price");
+  const d = r.send("detail", { id });
+  assert.deepEqual([d.runs.length, d.runs.filter((x) => x.usual).length], [16, 8], "the station counts the same runs");
+  await r.days(250);
+  assert.equal(r.told.length, 1);
+  assert.match(r.told[0], /for €250, 17% under its usual €300/);
+});
+
+test("a deal once over, the next one is told though it is no new low; a run that missed the cheap date ends none", async () => {
+  const r = await rig("flights-rearm");
+  await r.start(300);
+  await r.days(300, 300, 300, 300, 300, 300, 250);
+  assert.equal(r.told.length, 1);
+  await r.days(256, 255, null, 255);
+  assert.equal(r.told.length, 1, "still the same deal: a little up and down, one run without the cheap date");
+  await r.days(298, 255);
+  assert.equal(r.told.length, 2, "back at its usual, then cheap again");
+  assert.match(r.told[1], /for €255/);
+});
+
+test("fetches that fail are counted across its times and forgotten with a good one; a missing Python is asked hourly", async () => {
+  const r = await rig("flights-backoff");
+  await r.start(300);
+  const search = () => r.send("overview").searches[0], hour = RETRY_MS;
+  r.fail = new Error("the price fetch failed (exit 1)");
+  await r.later(86_400_000);
+  assert.deepEqual([r.asked, search().failures], [2, 1]);
+  await r.later(hour);
+  await r.later(hour);
+  assert.deepEqual([r.asked, search().failures], [3, 2], "the second retry waits two hours");
+  await r.later(hour);
+  assert.deepEqual([r.asked, search().failures], [4, 3]);
+  r.fail = null;
+  await r.later(4 * hour);
+  assert.deepEqual([r.asked, search().failures], [5, 0]);
+  r.fail = Object.assign(new Error("Python was not found"), { setup: true });
+  await r.later(86_400_000);
+  for (let i = 0; i < 3; i++) await r.later(hour);
+  assert.deepEqual([r.asked, search().failures], [9, 0], "nothing reached Google: tried again every hour");
 });
 
 test("the source: the interpreter it starts, and a missing Python or fli as an error that says what to do", async () => {
