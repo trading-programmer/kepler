@@ -13,7 +13,7 @@ import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
 import { createPhonemizer, unpackTgz } from "../../assistant/phonemizer.js";
 import { createSttModel } from "../../assistant/sttModel.js";
-import { codePoints, createLocalTts, metadataBytes, onnxMetadata, tokenTable, _useLocalTtsForTests } from "../../assistant/ttsLocal.js";
+import { codePoints, createLocalTts, metadataBytes, onnxMetadata, pronounced, tokenTable, _useLocalTtsForTests } from "../../assistant/ttsLocal.js";
 import { synthesize, synthesizeToFile, ttsConfig } from "../../assistant/tts.js";
 import createSettingsRouter, { connections } from "../../api/settings.js";
 import createSetupRouter from "../../api/setup.js";
@@ -158,6 +158,18 @@ test("the owner's own voices: a folder of its own; one that holds none says why 
   assert.equal((await change({ "voice.tts.localVoice": "mine" })).status, 200);
   await synthesize({ text: "a", markState: false });
   assert.equal(created.length, 2, "another voice is loaded");
+});
+
+test("words read another way: whole words in any case, the longest first; a wrong entry is refused", async () => {
+  const list = ["Pull = pul", "Pull Request = pullriquest", "C++ = zeplusplus", "Über = üba"];
+  assert.equal(pronounced("Der PULL request, ein Pull und die Pullover: C++, über. Hinüber", list), "Der pullriquest, ein pul und die Pullover: zeplusplus, üba. Hinüber");
+  assert.equal(pronounced("Pull", []), "Pull");
+  assert.throws(() => pronounced("a", ["a ="]), /is not written = spoken/);
+  assert.equal((await change({ "voice.tts.pronunciations": ["Kai"] })).status, 400);
+  assert.equal((await change({ "voice.tts.pronunciations": ["Kai = na"] })).status, 200);
+  await synthesize({ text: "kai", markState: false });
+  assert.equal(String.fromCodePoint(...asked.at(-1).phonemeCodepoints[0]), "na");
+  assert.equal((await change({ "voice.tts.pronunciations": null })).status, 200);
 });
 
 test("a starter voice is removed while another speaks; an own one is not removed here", async () => {

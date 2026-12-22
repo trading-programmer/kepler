@@ -171,6 +171,10 @@ right to use. Kepler leaves your files as they are and keeps a copy with the met
 `data/models/voices/`; a voice with several speakers speaks with its default one, and a folder that holds no voice that
 works says why in Settings.
 
+**Words it says wrong.** espeak-ng reads every word by the rules of the voice's language, so a German voice says
+"Pipeline" the German way. `voice.tts.pronunciations` (Settings › General › Voice › Pronunciation) lists what it reads
+instead: `["Pipeline = Paiplein", "Daily = Dehli"]`. Whole words only, upper or lower case; the chat keeps its spelling.
+
 ### Offline speech recognition
 
 `voice.stt.provider: "local"` transcribes on the computer Kepler runs on, with no account:

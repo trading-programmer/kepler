@@ -7,7 +7,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { getConfig, patchConfig } from "../core/config.js";
-import { localTts } from "./ttsLocal.js";
+import { localTts, pronounced } from "./ttsLocal.js";
 
 const DEFAULTS = {
   openai: { voice: "fable", model: "gpt-4o-mini-tts" },
@@ -85,7 +85,7 @@ function request({ text, voiceId, modelId, responseType }) {
 export async function synthesize({ text, voiceId, modelId, markState = true }) {
   const conf = ttsConfig();
   const audio = conf.provider === "local"
-    ? await localTts().synthesize({ text, voice: conf.voice })
+    ? await localTts().synthesize({ text: pronounced(text, getConfig().voice?.tts?.pronunciations ?? []), voice: conf.voice })
     : Buffer.from((await request({ text, voiceId, modelId, responseType: "arraybuffer" })).data);
   if (markState) import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {});
   return audio;

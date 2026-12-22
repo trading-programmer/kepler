@@ -28,7 +28,7 @@ import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";
 import { dayError } from "./away.js";
 import { offlineStt } from "../assistant/sttLocal.js";
-import { localTts } from "../assistant/ttsLocal.js";
+import { localTts, pronunciation } from "../assistant/ttsLocal.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -135,6 +135,10 @@ export const SETTINGS = [
       path: "voice.tts.localVoice", label: "Offline voice", help: "The voice this computer speaks with: one of those under Offline voices below.", type: "select", default: null,
       options: () => localTts().voices().filter((v) => !v.problem).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
       check: (value, next) => (value === null && next("voice.tts.provider") !== "local" ? null : localTts().problem(value)),
+    },
+    {
+      path: "voice.tts.pronunciations", label: "Pronunciation", help: "Names and foreign words the offline voice says wrong, each as written = as it should read it, in the spelling of the voice's language: Pipeline = Paiplein. OpenAI and ElevenLabs do without.", type: "list", default: [],
+      check: (value) => { const bad = value?.find((e) => !pronunciation(e)); return bad === undefined ? null : `"${bad}" needs the form written = spoken`; },
     },
     { path: "voice.tts.voice", label: "Voice", help: "The voice's name (OpenAI: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse) or an ElevenLabs voice id.", type: "text", default: "fable" },
     { path: "voice.tts.model", label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },

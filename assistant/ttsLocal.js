@@ -272,6 +272,25 @@ export function createLocalTts({
   return { support, voices, problem, state, download, remove, warm, release, synthesize };
 }
 
+// One entry of voice.tts.pronunciations, "Pipeline = Paiplein": what is written and what the offline voice reads instead.
+// null for a text that is none.
+export function pronunciation(entry) {
+  const at = entry.indexOf("="), written = entry.slice(0, at).trim(), spoken = entry.slice(at + 1).trim();
+  return at > 0 && written && spoken ? { written, spoken } : null;
+}
+
+// A text as the offline voice should read it: whole words, upper or lower case, the longest entry first.
+export function pronounced(text, entries) {
+  const words = new Map(entries.map((e) => {
+    const p = pronunciation(e);
+    if (!p) throw new Error(`voice.tts.pronunciations: "${e}" is not written = spoken`);
+    return [p.written.toLowerCase(), p.spoken];
+  }));
+  if (!words.size) return text;
+  const any = [...words.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "giu"), (w) => words.get(w.toLowerCase()));
+}
+
 let live = null;
 export const localTts = () => (live ??= createLocalTts());
 // A test's own engine in place of this computer's; null brings that back.
