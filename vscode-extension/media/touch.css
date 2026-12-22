@@ -469,3 +469,69 @@ html[data-device=phone] .tl-cards { display: flex; gap: 8px; overflow-x: auto; s
 html[data-device=phone] .tl-cards::-webkit-scrollbar { display: none; }
 html[data-device=phone] .tl-card { flex: 0 0 76%; scroll-snap-align: start; padding: 8px 12px; border-radius: 14px; }
 html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 2; font-size: 14px; }
+
+/* ── the session's composer on the phone: one line — attach, the field, the headset or Send, the mic —, the settings small
+   under it. Its voice on: the line's rim glows. Hands-free: a stage in its place, an orb that moves with who speaks;
+   the keyboard key brings the line back beside it. ── */
+html[data-device=phone] .chat .cbox { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: end; gap: 0 2px; }
+html[data-device=phone] .chat .cbox > .tray { grid-area: 2 / 1 / auto / -1; margin-bottom: 8px; }
+html[data-device=phone] .chat .cbox::before { content: ""; grid-area: 4 / 1 / auto / -1; align-self: stretch; border: 1px solid var(--edge); border-radius: 27px; background: #0A0E18; transition: border-color .2s, box-shadow .2s; }
+html[data-device=phone] .chat .cbox:focus-within::before { border-color: var(--ice-edge); }
+html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden]))::before { border-color: var(--ice-edge); box-shadow: 0 0 20px rgba(92,200,255,.14), inset 0 0 12px rgba(92,200,255,.06); }
+html[data-device=phone] .chat .cbox textarea { grid-area: 4 / 2; field-sizing: content; min-height: 52px; padding: 14px 4px; border: 0; border-radius: 0; background: none; outline: none; resize: none; }
+html[data-device=phone] .chat .crow { display: contents; }
+html[data-device=phone] .chat .crow > .ide { grid-area: 3 / 1 / auto / -1; justify-self: start; max-width: 100%; margin-bottom: 8px; }
+html[data-device=phone] .chat .crow > :is([id^="attach"], .voice, .mic, .c-stop, .c-send) { grid-row: 4; margin: 5px; background: none; }
+html[data-device=phone] .chat .crow > [id^="attach"] { grid-column: 1; margin-right: 0; }
+html[data-device=phone] .chat .crow > .voice { grid-column: 3; margin-right: 0; }
+html[data-device=phone] .chat .crow > .mic { grid-column: 4; display: flex; align-items: center; justify-content: center; }
+html[data-device=phone] .chat .crow > .mic:is(.recording, .busy) { width: auto; padding: 0 12px; gap: 6px; border-radius: 21px; }
+html[data-device=phone] .chat .crow > .mic.recording { background: var(--red); }
+html[data-device=phone] .chat .crow > .voice[aria-pressed="true"] { background: var(--ice-soft); }
+html[data-device=phone] .chat .crow > .c-stop { grid-column: 5; margin-left: 0; background: rgba(255,107,107,.13); }
+html[data-device=phone] .chat .crow > .c-send { grid-column: 6; margin-left: 0; background: var(--ice); }
+/* nothing to send: no Send; something: Send in the headset's place */
+html[data-device=phone] .chat .cbox:has(> textarea:placeholder-shown):has(> .tray[hidden]) .c-send { display: none; }
+html[data-device=phone] .chat .cbox:not(:has(> textarea:placeholder-shown):has(> .tray[hidden])) .voice { display: none; }
+html[data-device=phone] .chat .crow > .cfg { grid-area: 5 / 1 / auto / -1; height: 34px; margin-top: 4px; padding: 0 12px; background: none; font-size: 12.5px; color: var(--mute); }
+html[data-device=phone] .chat .crow > .cfg .c-model { font-weight: 500; color: var(--mute); }
+html[data-device=phone] .chat .crow > .cfg .c-mode { margin-left: auto; }
+/* its answers read aloud: how it stands on the settings' line */
+html[data-device=phone] .chat .vbar { grid-area: 5 / 1 / auto / 4; min-width: 0; margin-top: 4px; flex-wrap: nowrap; gap: 6px; padding: 0 0 0 12px; border: 0; font-size: 12.5px; }
+html[data-device=phone] .chat .vbar[hidden] { display: none; }
+html[data-device=phone] .chat .vbar .v-state { flex: 0 1 auto; color: var(--ice); }
+html[data-device=phone] .chat .vbar button { min-height: 34px; padding: 0 10px; border: 0; }
+html[data-device=phone] .chat .vbar:not([data-mode="hands"]) .v-hands { color: var(--soft); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden])) .cfg { grid-column: 4 / -1; }
+html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden], [data-mode="hands"])) .cfg :is(.c-model, .meter, .c-effort) { display: none; }
+/* hands-free */
+html[data-device=phone] .chat .vbar[data-mode="hands"] { grid-area: 1 / 1 / auto / -1; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; margin: 0 0 8px; padding: 0 2px; }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys { display: grid !important; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(200,215,255,.07); }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys svg { width: 21px; height: 21px; }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys[aria-pressed="true"] { color: var(--ice); background: var(--ice-soft); }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-hands { min-height: 44px; padding: 0 18px; border-radius: 22px; color: var(--red); background: rgba(255,107,107,.13); font-size: 14px; }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-mine { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(200,215,255,.07); }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-who { order: 9; }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-who button { min-height: 40px; }
+/* … typing beside it: one line */
+html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="true"]) .v-state { flex: 1 1 0; }
+html[data-device=phone] .chat .cbox:has(> .vbar[data-mode="hands"]:not([hidden])) .cfg { grid-column: 1 / -1; }
+/* … the stage */
+html[data-device=phone] .chat .cbox:has(> .vbar[data-mode="hands"]:not([hidden]) .v-keys[aria-pressed="false"]) :is(textarea, .ghost, .crow > :not(.c-stop)) { display: none; }
+html[data-device=phone] .chat .cbox:has(> .vbar[data-mode="hands"]:not([hidden]) .v-keys[aria-pressed="false"])::before { display: none; }
+html[data-device=phone] .chat .cbox:has(> .vbar[data-mode="hands"]:not([hidden]) .v-keys[aria-pressed="false"]) .c-stop:not([hidden]) { display: grid; position: absolute; top: 0; right: 0; margin: 2px; }
+html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) :is(.v-dot, .v-act#vCut) { display: none; }
+html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) .v-orb {
+  display: block !important; flex: none; width: 92px; height: 92px; min-height: 0; margin: 24px calc(50% - 46px) 20px; padding: 0; border-radius: 50%; position: relative;
+  background: radial-gradient(circle at 38% 32%, #D6F3FF, #5CC8FF 34%, #125A86 68%, #06202F); box-shadow: 0 0 38px rgba(92,200,255,.36), 0 0 90px rgba(92,200,255,.18);
+  transform: scale(calc(.9 + .16 * var(--level, 0))); transition: transform .14s ease-out, filter .3s; }
+html[data-device=phone] .chat .vbar .v-orb::before, html[data-device=phone] .chat .vbar .v-orb::after { content: ""; position: absolute; inset: calc(-8px - 5px * var(--level, 0)); border: 1px solid rgba(92,200,255,.34); border-radius: 50%; transition: inset .14s ease-out; }
+html[data-device=phone] .chat .vbar .v-orb::after { inset: calc(-14px - 9px * var(--level, 0)); border-color: rgba(92,200,255,.15); }
+html[data-device=phone] .chat .vbar[data-state="speak"] .v-orb { animation: v-talk 1.5s ease-in-out infinite; }
+html[data-device=phone] .chat .vbar[data-state="busy"] .v-orb { filter: saturate(.6) brightness(.75); animation: v-beat 1.1s ease-in-out infinite; }
+html[data-device=phone] .chat .vbar[data-state="off"] .v-orb { filter: grayscale(1) brightness(.6); }
+@keyframes v-talk { 0%, 100% { transform: scale(.92); } 22% { transform: scale(1.05); } 45% { transform: scale(.95); } 68% { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { html[data-device=phone] .chat .vbar .v-orb { animation: none !important; transform: none; } }
+html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) .v-state {
+  flex: 1 0 100%; display: flex; flex-direction: column; justify-content: flex-end; height: 52px; max-height: none; padding: 0 10px; text-align: center; color: var(--mute); font-size: 14px; line-height: 26px; white-space: normal; }
+html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"])[data-words="true"] .v-state { color: var(--ink); font-size: 18px; }

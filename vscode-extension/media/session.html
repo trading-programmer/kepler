@@ -361,6 +361,7 @@
   .vbar .v-mine[hidden] { display: none; }
   .vbar .v-mine svg { width: 16px; height: 16px; }
   .vbar .v-mine[data-on="true"] { color: var(--ice); }
+  .v-orb, .v-keys { display: none !important; } /* the phone's (touch.css) */
   .v-who { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--mute); line-height: 1.4; }
   .v-who[hidden] { display: none; }
   .v-who span { flex: 1 1 240px; }
@@ -596,8 +597,10 @@
     <div class="banner" id="banner" hidden><span id="bannerText"></span><button type="button" id="resume">Resume</button></div>
     <div class="cbox" id="cbox">
       <div class="vbar" id="vbar" role="group" aria-label="The session's voice" hidden>
+        <button type="button" class="v-orb" id="vOrb" aria-label="Cut off or go on"></button>
         <i class="v-dot" aria-hidden="true"></i><span class="v-state" id="vState" aria-live="polite"></span>
         <button type="button" class="v-act" id="vCut" hidden></button>
+        <button type="button" class="v-keys" id="vKeys" aria-pressed="false" aria-label="Type" title="Type"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg></button>
         <button type="button" class="v-hands" id="vHands" aria-pressed="false">Hands-free</button>
         <button type="button" class="v-mine" id="vMine" aria-expanded="false" aria-controls="vWho" aria-label="Whose voice is heard" title="Whose voice is heard" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M18 7.5c1.3 1.3 1.3 3.7 0 5M20.7 5c2.7 2.7 2.7 7.3 0 10"/></svg></button>
         <div class="v-who" id="vWho" hidden><span id="vWhoText" aria-live="polite"></span><button type="button" class="v-act" data-who="learn"></button><button type="button" data-who="toggle"></button><button type="button" data-who="forget">Forget it</button></div>

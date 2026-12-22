@@ -57,7 +57,8 @@
 
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
     const CLIENT = `${TAB}-${pane ?? 0}`;
-    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), hands = el("vHands"), whoB = el("vMine"), whoBox = el("vWho");
+    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), hands = el("vHands"), whoB = el("vMine"), whoBox = el("vWho"), orb = el("vOrb"), keys = el("vKeys");
+    const phone = document.documentElement.dataset.device === "phone"; // hands-free is a stage there (touch.css)
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
@@ -151,7 +152,14 @@
     function collector() {
       const parts = [];
       let wake = null;
-      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); wake?.(); wake = null; }, more: () => new Promise((r) => { wake = r; }) };
+      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); if (phone) level(pcm); wake?.(); wake = null; }, more: () => new Promise((r) => { wake = r; }) };
+    }
+    // How loud it is right now, 0 to 1: the orb grows with it.
+    function level(pcm) {
+      let sum = 0;
+      for (const x of pcm) sum += x * x;
+      const db = 10 * Math.log10(sum / pcm.length / 2 ** 30 + 1e-9);
+      bar.style.setProperty("--level", Math.max(0, Math.min(1, (db + 50) / 35)).toFixed(2));
     }
     async function pageSource() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -346,11 +354,15 @@
       bar.dataset.state = cls;
       state.textContent = text;
       state.title = text;
+      bar.dataset.mode = here ? mode : "";
+      bar.dataset.words = String(hearing && !!heard);
       const act = !here ? "here" : playing && held && !hearing ? "play" : playing || asked ? "cut" : !ready ? "listen" : null;
       cutB.hidden = !act;
       cutB.dataset.act = act ?? "";
       cutB.textContent = { here: "Speak here", play: "Play", cut: "Cut off", listen: "Listen" }[act] ?? "";
+      orb.dataset.act = act ?? "";
       hands.setAttribute("aria-pressed", String(mode === "hands"));
+      hands.textContent = phone && mode === "hands" && here ? "Hands-free off" : "Hands-free";
       hands.disabled = !canListen();
       hands.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : window.keplerApp ? "Needs a newer Kepler app" : "In the browser on this computer, or in the phone's app";
     }
@@ -365,6 +377,8 @@
     // Spoken elsewhere, the headset brings it here.
     button.addEventListener("click", () => { if (mode && here) off(); else take(); });
     hands.addEventListener("click", () => choose(mode === "hands" && here ? "talk" : "hands"));
+    orb.addEventListener("click", () => { if (!cutB.hidden) cutB.click(); });
+    keys.addEventListener("click", () => keys.setAttribute("aria-pressed", String(keys.getAttribute("aria-pressed") !== "true")));
     cutB.addEventListener("click", () => {
       const act = cutB.dataset.act;
       if (act === "cut") cut();
