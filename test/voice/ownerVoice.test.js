@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createOwnerVoice, createOwnerGate } from "../../assistant/ownerVoice.js";
+import { createOwnerVoice, createOwnerGate, speechOf } from "../../assistant/ownerVoice.js";
 
 const FRAME = 512, MS = 32, ME = 0.5, TV = 0.2, QUIET = 0;
 const tick = () => new Promise((r) => setImmediate(r));
@@ -29,10 +29,16 @@ test("the owner talks for a while: their print is kept, only they pass, off and 
   assert.deepEqual([s.on, s.learned], [true, ["phone"]]);
   assert.equal(await v.owns(speech(1280, ME), 1280), true);
   assert.equal(await v.owns(speech(1280, TV), 1280), false);
+  assert.deepEqual([await v.owns(speech(320, ME), 320), await v.owns(speech(320, TV), 320)], [true, false], "a short word by how loud it is");
   assert.equal(make().on(), true, "kept over a restart");
   assert.equal((await v.set(false)).on, false);
   assert.deepEqual((await v.forget()).learned, []);
   assert.equal(fs.existsSync(file), false);
+});
+
+test("what the VAD adds after a word is no speech, a quieter word is", () => {
+  const heard = speechOf({ speech: () => true });
+  assert.deepEqual([ME, ME, 0.001, 0.001, 0.1].map((x) => heard(speech(MS, x))), [true, true, false, false, true]);
 });
 
 test("a recording of two voices is no print", async (t) => {
@@ -56,7 +62,6 @@ test("the gate: the owner's speech goes through whole and in order, a short word
   const { me, out, n } = await through([[320, QUIET], [2560, ME], [640, QUIET], [320, ME], [2000, QUIET]]);
   assert.equal(me, 2880);
   assert.deepEqual(out.map((f) => f.tag), Array.from({ length: n }, (_, i) => i + 1));
-  assert.equal(out.find((f) => f.speech).firm, true);
 });
 
 test("the gate: a television is silence, for as long as it talks; the owner is heard over it, and it again is not", async () => {

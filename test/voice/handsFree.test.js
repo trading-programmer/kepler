@@ -56,13 +56,13 @@ test("a lone command word is done at its first pause and never sent: Ruhe for th
 
 test("while the voice plays, its own echo is not taken for the owner; other words are", async () => {
   // Each stretch is recognized a few times: who speaks, while it lasts and as it ends, and whole.
-  const { hands, hear, sent } = await setup(["der Build", "ist grün", "der Build ist grün", "Warte", "Warte mal", "Warte mal"]);
+  const { hands, hear, sent } = await setup(["der Build", "ist grün", "der Build ist grün", "Wait", "Wait now", "Wait now"]);
   hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
   assert.deepEqual(types(await hear(960, true, { speaking: true })), ["maybe", "echo"]);
   assert.deepEqual(types(await hear(1920, false)), ["nothing"]);
   assert.deepEqual(types(await hear(960, true, { speaking: true })), []);
   assert.deepEqual(types(await hear(1920, false)), ["speech", "text", "sent"]);
-  assert.deepEqual(sent.map((s) => s[1]), ["Warte mal"]);
+  assert.deepEqual(sent.map((s) => s[1]), ["Wait now"]);
 });
 
 test("said into the voice's echo: the echo is dropped, the words after it stop the voice and are sent", async () => {
@@ -82,7 +82,7 @@ test("Ruhe into the voice's echo cuts it off", async () => {
 });
 
 test("a Ruhe misheard over the voice ends it and is not sent; a short reply is, and without the voice any word", async () => {
-  const { hands, hear, sent } = await setup(["But yeah.", "But yeah.", "Ja.", "Ja.", "Yeah."]);
+  const { hands, hear, sent } = await setup(["But yeah.", "But yeah.", "Okay.", "Okay.", "Yeah."]);
   hands.saying("k1", "Der Build ist grün.");
   assert.equal(types([...await hear(640, true, { speaking: true }), ...await hear(1920, false)]).at(-1), "quiet");
   assert.deepEqual(sent, []);
@@ -90,19 +90,29 @@ test("a Ruhe misheard over the voice ends it and is not sent; a short reply is, 
   await hear(1920, false);
   await hear(640, true);
   await hear(1920, false);
-  assert.deepEqual(sent.map((s) => s[1]), ["Ja.", "Yeah."]);
+  assert.deepEqual(sent.map((s) => s[1]), ["Okay.", "Yeah."]);
 });
 
 test("only the owner's voice: someone else's is nothing, over Kepler's voice the owner's stops it at once", async () => {
   let me = false;
   const owner = { on: () => true, warm: async () => {}, release() {}, owns: async () => me };
-  const { hands, hear, sent } = await setup(["Moment mal", "Moment mal"], { owner });
+  const { hands, hear, sent } = await setup(["Wait now", "Wait now"], { owner });
   hands.saying("k1", "Der Build ist grün.");
   assert.deepEqual(types([...await hear(2560, true, { speaking: true }), ...await hear(1920, false)]), []);
   me = true;
   assert.equal(types(await hear(1280, true, { speaking: true }))[0], "speech");
   assert.equal(types(await hear(2560, false)).at(-1), "sent");
-  assert.deepEqual(sent.map((s) => s[1]), ["Moment mal"]);
+  assert.deepEqual(sent.map((s) => s[1]), ["Wait now"]);
+});
+
+test("the owner's short word over Kepler's voice cuts it off even where no word was recognized", async () => {
+  const owner = { on: () => true, warm: async () => {}, release() {}, owns: async () => true };
+  const { hands, hear, sent } = await setup(["", "Uh."], { owner });
+  hands.saying("k1", "Der Build ist grün.");
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(types([...await hear(384, true, { speaking: true }), ...await hear(2560, false)]).filter((x) => x !== "text"), ["speech", "quiet"]);
+  }
+  assert.deepEqual(sent, []);
 });
 
 test("a noise is nothing: the page's voice goes on", async () => {
@@ -136,7 +146,7 @@ test("the command words, and an echo by its words", () => {
   assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
   assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
   assert.equal(isEcho("Ihren Standort bestellen.", "Er warnt die Schiffe, damit sie ihren Standort bestimmen."), true);
-  assert.deepEqual(["Yeah.", "Would be.", "Wie bitte?", "Ja, mach", "Und was kostet das", ""].map(isHush), [true, true, false, false, false, false]);
+  assert.deepEqual(["Yeah.", "Who uh", "Wie bitte?", "Ja, mach", "Und was kostet das", ""].map((x) => isHush(x, "de")), [true, true, false, false, false, false]);
   const said = "Eine Espressomaschine ist im Kern eine Hochdruck-Brühanlage mit Temperaturregelung. Sie presst heißes Wasser mit etwa neun Bar durch das Pulver.";
   assert.equal(isEcho("Die Spressemaschine ist intern ein Hochdruckpulanlader.", said), true);
   for (const own of ["Nein.", "Moment mal, das reicht mir.", "Und was kostet so eine Maschine?", "Wie heiß ist das Wasser?", "Nimm bitte die zweite Variante."]) assert.equal(isEcho(own, said), false, own);

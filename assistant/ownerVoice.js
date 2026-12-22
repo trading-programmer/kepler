@@ -24,11 +24,13 @@ export const LOOK_MS = 1280;       // speech this long tells two voices apart (s
 const LEARN_MS = 12_000;           // speech, without the pauses, a print is made of at least
 const ONE_VOICE = 0.25;            // a quarter of the pieces' pairs less alike than this: two people talked
 const LEAST = [0.3, 0.45];         // what counts as the owner lies in here, by how alike their own pieces are
-const SHORT = [[600, 0.5], [1000, 0.75]]; // shorter speech is less alike: under so many ms, so much of it …
-const HUSH = 0.25;                 // … and over Kepler's voice: a "Ruhe" must get through, someone else's word only cuts the voice off
+const SHORT_MS = 800;              // shorter speech tells nothing about whose it is ("Ruhe" 0.08 to 0.22, a television's words the same) …
+const NEAR_DB = 4;                 // … but the owner is nearest: as loud as they are, but for this
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 const unit = (v) => { const n = Math.hypot(...v); return Array.from(v, (x) => x / n); };
+const loudness = (frame) => 10 * Math.log10(frame.reduce((sum, x) => sum + x * x, 0) / frame.length + 1e-12);
+const loudest = (samples) => { let db = -120; for (let at = 0; at < samples.length; at += VAD_FRAME) db = Math.max(db, loudness(samples.subarray(at, at + VAD_FRAME))); return db; };
 const alike = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
 
 // The model in its worker: embed(samples) → its vector. Started when first asked, again after it died.
@@ -64,7 +66,7 @@ function createEmbedder(modelFile) {
 
 // file: where the prints are kept; model, embedder, vad: a test's own.
 export function createOwnerVoice({ file = path.resolve("data", "owner-voice.json"), model = createSttModel({ model: SPEAKER_MODEL }), embedder = createEmbedder(() => model.paths().model), vad = () => offlineStt().vad() } = {}) {
-  let kept = null; // { on, prints: { [device]: { print, least, at } } }
+  let kept = null; // { on, prints: { [device]: { print, least, level (dB), at } } }
 
   function read() {
     if (kept) return kept;
@@ -85,28 +87,35 @@ export function createOwnerVoice({ file = path.resolve("data", "owner-voice.json
 
   // The owner talking, half a minute of it: their print for this device, and the filter on.
   async function learn(samples, device) {
-    const v = vad(), said = [];
+    const v = speechOf(vad()), said = [];
     for (let at = 0; at + VAD_FRAME <= samples.length; at += VAD_FRAME) {
       const frame = samples.slice(at, at + VAD_FRAME);
-      if (v.speech(frame)) said.push(frame);
+      if (v(frame)) said.push(frame);
     }
     if (said.length * FRAME_MS < LEARN_MS) throw fail(422, `Too little speech in it (${Math.round((said.length * FRAME_MS) / 1000)} s): talk on without long pauses, once more please`);
-    const per = Math.round(LOOK_MS / FRAME_MS), vectors = [];
-    for (let i = 0; i + per <= said.length; i += per) vectors.push(unit(await embedder.embed(join(said.slice(i, i + per)))));
+    const per = Math.round(LOOK_MS / FRAME_MS), vectors = [], levels = [];
+    for (let i = 0; i + per <= said.length; i += per) {
+      const piece = join(said.slice(i, i + per));
+      vectors.push(unit(await embedder.embed(piece)));
+      levels.push(loudest(piece));
+    }
     const print = unit(vectors[0].map((_, i) => vectors.reduce((sum, x) => sum + x[i], 0)));
     const own = vectors.map((x) => alike(x, print)).sort((a, b) => a - b), low = own[Math.floor(own.length / 10)];
     console.log(`[voice] the owner's voice on ${device}: ${vectors.length} pieces, alike ${own.map((x) => x.toFixed(2)).join(" ")}`);
     const pairs = vectors.flatMap((a, i) => vectors.slice(i + 1).map((b) => alike(a, b))).sort((a, b) => a - b);
     if (pairs[Math.floor(pairs.length / 4)] < ONE_VOICE) throw fail(422, "That did not sound like one voice: somewhere quiet, with nobody else talking, once more please");
+    const level = levels.sort((a, b) => a - b)[Math.floor(levels.length / 2)];
     const least = Math.min(LEAST[1], Math.max(LEAST[0], low * 0.7));
-    await write({ on: true, prints: { ...read().prints, [device]: { print, least, at: new Date().toISOString() } } });
+    await write({ on: true, prints: { ...read().prints, [device]: { print, least, level, at: new Date().toISOString() } } });
     return state();
   }
 
-  // Whether speech (samples, ms of it) is the owner's; speaking: said over Kepler's voice.
-  async function owns(samples, ms, speaking = false) {
-    const vector = unit(await embedder.embed(samples)), part = speaking && ms < SHORT[0][0] ? HUSH : SHORT.find(([under]) => ms < under)?.[1] ?? 1;
-    return Object.values(read().prints).some((p) => alike(vector, p.print) >= p.least * part);
+  // Whether speech (samples, ms of it) is the owner's.
+  async function owns(samples, ms) {
+    const prints = Object.values(read().prints);
+    if (ms < SHORT_MS) { const db = loudest(samples); return prints.some((p) => db >= p.level - NEAR_DB); }
+    const vector = unit(await embedder.embed(samples));
+    return prints.some((p) => alike(vector, p.print) >= p.least);
   }
 
   return {
@@ -135,6 +144,18 @@ export function join(frames) {
   return samples;
 }
 
+// The VAD's speech without what it adds after a word: up to 0.8 s of the room went on as speech (measured on a phone).
+const TAIL_DB = 25, PEAK_FRAMES = 32; // so far under the loudest frame of the last second: not speech
+export function speechOf(vad) {
+  const last = [];
+  return (frame) => {
+    const db = loudness(frame);
+    last.push(db);
+    if (last.length > PEAK_FRAMES) last.shift();
+    return vad.speech(frame) && db > Math.max(...last) - TAIL_DB;
+  };
+}
+
 let live = null;
 export const ownerVoice = () => (live ??= createOwnerVoice());
 
@@ -147,14 +168,13 @@ const KEEP_MS = 480;    // of someone else's this much stays to be looked at aga
 const PAUSE_MS = 320;   // a pause: what there is is looked at, however short
 const FORGET_MS = 1500; // quiet for this long: whoever speaks next may be anyone
 const ALONE_MS = 1000;  // speech this long tells by itself whose it is
-const FIRM_MS = 600;    // the owner for certain: speech at least this long
 
-// owns(samples, ms, tag) → whether it is the owner; out(frame, { speech, firm, tag }): tag as pushed with it; onError(e).
+// owns(samples, ms) → whether it is the owner; out(frame, { speech, tag }): tag as pushed with it; onError(e).
 export function createOwnerGate({ owns, out, onError }) {
   // fresh: ms of speech not looked at; owner, other: whose the last was; said: the owner's last speech.
   let held = [], fresh = 0, silent = 0, owner = false, other = false, said = [], looking = false;
   const voiced = (frames) => frames.filter((f) => f.speech).length * FRAME_MS;
-  const mute = (frames) => { for (const f of frames) out(f.speech ? new Float32Array(VAD_FRAME) : f.frame, { speech: false, firm: false, tag: f.tag }); };
+  const mute = (frames) => { for (const f of frames) out(f.speech ? new Float32Array(VAD_FRAME) : f.frame, { speech: false, tag: f.tag }); };
 
   async function look() {
     if (looking || !held.length) return;
@@ -166,13 +186,13 @@ export function createOwnerGate({ owns, out, onError }) {
     const frames = (owner && ms < ALONE_MS ? [...said, ...now] : now).slice(-Math.round(LOOK_MS / FRAME_MS));
     looking = true;
     let theirs = true;
-    try { theirs = await owns(join(frames), frames.length * FRAME_MS, held[0].tag); } catch (e) { onError(e); }
+    try { theirs = await owns(join(frames), frames.length * FRAME_MS); } catch (e) { onError(e); }
     looking = false;
     owner = theirs;
     other = !theirs && !paused;
     if (theirs) {
       said = now.slice(-Math.round(LOOK_MS / FRAME_MS));
-      for (const f of held.splice(0, n)) out(f.frame, { speech: f.speech, firm: f.speech && ms >= FIRM_MS, tag: f.tag });
+      for (const f of held.splice(0, n)) out(f.frame, { speech: f.speech, tag: f.tag });
     } else {
       said = [];
       mute(held.splice(0, paused ? n : Math.max(0, n - Math.round(KEEP_MS / FRAME_MS))));
@@ -185,7 +205,7 @@ export function createOwnerGate({ owns, out, onError }) {
     push(frame, speech, tag) {
       silent = speech ? 0 : silent + FRAME_MS;
       if (silent >= FORGET_MS) { owner = false; said = []; }
-      if (!speech && !held.length) { out(frame, { speech, firm: false, tag }); return; }
+      if (!speech && !held.length) { out(frame, { speech, tag }); return; }
       held.push({ frame, speech, tag });
       if (speech) fresh += FRAME_MS;
       look();

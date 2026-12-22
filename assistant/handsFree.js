@@ -19,7 +19,7 @@ import { createSegmenter, segmentPauseMs, RATE } from "./sttLive.js";
 import { offlineStt, VAD_FRAME } from "./sttLocal.js";
 import { transcribeSegment } from "./stt.js";
 import { joinSegment } from "./sttCorrect.js";
-import { ownerVoice, createOwnerGate } from "./ownerVoice.js";
+import { ownerVoice, createOwnerGate, speechOf } from "./ownerVoice.js";
 import { language } from "../core/identity.js";
 
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
@@ -34,10 +34,12 @@ const COMMANDS = {
   quiet: ["ruhe", "stumm", "still", "quiet", "mute", "silence"],
   stop: ["stop", "stopp", "abbrechen", "cancel", "abort"],
 };
-// So short a thing said over the voice is a reply when one of these is in it, else a "Ruhe" misheard.
-const REPLIES = new Set(["ja", "nein", "doch", "ok", "okay", "gut", "klar", "genau", "stimmt", "danke", "bitte", "weiter", "los", "mach", "warte", "moment",
-  "was", "wie", "warum", "wieso", "wer", "wo", "wann", "eins", "zwei", "drei", "yes", "no", "sure", "right", "thanks", "please", "next", "continue", "go",
-  "wait", "what", "how", "why", "who", "where", "when", "one", "two", "three"]);
+// So short a thing said over the voice is a reply when one of these is in it, else a "Ruhe" misheard. In the owner's
+// language only: a "Ruhe" comes out as English more often than not.
+const REPLIES = {
+  de: ["ja", "nein", "doch", "ok", "okay", "gut", "klar", "genau", "stimmt", "danke", "bitte", "weiter", "los", "mach", "warte", "moment", "was", "wie", "warum", "wieso", "wer", "wo", "wann", "eins", "zwei", "drei"],
+  en: ["yes", "no", "ok", "okay", "sure", "right", "thanks", "please", "next", "continue", "go", "wait", "what", "how", "why", "who", "where", "when", "one", "two", "three"],
+};
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const words = (t) => String(t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -50,9 +52,9 @@ export function commandOf(text, over = false) {
 }
 // What was said over the voice and ended it, one or two words and no reply: "Ruhe" alone is hardly ever recognized as that
 // (24 recordings of stock voices: once; else "Cool", "Oh", "Yeah"), and nothing of it is worth a message.
-export function isHush(text) {
-  const w = words(text);
-  return w.length > 0 && w.length < 3 && !w.some((x) => REPLIES.has(x));
+export function isHush(text, lang = language()) {
+  const w = words(text), replies = REPLIES[lang] ?? REPLIES.en;
+  return w.length > 0 && w.length < 3 && !w.some((x) => replies.includes(x));
 }
 // Whether what was heard is the voice's own words. By letters, not words: an echo is misheard and cut elsewhere ("ist intern
 // ein Hochdruckpulanlader" for "ist im Kern eine Hochdruck-Brühanlage"), and a reply takes up its words. One
@@ -134,9 +136,10 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
 
     // What they said, once they are quiet and every stretch of it is transcribed.
     function end() {
-      const text = m.text.trim() || m.word, order = command(text) ?? (m.over && isHush(text) ? "quiet" : null);
+      const text = m.text.trim() || m.word, none = !words(text).length;
+      const order = command(text) ?? (m.over && (none ? gate : isHush(text)) ? "quiet" : null); // the owner's for sure, whatever it was
       reset();
-      if (!words(text).length) { tell({ type: "nothing" }); return; }
+      if (none && !order) { tell({ type: "nothing" }); return; }
       try {
         if (order === "stop") Promise.resolve(interrupt(key)).catch((e) => tell({ type: "error", error: e.message }));
         else if (!order) send(key, text, m.client);
@@ -150,7 +153,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       pauseMs: pauseMs(),
       vad(frame) {
         if (begun) return true;
-        const { speech, firm } = judged ?? { speech: vad.speech(frame), firm: false };
+        const speech = judged ?? vad.speech(frame);
         m.run = speech ? m.run + FRAME_MS : 0;
         m.silent = speech ? 0 : m.silent + FRAME_MS;
         if (!m.sure) m.frames.push(frame);
@@ -160,7 +163,8 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
           m.over = m.speaking;
           m.looked = 0;
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
-          if (!m.over || firm) sure(); else if (!m.leaks) tell({ type: "maybe" });
+          if (!m.over || gate) sure(); // the gate lets no echo through
+          else if (!m.leaks) tell({ type: "maybe" });
         }
         if (speech) m.spoke = m.frames.length;
         if (m.over && !m.sure && !m.peeking && (speech ? m.frames.length >= m.peekAt : m.silent >= HUSH_MS && m.looked < m.spoke)) peek();
@@ -183,11 +187,11 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
     m.settled = settled;
     // Only the owner's voice: each frame waits for whose it is, someone else's comes on as silence.
     let judged = null, carry = new Float32Array(0), told = false;
-    const gate = owner.on() ? createOwnerGate({
+    const voiced = speechOf(vad), gate = owner.on() ? createOwnerGate({
       owns: owner.owns,
-      out(frame, { speech, firm, tag }) {
+      out(frame, { speech, tag }) {
         if (mic !== m) return;
-        judged = { speech, firm };
+        judged = speech;
         m.speaking = tag;
         m.segmenter.push(frame);
         m.settled();
@@ -200,7 +204,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       all.set(carry);
       all.set(samples, carry.length);
       let at = 0;
-      for (; at + VAD_FRAME <= all.length; at += VAD_FRAME) { const frame = all.slice(at, at + VAD_FRAME); gate.push(frame, vad.speech(frame), speaking); }
+      for (; at + VAD_FRAME <= all.length; at += VAD_FRAME) { const frame = all.slice(at, at + VAD_FRAME); gate.push(frame, voiced(frame), speaking); }
       carry = all.slice(at);
     };
     mic = m;

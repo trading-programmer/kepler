@@ -158,7 +158,7 @@ on the computer Kepler runs on or in the Android app — not in VS Code, whose p
 voice near the microphone for yours, a television's too — until it knows yours: the person beside Hands-free asks you to
 talk for half a minute, once on the computer and once on the phone, and hears only you from then on. That downloads a
 speaker model (WeSpeaker CAM++, 29 MB); your voiceprint stays in `data/owner-voice.json` until you have it forgotten. A
-single short word tells little about who said it: now and then one of yours is missed or someone else's gets through.
+single short word tells nothing about who said it: there the loudest voice counts, so say it as loud as you talk.
 
 ### Offline voices
 
