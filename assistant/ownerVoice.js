@@ -25,7 +25,7 @@ const LEARN_MS = 12_000;           // speech, without the pauses, a print is mad
 const ONE_VOICE = 0.25;            // a quarter of the pieces' pairs less alike than this: two people talked
 const LEAST = [0.3, 0.45];         // what counts as the owner lies in here, by how alike their own pieces are
 const SHORT_MS = 800;              // shorter speech tells nothing about whose it is ("Ruhe" 0.08 to 0.22, a television's words the same) …
-const NEAR_DB = 4;                 // … but the owner is nearest: as loud as they are, but for this
+const NEAR_DB = 2;                 // … but the owner is nearest: as loud as they are, but for this
 const FAR = 0.5;                   // speech from farther off has to be this alike: a television's passed at 0.38 to 0.44 now and then
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
