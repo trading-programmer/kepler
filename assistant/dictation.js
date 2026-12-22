@@ -97,8 +97,8 @@ function realtimeTranscription(ws, { onText, onError, stopped }) {
 const openOffline = (handlers) => openOfflineLive(handlers).catch((e) => { throw fail(500, e.message); });
 
 // record, connect: the microphone and OpenAI's socket; offline: the offline live transcription; provider: the choice
-// (a test hands in fakes); maxMs: how long one may record.
-export function createDictation({ record = ({ rate }) => soxRecord(undefined, { rate }), connect = openSocket, offline = openOffline, provider = sttProvider, maxMs = MAX_MS } = {}) {
+// (a test hands in fakes); maxMs: how long one may record; liveWithinMs: how long a start waits for the first audio.
+export function createDictation({ record = ({ rate }) => soxRecord(undefined, { rate }), connect = openSocket, offline = openOffline, provider = sttProvider, maxMs = MAX_MS, liveWithinMs = 5000 } = {}) {
   let current = null; // { rec, live, text, error, stopped, ended, timer }
   const clients = new Set();
   const sse = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -155,12 +155,20 @@ export function createDictation({ record = ({ rate }) => soxRecord(undefined, { 
     // The stream ends once SoX has exited: the last audio is sent then.
     c.ended = new Promise((r) => c.rec.stream.once("end", r));
     c.timer = setTimeout(() => halt(c), maxMs);
-    await Promise.race([first, new Promise((r) => setTimeout(r, 5000))]);
+    await Promise.race([first, new Promise((r) => setTimeout(r, liveWithinMs))]);
+    // Stopped meanwhile (a stop or cancel while SoX started): this start lets go of its own only — the current one may be
+    // a new dictation (2026-12-21: a stale start's finish() came 0.26 s from stopping a new one's microphone).
+    if (current !== c) {
+      halt(c);
+      clearTimeout(c.timer);
+      c.live.close();
+      throw fail(409, "The dictation was stopped before the microphone was live");
+    }
     if (signal?.aborted) c.error ??= "the tab stopped waiting";
     if (c.error || !c.audio) {
       finish();
       c.live.close();
-      throw fail(500, `The microphone did not start: ${c.error ?? "no audio within 5 s"}`);
+      throw fail(500, `The microphone did not start: ${c.error ?? `no audio within ${Math.round(liveWithinMs / 1000)} s`}`);
     }
     return { recording: true };
   }

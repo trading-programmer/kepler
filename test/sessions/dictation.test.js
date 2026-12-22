@@ -231,3 +231,25 @@ test("an offline transcription that cannot open fails the start and holds no nex
   await assert.rejects(d.start(), { status: 500 }, "not 409");
   assert.equal(opened.length, 0);
 });
+
+test("a start whose stop came while SoX started lets go of its own only: a dictation begun meanwhile keeps its microphone", async () => {
+  // 2026-12-21 15:37: the stale start's finish() ran on whatever dictation was current — 0.26 s from a new one's
+  const mics = [];
+  const d = createDictation({
+    provider: () => "local", offline: async () => ({ rate: 16000, audio() {}, settle: async () => "", close() {} }), liveWithinMs: 50,
+    record: () => { const mic = { stream: new EventEmitter(), stops: 0, stop() { mic.stops++; setImmediate(() => mic.stream.emit("end")); } }; mics.push(mic); return mic; },
+  });
+  const stale = d.start();
+  await tick();
+  await tick();
+  d.cancel();
+  const fresh = d.start();
+  await tick();
+  await tick();
+  mics[1].stream.emit("data", Buffer.alloc(8));
+  assert.deepEqual(await fresh, { recording: true });
+  await assert.rejects(stale, (e) => e.status === 409);
+  assert.equal(mics[1].stops, 0, "the new dictation's microphone runs on");
+  d.cancel();
+  assert.equal(mics[1].stops, 1);
+});
