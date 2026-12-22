@@ -24,30 +24,35 @@
     const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg");
     const player = new Audio();
     let mode = null, here = false, live = false;
-    let queue = [], asked = null, playing = null, held = false, spokeAt = 0, unlocked = false; // asked, playing: item ids
+    let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let answerDue = false, saidTo = null; // the next text answers a message sent mid-turn; the item said last
     let mic = null, opening = false, hearing = false, heard = "";
 
     // ── speaking ──
     function next() {
-      if (asked || playing || !queue.length) { draw(); return; }
+      if (playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
+      if (clips.length) { play(clips.shift()); return; }
       asked = queue.shift();
       post({ type: "talk", id: asked.id, after: asked.after });
       draw();
     }
     function say(id, after = null) { queue.push({ id, after }); next(); }
-    function onTalk({ key: of, id, text, audio, error }) {
+    // A sentence of it, or its end.
+    function onTalk({ key: of, id, audio, error, end }) {
       if (of !== key() || asked?.id !== id) return;
-      asked = null;
       if (error) showError(`Voice: ${error}`);
-      if (!audio) { next(); return; }
+      if (audio) clips.push(audio);
+      if (end) asked = null;
+      next();
+    }
+    function play(audio) {
       if (speaker && speaker !== cut) speaker();
       speaker = cut;
       onSpeak();
       const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
       if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
       player.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
-      playing = id;
+      playing = true;
       if (!hearing) start(); else held = true;
       draw();
     }
@@ -60,17 +65,18 @@
         draw();
       });
     }
-    function done() { spokeAt = Date.now(); playing = null; held = false; next(); }
+    function done() { spokeAt = Date.now(); playing = held = false; next(); }
     player.addEventListener("ended", () => { if (playing) done(); });
     function cut() {
-      queue = [];
-      asked = null;
+      if (asked) post({ type: "talkStop" });
       if (playing) { player.pause(); spokeAt = Date.now(); }
-      playing = null;
-      held = false;
+      queue = [];
+      clips = [];
+      asked = null;
+      playing = held = false;
       draw();
     }
-    const speaking = () => (!!playing && !held) || Date.now() - spokeAt < TAIL_MS;
+    const speaking = () => (playing && !held) || Date.now() - spokeAt < TAIL_MS;
 
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {

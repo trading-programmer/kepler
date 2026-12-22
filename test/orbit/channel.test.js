@@ -72,7 +72,7 @@ app.post("/api/sessions/k-voice/voice", (req, res) => {
   voiceStream.write(`event: meta\ndata: ${JSON.stringify({ key: "k-voice", voice: req.body.mode, voiceAt: req.body.client })}\n\n`);
   res.json({ ok: true });
 });
-app.post("/api/sessions/k-voice/talk", (req, res) => res.json({ text: `said ${req.body.id} after ${req.body.after}`, audio: "bXAz" }));
+app.post("/api/sessions/k-voice/talk", (req, res) => res.end(`${JSON.stringify({ text: `said ${req.body.id} after ${req.body.after}`, audio: "bXAz" })}\n{"text":"More.","audio":"bXA0"}\n`));
 // A move to the background (assistant/sessionHost.js background): the call kept; one Claude Code refuses says why.
 const bgMoves = [];
 app.post("/api/sessions/:key/background", (req, res) => {
@@ -923,6 +923,8 @@ test("the session's voice: switched on by a chat, its messages carry who speaks,
   const n = messagePosts.length;
   await c.post({ type: "voice", mode: "talk", client: "tab-0" }, { type: "send", text: "Hi", client: "tab-0" }, { type: "talk", id: "r1", after: "t1" });
   assert.deepEqual((await c.next((g) => g.type === "talk")).data, { key: "k-voice", id: "r1", text: "said r1 after t1", audio: "bXAz" });
+  assert.equal((await c.next((g) => g.type === "talk" && g.data.audio === "bXA0")).data.text, "More.");
+  assert.deepEqual((await c.next((g) => g.type === "talk" && g.data.end)).data, { key: "k-voice", id: "r1", end: true });
   assert.deepEqual(voicePosts, [{ mode: "talk", client: "tab-0" }]);
   assert.equal(messagePosts[n][1].client, "tab-0");
   await c.next((g) => g.type === "meta" && g.data.voiceAt === "tab-0");

@@ -275,12 +275,26 @@ export default function createSessionsRouter() {
     return readout(turnText(req.params.key, id));
   }));
   // The session's voice (assistant/sessionHost.js setVoice): { mode: "talk" | "hands" | null, client } — the chat that
-  // speaks. What it says of an item: { id, after } → { text, audio }, both empty when there is nothing (left) to say.
+  // speaks. What it says of an item: { id, after } → a line of JSON per sentence, { text, audio }, none when nothing is
+  // (left) to say, { error } where it broke off; a caller gone stops it.
   router.post("/sessions/:key/voice", handle((req) => { setVoice(req.params.key, req.body?.mode ?? null, req.body?.client ?? null); return { ok: true }; }));
-  router.post("/sessions/:key/talk", handle((req) => {
-    if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
-    return talk(spokenOf(req.params.key, req.body.id, req.body.after ?? null), { onText: (text) => handsFree.saying(req.params.key, text) });
-  }));
+  router.post("/sessions/:key/talk", async (req, res) => {
+    let gone = false;
+    res.on("close", () => { gone = true; });
+    try {
+      if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
+      const text = spokenOf(req.params.key, req.body.id, req.body.after ?? null);
+      res.set("Content-Type", "application/x-ndjson");
+      for await (const part of talk(text, { onText: (t) => handsFree.saying(req.params.key, t) })) {
+        if (gone) return;
+        res.write(`${JSON.stringify(part)}\n`);
+      }
+    } catch (e) {
+      if (!res.headersSent && e.status) { res.status(e.status).json({ error: e.message }); return; }
+      res.write(`${JSON.stringify({ error: e.message })}\n`);
+    }
+    res.end();
+  });
   // Hands-free (assistant/handsFree.js): the page's microphone — opened with { id, client }, then its audio piece by piece,
   // each answered with what was heard.
   router.post("/sessions/:key/listen", handle(async (req) => {

@@ -36,14 +36,26 @@ export function createReadout({ llm, speak, model }) {
   };
 }
 
-// onText(text): what is about to be said.
+// A text's sentences, a short one with the next ("Ja.", "z. B."): each is spoken on its own.
+const MIN_SENTENCE = 25;
+export function sentencesOf(text) {
+  const out = [];
+  for (const s of text.split(/(?<=[.!?…:])\s+/)) {
+    if (out.length && out.at(-1).length < MIN_SENTENCE) out[out.length - 1] += ` ${s}`; else out.push(s);
+  }
+  return out;
+}
+
+// What is said, sentence by sentence as each is spoken — { text, audio } —, so the first is heard while the voice still
+// works on the rest (the offline one took 10 s for four sentences on a busy laptop); nothing for no text. onText(text):
+// all of it, before the first.
 export function createTalk({ llm, speak, model }) {
-  return async function talk(text, { onText } = {}) {
-    if (!text) return { text: "", audio: null };
+  return async function* talk(text, { onText } = {}) {
+    if (!text) return;
     const said = isPlain(text) ? plain(text) : plain(String((await llm({ caller: "session-talk", model: model(), systemInstruction: talkSystem(), disableThinking: true, question: `What you wrote, to say aloud:\n<text>\n${text.slice(-CONTEXT_CHARS)}\n</text>` })).text ?? ""));
     if (!said) throw new Error("Found nothing to say about this");
     onText?.(said);
-    return { text: said, audio: (await speak(said)).toString("base64") };
+    for (const s of sentencesOf(said)) yield { text: s, audio: (await speak(s)).toString("base64") };
   };
 }
 

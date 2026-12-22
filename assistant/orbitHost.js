@@ -247,6 +247,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
   // show(visible): the page shows or not — hidden, the chat follows no stream. ──
   function sessionBridge(post, ui, on = {}, initial = null) {
     let current = initial, ctrl = null, recording = false, dictating = null, disposed = false, visible = false;
+    let talking = null; // what is being spoken for the page
     let voice = null; // the page's chat as the session's voice knows it (media/voice.js client)
     let over = false; // the stream said gone, or End ended the session: no reconnecting (bind or a reloaded page tries)
     // What the page has of the session: { key, rev, from } — its items up to the rev, from the item `from`
@@ -452,18 +453,25 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "readout", data: { key: of, id: msg.id, error: e.message } }));
           break;
         }
-        // The session's voice (media/voice.js): its mode, and what it says of an item, summed up and spoken.
+        // The session's voice (media/voice.js): its mode, and what it says of an item, sentence by sentence — until the page
+        // stops it.
         case "voice":
           voice = msg.client;
           call("/api/sessions/" + key() + "/voice", { method: "POST", body: { mode: msg.mode ?? null, client: msg.client } });
           break;
         case "talk": {
-          const of = current.key;
-          api("/api/sessions/" + key() + "/talk", { method: "POST", body: { id: String(msg.id), after: msg.after ?? null }, timeout: 120000 })
-            .then((r) => post({ type: "talk", data: { key: of, id: msg.id, text: r.text, audio: r.audio } }))
-            .catch((e) => post({ type: "talk", data: { key: of, id: msg.id, error: e.message } }));
+          talking?.abort();
+          const mine = talking = new AbortController(), of = current.key, id = String(msg.id);
+          const told = (data) => { if (!mine.signal.aborted) post({ type: "talk", data: { key: of, id, ...data } }); };
+          (async () => {
+            const res = await fetch(base + "/api/sessions/" + key() + "/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, after: msg.after ?? null }), signal: mine.signal });
+            if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `${res.status} ${res.statusText}`);
+            for await (const part of ndjsonLines(res.body)) told(part);
+            told({ end: true });
+          })().catch((e) => told({ error: e.message, end: true }));
           break;
         }
+        case "talkStop": talking?.abort(); talking = null; break;
         // A round's review (assistant/roundReview.js) and an intent marked understood or not (optional).
         case "roundReview": {
           const of = current.key, q = new URLSearchParams({ from: String(msg.from) });
@@ -607,6 +615,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     function dispose() {
       disposed = true;
       stop();
+      talking?.abort();
       if (dictating) dictating.abort();
       if (recording) api("/api/dictation", { method: "DELETE" }).catch(() => {}); // closed mid-recording
     }

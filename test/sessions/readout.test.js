@@ -2,7 +2,7 @@
 // in their voice — the summary and the speech come back for the chat to show and play.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createReadout, createTalk } from "../../assistant/sessionReadout.js";
+import { createReadout, createTalk, sentencesOf } from "../../assistant/sessionReadout.js";
 
 function fakes({ answer = "Erledigt. Du musst noch zustimmen." } = {}) {
   const asked = [], spoken = [];
@@ -55,13 +55,19 @@ test("the session's own voice: a long answer is summed up in the first person, a
     speak: async (text) => { spoken.push(text); return Buffer.from("mp3"); },
     model: () => "claude-haiku-test",
   });
-  assert.deepEqual(await talk(""), { text: "", audio: null });
-  assert.equal((await talk("42, and the build is green.")).text, "42, and the build is green.");
+  const all = async (...a) => { const out = []; for await (const part of talk(...a)) out.push(part.text); return out; };
+  assert.deepEqual(await all(""), []);
+  assert.deepEqual(await all("42, and the build is green."), ["42, and the build is green."]);
   assert.equal(asked.length, 0);
-  assert.equal((await talk("See `core/llm.js`.", { onText: (t) => told.push(t) })).text, "I fixed it.");
+  assert.deepEqual(await all("See `core/llm.js`.", { onText: (t) => told.push(t) }), ["I fixed it."]);
   assert.match(asked[0].systemInstruction, /first person/);
   assert.deepEqual(told, ["I fixed it."]); // before it is spoken
-  await talk("x".repeat(300));
+  await all("x".repeat(300));
   assert.equal(asked.length, 2);
   assert.deepEqual(spoken, ["42, and the build is green.", "I fixed it.", "I fixed it."]);
+});
+
+test("it is spoken sentence by sentence, a short one with the next", () => {
+  assert.deepEqual(sentencesOf("Ja. Der Build ist grün und alle Tests laufen. Soll ich ihn jetzt pushen?"), ["Ja. Der Build ist grün und alle Tests laufen.", "Soll ich ihn jetzt pushen?"]);
+  assert.deepEqual(sentencesOf("Fertig."), ["Fertig."]);
 });
