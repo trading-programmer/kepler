@@ -143,7 +143,7 @@ them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) o
 
 ### Offline speech recognition
 
-`voice.stt.provider: "local"` transcribes on the computer Kepler runs on, with no account and nothing sent anywhere:
+`voice.stt.provider: "local"` transcribes on the computer Kepler runs on, with no account:
 NVIDIA's Parakeet TDT 0.6B v3 (25 European languages, English and German among them; CC BY 4.0), int8, through
 sherpa-onnx's Node binding — `sherpa-onnx-node`, an optional dependency with builds for Windows (x64, arm64, ia32),
 macOS (x64, arm64) and Linux (x64, arm64). Where it does not load, Settings and the setup say why (on macOS and Linux

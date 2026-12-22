@@ -211,7 +211,7 @@ function sttModelSection() {
     : `<button type="button" class="btn sm primary" data-stt-model="download"${stmBusy ? " disabled" : ""}>${s.state === "failed" ? "Try again" : "Download"}</button>`;
   const bar = s.state === "downloading" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : "";
   return sec("Offline speech recognition", `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(s.name)}</div>
-      <div class="st-help st-in">${esc(head)}. Listening on this computer instead of OpenAI: free, nothing leaves it, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. Downloaded, pick “This computer (offline)” under Voice › Listening. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
+      <div class="st-help st-in">${esc(head)}. Listening on this computer instead of OpenAI: free, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. Downloaded, pick “This computer (offline)” under Voice › Listening. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
       ${bar}${stmWant ? '<div class="st-help st-in">Listening switches to this computer once the download is done.</div>' : ""}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
     <div class="st-c">${btn}</div></div>`);
 }
