@@ -48,26 +48,34 @@ test("a summary of nothing is not spoken: an error says so", async () => {
   assert.deepEqual(spoken, []);
 });
 
-test("the session's own voice: a long answer is summed up in the first person, a short plain one said as it stands, nothing not at all", async () => {
+test("the session's own voice: a long answer is summed up in the first person and spoken as it is written, a short plain one said as it stands, nothing not at all", async () => {
   const asked = [], spoken = [], told = [];
+  let write, finish;
   const talk = createTalk({
-    llm: async (args) => { asked.push(args); return { text: "I **fixed** it." }; },
+    ask: (args) => { asked.push(args); write = args.onDelta; return new Promise((r) => { finish = r; }); },
     speak: async (text) => { spoken.push(text); return Buffer.from("mp3"); },
-    model: () => "claude-haiku-test",
   });
-  const all = async (...a) => { const out = []; for await (const part of talk(...a)) out.push(part.text); return out; };
-  assert.deepEqual(await all(""), []);
-  assert.deepEqual(await all("42, and the build is green."), ["42, and the build is green."]);
+  assert.deepEqual(await Array.fromAsync(talk("")), []);
+  assert.deepEqual(await Array.fromAsync(talk("42, and the build is green.")), [{ text: "42, and the build is green.", audio: "bXAz" }]);
   assert.equal(asked.length, 0);
-  assert.deepEqual(await all("See `core/llm.js`.", { onText: (t) => told.push(t) }), ["I fixed it."]);
+  const said = talk("See `core/llm.js`.", { onText: (t) => told.push(t) });
+  const first = said.next();
+  write("I **fixed** the build and all tests");
+  write(" are green. Shall I");
+  assert.equal((await first).value.text, "I fixed the build and all tests are green."); // the second is not written yet
   assert.match(asked[0].systemInstruction, /first person/);
-  assert.deepEqual(told, ["I fixed it."]); // before it is spoken
-  await all("x".repeat(300));
-  assert.equal(asked.length, 2);
-  assert.deepEqual(spoken, ["42, and the build is green.", "I fixed it.", "I fixed it."]);
+  finish("I **fixed** the build and all tests are green. Shall I push it?");
+  assert.equal((await said.next()).value.text, "Shall I push it?");
+  assert.equal((await said.next()).done, true);
+  assert.equal(told.at(-1), "I fixed the build and all tests are green. Shall I push it?");
+  const none = talk("x".repeat(300)).next();
+  finish("  ");
+  await assert.rejects(none, /nothing to say/i);
 });
 
-test("it is spoken sentence by sentence, a short one with the next", () => {
+test("it is spoken sentence by sentence, a short one with the next, none cut at an abbreviation or a date", () => {
   assert.deepEqual(sentencesOf("Ja. Der Build ist grün und alle Tests laufen. Soll ich ihn jetzt pushen?"), ["Ja. Der Build ist grün und alle Tests laufen.", "Soll ich ihn jetzt pushen?"]);
+  assert.deepEqual(sentencesOf("Das geht z. B. am 3. Januar noch ganz gut."), ["Das geht z. B. am 3. Januar noch ganz gut."]);
   assert.deepEqual(sentencesOf("Fertig."), ["Fertig."]);
+  assert.deepEqual(sentencesOf(""), []);
 });

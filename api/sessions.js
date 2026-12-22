@@ -3,7 +3,7 @@ import { start, send, answer, interrupt, background, stopTask, setMode, setModel
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
-import { readout, talk } from "../assistant/sessionReadout.js";
+import { readout, talk, warmTalk } from "../assistant/sessionReadout.js";
 import { createHandsFree } from "../assistant/handsFree.js";
 import { aside } from "../assistant/sessionAside.js";
 import { sessionMap } from "../assistant/sessionMap.js";
@@ -277,7 +277,12 @@ export default function createSessionsRouter() {
   // The session's voice (assistant/sessionHost.js setVoice): { mode: "talk" | "hands" | null, client } — the chat that
   // speaks. What it says of an item: { id, after } → a line of JSON per sentence, { text, audio }, none when nothing is
   // (left) to say, { error } where it broke off; a caller gone stops it.
-  router.post("/sessions/:key/voice", handle((req) => { setVoice(req.params.key, req.body?.mode ?? null, req.body?.client ?? null); return { ok: true }; }));
+  router.post("/sessions/:key/voice", handle((req) => {
+    const mode = req.body?.mode ?? null;
+    setVoice(req.params.key, mode, req.body?.client ?? null);
+    if (mode) warmTalk();
+    return { ok: true };
+  }));
   router.post("/sessions/:key/talk", async (req, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });

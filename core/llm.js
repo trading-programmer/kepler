@@ -342,12 +342,12 @@ async function handleClaude(params) {
 
 // Boot-time warm-up for a pooled caller: same option construction as a real
 // call, without sending a prompt.
-export function prewarmClaude({ warmKey, model, systemInstruction, mcpServerFactory, allowedTools, maxTurns, disableThinking, userMcp }) {
+export function prewarmClaude({ warmKey, model, systemInstruction, mcpServerFactory, allowedTools, maxTurns, disableThinking, userMcp, bare }) {
     if (chatProvider() !== "claude") return; // the chat is not on Claude: nothing of its to warm
     if (claudeAuthProblem()) return; // nothing to warm before an API key is set; the first turn says why
     warmPool.prewarm(warmKey, claudeOptions({
-        model: model ?? chatModel(), systemInstruction, allowedTools, maxTurns, disableThinking, userMcp,
-        mcpServers: { kepler: mcpServerFactory() },
+        model: model ?? chatModel(), systemInstruction, allowedTools, maxTurns, disableThinking, userMcp, bare,
+        ...(mcpServerFactory && { mcpServers: { kepler: mcpServerFactory() } }),
         includePartialMessages: true,
     }));
 }

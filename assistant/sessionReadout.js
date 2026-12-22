@@ -4,7 +4,7 @@
 
 import { getConfig } from "../core/config.js";
 import { assistantName, ownerFirstName, languageName } from "../core/identity.js";
-import { fastModel } from "../core/llm.js";
+import { fastModel, dispatchChat, prewarmClaude } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
 
 // The session's text is material, not a message: a small model given it bare answers the session's question itself.
@@ -36,26 +36,44 @@ export function createReadout({ llm, speak, model }) {
   };
 }
 
-// A text's sentences, a short one with the next ("Ja.", "z. B."): each is spoken on its own.
+// A text's sentences, a short one with the next ("Ja."); no cut inside "z. B." or "3. Januar".
 const MIN_SENTENCE = 25;
 export function sentencesOf(text) {
   const out = [];
-  for (const s of text.split(/(?<=[.!?…:])\s+/)) {
-    if (out.length && out.at(-1).length < MIN_SENTENCE) out[out.length - 1] += ` ${s}`; else out.push(s);
+  for (const s of text.split(/(?<=[.!?…:])(?<!(?:^|\s)(?:\p{L}|\d+)\.)\s+/u)) {
+    if (out.length && out.at(-1).length < MIN_SENTENCE) out[out.length - 1] += ` ${s}`; else if (s) out.push(s);
   }
   return out;
 }
 
-// What is said, sentence by sentence as each is spoken — { text, audio } —, so the first is heard while the voice still
-// works on the rest (the offline one took 10 s for four sentences on a busy laptop); nothing for no text. onText(text):
-// all of it, before the first.
-export function createTalk({ llm, speak, model }) {
+// What is said, sentence by sentence — { text, audio } —, each as soon as the model has written it and the voice has
+// spoken it: the first is heard while the rest is still to come (in one piece, four sentences took 9 s on a busy
+// laptop). Nothing for no text. ask({ systemInstruction, question, onDelta }) → the model's whole text; onText(text): all
+// that is said so far, before it is.
+export function createTalk({ ask, speak }) {
   return async function* talk(text, { onText } = {}) {
     if (!text) return;
-    const said = isPlain(text) ? plain(text) : plain(String((await llm({ caller: "session-talk", model: model(), systemInstruction: talkSystem(), disableThinking: true, question: `What you wrote, to say aloud:\n<text>\n${text.slice(-CONTEXT_CHARS)}\n</text>` })).text ?? ""));
-    if (!said) throw new Error("Found nothing to say about this");
-    onText?.(said);
-    for (const s of sentencesOf(said)) yield { text: s, audio: (await speak(s)).toString("base64") };
+    if (isPlain(text)) {
+      const said = plain(text);
+      onText?.(said);
+      yield { text: said, audio: (await speak(said)).toString("base64") };
+      return;
+    }
+    let written = "", ended = false, error = null, wake = null, n = 0;
+    const more = () => { wake?.(); wake = null; };
+    ask({ systemInstruction: talkSystem(), question: `What you wrote, to say aloud:\n<text>\n${text.slice(-CONTEXT_CHARS)}\n</text>`, onDelta: (t) => { written += t; more(); } })
+      .then((whole) => { written = whole; }, (e) => { error = e; }).then(() => { ended = true; more(); });
+    for (;;) {
+      if (error) throw error;
+      const said = plain(written), all = sentencesOf(said);
+      if (n < all.length - (ended ? 0 : 1)) { // the last one may go on
+        const s = all[n++];
+        onText?.(said);
+        yield { text: s, audio: (await speak(s)).toString("base64") };
+      } else if (ended) break;
+      else await new Promise((r) => { wake = r; });
+    }
+    if (!n) throw new Error("Found nothing to say about this");
   };
 }
 
@@ -70,4 +88,11 @@ const live = {
   model: () => fastModel(),
 };
 export const readout = createReadout(live);
-export const talk = createTalk(live);
+
+// The voice's own warm process (core/llm.js): started as a session's voice is switched on, so the first answer needs none.
+const TALK = () => ({ warmKey: "session-talk", model: fastModel(), maxTurns: 1, disableThinking: true, bare: true });
+export const talk = createTalk({
+  ask: async ({ systemInstruction, question, onDelta }) => (await forOwner(() => dispatchChat({ caller: "session-talk", interactive: true, systemInstruction, question, claudeContext: { ...TALK(), onTextDelta: onDelta } }))).text,
+  speak: live.speak,
+});
+export const warmTalk = () => prewarmClaude({ ...TALK(), systemInstruction: talkSystem() });
