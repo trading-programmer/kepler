@@ -26,7 +26,7 @@ step picks this and, for the chat and the background work each, Claude or GitHub
 |---|---|---|
 | `model` | `claude-sonnet-5-5` | chat |
 | `fastModel` | `claude-haiku-5-5` | background tasks, quick answers |
-| `deep.model` | `claude-opus-5-5` | deep mode in the orbit's chat |
+| `deep.model` | `claude-opus-5-6` | deep mode in the orbit's chat |
 | `budget.dailyUsd` | `3` | background spend per local day; your own requests are never held |
 
 ### Amazon Bedrock, Google Vertex AI, Microsoft Foundry
@@ -77,7 +77,7 @@ refused — askKepler has nothing to read them with.
 | Key | Default | |
 |---|---|---|
 | `assistant.session.enabled` | `false` | the owner's chat runs as the session |
-| `assistant.session.model` | `claude-opus-5-5` | the session's model (Claude Code's names like `opus[1m]` work too) |
+| `assistant.session.model` | `claude-opus-5-6` | the session's model (Claude Code's names like `opus[1m]` work too) |
 | `assistant.session.effort` | `medium` | low, medium, high, xhigh, max |
 
 ## GitHub Copilot

@@ -15,7 +15,8 @@ import Anthropic from "@anthropic-ai/sdk";
 export const CATALOG = {
   chatModels: [
     { id: "claude-sonnet-5-5", inUsdPerM: 2, outUsdPerM: 10, recommended: true },
-    { id: "claude-opus-5-5", inUsdPerM: 4, outUsdPerM: 20 },
+    { id: "claude-sonnet-5-6", inUsdPerM: 2, outUsdPerM: 10 },
+    { id: "claude-opus-5-6", inUsdPerM: 4, outUsdPerM: 20 },
     { id: "claude-haiku-5-5", inUsdPerM: 0.1, outUsdPerM: 0.5 },
   ],
   fastModels: [

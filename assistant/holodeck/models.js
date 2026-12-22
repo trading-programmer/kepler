@@ -10,6 +10,9 @@ export const THINKING = ["off", "low", "medium", "high"];
 export const THINKING_LABELS = { off: "Off", low: "Low", medium: "Medium", high: "High" };
 
 export const MODELS = [
+  { id: "claude-opus-5-6", label: "Opus 5.6", thinking: ["low", "medium", "high"] },
+  // Sonnet 5.6 always thinks: no "off" (the CLI drops a "disabled" for it)
+  { id: "claude-sonnet-5-6", label: "Sonnet 5.6", thinking: ["low", "medium", "high"] },
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5", thinking: ["off", "low", "medium", "high"] },
   { id: "claude-sonnet-5", label: "Sonnet 5", thinking: ["off", "low", "medium", "high"] },
   { id: "claude-opus-5-5", label: "Opus 5.5", thinking: ["low", "medium", "high"] },

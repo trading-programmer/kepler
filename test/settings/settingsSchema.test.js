@@ -24,7 +24,7 @@ const UNITS = ["min", "s", "h", "USD", "%", "MB", "requests"];
 test("the groups are the page's, in its order", () => {
   assert.deepEqual(GROUPS.map((g) => g.id), ["general", "brain", "workspace", "agents", "knowledge", "plugins", "connections", "remote", "system"]);
   for (const g of GROUPS) assert.ok(g.label && g.help, g.id);
-  assert.deepEqual(KNOWN_MODELS, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "claude-fable-5-1"]);
+  assert.deepEqual(KNOWN_MODELS, ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "claude-fable-5-1"]);
 });
 
 test("every entry is whole: its group, a type, a label and help, no secret", () => {

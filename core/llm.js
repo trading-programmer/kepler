@@ -29,7 +29,7 @@ export { SDK_HOME_DIR };
 
 // ── Models ──────────────────────────────────────────────────────────────
 // Config `model` (chat), `fastModel` (small and background jobs), `deep.model` (deep-work turns); these when unset.
-export const DEFAULT_MODELS = { chat: "claude-sonnet-5-5", fast: "claude-haiku-5-5", deep: "claude-opus-5-5" };
+export const DEFAULT_MODELS = { chat: "claude-sonnet-5-5", fast: "claude-haiku-5-5", deep: "claude-opus-5-6" };
 export const chatModel = (cfg = getConfig()) => cfg.model || DEFAULT_MODELS.chat;
 export const fastModel = (cfg = getConfig()) => cfg.fastModel || DEFAULT_MODELS.fast;
 export const deepModel = (cfg = getConfig()) => cfg.deep?.model || DEFAULT_MODELS.deep;
