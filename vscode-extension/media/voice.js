@@ -57,7 +57,7 @@
 
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
     const CLIENT = `${TAB}-${pane ?? 0}`;
-    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg"), whoB = el("vMine"), whoBox = el("vWho");
+    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), hands = el("vHands"), whoB = el("vMine"), whoBox = el("vWho");
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
@@ -258,14 +258,16 @@
       const has = who?.learned.includes(DEVICE);
       whoB.dataset.on = String(!!who?.on);
       const [learn, toggle, forget] = whoBox.querySelectorAll("[data-who]");
-      learn.textContent = has ? "Learn it again" : "Learn my voice";
+      learn.textContent = has ? "Learn again" : "Learn my voice";
+      learn.classList.toggle("v-act", !has);
       toggle.textContent = who?.on ? "Hear everyone" : "Hear only me";
       learn.hidden = teaching !== null || !who;
       toggle.hidden = teaching !== null || !who?.learned.length;
       forget.hidden = toggle.hidden;
-      el("vWhoText").textContent = teaching ?? (!who ? "" : has ? (who.on ? "Only your voice is heard." : "Everyone near the microphone is heard.")
+      el("vWhoText").textContent = teaching ?? (!who ? "" : has ? ""
         : `Talk for half a minute, about anything, with nobody else speaking: then only your voice is heard${who.learned.length ? " here too" : ""}. It stays on Kepler's computer.${who.model.state === "ready" ? "" : ` Downloads ${Math.round(who.model.total / 1e6)} MB once.`}`);
     }
+    const fold = () => { whoBox.hidden = true; whoB.setAttribute("aria-expanded", "false"); };
     const teach = (text) => { teaching = text; drawWho(); };
     async function learn() {
       const back = !!mic;
@@ -297,6 +299,7 @@
         teach("Learning your voice…");
         await whose(`/learn?device=${DEVICE}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Blob(took) });
         sentTone();
+        fold();
       } catch (e) { showError(`Your voice: ${e.message}`); }
       source?.off();
       teaching = null;
@@ -308,6 +311,7 @@
     async function change(url, opts) {
       const back = !!mic;
       try { await whose(url, opts); } catch (e) { showError(`Your voice: ${e.message}`); return; }
+      fold();
       if (back) { deaf(); await listen(); }
     }
     whoB.addEventListener("click", () => {
@@ -329,7 +333,7 @@
       button.disabled = !live;
       bar.hidden = !on;
       whoB.hidden = !here || (mode !== "hands" && teaching === null);
-      if (whoB.hidden) { whoBox.hidden = true; whoB.setAttribute("aria-expanded", "false"); }
+      if (whoB.hidden) fold();
       if (!on) return;
       const ready = mode !== "hands" || mic || opening;
       const [cls, text] = !here ? ["off", "Speaks in another window or on another device"]
@@ -346,13 +350,9 @@
       cutB.hidden = !act;
       cutB.dataset.act = act ?? "";
       cutB.textContent = { here: "Speak here", play: "Play", cut: "Cut off", listen: "Listen" }[act] ?? "";
-      for (const b of seg.querySelectorAll("[data-voice]")) {
-        b.setAttribute("aria-checked", String(b.dataset.voice === mode));
-        if (b.dataset.voice === "hands") {
-          b.disabled = !canListen();
-          b.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : window.keplerApp ? "Needs a newer Kepler app" : "In the browser on this computer, or in the phone's app";
-        }
-      }
+      hands.setAttribute("aria-pressed", String(mode === "hands"));
+      hands.disabled = !canListen();
+      hands.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : window.keplerApp ? "Needs a newer Kepler app" : "In the browser on this computer, or in the phone's app";
     }
     const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.unlock(); } };
     const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); if (!mic) hold(); draw(); };
@@ -364,8 +364,7 @@
     }
     // Spoken elsewhere, the headset brings it here.
     button.addEventListener("click", () => { if (mode && here) off(); else take(); });
-    el("vOff").addEventListener("click", off);
-    seg.addEventListener("click", (e) => { const v = e.target.closest("[data-voice]")?.dataset.voice; if (v && (v !== mode || !here)) choose(v); });
+    hands.addEventListener("click", () => choose(mode === "hands" && here ? "talk" : "hands"));
     cutB.addEventListener("click", () => {
       const act = cutB.dataset.act;
       if (act === "cut") cut();

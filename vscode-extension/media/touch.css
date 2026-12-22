@@ -127,6 +127,18 @@ html[data-device] .chat .h-side { flex: none; gap: 6px; }
 html[data-device] .chat .h-side .cost { display: none !important; }
 html[data-device] .chat .h-side .pill { font-size: 10.5px; }
 html[data-device] .chat .h-side [id^="end"] { height: 36px; padding: 0 12px; border-radius: 10px; }
+/* the phone's: the title has the width; the buttons in one row, the state and the context small under them */
+html[data-device=phone] .chat .h-side { flex-wrap: wrap; justify-content: flex-end; max-width: 176px; gap: 4px 6px; }
+html[data-device=phone] .chat .h-side::before { content: ""; order: 1; flex: 0 0 100%; height: 0; margin-top: -4px; }
+html[data-device=phone] .chat .h-side > :is(.pill, .ctx) { order: 2; }
+html[data-device=phone] .chat .h-side > .pill:not(.waiting) { padding: 0; border: 0; background: none; }
+html[data-device=phone] .chat .h-side .ctx span { display: none; }
+html[data-device=phone] .chat .h-side .h-more { display: block; }
+html[data-device=phone] .chat .h-fold { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; min-width: 200px; padding: 6px; border-radius: 12px; border: 1px solid var(--edge); background: #0D1220; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+html[data-device=phone] .chat .h-fold.open { display: grid; gap: 4px; }
+html[data-device=phone] .chat .h-fold > button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border-radius: 8px; border-color: transparent; font-size: 13px; }
+html[data-device=phone] .chat .h-fold > button[aria-label]::after { content: attr(aria-label); }
+html[data-device=phone] .chat .h-fold > .pill { justify-self: start; margin: 6px 12px; }
 html[data-device] .c-log { padding: 14px 16px 16px; gap: 14px; }
 html[data-device] .c-log > .e { padding-left: 0; }
 html[data-device] .c-log .tl { display: none; }
@@ -323,9 +335,8 @@ html[data-device] .crow .mic.busy { color: var(--ice); }
 html[data-device] .crow .voice[aria-pressed="true"] { background: var(--ice-soft); color: var(--ice); }
 html[data-device] .vbar { padding: 6px 6px 6px 14px; font-size: 13px; }
 html[data-device] .vbar button { min-height: 40px; padding: 0 12px; }
-html[data-device=phone] .vbar { flex-wrap: wrap; row-gap: 2px; }
-html[data-device=phone] .vbar .v-state { flex: 1 0 calc(100% - 130px); }
-html[data-device=phone] .vbar .v-off { margin-left: auto; font-size: 20px; }
+html[data-device] .vbar .v-mine { min-width: 40px; }
+html[data-device] .vbar .v-mine svg { width: 20px; height: 20px; }
 /* the session's: attach, the settings (shrinking, cut short), the mic, stop, send — always within the width */
 html[data-device] .chat .crow { flex-wrap: nowrap; min-width: 0; }
 html[data-device] .crow .cfg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }

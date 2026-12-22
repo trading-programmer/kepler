@@ -15,7 +15,7 @@ const RATE = 16000;
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 const REVISION = "7829dca2f727a909e19d85983779c16db91a8f98";
 export const SPEAKER_MODEL = {
-  name: "WeSpeaker CAM++ (VoxCeleb)", what: "voice filter model", tag: "voice", from: "a session's voice bar › Only me",
+  name: "WeSpeaker CAM++ (VoxCeleb)", what: "voice filter model", tag: "voice", from: "a session's voice bar › the person beside Hands-free",
   folder: "wespeaker-voxceleb-campplus-lm", revision: REVISION,
   base: `https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/${REVISION}`,
   files: { model: { file: "wespeaker_en_voxceleb_CAM++_LM.onnx", size: 29_281_678, sha256: "0be5daa2973ccf935ff75016ac908e78a2b8bba6b0d92a4d51474a6f4e767704" } },

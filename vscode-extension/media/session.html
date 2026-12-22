@@ -72,6 +72,8 @@
   /* How the chat reads (session.js view): a quiet switch in the head, ice while it is on. */
   .h-tog { font: 600 10px var(--mono); letter-spacing: .06em; padding: 3px 9px; border-radius: 99px; background: transparent; color: var(--mute); }
   .h-tog[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
+  .h-more { display: none; }     /* on the phone the rest folds into it (touch.css) */
+  .h-fold { display: contents; }
   .h-tog svg { display: block; width: 12px; height: 12px; margin: 1px -2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
   /* The pinned ones (session.js marks): ★ N in the head opens the list under it; a row goes to its message. */
   .marks b { font-weight: 600; color: var(--said); }
@@ -339,7 +341,7 @@
   .att .x { position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 11px; line-height: 1; background: rgba(10,14,24,.85); color: var(--soft); }
   .ext { flex: none; width: 26px; height: 32px; border-radius: 5px; display: grid; place-items: center; font: 700 8px var(--mono); letter-spacing: .04em; color: var(--on-ice); background: var(--ice); }
   .icon.voice[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); }
-  .vbar { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--edge); font-size: 12px; }
+  .vbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--edge); font-size: 12px; }
   .v-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
   .vbar[data-state="on"] .v-dot, .vbar[data-state="speak"] .v-dot { background: var(--ice); }
   .vbar[data-state="hear"] .v-dot { background: #5FD18B; }
@@ -351,14 +353,16 @@
   .vbar button:hover:not(:disabled) { color: var(--said); }
   .vbar button:disabled { opacity: .45; cursor: default; }
   .vbar .v-act { color: var(--ice); border: 1px solid var(--ice-edge); }
-  .v-seg { display: flex; border: 1px solid var(--edge); border-radius: 8px; padding: 1px; }
-  .v-seg button[aria-checked="true"] { color: var(--said); background: var(--edge); }
-  .vbar { flex-wrap: wrap; }
+  .vbar .v-hands { border: 1px solid var(--edge); }
+  .vbar .v-hands[aria-pressed="true"] { color: var(--said); background: var(--edge); }
+  .vbar .v-mine { display: grid; place-items: center; padding: 4px 6px; }
+  .vbar .v-mine[hidden] { display: none; }
+  .vbar .v-mine svg { width: 16px; height: 16px; }
   .vbar .v-mine[data-on="true"] { color: var(--ice); }
-  .v-who { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0 2px; color: var(--mute); line-height: 1.4; }
+  .v-who { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--mute); line-height: 1.4; }
   .v-who[hidden] { display: none; }
   .v-who span { flex: 1 1 240px; }
-  .vbar .v-off { font-size: 16px; line-height: 1; padding: 4px 8px; }
+  .v-who span:empty { display: none; }
   .u-wait { margin-top: 4px; font-size: 11px; color: var(--dim); }
   .u-imgs, .u-files { display: flex; flex-wrap: wrap; gap: 6px; }
   .u-box > * + * { margin-top: 8px; }
@@ -582,7 +586,7 @@
   <header>
     <div class="h-main"><div class="where" id="where"></div><h1 id="title" role="button" tabindex="0" title="Rename (click or F2)">Session</h1>
       <input id="titleEdit" class="title-edit" maxlength="120" aria-label="Session name" hidden></div>
-    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="asideView" class="h-tog ka-btn" aria-pressed="false" aria-label="The assistant beside this session" title="Beside this session: its timeline, questions about it, a note into it" hidden>✦</button><button type="button" id="diffView" class="h-tog dx-btn" aria-pressed="false" aria-label="What this round changed" title="What this round changed: every file, live while it runs (Ctrl+Shift+D)" hidden>Δ</button><button type="button" id="focusView" class="h-tog" aria-pressed="false" title="Focus view: your prompts and Claude's words; the steps between them fold into one line">Focus</button><button type="button" id="showTimes" class="h-tog" aria-pressed="false" aria-label="Show timestamps" title="Show timestamps: the time beside your prompts and Claude's words, a line where the day changes (the hover always tells it)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><span class="pill" id="chromeTag" title="This session works in your Chrome (the Claude extension)" hidden>Chrome</span><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
+    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="asideView" class="h-tog ka-btn" aria-pressed="false" aria-label="The assistant beside this session" title="Beside this session: its timeline, questions about it, a note into it" hidden>✦</button><button type="button" id="diffView" class="h-tog dx-btn" aria-pressed="false" aria-label="What this round changed" title="What this round changed: every file, live while it runs (Ctrl+Shift+D)" hidden>Δ</button><button type="button" id="more" class="h-tog h-more" aria-haspopup="true" aria-expanded="false" aria-label="More" title="More">⋯</button><span class="h-fold" id="fold"><button type="button" id="focusView" class="h-tog" aria-pressed="false" title="Focus view: your prompts and Claude's words; the steps between them fold into one line">Focus</button><button type="button" id="showTimes" class="h-tog" aria-pressed="false" aria-label="Show timestamps" title="Show timestamps: the time beside your prompts and Claude's words, a line where the day changes (the hover always tells it)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><span class="pill" id="chromeTag" title="This session works in your Chrome (the Claude extension)" hidden>Chrome</span></span><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
     <div class="c-sync" id="sync" role="progressbar" aria-label="Catching up with the server" hidden></div>
   </header>
   <main id="log" class="c-log" aria-live="polite"><div class="empty">Connecting to the Kepler server…</div></main>
@@ -592,10 +596,9 @@
       <div class="vbar" id="vbar" role="group" aria-label="The session's voice" hidden>
         <i class="v-dot" aria-hidden="true"></i><span class="v-state" id="vState" aria-live="polite"></span>
         <button type="button" class="v-act" id="vCut" hidden></button>
-        <div class="v-seg" id="vSeg" role="radiogroup" aria-label="Voice"><button type="button" role="radio" data-voice="talk" title="The answers are spoken; you type or dictate">Talk</button><button type="button" role="radio" data-voice="hands">Hands-free</button></div>
-        <button type="button" class="v-mine" id="vMine" aria-expanded="false" aria-controls="vWho" hidden>Only me</button>
-        <button type="button" class="v-off" id="vOff" title="Voice off" aria-label="Voice off">×</button>
-        <div class="v-who" id="vWho" hidden><span id="vWhoText" aria-live="polite"></span><button type="button" class="v-act" data-who="learn"></button><button type="button" data-who="toggle"></button><button type="button" data-who="forget">Forget my voice</button></div>
+        <button type="button" class="v-hands" id="vHands" aria-pressed="false">Hands-free</button>
+        <button type="button" class="v-mine" id="vMine" aria-expanded="false" aria-controls="vWho" aria-label="Whose voice is heard" title="Whose voice is heard" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M18 7.5c1.3 1.3 1.3 3.7 0 5M20.7 5c2.7 2.7 2.7 7.3 0 10"/></svg></button>
+        <div class="v-who" id="vWho" hidden><span id="vWhoText" aria-live="polite"></span><button type="button" class="v-act" data-who="learn"></button><button type="button" data-who="toggle"></button><button type="button" data-who="forget">Forget it</button></div>
       </div>
       <div class="tray" id="tray" hidden></div>
       <label for="msg" hidden>Message</label>

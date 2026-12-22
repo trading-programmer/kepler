@@ -155,7 +155,7 @@ type or dictate as before. **Hands-free** keeps the microphone open: pause and w
 the next message. Speak over the voice and it stops; "Ruhe", "Stumm" or "Quiet" only cuts it off, "Stop" or "Abbrechen"
 stops the turn. It needs a voice (`voice.tts.provider`) and, for hands-free, offline recognition (below), in the browser
 on the computer Kepler runs on or in the Android app — not in VS Code, whose panels get no microphone. It takes every
-voice near the microphone for yours, a television's too — until it knows yours: **Only me** in the voice bar asks you to
+voice near the microphone for yours, a television's too — until it knows yours: the person beside Hands-free asks you to
 talk for half a minute, once on the computer and once on the phone, and hears only you from then on. That downloads a
 speaker model (WeSpeaker CAM++, 29 MB); your voiceprint stays in `data/owner-voice.json` until you have it forgotten. A
 single short word tells little about who said it: now and then one of yours is missed or someone else's gets through.

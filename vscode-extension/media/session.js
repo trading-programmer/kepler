@@ -913,6 +913,10 @@ function mountChat(root, pane) {
     $("showTimes").setAttribute("aria-pressed", String(view.times));
     log.classList.toggle("times", view.times);
   }
+  // The phone's ⋯: what folds into it (touch.css), closed by the next tap.
+  const unfold = (open) => { $("fold").classList.toggle("open", open); $("more").setAttribute("aria-expanded", String(open)); };
+  $("more").addEventListener("click", (e) => { e.stopPropagation(); unfold(!$("fold").classList.contains("open")); });
+  document.addEventListener("click", () => unfold(false));
   $("focusView").addEventListener("click", () => {
     view.focus = !view.focus;
     keepView();
@@ -1217,7 +1221,7 @@ function mountChat(root, pane) {
     const ctx = onAcp() ? null : m.context;
     $("ctx").hidden = !ctx;
     if (ctx) {
-      $("ctx").textContent = `${ctx.percent}% context`;
+      $("ctx").innerHTML = `${ctx.percent}%<span> context</span>`;
       $("ctx").className = `ctx${ctx.percent >= 90 ? " full" : ctx.percent >= 70 ? " warn" : ""}`;
       $("ctx").title = `Context window: ${ctx.tokens.toLocaleString("en-US")} of ${ctx.max.toLocaleString("en-US")} tokens in use — the CLI compacts the conversation as it nears the end`;
     }
