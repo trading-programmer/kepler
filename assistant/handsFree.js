@@ -27,7 +27,7 @@ const ONSET_SPEAKING_MS = 256;    // … while Kepler's voice plays, a rest of i
 const PEEK_MS = 640;              // … and this much of it is recognized to tell the two apart, again with as much more
 const LEAD_MS = 400;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
-const ECHO_SHARE = 0.7;           // this many of the words are what the voice was saying: its echo
+const ECHO_SHARE = 0.6;           // this many of the words are what the voice was saying, or close to it: its echo
 const COMMANDS = {
   quiet: ["ruhe", "stumm", "still", "quiet", "mute", "silence"],
   stop: ["stop", "stopp", "abbrechen", "cancel", "abort"],
@@ -40,10 +40,22 @@ export function commandOf(text) {
   const w = words(text);
   return w.length === 1 ? Object.keys(COMMANDS).find((c) => COMMANDS[c].includes(w[0])) ?? null : null;
 }
-// Whether what was heard is the voice's own words.
+// Whether what was heard is the voice's own words, misheard ones too ("bestellen" for "bestimmen").
 export function isEcho(text, said) {
-  const w = words(text), of = new Set(words(said));
-  return w.length > 0 && w.filter((x) => of.has(x)).length / w.length >= ECHO_SHARE;
+  const w = words(text), of = [...new Set(words(said))];
+  return w.length > 0 && w.filter((x) => of.some((y) => alike(x, y))).length / w.length >= ECHO_SHARE;
+}
+function alike(a, b) {
+  if (a === b) return true;
+  const most = Math.floor(Math.max(a.length, b.length) / 3);
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > most) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] <= most;
 }
 
 // send(key, text, client), interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the

@@ -84,4 +84,5 @@ test("the command words, and an echo by its words", () => {
   assert.deepEqual(["Ruhe!", "stumm", "Still.", "Stop", "Stopp.", "Abbrechen", "stop it", "Ja"].map(commandOf), ["quiet", "quiet", "quiet", "stop", "stop", "stop", null, null]);
   assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
   assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
+  assert.equal(isEcho("Ihren Standort bestellen.", "Er warnt die Schiffe, damit sie ihren Standort bestimmen."), true);
 });

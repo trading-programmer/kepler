@@ -7,7 +7,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -114,7 +117,9 @@ class SessionVoiceService : Service() {
         val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), CHUNK * 8)
         var record: AudioRecord? = null
         var echo: AcousticEchoCanceler? = null
+        val loud = Loudspeaker(getSystemService(AudioManager::class.java))
         try {
+            loud.open()
             val r = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
             record = r
             check(r.state == AudioRecord.STATE_INITIALIZED) { getString(R.string.dictation_no_mic) }
@@ -132,6 +137,7 @@ class SessionVoiceService : Service() {
         } catch (e: Exception) {
             if (isActive) SessionVoice.failed(e.message ?: e.javaClass.simpleName)
         } finally {
+            loud.close()
             echo?.release()
             record?.release()
         }
@@ -147,6 +153,46 @@ class SessionVoiceService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, NOTIFICATION_ID, MainActivity.openIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(0, getString(R.string.session_voice_off), PendingIntent.getBroadcast(this, NOTIFICATION_ID, Intent(this, SessionVoiceOffReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
+}
+
+/**
+ * The voice over the loudspeaker while the microphone listens: the phone takes it out of the microphone only in its call
+ * mode (an S25 left the whole sentence in otherwise). With headphones there is no echo, and they keep their own sound.
+ */
+private class Loudspeaker(private val audio: AudioManager) {
+    private val changes = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = route()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = route()
+    }
+    private var on = false
+    private var closed = false
+
+    fun open() { route(); audio.registerAudioDeviceCallback(changes, null) }
+
+    fun close() { audio.unregisterAudioDeviceCallback(changes); call(false); closed = true }
+
+    private fun route() = call(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in HEADPHONES })
+
+    @Synchronized private fun call(want: Boolean) {
+        if (want == on || closed) return
+        on = want
+        audio.mode = if (want) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (want) audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let(audio::setCommunicationDevice)
+            else audio.clearCommunicationDevice()
+        } else {
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn = want
+        }
+        Log.i("SessionVoice", "call mode $want, mode ${audio.mode}")
+    }
+
+    private companion object {
+        val HEADPHONES = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+        )
+    }
 }
 
 /** The notification's button: the page switches the session's voice off, and with it this. */
