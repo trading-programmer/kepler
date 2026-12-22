@@ -2,7 +2,7 @@
 // recognition are fakes: a loud frame is speech, the texts come in the order the test gives them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHandsFree, commandOf, isEcho } from "../../assistant/handsFree.js";
+import { createHandsFree, commandOf, isEcho, isHush } from "../../assistant/handsFree.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const FRAME = 512; // 32 ms
@@ -80,6 +80,18 @@ test("Ruhe into the voice's echo cuts it off", async () => {
   assert.deepEqual(sent, []);
 });
 
+test("a Ruhe misheard over the voice ends it and is not sent; a short reply is, and without the voice any word", async () => {
+  const { hands, hear, sent } = await setup(["But yeah.", "But yeah.", "Ja.", "Ja.", "Yeah."]);
+  hands.saying("k1", "Der Build ist grün.");
+  assert.equal(types([...await hear(640, true, { speaking: true }), ...await hear(1920, false)]).at(-1), "quiet");
+  assert.deepEqual(sent, []);
+  await hear(640, true, { speaking: true });
+  await hear(1920, false);
+  await hear(640, true);
+  await hear(1920, false);
+  assert.deepEqual(sent.map((s) => s[1]), ["Ja.", "Yeah."]);
+});
+
 test("a noise is nothing: the page's voice goes on", async () => {
   const { hear, sent } = await setup([]);
   assert.deepEqual(types([...await hear(128, true), ...await hear(1920, false)]), ["speech", "nothing"]);
@@ -111,6 +123,7 @@ test("the command words, and an echo by its words", () => {
   assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
   assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
   assert.equal(isEcho("Ihren Standort bestellen.", "Er warnt die Schiffe, damit sie ihren Standort bestimmen."), true);
+  assert.deepEqual(["Yeah.", "Would be.", "Wie bitte?", "Ja, mach", "Und was kostet das", ""].map(isHush), [true, true, false, false, false, false]);
   const said = "Eine Espressomaschine ist im Kern eine Hochdruck-Brühanlage mit Temperaturregelung. Sie presst heißes Wasser mit etwa neun Bar durch das Pulver.";
   assert.equal(isEcho("Die Spressemaschine ist intern ein Hochdruckpulanlader.", said), true);
   for (const own of ["Nein.", "Moment mal, das reicht mir.", "Und was kostet so eine Maschine?", "Wie heiß ist das Wasser?", "Nimm bitte die zweite Variante."]) assert.equal(isEcho(own, said), false, own);

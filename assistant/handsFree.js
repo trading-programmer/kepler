@@ -33,6 +33,10 @@ const COMMANDS = {
   quiet: ["ruhe", "stumm", "still", "quiet", "mute", "silence"],
   stop: ["stop", "stopp", "abbrechen", "cancel", "abort"],
 };
+// So short a thing said over the voice is a reply when one of these is in it, else a "Ruhe" misheard.
+const REPLIES = new Set(["ja", "nein", "doch", "ok", "okay", "gut", "klar", "genau", "stimmt", "danke", "bitte", "weiter", "los", "mach", "warte", "moment",
+  "was", "wie", "warum", "wieso", "wer", "wo", "wann", "eins", "zwei", "drei", "yes", "no", "sure", "right", "thanks", "please", "next", "continue", "go",
+  "wait", "what", "how", "why", "who", "where", "when", "one", "two", "three"]);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const words = (t) => String(t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -42,6 +46,12 @@ export function commandOf(text, over = false) {
   const w = words(text);
   if (w.length !== 1) return null;
   return Object.keys(COMMANDS).find((c) => COMMANDS[c].includes(w[0])) ?? (over && COMMANDS.quiet.some((q) => distance(w[0], q) < 2) ? "quiet" : null);
+}
+// What was said over the voice and ended it, one or two words and no reply: "Ruhe" alone is hardly ever recognized as that
+// (24 recordings of stock voices: once; else "Cool", "Oh", "Yeah"), and nothing of it is worth a message.
+export function isHush(text) {
+  const w = words(text);
+  return w.length > 0 && w.length < 3 && !w.some((x) => REPLIES.has(x));
 }
 // Whether what was heard is the voice's own words. By letters, not words: an echo is misheard and cut elsewhere ("ist intern
 // ein Hochdruckpulanlader" for "ist im Kern eine Hochdruck-Brühanlage"), and a reply takes up its words. One
@@ -123,7 +133,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, engine = 
 
     // What they said, once they are quiet and every stretch of it is transcribed.
     function end() {
-      const text = m.text.trim() || m.word, order = command(text);
+      const text = m.text.trim() || m.word, order = command(text) ?? (m.over && isHush(text) ? "quiet" : null);
       reset();
       if (!words(text).length) { tell({ type: "nothing" }); return; }
       try {

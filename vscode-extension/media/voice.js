@@ -1,8 +1,8 @@
 // media/voice.js — a session's voice (the headset in the composer, assistant/sessionHost.js setVoice). Talk: what the
-// session answers is summed up and spoken here — a turn's end, the answer to a message sent into a running turn, a
-// question. Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the
-// session once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last
-// (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
+// session answers is summed up and spoken here — the first it writes after a message, a turn's end, a question.
+// Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the session
+// once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last (CLIENT). The
+// owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
 // Something over the voice lowers it until its words tell the owner from its own echo.
 // The page itself records in the browser on this computer: its echo cancelling takes Kepler's voice out of the microphone.
 // On the phone the app does (window.keplerApp.voice; the page may not over plain http), plays the voice — the phone cancels
@@ -60,7 +60,7 @@
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
-    let answerDue = false, saidTo = null; // the next text answers a message sent mid-turn; the item said last
+    let answerDue = false, saidTo = null; // the next text is the first after a message; the item said last
     let mic = null, opening = false, hearing = false, heard = "";
 
     // ── speaking ──
@@ -113,7 +113,7 @@
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {
       if (!mode || !here) return;
-      if (it.kind === "user" && before?.queued && !it.queued) answerDue = true;
+      if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
       else if (it.kind === "text" && !it.streaming && it.text?.trim() && answerDue) { answerDue = false; saidTo = it.id; say(it.id); }
       else if (it.kind === "ask" && it.state === "open" && !before) { say(it.id, saidTo); saidTo = it.id; }
       else if (it.kind === "result") { if (it.ok) say(it.id, saidTo); saidTo = null; answerDue = false; }
