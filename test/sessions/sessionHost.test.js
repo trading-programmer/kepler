@@ -323,6 +323,97 @@ test("to the background without a call: every foreground task — nothing there 
   await assert.rejects(host.background(meta.key, "ag1"), (e) => e.status === 409 && /moved nothing to the background: Background tasks are disabled/.test(e.message));
 });
 
+// The CLI's word that a request answers these messages (measured on 2.1.355).
+const requesting = (...ids) => ({ type: "system", subtype: "status", status: "requesting", user_message_uuids: ids });
+const lsCall = (id) => ({ type: "assistant", uuid: `u-${id}`, parent_tool_use_id: null, message: { id: `m-${id}`, content: [{ type: "tool_use", id, name: "Bash", input: { command: "npm run build" } }] } });
+
+test("a message sent mid-turn: what runs in the foreground goes to the background, and the message waits only until a request takes it in", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Build it");
+  await tick();
+  const q = queries[0];
+  q.emit(requesting(q.sent[0].uuid), lsCall("t1"), { type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "t1", is_backgrounded: false, task_type: "local_bash" });
+  await tick();
+  assert.deepEqual(q.bgCalls, []); // nobody waits: the build stays in the foreground
+  const id = host.send(meta.key, "And what is 6*7?");
+  await tick();
+  assert.deepEqual(q.bgCalls, ["t1"]);
+  assert.equal(q.sent[1].uuid, id);
+  assert.equal(tab.items().find((i) => i.id === id).queued, true);
+  q.emit(requesting(q.sent[0].uuid, id));
+  await tick();
+  assert.equal(tab.items().find((i) => i.id === id).queued, false);
+  // Taken in: the next command stays in the foreground.
+  q.emit(lsCall("t2"), { type: "system", subtype: "task_started", task_id: "b2", tool_use_id: "t2", is_backgrounded: false, task_type: "local_bash" });
+  await tick();
+  assert.deepEqual(q.bgCalls, ["t1"]);
+});
+
+test("a command that is no task yet goes to the background as soon as it is one; moved nowhere, the chat says the message waits", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Build it");
+  await tick();
+  const q = queries[0];
+  q.emit(requesting(q.sent[0].uuid), lsCall("t1"));
+  await tick();
+  host.send(meta.key, "Wait");
+  await tick();
+  assert.deepEqual(q.bgCalls, []);
+  q.bgAnswer = new Error("Background tasks are disabled");
+  q.emit({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "t1", is_backgrounded: false, task_type: "local_bash" });
+  await tick();
+  assert.deepEqual(q.bgCalls, ["t1"]);
+  assert.ok(tab.items().some((i) => i.kind === "note" && /waits for the running step: Background tasks are disabled/.test(i.text)));
+});
+
+test("a message into the turn's last words begins a round of its own, under its own words", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "First");
+  await tick();
+  const q = queries[0];
+  q.emit(requesting(q.sent[0].uuid));
+  await tick();
+  const id = host.send(meta.key, "Second");
+  q.emit({ type: "result", subtype: "success", uuid: "r1", is_error: false, user_message_uuids: [q.sent[0].uuid] });
+  await tick();
+  assert.equal(tab.items().find((i) => i.id === id).queued, true);
+  q.emit(requesting(id), { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m9" } } });
+  await tick();
+  assert.equal(tab.meta().status, "working");
+  assert.equal(tab.items().find((i) => i.id === id).queued, false);
+});
+
+test("words sent while Claude asks something are the answer; a permission question keeps its buttons", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Plan it");
+  await tick();
+  const ask = queries[0].options.canUseTool, signal = new AbortController().signal;
+  const questions = [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }] }, { question: "When?", options: [{ label: "Now" }] }];
+  const first = ask("AskUserQuestion", { questions }, { requestId: "q1", toolUseID: "t1", signal });
+  await tick();
+  host.send(meta.key, "B, and tomorrow");
+  assert.deepEqual((await first).updatedInput.answers, { "Which one?": "B, and tomorrow", "When?": "(see the answer to the first question)" });
+  assert.equal(queries[0].sent.length, 1);
+  const plan = ask("ExitPlanMode", { plan: "1. …" }, { requestId: "q2", toolUseID: "t2", signal });
+  await tick();
+  host.send(meta.key, "Leave step 2 out");
+  assert.deepEqual(await plan, { behavior: "deny", message: "Leave step 2 out" });
+  ask("Bash", { command: "rm -rf build" }, { requestId: "q3", toolUseID: "t3", signal });
+  await tick();
+  host.send(meta.key, "Hm");
+  await tick();
+  assert.equal(tab.items().find((i) => i.id === "q3").state, "open");
+  assert.equal(queries[0].sent.length, 2);
+});
+
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });

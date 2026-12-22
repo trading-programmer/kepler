@@ -671,7 +671,7 @@ function mountChat(root, pane) {
         const seen = it.ide ? `<a class="u-file u-ide" data-file="${esc(it.ide.path)}"${it.ide.startLine ? ` data-line="${it.ide.startLine}"` : ""} title="${esc(it.ide.path)}">${ideIcon(!!it.ide.startLine)}${esc(ideWhat(it.ide.path, it.ide.startLine, it.ide.endLine))}</a>` : "";
         // The assistant typed it, driving the session for the owner (assistant/operator.js).
         const by = it.from === "kepler" ? `<div class="u-from">${esc(AName())}, for you</div>` : "";
-        return `<div class="e user${it.from === "kepler" ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${promptPic(it.id)}</div>`;
+        return `<div class="e user${it.from === "kepler" ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${it.queued ? '<div class="u-wait">Waiting for the step it is in…</div>' : ""}${promptPic(it.id)}</div>`;
       }
       case "text": {
         const shown = it.streaming ? "" : picsIn(it.text, read).map(picHTML).join(""); // the images it names, once it is whole
@@ -1262,7 +1262,7 @@ function mountChat(root, pane) {
     $("stop").title = escapeStops ? "Stop (Esc)" : "Stop";
     const status = offline ? "offline" : meta?.status ?? "idle", busy = status === "working" || status === "waiting";
     const bg = busy && liveClaude() && [...items.values()].some(fgTask);
-    $("hint").textContent = busy ? `${escapeStops ? "Esc stops · " : ""}${bg ? "Ctrl+B to the background · " : ""}Enter queues the next message` : `Enter sends · Shift+Enter new line${onAcp() ? "" : " · / commands"}`;
+    $("hint").textContent = busy ? `${escapeStops ? "Esc stops · " : ""}${bg ? "Ctrl+B to the background · " : ""}Enter sends into the running turn` : `Enter sends · Shift+Enter new line${onAcp() ? "" : " · / commands"}`;
   }
 
   function showError(text) {

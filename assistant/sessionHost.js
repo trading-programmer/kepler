@@ -501,6 +501,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       endAgent(a, m.status === "completed" ? "done" : m.status === "failed" ? "failed" : "stopped", m.summary);
     } else return;
     showAgent(s, tool);
+    if (m.subtype === "task_started") makeWay(s);
   }
   // A Bash command the CLI runs as a task (local_bash) on its call's item (item.task): in the foreground it becomes one
   // only after a while (14 s into a 40 s wait, measured), then it can go to the background (background()); in
@@ -525,6 +526,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     } else if (m.subtype === "task_notification") end(TASK_END[m.status] ?? "stopped", m.summary, m.output_file);
     else return;
     upsert(s, { ...tool });
+    if (m.subtype === "task_started") makeWay(s);
   }
   // A running command's output as it comes (the official extension's live output, VSCode 2.1.323): a long build
   // otherwise showed nothing until it ended. Asked of the CLI (getTaskOutput: { output, total_bytes, truncated }) every
@@ -561,6 +563,32 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // What runs in the foreground as a task — what background() can move: a sub-agent the CLI registered, a command once
   // it is a task.
   const foreground = (i) => (i.agent ? i.agent.state === "running" && !i.agent.background && !!i.agent.taskId : i.task?.state === "running" && !i.task.background);
+
+  // A message sent while the session works is heard at once: Claude Code takes it in between two steps, so what the turn
+  // waits on goes to the background and runs on there — now, or as soon as the CLI has made it a task (task_started, a
+  // few seconds into a command). Measured on CLI 2.1.355: the next request, message included, 0.2 s later. Its own "send
+  // now" (Query.sendQueuedNow) ended the running command instead. Text Claude is writing is not cut off: the message
+  // follows it.
+  function makeWay(s) {
+    if (!s.queued.size || s.ended) return;
+    for (const i of s.items) {
+      if (!foreground(i)) continue;
+      s.q.backgroundTasks(i.id).catch((e) => note(s, `Your message waits for the running step: ${String(e.message ?? e).slice(0, 200)}`));
+    }
+  }
+  // The CLI names the messages each request (and each turn's result) answers: those wait no more. One a turn starts on —
+  // sent into the last words of the turn before — begins a round of its own.
+  function taken(s, m) {
+    if (!s.queued.size || m.parent_tool_use_id || !m.user_message_uuids) return;
+    const now = m.user_message_uuids.filter((id) => s.queued.delete(id)).map((id) => itemOf(s, id));
+    for (const item of now) upsert(s, { ...item, queued: false });
+    if (!now.length || s.busy || m.type === "result") return;
+    s.notice = null;
+    beginRound(s, { promptId: now[0].id, prompt: now[0].text });
+    s.busy = true;
+    refresh(s);
+    emit(s, "meta", meta(s));
+  }
 
   // ── compaction (the owner; /compact, or the CLI's own as the context fills): a quiet divider in the chat. The
   // SDK says "compacting" (status), then the boundary with its numbers (compact_boundary: trigger, tokens before and
@@ -765,7 +793,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   }
   async function pump(s) {
     try {
-      for await (const m of s.q) { const refused = refusalOf(m); if (refused) noteRefusal(refused, "a session"); selfStart(s, m); onMessage(s, m); }
+      for await (const m of s.q) { const refused = refusalOf(m); if (refused) noteRefusal(refused, "a session"); taken(s, m); selfStart(s, m); onMessage(s, m); }
     } catch (e) {
       s.error = String(e.message ?? e).slice(0, 500);
       note(s, `The session stopped: ${s.error}`);
@@ -773,6 +801,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       s.ended = true;
       s.busy = false;
       endRound(s);
+      for (const id of s.queued) upsert(s, { ...itemOf(s, id), queued: false });
+      s.queued.clear();
       for (const item of s.items) if (item.agent?.state === "running") { endAgent(item.agent, "stopped"); upsert(s, { ...item }); }
       for (const item of s.items) if (item.task?.state === "running") { Object.assign(item.task, { state: "stopped", endedAt: new Date().toISOString() }); delete item.task.live; upsert(s, { ...item }); }
       clearInterval(s.outputTimer);
@@ -845,7 +875,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
@@ -958,6 +988,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (Buffer.byteLength(String(img.data ?? ""), "base64") > MAX_IMAGE_BYTES) throw fail(400, "an image is larger than the API's 5 MB");
     }
     for (const f of files) if (!fs.existsSync(f)) throw fail(400, `no such file: ${f}`);
+    // Words of the owner's while Claude asks them something are their answer: queued, they would wait for it.
+    const open = from || images.length || files.length ? null : [...s.asks.keys()].map((k) => itemOf(s, k)).find((i) => i.tool === "AskUserQuestion" || i.tool === "ExitPlanMode");
+    if (open) {
+      answer(key, open.id, open.tool === "ExitPlanMode" ? { allow: false, message: t }
+        : { answers: Object.fromEntries((open.input?.questions ?? []).map((q, i) => [q.question, i ? "(see the answer to the first question)" : t])) });
+      return open.id;
+    }
     const prompt = [files.length ? `${t}\n\nAttached files:\n${files.map((f) => `- ${f}`).join("\n")}`.trim() : t, context].filter(Boolean).join("\n\n");
     const seen = ide ? ideBlock(ide) : null;
     // As the panel sends it: the editor's block, the screenshots, the text.
@@ -970,6 +1007,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const id = randomUUID();
     upsert(s, {
       id, kind: "user", text: t, thumbs: images.map((img) => img.thumb).filter((x) => THUMB.test(x ?? "")), files,
+      ...(s.busy && !s.driver ? { queued: true } : {}),
       ...(seen ? { ide: { path: ide.path, startLine: ide.selection?.startLine ?? null, endLine: ide.selection?.endLine ?? null } } : {}), ...(from ? { from } : {}),
     });
     if (ide && !seen) note(s, `${path.basename(ide.path)} is not there any more: the message went without what the editor showed.`);
@@ -978,9 +1016,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // this item again — a pin on it holds.
     // A prompt into an idle session starts a round (one sent while it works is part of the one running); a task's notice
     // from before it names no later turn.
-    if (!s.busy) { s.notice = null; beginRound(s, { promptId: id, prompt: t }); }
+    if (s.busy) s.queued.add(id);
+    else { s.notice = null; beginRound(s, { promptId: id, prompt: t }); }
     deliver(s, { type: "user", uuid: id, message: { role: "user", content: images.length || seen ? content : prompt }, parent_tool_use_id: null, origin: { kind: "human" } }, t);
     s.busy = true;
+    makeWay(s);
     refresh(s);
     emit(s, "meta", meta(s));
     return id;
