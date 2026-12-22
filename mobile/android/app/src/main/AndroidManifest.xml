@@ -143,6 +143,16 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- A session's voice on this phone, the screen off or not (SessionVoice). -->
+        <service
+            android:name=".SessionVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+
+        <receiver
+            android:name=".SessionVoiceOffReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".AnswerActionReceiver"
             android:exported="false" />

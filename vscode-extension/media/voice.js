@@ -4,9 +4,10 @@
 // session once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last
 // (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough or its own echo
 // lets it go on.
-// The page itself records, in the browser on this computer only: there its echo cancelling takes Kepler's voice out of the
-// microphone. A VS Code webview may not, and a phone reaches Kepler over plain http.
-//   mount({ el(id), post, key, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
+// The page itself records in the browser on this computer: its echo cancelling takes Kepler's voice out of the microphone.
+// On the phone the app does (window.keplerApp.voice; the page may not over plain http), and keeps this page running with
+// the screen off. A VS Code webview has no microphone.
+//   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
 (function () {
   const RATE = 16000, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
@@ -16,10 +17,12 @@
     try { const k = "kepler.voice"; if (!sessionStorage.getItem(k)) sessionStorage.setItem(k, newId()); return sessionStorage.getItem(k); }
     catch { return newId(); }
   })();
-  const canListen = () => !!window.keplerCache && !window.keplerApp && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+  const canListen = () => (window.keplerApp ? !!window.keplerApp.voice : !!window.keplerCache && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
+  // The app holds one page for one voice: the chat that has it.
+  let holder = null;
   let speaker = null; // the chat of this page that speaks now: its cut()
 
-  function mount({ el, pane, post, key, onSpeak, showError }) {
+  function mount({ el, pane, post, key, title, onSpeak, showError }) {
     const CLIENT = `${TAB}-${pane ?? 0}`;
     const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg");
     const player = new Audio();
@@ -93,27 +96,65 @@
       opening = true;
       draw();
       const of = key(), id = newId();
-      let stream = null, ctx = null;
+      let source = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-        ctx = new AudioContext({ sampleRate: RATE });
+        source = await (window.keplerApp ? appSource() : pageSource());
         await ask(`/api/sessions/${encodeURIComponent(of)}/listen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, client: CLIENT }) });
         if (of !== key()) throw new Error("the chat shows another session now");
-        // A ScriptProcessor, not a worklet: the page's policy loads no module.
-        const node = ctx.createScriptProcessor(2048, 1, 1), parts = [];
-        node.onaudioprocess = (e) => parts.push(e.inputBuffer.getChannelData(0).slice());
-        ctx.createMediaStreamSource(stream).connect(node);
-        node.connect(ctx.destination); // it runs only when connected; it writes silence
-        await ctx.resume();
-        mic = { id, of, parts, off() { node.onaudioprocess = null; ctx.close(); for (const t of stream.getTracks()) t.stop(); } };
+        source.parts.length = 0; // what came while Kepler got ready
+        mic = { id, of, ...source };
         pump(mic);
       } catch (e) {
-        ctx?.close();
-        for (const t of stream?.getTracks() ?? []) t.stop();
+        source?.off();
         showError(`Hands-free: ${e.name === "NotAllowedError" ? "this page may not use the microphone (the browser's site settings)" : e.message}`);
       } finally { opening = false; draw(); }
       return !!mic;
     }
+    // A microphone: { parts: Int16Array[] as they come, came() → once there is one, off() }.
+    function collector() {
+      const parts = [];
+      let wake = null;
+      return { parts, add(p) { parts.push(p); wake?.(); wake = null; }, came: () => (parts.length ? null : new Promise((r) => { wake = r; })) };
+    }
+    async function pageSource() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      const ctx = new AudioContext({ sampleRate: RATE }), c = collector();
+      // A ScriptProcessor, not a worklet: the page's policy loads no module.
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = (e) => c.add(Int16Array.from(e.inputBuffer.getChannelData(0), (v) => Math.max(-1, Math.min(1, v)) * 32767));
+      ctx.createMediaStreamSource(stream).connect(node);
+      node.connect(ctx.destination); // it runs only when connected; it writes silence
+      await ctx.resume();
+      return { ...c, off() { node.onaudioprocess = null; ctx.close(); for (const t of stream.getTracks()) t.stop(); } };
+    }
+    function appSource() {
+      const app = window.keplerApp, c = collector();
+      return new Promise((resolve, reject) => {
+        const off = () => { clearTimeout(late); app.onAudio = null; hold(); };
+        const late = setTimeout(() => { off(); reject(new Error("the phone's microphone did not start")); }, 5000);
+        app.onAudio = (pcm, error) => {
+          if (error) {
+            off();
+            if (mic?.parts === c.parts) { deaf(); showError(`Hands-free stopped: ${error}`); } else reject(new Error(error));
+            return;
+          }
+          clearTimeout(late);
+          c.add(pcm);
+          resolve({ ...c, off });
+        };
+        hold("hands");
+      });
+    }
+    // What the app is to keep going for this chat: its voice, with the microphone or without.
+    let kept = "";
+    function hold(want = mode && here && live ? "talk" : "") {
+      if (!window.keplerApp?.voice || (want === kept && (!want || holder === hold)) || (!want && holder !== hold)) return;
+      kept = want;
+      holder = want ? hold : null;
+      window.keplerApp.onVoiceOff = want ? off : null;
+      window.keplerApp.voice(want, title() ?? "");
+    }
+    const off = () => { cut(); mode = null; deaf(); set(null); };
     async function ask(url, opts) {
       const res = await fetch(url, opts);
       if (res.ok) return res.json();
@@ -125,10 +166,10 @@
       const url = `/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`;
       while (mic === m) {
         const parts = m.parts.splice(0);
-        if (!parts.length) { await new Promise((r) => setTimeout(r, 40)); continue; }
+        if (!parts.length) { await m.came(); continue; }
         const pcm = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
         let at = 0;
-        for (const p of parts) for (const v of p) pcm[at++] = Math.max(-1, Math.min(1, v)) * 32767;
+        for (const p of parts) { pcm.set(p, at); at += p.length; }
         try {
           const { events } = await ask(`${url}?speaking=${speaking() ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
           failed = 0;
@@ -190,19 +231,19 @@
         b.setAttribute("aria-checked", String(b.dataset.voice === mode));
         if (b.dataset.voice === "hands") {
           b.disabled = !canListen();
-          b.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : "In the browser on this computer only";
+          b.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : window.keplerApp ? "Needs a newer Kepler app" : "In the browser on this computer, or in the phone's app";
         }
       }
     }
     const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.src = SILENCE; player.play().catch(() => {}); } };
-    const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); draw(); };
+    const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); if (!mic) hold(); draw(); };
     async function choose(m) {
       unlock();
       if (m !== "hands") { deaf(); set(m); return; }
       if (await listen()) set("hands");
     }
-    button.addEventListener("click", () => { if (mode) { cut(); deaf(); set(null); } else choose("talk"); });
-    el("vOff").addEventListener("click", () => { cut(); deaf(); set(null); });
+    button.addEventListener("click", () => { if (mode) off(); else choose("talk"); });
+    el("vOff").addEventListener("click", off);
     seg.addEventListener("click", (e) => { const v = e.target.closest("[data-voice]")?.dataset.voice; if (v && (v !== mode || !here)) choose(v); });
     cutB.addEventListener("click", () => {
       const act = cutB.dataset.act;
@@ -221,9 +262,10 @@
         here = !!mode && meta.voiceAt === CLIENT;
         if (mic && (mic.of !== meta?.key || !alive || !here || mode !== "hands") && !opening) deaf();
         if ((!mode || !here || !alive) && (playing || asked || queue.length)) cut();
+        if (!mic && !opening) hold();
         draw();
       },
-      switched() { cut(); deaf(); answerDue = false; saidTo = null; },
+      switched() { cut(); deaf(); mode = null; hold(); answerDue = false; saidTo = null; },
       onItem, onTalk, cut, listening: () => !!mic,
     };
   }

@@ -33,6 +33,9 @@
     <string name="answer_ready">Kepler hat geantwortet</string>
     <string name="answer_mute">Stumm</string>
     <string name="answer_stop">Stopp</string>
+    <string name="session_voice_hands">Freihändig mit einer Session</string>
+    <string name="session_voice_talk">Gespräch mit einer Session</string>
+    <string name="session_voice_off">Stimme aus</string>
     <string name="mute_assistant">Kepler stumm, Text läuft weiter</string>
     <string name="ask_placeholder">Frag Kepler…</string>
     <string name="transcript_empty">Sprich, tipp oder schick ein Foto — das Gespräch bleibt hier zum Nachlesen.</string>

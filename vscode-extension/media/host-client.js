@@ -124,10 +124,15 @@
     window.keplerApp = {
       chrome: (state) => app.chrome?.(JSON.stringify(state)),
       settings: () => app.settings?.(),
+      // A session's voice on this device (media/voice.js): the app keeps the page running with the screen off, and for
+      // "hands" its microphone's audio comes to onAudio(Int16Array | null, error).
+      voice: app.voice ? (mode, title) => app.voice(mode, title) : null, onAudio: null, onVoiceOff: null,
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };
     window.keplerOrbit = {
       visible: (on) => { appShown = !!on; seen(appShown); },
+      audio: (b64, error) => window.keplerApp.onAudio?.(b64 ? new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer) : null, error),
+      voiceOff: () => window.keplerApp.onVoiceOff?.(),
       // What the recognizer heard: into the field its mic belongs to, else to the chat that asked (its pane).
       dictation: (d) => (field ? fieldHeard(d) : toPage({ type: "dictation", ...d, ...(dictatingPane != null ? { pane: dictatingPane } : {}) })),
     };

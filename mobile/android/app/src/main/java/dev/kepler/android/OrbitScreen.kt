@@ -311,6 +311,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     val view = WebView(ctx)
     // Dictation answers into this page.
     internal val dictation = Dictation(ctx) { d -> view.post { view.evaluateJavascript("window.keplerOrbit && keplerOrbit.dictation($d)", null) } }
+    private val script = { js: String -> view.post { if (!destroyed) view.evaluateJavascript(js, null) }; Unit }
     // Seen or not, as the page was told last (null: not yet).
     var live: Boolean? = null
         private set
@@ -367,6 +368,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
                     return true
                 }
             }
+            SessionVoice.page = script
             addJavascriptInterface(OrbitBridge(ctx, dictation, orbit, this@OrbitWeb), "KeplerHost")
             loadUrl(orbit.entryUrl)
         }
@@ -375,18 +377,25 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     /**
      * To the front or away: the page says so to the server (its streams rest), the WebView pauses (no frame drawn
      * unseen). Away — the desk display, the app in the background, the voice tab — a dictation into it ends: the mic
-     * does not listen on for a page nobody sees.
+     * does not listen on for a page nobody sees. A session's voice on it goes on (SessionVoice): the page runs, unseen.
      */
     internal fun pace(on: Boolean) {
         if (live == on) return
         live = on
         if (on) { view.onResume(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(true)", null) }
-        else { dictation.cancel(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); view.onPause() }
+        else { dictation.cancel(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); if (SessionVoice.mode == SessionVoice.Mode.Off) view.onPause() }
+    }
+
+    /** The page's word on a session's voice; switched off while nobody sees the page, it rests now. */
+    internal fun voice(ctx: Context, mode: String, title: String) {
+        SessionVoice.set(ctx, mode, title)
+        if (SessionVoice.mode == SessionVoice.Mode.Off && live == false) view.onPause()
     }
 
     internal fun destroy() {
         if (destroyed) return
         destroyed = true
+        if (SessionVoice.page === script) { SessionVoice.page = null; SessionVoice.set(view.context, "", "") }
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
     }
@@ -416,6 +425,9 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
 
     /** The page's reload button: the page again from its first address. */
     @JavascriptInterface fun reload() = main.post { orbit.reload() }
+
+    /** A session's voice on this device: "talk", "hands" (its microphone too) or "" for off. */
+    @JavascriptInterface fun voice(mode: String, title: String) = main.post { web.voice(ctx.applicationContext, mode, title) }
 
     @JavascriptInterface fun dictate(action: String) = main.post {
         when (action) {

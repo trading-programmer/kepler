@@ -97,7 +97,7 @@ function mountChat(root, pane) {
     onShow: (on) => $("asideView").setAttribute("aria-pressed", String(on)),
   });
   // The session's voice (media/voice.js): the headset beside the mic, its bar over the message.
-  const talk = window.KeplerVoice.mount({ el: $, pane, post, key: () => meta?.key ?? null, onSpeak: () => hush(), showError: (t) => showError(t) });
+  const talk = window.KeplerVoice.mount({ el: $, pane, post, key: () => meta?.key ?? null, title: () => meta?.title, onSpeak: () => hush(), showError: (t) => showError(t) });
   let meta = pane == null ? vscode.getState()?.meta ?? null : null;
   let offline = false;
   const items = new Map();   // id → item

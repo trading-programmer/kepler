@@ -90,6 +90,9 @@ class WakeWordService : LifecycleService() {
         }
     }
 
+    /** Someone else has the microphone: a call, or a session's hands-free. */
+    private val micTaken get() = KeplerCall.micHeld.value || SessionVoice.listening
+
     private enum class WakeResult { Wake, Manual, Paused, Stopped }
 
     private var mainJob: Job? = null
@@ -200,9 +203,9 @@ class WakeWordService : LifecycleService() {
         isRunning = true
 
         while (lifecycleScope.isActive) {
-            if (KeplerCall.micHeld.value) {
-                // A call owns the mic until it ends.
-                while (lifecycleScope.isActive && KeplerCall.micHeld.value) delay(300)
+            if (micTaken) {
+                // It is theirs until they end.
+                while (lifecycleScope.isActive && micTaken) delay(300)
                 continue
             }
             if (PhoneDnd.on.value && !manualTrigger.get()) {
@@ -305,7 +308,7 @@ class WakeWordService : LifecycleService() {
                 val n = ar.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (n < chunk.size) continue
                 if (manualTrigger.getAndSet(false)) return WakeResult.Manual
-                if (PhoneDnd.on.value || KeplerCall.micHeld.value) return WakeResult.Paused
+                if (PhoneDnd.on.value || micTaken) return WakeResult.Paused
                 if (KeplerSession.busy) {
                     // A UI-started turn is talking — do not wake on the assistant's own voice.
                     detector?.reset()
@@ -358,7 +361,7 @@ class WakeWordService : LifecycleService() {
     // The answer asked something: the microphone opens again — up to half a minute for the owner to think and speak —,
     // as long as the answers keep asking. Nothing said: the low tone, and back to the wake word.
     private suspend fun followUps(cfg: ServerConfig) {
-        while (lifecycleScope.isActive && KeplerSession.takeFollowUp() && !PhoneDnd.on.value && !KeplerCall.micHeld.value) {
+        while (lifecycleScope.isActive && KeplerSession.takeFollowUp() && !PhoneDnd.on.value && !micTaken) {
             KeplerSession.setPhase(Phase.Listening)
             playAck()
             val file = recordCommandVad(KeplerSession.FOLLOW_UP_WAIT_MS)
