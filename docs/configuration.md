@@ -148,6 +148,15 @@ a sentence of your own, replaces that list): OpenAI gets them as a hint, offline
 them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on your PATH; push-to-talk on the PC
 (F8) needs it too and runs on Windows only.
 
+### Talking with a session
+
+The headset beside a session's text field: **Talk** speaks what the session answers, summed up in a few sentences; you
+type or dictate as before. **Hands-free** keeps the microphone open: pause and what you said is sent, go on and that is
+the next message. Speak over the voice and it stops; "Ruhe", "Stumm" or "Quiet" only cuts it off, "Stop" or "Abbrechen"
+stops the turn. It needs a voice (`voice.tts.provider`) and, for hands-free, offline recognition (below), in the browser
+on the computer Kepler runs on or in the Android app — not in VS Code, whose panels get no microphone. It takes every
+voice near the microphone for yours, a television's too.
+
 ### Offline voices
 
 `voice.tts.provider: "local"` speaks on the computer Kepler runs on, with no account: a [Piper](https://github.com/OHF-Voice/piper1-gpl)

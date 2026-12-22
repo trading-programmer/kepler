@@ -35,7 +35,7 @@ Needs Node.js 22+ and Claude (an API key) or GitHub Copilot. The details are und
 - **See what a turn changed.** Every turn's changes come from git, so files touched by shell commands and deletions are
   in it too, with a map of what the turn read and changed and each step's reasoning next to its edits.
 - **Steer long work.** A running command's output live, one task or sub-agent stopped while the turn goes on, a command
-  moved to the background, a fork from any reply. Quiet sessions are parked to free memory and wake with their history.
+  moved to the background, a fork from any reply. A message sent mid-turn is taken at the next step, not at the turn's end. Quiet sessions are parked to free memory and wake with their history.
 
 ## Around it
 
@@ -54,6 +54,7 @@ Kepler grew into a personal engineering aide around that screen. All of it is op
 - **Research.** Ask a question; Kepler searches the knowledge net, the atlas, your repositories and your plugins'
   sources (Jira, Confluence, …) and writes an answer with references.
 - **Voice.** Push-to-talk on the PC, spoken answers (OpenAI, ElevenLabs or an offline voice, your own if you like), dictation into any chat.
+  Talk with a session: its answers spoken in short, hands-free if you like, on the phone with the screen off too.
 - **The Android app.** The same orbit on your phone or tablet, push-to-talk, notifications for what needs you.
 - **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a live wire of
   what changes in your tools, a watchdog that learns what to watch from your tools, the Holodeck (3D holograms of

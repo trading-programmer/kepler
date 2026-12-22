@@ -56,7 +56,12 @@ no LLM, a score per question.
 **Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a card in the
 orbit, a chat with tool calls, permissions, sub-agents, the round's diff, bookmarks, fork and resume. A session can run
 on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fork, primer, IDE context and background
-tasks); only the providers ready on this machine are offered, and a new session starts on the chat's.
+tasks); only the providers ready on this machine are offered, and a new session starts on the chat's. A message sent into
+a running turn is taken at its next step; a command or sub-agent in front goes on in the background for it. With its
+voice on (the headset in the chat, `media/voice.js`) a session's answers are summed up and spoken sentence by sentence
+(`assistant/sessionReadout.js`); hands-free keeps the microphone open too, and `assistant/handsFree.js` tells speech,
+pauses, "Ruhe" / "Stop" and Kepler's own echo apart. The page records in the browser on this computer; on the phone the
+app does, plays the voice as a call (so the phone cancels its echo) and keeps the page running with the screen off.
 
 **Runs** (`assistant/runs.js`) are one-shot agent runs Kepler starts on its own — a deep research, a fact check, a
 watchdog round — strictly reading, behind the guard (`scripts/delegate-guard.mjs`).
