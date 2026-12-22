@@ -253,3 +253,28 @@ test("a start whose stop came while SoX started lets go of its own only: a dicta
   d.cancel();
   assert.equal(mics[1].stops, 1);
 });
+
+test("a start the tab gave up on while the offline model loaded opens no microphone, and holds no next start", async () => {
+  // the review of 2026-12-22: a cold model load outlasted the tab's 20 s; SoX then opened the microphone unseen
+  const opened = [];
+  let loaded;
+  const d = createDictation({
+    provider: () => "local",
+    offline: () => new Promise((r) => { loaded = () => r({ rate: 16000, audio() {}, settle: async () => "", close() {} }); }),
+    record: () => { opened.push(1); return { stream: new EventEmitter(), stop() {} }; }, liveWithinMs: 50,
+  });
+  const tabGaveUp = new AbortController();
+  const started = d.start({ signal: tabGaveUp.signal });
+  await tick();
+  tabGaveUp.abort();
+  loaded();
+  await assert.rejects(started, (e) => e.status === 409);
+  assert.equal(opened.length, 0, "no microphone opened");
+  const next = d.start();
+  await tick();
+  loaded();
+  await tick();
+  assert.equal(opened.length, 1, "the next start is free");
+  d.cancel();
+  await assert.rejects(next, (e) => e.status === 409);
+});

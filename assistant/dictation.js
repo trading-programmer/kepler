@@ -123,9 +123,10 @@ export function createDictation({ record = ({ rate }) => soxRecord(undefined, { 
       if (current === c) current = null;
       throw e;
     }
-    // Stopped while the transcription opened (a short F8 tap): no microphone opens for it — it recorded unseen till a
-    // restart.
-    if (c.stopped) {
+    // Stopped while the transcription opened (a short F8 tap), or the tab gave up waiting (a cold offline model took
+    // longer): no microphone opens for it — it recorded unseen till a restart.
+    if (c.stopped || signal?.aborted) {
+      if (current === c) current = null;
       c.live.close();
       throw fail(409, "The dictation was stopped before the microphone started");
     }
