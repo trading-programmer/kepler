@@ -795,6 +795,7 @@ test("what Claude says through its say tool is text, word for word, live and rea
   assert.ok(items.every(([kind]) => kind === "text"));
   assert.equal((await queries[0].options.canUseTool(name, { text }, {})).behavior, "allow");
   assert.match(queries[0].options.systemPrompt.append, /goes through say/);
+  assert.deepEqual([host.spokenOf(meta.key, "t1"), host.saidAsWritten(meta.key, "t1")], [text, true]);
 
   const second = fakeSdk(entries);
   const resumed = await second.host.start({ cwd: process.cwd(), resume: "s-say" });

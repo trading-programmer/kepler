@@ -57,6 +57,8 @@ test("the session's own voice: a long answer is summed up in the first person an
   });
   assert.deepEqual(await Array.fromAsync(talk("")), []);
   assert.deepEqual(await Array.fromAsync(talk("42, and the build is green.")), [{ text: "42, and the build is green.", audio: "bXAz" }]);
+  const long = `The build is green. ${"It took a while, as builds do. ".repeat(12)}I blame the builder.`;
+  assert.equal((await Array.fromAsync(talk(long, { asWritten: true }))).map((p) => p.text).join(" "), long);
   assert.equal(asked.length, 0);
   const said = talk("See `core/llm.js`.", { onText: (t) => told.push(t) });
   const first = said.next();

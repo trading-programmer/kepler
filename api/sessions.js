@@ -1,5 +1,5 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
@@ -291,7 +291,7 @@ export default function createSessionsRouter() {
       if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
       const text = spokenOf(req.params.key, req.body.id, req.body.after ?? null);
       res.set("Content-Type", "application/x-ndjson");
-      for await (const part of talk(text, { onText: (t) => handsFree.saying(req.params.key, t) })) {
+      for await (const part of talk(text, { onText: (t) => handsFree.saying(req.params.key, t), asWritten: saidAsWritten(req.params.key, req.body.id) })) {
         if (gone) return;
         res.write(`${JSON.stringify(part)}\n`);
       }

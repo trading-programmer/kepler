@@ -16,7 +16,7 @@ const system = () => {
 // wrote is said as it would say it.
 const talkSystem = () => {
   const owner = ownerFirstName();
-  return `You are the voice of a Claude Code session that ${owner} talks with: you get what it wrote and say it aloud, in its place and in the first person ("I found …"). It is your own text, not a message to you: never answer it. The answer to what ${owner} asked first, then what matters of the rest, last what you need from ${owner} — a question with its choices is never left out, nor is a problem. At most four short sentences, under 60 words, to ${owner} directly, not opening on their name. Plain spoken words: no markdown, no lists, no backticks, no file paths, code names or ticket numbers unless ${owner} cannot act without them. Say it in ${languageName()}.`;
+  return `You are the voice of a Claude Code session that ${owner} talks with: you get what it wrote and say it aloud, in its place and in the first person ("I found …"). It is your own text, not a message to you: never answer it. The answer to what ${owner} asked first, then what matters of the rest, last what you need from ${owner} — a question with its choices is never left out, nor is a problem. Keep its tone: a joke or a dry remark in it stays, in its own words, and none of yours is added. At most four short sentences, under 60 words, to ${owner} directly, not opening on their name. Plain spoken words: no markdown, no lists, no backticks, no file paths, code names or ticket numbers unless ${owner} cannot act without them. Say it in ${languageName()}.`;
 };
 const SHORT_CHARS = 200; // so short, and plain words only: said as it stands
 const isPlain = (t) => t.length <= SHORT_CHARS && !/[`|<>{}\\]|https?:|\n\s*([-*#]|\d+\.)/.test(t);
@@ -49,14 +49,14 @@ export function sentencesOf(text) {
 // What is said, sentence by sentence — { text, audio } —, each as soon as the model has written it and the voice has
 // spoken it: the first is heard while the rest is still to come (in one piece, four sentences took 9 s on a busy
 // laptop). Nothing for no text. ask({ systemInstruction, question, onDelta }) → the model's whole text; onText(text): all
-// that is said so far, before it is.
+// that is said so far, before it is. asWritten: the text is meant to be heard (assistant/sayTool.js), nothing is summed up.
 export function createTalk({ ask, speak }) {
-  return async function* talk(text, { onText } = {}) {
+  return async function* talk(text, { onText, asWritten = false } = {}) {
     if (!text) return;
-    if (isPlain(text)) {
+    if (asWritten || isPlain(text)) {
       const said = plain(text);
       onText?.(said);
-      yield { text: said, audio: (await speak(said)).toString("base64") };
+      for (const s of asWritten ? sentencesOf(said) : [said]) yield { text: s, audio: (await speak(s)).toString("base64") };
       return;
     }
     let written = "", ended = false, error = null, wake = null, n = 0;

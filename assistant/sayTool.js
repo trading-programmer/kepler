@@ -20,7 +20,7 @@ export const sayServer = () => ({
       "say",
       "Tells the owner something while you go on working: they read it in the chat at once, word for word, and hear it when the session's voice is on. "
         + "Call it beside your next tool calls. Not for the end of your turn: that is plain text.",
-      { text: z.string().min(1).describe("What they read and hear, in their language; Markdown as in any reply") },
+      { text: z.string().min(1).describe("What they read and hear, in their language: spoken as it stands, so in plain, spoken sentences") },
       async () => ({ content: [{ type: "text", text: "Said." }] }),
       { annotations: { readOnlyHint: true }, alwaysLoad: true },
     )],
