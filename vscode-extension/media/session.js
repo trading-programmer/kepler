@@ -96,6 +96,8 @@ function mountChat(root, pane) {
     chat: $("chat"), log, post, touch, name: AName, jump: (id) => jump(id),
     onShow: (on) => $("asideView").setAttribute("aria-pressed", String(on)),
   });
+  // The session's voice (media/voice.js): the headset beside the mic, its bar over the message.
+  const talk = window.KeplerVoice.mount({ el: $, pane, post, key: () => meta?.key ?? null, onSpeak: () => hush(), showError: (t) => showError(t) });
   let meta = pane == null ? vscode.getState()?.meta ?? null : null;
   let offline = false;
   const items = new Map();   // id → item
@@ -1116,6 +1118,7 @@ function mountChat(root, pane) {
   }
   function play(id) {
     hush();
+    talk.cut();
     saying = id;
     voice.src = said.get(id).url;
     voice.play().catch((e) => {
@@ -1227,7 +1230,8 @@ function mountChat(root, pane) {
     msg.disabled = $("send").disabled = $("cfg").disabled = $("attach").disabled = $("end").disabled = !live;
     $("chromeTag").hidden = !m.chrome; // its browser is the owner's Chrome
     if (!live) showPop(false);
-    mic.disabled = !live && dictation === "idle";
+    talk.setMeta(meta, live);
+    mic.disabled = (!live && dictation === "idle") || talk.listening(); // hands-free listens already
     const banner = offline ? "The Kepler server is not reachable. Reconnecting…"
       : status === "gone" ? "The server no longer runs this session: it restarted, or the session was ended. Its transcript stays."
       : status === "ended" ? "This session has ended. Its transcript stays." : "";
@@ -1281,7 +1285,7 @@ function mountChat(root, pane) {
     if (notLive && STREAMED.has(m.type)) { notLive = false; drawPill(); } // its stream speaks: live again
     switch (m.type) {
       case "init":
-        if (m.meta?.key !== meta?.key) switchedTo();
+        if (m.meta?.key !== meta?.key) { switchedTo(); talk.switched(); }
         meta = m.meta?.key === meta?.key ? { ...meta, ...m.meta } : m.meta; // the cache's model and cost stay until the snapshot
         offline = false;
         if (meta?.key) syncStart(); // its stream starts (again): its snapshot follows
@@ -1347,6 +1351,7 @@ function mountChat(root, pane) {
         stopping.delete(m.data.id);
         if (m.data.rev === rev + 1) rev = m.data.rev;
         else if (m.data.rev > rev) lacks();
+        talk.onItem(m.data, items.get(m.data.id));
         items.set(m.data.id, m.data); dirty.delete(m.data.id); place(m.data);
         keepSoon();
         if (m.data.kind === "tool") drawHint();
@@ -1382,6 +1387,7 @@ function mountChat(root, pane) {
         break;
       case "dictation": dictated(m); break;
       case "readout": readOut(m.data); break;
+      case "talk": talk.onTalk(m.data); break;
       case "ide": ide = m.context; drawIde(); break;
       case "prefs":
         escapeStops = !!m.escapeStopsClaude;
@@ -1717,7 +1723,8 @@ function mountChat(root, pane) {
   function send() {
     const text = msg.value.trim();
     if ((!text && !attached.images.length && !attached.files.length) || dictation !== "idle") return;
-    post({ type: "send", text, images: attached.images, files: attached.files, ide: ide && !ideOut && !ideEl.hidden ? ide : null });
+    talk.cut();
+    post({ type: "send", client: talk.client, text, images: attached.images, files: attached.files, ide: ide && !ideOut && !ideEl.hidden ? ide : null });
     msg.value = "";
     attached.images = [];
     attached.files = [];

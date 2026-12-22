@@ -305,7 +305,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.provider === "claude") markHostedSession(s.sessionId);
     const k = {
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
-      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
+      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
     if (JSON.stringify(kept.get(s.sessionId)) === JSON.stringify(k)) return;
     kept.set(s.sessionId, k);
@@ -317,7 +317,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   const meta = (s) => ({
     key: s.key, rev: s.rev, provider: s.provider, providers: providers(), sessionId: s.sessionId, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.model,
     modelChoice: s.modelChoice, models: s.models, permissionMode: s.permissionMode, modeChoices: s.driver ? ACP_MODES : null,
-    effort: s.effort, chrome: !!s.chrome, owner: !!s.owner, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
+    effort: s.effort, chrome: !!s.chrome, voice: s.voice, voiceAt: s.voiceAt, owner: !!s.owner, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
     context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null,
   });
   // How full the context window is (the owner; the official extension's context indicator — they want the
@@ -875,7 +875,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: null, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
@@ -975,9 +975,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // A message: their text, the screenshots they pasted (image blocks; the tab shows their thumbnails) and the files they
   // attached (named by path; Claude reads them with Read, as an @-file — any type, and the transcript stays small).
   // from: who typed it — "kepler" when Kepler drives the session for the owner (assistant/operator.js), shown so in the chat;
+  // client: the chat it came from (assistant/orbitHost.js), which speaks the answers from then on (setVoice);
   // context: words for Claude the chat does not show (the operator's rules); ide: what their editor shows (ideBlock) —
   // the chat keeps its file and lines, not its text. Returns the message's item id.
-  function send(key, text, { images = [], files = [], ide = null, from = null, context = null } = {}) {
+  function send(key, text, { images = [], files = [], ide = null, from = null, context = null, client = null } = {}) {
     const s = get(key);
     if (s.ended) throw fail(409, "the session has ended");
     if (ide && s.driver) throw fail(400, "the editor's context goes to Claude Code sessions only");
@@ -988,6 +989,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (Buffer.byteLength(String(img.data ?? ""), "base64") > MAX_IMAGE_BYTES) throw fail(400, "an image is larger than the API's 5 MB");
     }
     for (const f of files) if (!fs.existsSync(f)) throw fail(400, `no such file: ${f}`);
+    if (client && s.voice && s.voiceAt !== client) { s.voiceAt = client; emit(s, "meta", meta(s)); }
     // Words of the owner's while Claude asks them something are their answer: queued, they would wait for it.
     const open = from || images.length || files.length ? null : [...s.asks.keys()].map((k) => itemOf(s, k)).find((i) => i.tool === "AskUserQuestion" || i.tool === "ExitPlanMode");
     if (open) {
@@ -1118,6 +1120,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       await s.driver.setMode(mode);
     } else await s.q.setPermissionMode(mode);
     s.permissionMode = mode;
+    emit(s, "meta", meta(s));
+  }
+
+  // The session's voice (the chat's headset, media/voice.js): "talk" — its answers are summed up and spoken —, "hands" —
+  // that, and the microphone stays open (assistant/handsFree.js) —, or null. It goes with the session, kept over a
+  // restart; only one chat speaks, the one it was switched on in or a message came from last (client).
+  const VOICES = [null, "talk", "hands"];
+  function setVoice(key, mode, client) {
+    const s = get(key);
+    if (!VOICES.includes(mode)) throw fail(400, `no such voice mode: ${mode}`);
+    s.voice = mode;
+    s.voiceAt = mode ? client ?? s.voiceAt : null;
     emit(s, "meta", meta(s));
   }
 
@@ -1593,6 +1607,26 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return text;
   }
 
+  // What to say aloud of an item (setVoice): a text, a question and its choices, or — for a turn's result — what the
+  // turn wrote after the item `after`, said already. "" when that is nothing.
+  function spokenOf(key, id, after = null) {
+    const s = get(key), at = s.index.get(id), item = s.items[at];
+    if (!item) throw fail(404, "no such item in this session");
+    if (item.kind === "text") return item.text?.trim() ?? "";
+    if (item.kind === "ask") {
+      // With the words that led to it, unless they were said.
+      const before = s.items.slice(0, at).findLast((i) => i.kind === "text" || i.kind === "user" || i.kind === "result" || i.id === after);
+      const lead = before?.kind === "text" && before.id !== after ? `${before.text.trim()}\n\n` : "";
+      if (item.tool === "AskUserQuestion") return `${lead}Questions to the owner, waiting for the answer:\n${(item.input?.questions ?? []).map((q) => `${q.question}\n${(q.options ?? []).map((o) => `- ${o.label}`).join("\n")}`).join("\n\n")}`;
+      if (item.tool === "ExitPlanMode") return `${lead}A plan, waiting for the owner's OK:\n${item.input?.plan ?? ""}`;
+      return `${lead}Waiting for the owner's OK in the chat: ${item.title ?? `use ${item.tool}`}. ${item.description ?? ""}`;
+    }
+    if (item.kind !== "result") throw fail(400, "nothing to say aloud");
+    let from = at;
+    while (from > 0 && s.items[from - 1].kind !== "result" && s.items[from - 1].id !== after) from--;
+    return s.items.slice(from, at).filter((i) => i.kind === "text" && i.text?.trim()).map((i) => i.text.trim()).join("\n\n");
+  }
+
   // A transcript's last words (a job cut off by a restart, assistant/operator.js recover): the last text the session
   // wrote at its top level, read from disk — the session is gone by then. null when it wrote none.
   async function transcriptLastWords(sessionId, cwd) {
@@ -1634,11 +1668,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

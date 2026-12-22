@@ -308,18 +308,23 @@ html[data-device=phone] .bl .bl-sheet .pfoot :is(.btn, .ib) { min-height: 46px; 
 
 /* ── the composers' rows ("schief und krumm", then "kindisch"): one size, one quiet fill for all but
    Send — no rims, no larger mic —, nothing over Send ── */
-html[data-device] :is(.crow :is([id^="attach"], .mic, .c-stop, .c-send), .tl-acts :is(.t-mic, .tl-emo)) {
+html[data-device] :is(.crow :is([id^="attach"], .voice, .mic, .c-stop, .c-send), .tl-acts :is(.t-mic, .tl-emo)) {
   flex: none; display: grid; place-items: center; width: 42px; min-width: 42px; height: 42px; min-height: 0; padding: 0; gap: 0;
   border: 0; border-radius: 50%; background: rgba(200,215,255,.07); color: var(--said); }
-html[data-device] :is(.crow :is([id^="attach"], .mic), .tl-acts .t-mic) svg { width: 20px; height: 20px; }
+html[data-device] :is(.crow :is([id^="attach"], .voice, .mic), .tl-acts .t-mic) svg { width: 20px; height: 20px; }
 html[data-device] .crow .mic #micText:empty { display: none; }
 html[data-device] .crow .c-stop { background: rgba(255,107,107,.13); color: var(--red); }
 html[data-device] .crow .c-stop svg { width: 12px; height: 12px; }
 html[data-device] .crow .c-send { background: var(--ice); color: var(--on-ice); }
 html[data-device] .crow .c-send svg { width: 18px; height: 18px; }
-html[data-device] :is(.crow :is([id^="attach"], .mic, .c-stop), .tl-acts :is(.t-mic, .tl-emo)):active { background: rgba(200,215,255,.14); }
+html[data-device] :is(.crow :is([id^="attach"], .voice, .mic, .c-stop), .tl-acts :is(.t-mic, .tl-emo)):active { background: rgba(200,215,255,.14); }
 html[data-device] .crow .mic.recording, html.t-dictating[data-device] .tl-acts .t-mic { background: var(--red); color: #0A0E18; }
 html[data-device] .crow .mic.busy { color: var(--ice); }
+html[data-device] .crow .voice[aria-pressed="true"] { background: var(--ice-soft); color: var(--ice); }
+html[data-device] .vbar { padding: 6px 6px 6px 14px; font-size: 13px; }
+html[data-device] .vbar button { min-height: 40px; padding: 0 12px; }
+html[data-device=phone] .vbar { flex-wrap: wrap; row-gap: 2px; }
+html[data-device=phone] .vbar .v-state { flex: 1 0 calc(100% - 130px); }
 /* the session's: attach, the settings (shrinking, cut short), the mic, stop, send — always within the width */
 html[data-device] .chat .crow { flex-wrap: nowrap; min-width: 0; }
 html[data-device] .crow .cfg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }

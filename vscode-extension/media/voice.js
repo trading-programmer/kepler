@@ -1,0 +1,225 @@
+// media/voice.js — a session's voice (the headset in the composer, assistant/sessionHost.js setVoice). Talk: what the
+// session answers is summed up and spoken here — a turn's end, the answer to a message sent into a running turn, a
+// question. Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the
+// session once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last
+// (CLIENT). The owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough or its own echo
+// lets it go on.
+// The page itself records, in the browser on this computer only: there its echo cancelling takes Kepler's voice out of the
+// microphone. A VS Code webview may not, and a phone reaches Kepler over plain http.
+//   mount({ el(id), post, key, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
+(function () {
+  const RATE = 16000, TAIL_MS = 600; // the room's echo of the voice after its end
+  const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, "0")).join("");
+  // This tab's id: a reload keeps it, another tab has its own.
+  const TAB = (() => {
+    try { const k = "kepler.voice"; if (!sessionStorage.getItem(k)) sessionStorage.setItem(k, newId()); return sessionStorage.getItem(k); }
+    catch { return newId(); }
+  })();
+  const canListen = () => !!window.keplerCache && !window.keplerApp && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+  let speaker = null; // the chat of this page that speaks now: its cut()
+
+  function mount({ el, pane, post, key, onSpeak, showError }) {
+    const CLIENT = `${TAB}-${pane ?? 0}`;
+    const button = el("voice"), bar = el("vbar"), state = el("vState"), cutB = el("vCut"), seg = el("vSeg");
+    const player = new Audio();
+    let mode = null, here = false, live = false;
+    let queue = [], asked = null, playing = null, held = false, spokeAt = 0, unlocked = false; // asked, playing: item ids
+    let answerDue = false, saidTo = null; // the next text answers a message sent mid-turn; the item said last
+    let mic = null, opening = false, hearing = false, heard = "";
+
+    // ── speaking ──
+    function next() {
+      if (asked || playing || !queue.length) { draw(); return; }
+      asked = queue.shift();
+      post({ type: "talk", id: asked.id, after: asked.after });
+      draw();
+    }
+    function say(id, after = null) { queue.push({ id, after }); next(); }
+    function onTalk({ key: of, id, text, audio, error }) {
+      if (of !== key() || asked?.id !== id) return;
+      asked = null;
+      if (error) showError(`Voice: ${error}`);
+      if (!audio) { next(); return; }
+      if (speaker && speaker !== cut) speaker();
+      speaker = cut;
+      onSpeak();
+      const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+      if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+      player.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
+      playing = id;
+      if (!hearing) start(); else held = true;
+      draw();
+    }
+    function start() {
+      held = false;
+      player.play().catch((e) => {
+        if (e.name === "AbortError") return;
+        held = true; // the page was loaded again and not clicked yet: Listen plays it
+        if (e.name !== "NotAllowedError") { cut(); showError(`Voice: ${e.message}`); }
+        draw();
+      });
+    }
+    function done() { spokeAt = Date.now(); playing = null; held = false; next(); }
+    player.addEventListener("ended", () => { if (playing) done(); });
+    function cut() {
+      queue = [];
+      asked = null;
+      if (playing) { player.pause(); spokeAt = Date.now(); }
+      playing = null;
+      held = false;
+      draw();
+    }
+    const speaking = () => (!!playing && !held) || Date.now() - spokeAt < TAIL_MS;
+
+    // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
+    function onItem(it, before) {
+      if (!mode || !here) return;
+      if (it.kind === "user" && before?.queued && !it.queued) answerDue = true;
+      else if (it.kind === "text" && !it.streaming && it.text?.trim() && answerDue) { answerDue = false; saidTo = it.id; say(it.id); }
+      else if (it.kind === "ask" && it.state === "open" && !before) { say(it.id, saidTo); saidTo = it.id; }
+      else if (it.kind === "result") { if (it.ok) say(it.id, saidTo); saidTo = null; answerDue = false; }
+    }
+
+    // ── the microphone ──
+    async function listen() {
+      if (mic || opening) return;
+      opening = true;
+      draw();
+      const of = key(), id = newId();
+      let stream = null, ctx = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+        ctx = new AudioContext({ sampleRate: RATE });
+        await ask(`/api/sessions/${encodeURIComponent(of)}/listen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, client: CLIENT }) });
+        if (of !== key()) throw new Error("the chat shows another session now");
+        // A ScriptProcessor, not a worklet: the page's policy loads no module.
+        const node = ctx.createScriptProcessor(2048, 1, 1), parts = [];
+        node.onaudioprocess = (e) => parts.push(e.inputBuffer.getChannelData(0).slice());
+        ctx.createMediaStreamSource(stream).connect(node);
+        node.connect(ctx.destination); // it runs only when connected; it writes silence
+        await ctx.resume();
+        mic = { id, of, parts, off() { node.onaudioprocess = null; ctx.close(); for (const t of stream.getTracks()) t.stop(); } };
+        pump(mic);
+      } catch (e) {
+        ctx?.close();
+        for (const t of stream?.getTracks() ?? []) t.stop();
+        showError(`Hands-free: ${e.name === "NotAllowedError" ? "this page may not use the microphone (the browser's site settings)" : e.message}`);
+      } finally { opening = false; draw(); }
+      return !!mic;
+    }
+    async function ask(url, opts) {
+      const res = await fetch(url, opts);
+      if (res.ok) return res.json();
+      throw Object.assign(new Error((await res.json().catch(() => null))?.error ?? `${res.status} ${res.statusText}`), { status: res.status });
+    }
+    // One piece at a time, whatever came meanwhile in it: the order holds, a slow answer only makes the next one longer.
+    async function pump(m) {
+      let failed = 0;
+      const url = `/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`;
+      while (mic === m) {
+        const parts = m.parts.splice(0);
+        if (!parts.length) { await new Promise((r) => setTimeout(r, 40)); continue; }
+        const pcm = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of parts) for (const v of p) pcm[at++] = Math.max(-1, Math.min(1, v)) * 32767;
+        try {
+          const { events } = await ask(`${url}?speaking=${speaking() ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
+          failed = 0;
+          if (mic === m) for (const e of events) onHeard(e);
+        } catch (e) {
+          if (mic !== m) return;
+          if (e.status !== 410 && ++failed < 5) { await new Promise((r) => setTimeout(r, 500)); continue; }
+          deaf();
+          if (e.status !== 410) showError(`Hands-free stopped: ${e.message}`);
+          return;
+        }
+      }
+    }
+    function deaf() {
+      const m = mic;
+      mic = null;
+      hearing = false;
+      heard = "";
+      if (m) { m.off(); fetch(`/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`, { method: "DELETE" }).catch(() => {}); }
+      if (playing && held) start();
+      draw();
+    }
+    function onHeard(e) {
+      if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) { held = true; player.pause(); } }
+      else if (e.type === "text") heard = e.text;
+      else if (e.type === "error") showError(e.error);
+      else {
+        hearing = false;
+        heard = "";
+        if (e.type !== "nothing") cut();
+        else if (playing && held) start();
+      }
+      draw();
+    }
+
+    // ── the bar ──
+    function draw() {
+      const on = !!mode && live;
+      button.setAttribute("aria-pressed", String(on));
+      button.disabled = !live;
+      bar.hidden = !on;
+      if (!on) return;
+      const ready = mode !== "hands" || mic || opening;
+      const [cls, text] = !here ? ["off", "Speaks in another window or on another device"]
+        : opening ? ["busy", "Getting ready to listen…"]
+        : hearing ? ["hear", heard || "Hearing you…"]
+        : playing ? ["speak", held ? "Ready to speak" : "Speaking"]
+        : asked ? ["busy", "Summing up…"]
+        : !ready ? ["off", "The microphone is off"]
+        : mode === "hands" ? ["hear", "Listening"] : ["on", "Speaks the answers"];
+      bar.dataset.state = cls;
+      state.textContent = text;
+      state.title = text;
+      const act = !here ? "here" : playing && held && !hearing ? "play" : playing || asked ? "cut" : !ready ? "listen" : null;
+      cutB.hidden = !act;
+      cutB.dataset.act = act ?? "";
+      cutB.textContent = { here: "Speak here", play: "Play", cut: "Cut off", listen: "Listen" }[act] ?? "";
+      for (const b of seg.querySelectorAll("[data-voice]")) {
+        b.setAttribute("aria-checked", String(b.dataset.voice === mode));
+        if (b.dataset.voice === "hands") {
+          b.disabled = !canListen();
+          b.title = canListen() ? "The microphone stays open: pause and it is sent. “Ruhe” cuts the voice off, “Stop” stops the session" : "In the browser on this computer only";
+        }
+      }
+    }
+    const unlock = () => { if (!unlocked && !playing) { unlocked = true; player.src = SILENCE; player.play().catch(() => {}); } };
+    const set = (m) => { mode = m; here = !!m; post({ type: "voice", mode: m, client: CLIENT }); draw(); };
+    async function choose(m) {
+      unlock();
+      if (m !== "hands") { deaf(); set(m); return; }
+      if (await listen()) set("hands");
+    }
+    button.addEventListener("click", () => { if (mode) { cut(); deaf(); set(null); } else choose("talk"); });
+    el("vOff").addEventListener("click", () => { cut(); deaf(); set(null); });
+    seg.addEventListener("click", (e) => { const v = e.target.closest("[data-voice]")?.dataset.voice; if (v && (v !== mode || !here)) choose(v); });
+    cutB.addEventListener("click", () => {
+      const act = cutB.dataset.act;
+      if (act === "cut") cut();
+      else if (act === "play") start();
+      else if (act) choose(mode === "hands" && !canListen() ? "talk" : mode);
+      draw();
+    });
+
+    return {
+      client: CLIENT,
+      // The session shown, or its meta as it changed. Another session: nothing of the one before is said or heard on.
+      setMeta(meta, alive) {
+        live = alive;
+        mode = meta?.voice ?? null;
+        here = !!mode && meta.voiceAt === CLIENT;
+        if (mic && (mic.of !== meta?.key || !alive || !here || mode !== "hands") && !opening) deaf();
+        if ((!mode || !here || !alive) && (playing || asked || queue.length)) cut();
+        draw();
+      },
+      switched() { cut(); deaf(); answerDue = false; saidTo = null; },
+      onItem, onTalk, cut, listening: () => !!mic,
+    };
+  }
+  window.KeplerVoice = { mount };
+})();

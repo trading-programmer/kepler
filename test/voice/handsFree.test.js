@@ -1,0 +1,86 @@
+// Hands-free (assistant/handsFree.js): the page's audio in, what was heard into the session. The voice detection and the
+// recognition are fakes: a loud frame is speech, the texts come in the order the test gives them.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHandsFree, commandOf, isEcho } from "../../assistant/handsFree.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const FRAME = 512; // 32 ms
+const audio = (ms, loud) => { const b = Buffer.alloc(Math.round(ms / 32) * FRAME * 2); if (loud) for (let i = 0; i < b.length; i += 2) b.writeInt16LE(9000, i); return b; };
+
+async function setup(texts, { key = "k1", endMs } = {}) {
+  const sent = [], stopped = [], taken = [];
+  const hands = createHandsFree({
+    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k),
+    engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }),
+    transcribe: async () => texts.shift() ?? "", pauseMs: () => 500, endMs,
+  });
+  await hands.open(key, { id: "mic", client: "pc" });
+  // ms of speech or quiet, in pieces of 128 ms as the page sends them; what happened, in order.
+  const hear = async (ms, loud, opts) => {
+    const events = [];
+    for (let left = ms; left > 0; left -= 128) { events.push(...hands.push(key, "mic", audio(Math.min(left, 128), loud), opts).events); await tick(); }
+    return events;
+  };
+  return { hands, hear, sent, stopped, taken };
+}
+const types = (events) => events.map((e) => e.type);
+
+test("what the owner says goes into the session once they are quiet; a pause in it does not send, more words after it are the next message", async () => {
+  const { hear, sent } = await setup(["Schau dir", "den Build an", "und die Tests"]);
+  assert.deepEqual(types(await hear(960, true)), ["speech"]);
+  assert.deepEqual(await hear(800, false), [{ type: "text", text: "Schau dir" }]);
+  await hear(960, true);
+  assert.deepEqual(sent, []);
+  const end = await hear(1920, false);
+  assert.deepEqual(types(end), ["text", "sent"]);
+  assert.deepEqual(sent, [["k1", "Schau dir den Build an", "pc"]]);
+  await hear(960, true);
+  await hear(1920, false);
+  assert.equal(sent[1][1].toLowerCase(), "und die tests");
+});
+
+test("a lone command word is done at its first pause and never sent: Ruhe for the voice, Stopp for the turn", async () => {
+  const { hear, sent, stopped } = await setup(["Ruhe.", "Stopp!", "Stopp den Build"]);
+  await hear(480, true);
+  assert.deepEqual(types(await hear(800, false)), ["text", "quiet"]);
+  assert.deepEqual(stopped, []);
+  await hear(480, true);
+  assert.deepEqual(types(await hear(800, false)), ["text", "stop"]);
+  assert.deepEqual(stopped, ["k1"]);
+  await hear(960, true);
+  await hear(1920, false);
+  assert.deepEqual(sent.map((s) => s[1]), ["Stopp den Build"]);
+});
+
+test("while the voice plays, its own echo is not taken for the owner; other words are", async () => {
+  const { hands, hear, sent } = await setup(["der Build ist grün", "Warte mal"]);
+  hands.saying("k1", "Der Build ist grün, und die Tests laufen.");
+  await hear(960, true, { speaking: true });
+  assert.deepEqual(types(await hear(1920, false)), ["text", "nothing"]);
+  await hear(960, true, { speaking: true });
+  await hear(1920, false);
+  assert.deepEqual(sent.map((s) => s[1]), ["Warte mal"]);
+});
+
+test("a noise is nothing: the page's voice goes on", async () => {
+  const { hear, sent } = await setup([]);
+  assert.deepEqual(types([...await hear(128, true), ...await hear(1920, false)]), ["speech", "nothing"]);
+  assert.deepEqual(sent, []);
+});
+
+test("one microphone: another session takes it over, the page before is told", async () => {
+  const { hands, taken } = await setup([]);
+  await hands.open("k2", { id: "mic2", client: "pc" });
+  assert.deepEqual(taken, ["k1"]);
+  assert.throws(() => hands.push("k1", "mic", audio(128, true)), (e) => e.status === 410);
+  assert.equal(hands.listening(), "k2");
+  hands.close("mic2");
+  assert.equal(hands.listening(), null);
+});
+
+test("the command words, and an echo by its words", () => {
+  assert.deepEqual(["Ruhe!", "stumm", "Still.", "Stop", "Stopp.", "Abbrechen", "stop it", "Ja"].map(commandOf), ["quiet", "quiet", "quiet", "stop", "stop", "stop", null, null]);
+  assert.equal(isEcho("die Tests laufen", "Der Build ist grün, und die Tests laufen."), true);
+  assert.equal(isEcho("die Tests bitte abbrechen", "die Tests laufen"), false);
+});

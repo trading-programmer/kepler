@@ -247,6 +247,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
   // show(visible): the page shows or not — hidden, the chat follows no stream. ──
   function sessionBridge(post, ui, on = {}, initial = null) {
     let current = initial, ctrl = null, recording = false, dictating = null, disposed = false, visible = false;
+    let voice = null; // the page's chat as the session's voice knows it (media/voice.js client)
     let over = false; // the stream said gone, or End ended the session: no reconnecting (bind or a reloaded page tries)
     // What the page has of the session: { key, rev, from } — its items up to the rev, from the item `from`
     // on (null: from the first) — so a stream that starts again (shown again, back after a drop, the page's own cache on
@@ -314,7 +315,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           // (media/session.js), and one whose init got lost on the way still takes what is its own.
           post({ type: event, data: d, key: of });
           // Hidden meanwhile: the stream closes once no text streams in (a snapshot carries a streaming text empty).
-          if (!visible && !streaming.size) { stop(); break; }
+          if (!visible && !streaming.size && !speaks()) { stop(); break; }
         }
       } catch {
         if (!mine.signal.aborted) { flushDeltas(); post({ type: "offline" }); }
@@ -326,6 +327,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       }
     }
 
+    // Whether this page speaks the session's answers: then its stream goes on while something covers the window.
+    const speaks = () => !!voice && !!current?.voice && current.voiceAt === voice;
     // Hidden, no stream; shown again, it reconnects and starts with a snapshot. Shown while its stream still runs — a
     // text streamed in as the page went away, or the page's hidden never got here, or said again (the app says visible
     // once more after a load) — the page catching up (media/session.js: its bar) hears "current" once the snapshot went
@@ -333,7 +336,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     function show(on) {
       const was = visible;
       visible = on;
-      if (!on) { if (was && !streaming.size) stop(); return; }
+      if (!on) { if (was && !streaming.size && !speaks()) stop(); return; }
       if (ctrl) { if (snapped) post({ type: "current", key: current.key }); }
       else if (!was) connect();
     }
@@ -387,7 +390,10 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // after three tries). The stream again from its own cursor; one of another session's, the whole.
         case "catchUp": stop(); have = msg.have?.key === current.key ? msg.have : null; connect(); break;
         // ide: what the editor showed as the message was sent (the VS Code extension tells the chat; session.js drawIde).
-        case "send": call("/api/sessions/" + key() + "/messages", { method: "POST", body: { text: msg.text, images: msg.images || [], files: msg.files || [], ide: msg.ide || null }, timeout: 30000 }); break;
+        case "send":
+          voice = msg.client ?? voice;
+          call("/api/sessions/" + key() + "/messages", { method: "POST", body: { text: msg.text, images: msg.images || [], files: msg.files || [], ide: msg.ide || null, client: msg.client ?? null }, timeout: 30000 });
+          break;
         // Files to attach: the client's picker, from the session's folder; they go by path.
         case "attach": {
           const files = await ui.ask("attach", { cwd: current.cwd ?? null });
@@ -444,6 +450,18 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           api("/api/sessions/" + key() + "/readout", { method: "POST", body: { id: String(msg.id) }, timeout: 120000 })
             .then((r) => post({ type: "readout", data: { key: of, id: msg.id, text: r.text, audio: r.audio } }))
             .catch((e) => post({ type: "readout", data: { key: of, id: msg.id, error: e.message } }));
+          break;
+        }
+        // The session's voice (media/voice.js): its mode, and what it says of an item, summed up and spoken.
+        case "voice":
+          voice = msg.client;
+          call("/api/sessions/" + key() + "/voice", { method: "POST", body: { mode: msg.mode ?? null, client: msg.client } });
+          break;
+        case "talk": {
+          const of = current.key;
+          api("/api/sessions/" + key() + "/talk", { method: "POST", body: { id: String(msg.id), after: msg.after ?? null }, timeout: 120000 })
+            .then((r) => post({ type: "talk", data: { key: of, id: msg.id, text: r.text, audio: r.audio } }))
+            .catch((e) => post({ type: "talk", data: { key: of, id: msg.id, error: e.message } }));
           break;
         }
         // A round's review (assistant/roundReview.js) and an intent marked understood or not (optional).

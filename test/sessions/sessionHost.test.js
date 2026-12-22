@@ -414,6 +414,50 @@ test("words sent while Claude asks something are the answer; a permission questi
   assert.equal(queries[0].sent.length, 2);
 });
 
+test("a session's voice: only the chat it was switched on in or a message came from last speaks, kept with the session", async (t) => {
+  const saved = [];
+  const { host, queries } = fakeSdk([], { load: () => [], save: (l) => saved.push(l) });
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  assert.equal(tab.meta().voice, null);
+  host.send(meta.key, "Hi", { client: "pc" });
+  assert.equal(tab.meta().voiceAt, null); // off: nobody speaks
+  queries[0].emit({ type: "system", subtype: "init", session_id: "s-voice" });
+  await tick();
+  host.setVoice(meta.key, "talk", "pc");
+  assert.deepEqual([tab.meta().voice, tab.meta().voiceAt], ["talk", "pc"]);
+  assert.equal(saved.at(-1).find((k) => k.sessionId === "s-voice").voice, "talk");
+  host.send(meta.key, "From the couch", { client: "phone" });
+  assert.equal(tab.meta().voiceAt, "phone");
+  host.setVoice(meta.key, "hands", "pc");
+  host.setVoice(meta.key, "talk"); // another session took the microphone: it goes on speaking where it did
+  assert.deepEqual([tab.meta().voice, tab.meta().voiceAt], ["talk", "pc"]);
+  assert.throws(() => host.setVoice(meta.key, "loud", "pc"), /no such voice mode/);
+});
+
+test("what is said aloud: a turn without what was said already, a question with the words before it and its choices", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key);
+  host.send(meta.key, "Go");
+  await tick();
+  const q = queries[0], text = (id, words) => ({ type: "assistant", uuid: `u-${id}`, parent_tool_use_id: null, message: { id, content: [{ type: "text", text: words }] } });
+  q.emit(text("m1", "The answer is 42."), text("m2", "And the build is done."), { type: "result", subtype: "success", uuid: "r1", is_error: false });
+  await tick();
+  const [one, two] = tab.items().filter((i) => i.kind === "text");
+  assert.equal(host.spokenOf(meta.key, one.id), "The answer is 42.");
+  assert.equal(host.spokenOf(meta.key, "r1"), "The answer is 42.\n\nAnd the build is done.");
+  assert.equal(host.spokenOf(meta.key, "r1", one.id), "And the build is done.");
+  assert.equal(host.spokenOf(meta.key, "r1", two.id), "");
+  host.send(meta.key, "Next");
+  q.emit(text("m3", "Two ways."));
+  await tick();
+  q.options.canUseTool("AskUserQuestion", { questions: [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }] }] }, { requestId: "q1", toolUseID: "t1", signal: new AbortController().signal });
+  await tick();
+  assert.match(host.spokenOf(meta.key, "q1"), /^Two ways\.\n\nQuestions[^]*Which one\?\n- A\n- B$/);
+  assert.doesNotMatch(host.spokenOf(meta.key, "q1", tab.items().find((i) => i.text === "Two ways.").id), /Two ways/);
+});
+
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });

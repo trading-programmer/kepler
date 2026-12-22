@@ -338,6 +338,22 @@
   .att .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .att .x { position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 11px; line-height: 1; background: rgba(10,14,24,.85); color: var(--soft); }
   .ext { flex: none; width: 26px; height: 32px; border-radius: 5px; display: grid; place-items: center; font: 700 8px var(--mono); letter-spacing: .04em; color: var(--on-ice); background: var(--ice); }
+  .icon.voice[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); }
+  .vbar { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--edge); font-size: 12px; }
+  .v-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .vbar[data-state="on"] .v-dot, .vbar[data-state="speak"] .v-dot { background: var(--ice); }
+  .vbar[data-state="hear"] .v-dot { background: #5FD18B; }
+  .vbar[data-state="speak"] .v-dot, .vbar[data-state="busy"] .v-dot { animation: v-beat 1.1s ease-in-out infinite; }
+  @keyframes v-beat { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .v-dot { animation: none !important; } }
+  .v-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
+  .vbar button { font: inherit; color: var(--mute); background: none; border: 0; padding: 4px 9px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .vbar button:hover:not(:disabled) { color: var(--said); }
+  .vbar button:disabled { opacity: .45; cursor: default; }
+  .vbar .v-act { color: var(--ice); border: 1px solid var(--ice-edge); }
+  .v-seg { display: flex; border: 1px solid var(--edge); border-radius: 8px; padding: 1px; }
+  .v-seg button[aria-checked="true"] { color: var(--said); background: var(--edge); }
+  .vbar .v-off { font-size: 16px; line-height: 1; padding: 4px 8px; }
   .u-wait { margin-top: 4px; font-size: 11px; color: var(--dim); }
   .u-imgs, .u-files { display: flex; flex-wrap: wrap; gap: 6px; }
   .u-box > * + * { margin-top: 8px; }
@@ -568,6 +584,12 @@
   <footer>
     <div class="banner" id="banner" hidden><span id="bannerText"></span><button type="button" id="resume">Resume</button></div>
     <div class="cbox" id="cbox">
+      <div class="vbar" id="vbar" role="group" aria-label="The session's voice" hidden>
+        <i class="v-dot" aria-hidden="true"></i><span class="v-state" id="vState" aria-live="polite"></span>
+        <button type="button" class="v-act" id="vCut" hidden></button>
+        <div class="v-seg" id="vSeg" role="radiogroup" aria-label="Voice"><button type="button" role="radio" data-voice="talk" title="The answers are spoken; you type or dictate">Talk</button><button type="button" role="radio" data-voice="hands">Hands-free</button></div>
+        <button type="button" class="v-off" id="vOff" title="Voice off" aria-label="Voice off">×</button>
+      </div>
       <div class="tray" id="tray" hidden></div>
       <label for="msg" hidden>Message</label>
       <textarea id="msg" rows="2" placeholder="Message Claude… (Ctrl+V pastes a screenshot)" aria-controls="slash"></textarea>
@@ -582,6 +604,9 @@
         <span class="hint" id="hint">Enter sends · Shift+Enter new line</span>
         <button type="button" id="attach" class="icon" title="Attach files (Claude reads them)" aria-label="Attach files">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10.5 4.5 5.4 9.6a1.5 1.5 0 0 0 2.1 2.1l5.3-5.3a3 3 0 0 0-4.2-4.2L3.3 7.5a4.5 4.5 0 0 0 6.4 6.4l4.3-4.3" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" id="voice" class="icon voice" aria-pressed="false" title="Talk with the session: its answers are spoken" aria-label="Voice">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 10V8a5.5 5.5 0 0 1 11 0v2" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/><rect x="1.8" y="9" width="3" height="4.6" rx="1.3" fill="currentColor"/><rect x="11.2" y="9" width="3" height="4.6" rx="1.3" fill="currentColor"/></svg>
         </button>
         <button type="button" id="mic" class="icon mic" title="Dictate: the words appear as you speak" aria-label="Dictate">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0V4A2.5 2.5 0 0 0 8 1.5Z" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>
@@ -612,6 +637,7 @@
   <script nonce="{{nonce}}" src="{{sessionMapUri}}"></script>
   <script nonce="{{nonce}}" src="{{diffUri}}"></script>
   <script nonce="{{nonce}}" src="{{asideUri}}"></script>
+  <script nonce="{{nonce}}" src="{{voiceUri}}"></script>
   <script nonce="{{nonce}}" src="{{sessionUri}}"></script>
 </body>
 </html>

@@ -1,9 +1,10 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
-import { readout } from "../assistant/sessionReadout.js";
+import { readout, talk } from "../assistant/sessionReadout.js";
+import { createHandsFree } from "../assistant/handsFree.js";
 import { aside } from "../assistant/sessionAside.js";
 import { sessionMap } from "../assistant/sessionMap.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
@@ -17,6 +18,7 @@ import { getConfig } from "../core/config.js";
 // The sessions Kepler drives itself (assistant/sessionHost.js): the VS Code session tab starts and resumes them, follows
 // one over SSE, and sends the owner's messages, answers, interrupts and mode changes.
 export default function createSessionsRouter() {
+  const handsFree = createHandsFree({ send: (key, text, client) => send(key, text, { client }), interrupt, onTaken: (key) => { try { setVoice(key, "talk"); } catch (e) { if (e.status !== 404) throw e; } } }); // that session may have ended
   const router = express.Router();
 
   // Thrown errors become { error } responses with their status (400/404/409), else 500.
@@ -211,7 +213,7 @@ export default function createSessionsRouter() {
   // The session's slash commands for the composer's "/" list (sessionHost asks the CLI once per session; the first
   // ask waits for that answer).
   router.get("/sessions/:key/commands", handle(async (req) => ({ commands: await commands(req.params.key) })));
-  router.post("/sessions/:key/messages", handle((req) => { send(req.params.key, req.body?.text, { images: req.body?.images ?? [], files: req.body?.files ?? [], ide: req.body?.ide ?? null }); return { ok: true }; }));
+  router.post("/sessions/:key/messages", handle((req) => { send(req.params.key, req.body?.text, { images: req.body?.images ?? [], files: req.body?.files ?? [], ide: req.body?.ide ?? null, client: req.body?.client ?? null }); return { ok: true }; }));
   router.post("/sessions/:key/asks/:id", handle((req) => { answer(req.params.key, req.params.id, req.body ?? {}); return { ok: true }; }));
   // An edit in VS Code's diff editor, in the window the owner was in last (assistant/ide.js); 409 with none connected.
   router.post("/sessions/:key/items/:id/diff", handle((req) => { showDiff(req.params.key, req.params.id); return { ok: true }; }));
@@ -272,6 +274,24 @@ export default function createSessionsRouter() {
     if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
     return readout(turnText(req.params.key, id));
   }));
+  // The session's voice (assistant/sessionHost.js setVoice): { mode: "talk" | "hands" | null, client } — the chat that
+  // speaks. What it says of an item: { id, after } → { text, audio }, both empty when there is nothing (left) to say.
+  router.post("/sessions/:key/voice", handle((req) => { setVoice(req.params.key, req.body?.mode ?? null, req.body?.client ?? null); return { ok: true }; }));
+  router.post("/sessions/:key/talk", handle((req) => {
+    if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
+    return talk(spokenOf(req.params.key, req.body.id, req.body.after ?? null), { onText: (text) => handsFree.saying(req.params.key, text) });
+  }));
+  // Hands-free (assistant/handsFree.js): the page's microphone — opened with { id, client }, then its audio piece by piece,
+  // each answered with what was heard.
+  router.post("/sessions/:key/listen", handle(async (req) => {
+    if (typeof req.body?.id !== "string") throw Object.assign(new Error("listen: { id } of the microphone"), { status: 400 });
+    return handsFree.open(req.params.key, { id: req.body.id, client: req.body.client ?? null });
+  }));
+  router.post("/sessions/:key/listen/:id", express.raw({ type: "application/octet-stream", limit: "2mb" }), handle((req) => {
+    if (!Buffer.isBuffer(req.body)) throw Object.assign(new Error("listen: 16 kHz 16-bit mono audio as application/octet-stream"), { status: 400 });
+    return handsFree.push(req.params.key, req.params.id, req.body, { speaking: req.query.speaking === "1" });
+  }));
+  router.delete("/sessions/:key/listen/:id", handle((req) => { handsFree.close(req.params.id); return { ok: true }; }));
   // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): its timeline and conversation; a
   // question about the session (its answer may put a note into it); a note the owner sends into it. Each answered with
   // the pane's whole state.
