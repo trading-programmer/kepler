@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import { createConversation, heardWords } from "../../assistant/fullDuplex.js";
+import { createConversation, cutIn, heardWords } from "../../assistant/fullDuplex.js";
 import createChatRouter from "../../api/chat.js";
 
 function clock() {
@@ -131,6 +131,23 @@ test("heard/unheard reach the model as an interruption note; latency stages stre
   // firstAudio joins them once TTS answers; no key here, so synthesis fails and no audio stage is claimed.
   assert.deepEqual(stages, ["transcript", "firstDelta"]);
   assert.equal(events.at(-1).type, "done");
+});
+
+test("F8 stops whatever sounds: an announcement beside an idle conversation, an answer with its stream", () => {
+  const did = [];
+  const press = (v, playing) => cutIn(v, { playing, stopPlayback: () => did.push("stop"), abortTurn: () => did.push("abort") });
+  // the announcement runs past the conversation: nothing to interrupt there, but it must not talk into the open mic
+  assert.equal(press(createConversation(), true), null);
+  assert.deepEqual(did.splice(0), ["stop"]);
+  assert.equal(press(createConversation(), false), null);
+  assert.deepEqual(did.splice(0), [], "silence: nothing to stop");
+  const v = createConversation();
+  v.press();
+  v.release("Wie wird das Wetter?");
+  v.onChunk("Morgen scheint die Sonne.");
+  v.onPlayStart(2000);
+  assert.equal(press(v, true).unheard, "Morgen scheint die Sonne.");
+  assert.deepEqual(did, ["abort", "stop"]);
 });
 
 test("a dictation that never started leaves listening through release, so the next press works", () => {

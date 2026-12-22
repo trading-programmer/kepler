@@ -158,4 +158,16 @@ export function createConversation({ now = Date.now } = {}) {
   };
 }
 
+/**
+ * F8 down: whatever sounds stops. An answer under way is cut (its heard part kept, its stream aborted); an announcement
+ * — a done-notice, an alert — runs past the conversation, which is idle then: judged by that alone it talked on into the
+ * open microphone, and what it said came back as the owner's words (2026-12-21). Returns the interruption, or null.
+ */
+export function cutIn(conversation, { playing, stopPlayback, abortTurn }) {
+  const cut = conversation.bargeIn();
+  if (cut) abortTurn();
+  if (cut || playing) stopPlayback();
+  return cut;
+}
+
 export { STATES as FULL_DUPLEX_STATES };

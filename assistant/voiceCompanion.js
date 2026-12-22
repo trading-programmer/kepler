@@ -30,7 +30,7 @@ import { spawn, execSync } from "child_process";
 import dotenv from "dotenv";
 import { getConfig } from "../core/config.js";
 import { ownerFirstName } from "../core/identity.js";
-import { createConversation } from "./fullDuplex.js";
+import { createConversation, cutIn } from "./fullDuplex.js";
 
 dotenv.config();
 
@@ -429,15 +429,26 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
 // whole text so far as the partial, logged as it comes); F8 up is the endpoint.
 let dictationStream = null;
 let dictationGen = 0; // a key released while dictation is still starting must not leave the mic open behind it
-async function startFullDuplex() {
-  if (isRecording) return;
-  const gen = ++dictationGen;
-  const cut = conversation.bargeIn();
+let settling = null; // the last utterance's stop while it waits for its transcript
+let keyHeld = false;
+function silence() {
+  const playing = playerBusy || playQueue.length > 0;
+  const cut = cutIn(conversation, { playing, stopPlayback: killPlayback, abortTurn: () => turnAbort?.abort() });
   if (cut) {
     console.log(`🛑  barge-in: heard "${cut.heard.slice(0, 60)}", unheard dropped`);
     pendingInterruption = cut;
-    turnAbort?.abort();
-    killPlayback();
+  } else if (playing) console.log("🛑  barge-in: announcement cut");
+}
+async function startFullDuplex() {
+  if (isRecording) return;
+  const gen = ++dictationGen;
+  silence();
+  // Pressed again before the last words' transcript was in: this press waits for it, still held — it was lost (17 times
+  // on 2026-12-21).
+  if (settling) {
+    await settling;
+    if (gen !== dictationGen || !keyHeld) return;
+    silence();
   }
   conversation.press();
   isRecording = true;
@@ -483,7 +494,8 @@ async function stopFullDuplex() {
   isRecording = false;
   dictationStream?.destroy();
   dictationStream = null;
-  let text = "";
+  let text = "", settled;
+  settling = new Promise((r) => { settled = r; });
   try {
     const res = await axios.post(`${KEPLER_URL}/api/dictation/stop`, null, { timeout: 30_000 });
     text = res.data?.text ?? "";
@@ -491,16 +503,20 @@ async function stopFullDuplex() {
     console.error("✗ streaming dictation did not settle:", e.response?.data?.error || e.message);
   }
   const transcript = conversation.release(text);
+  settling = null;
+  settled();
   if (!transcript) { console.log("⏭  nothing heard, ignored"); try { conversation.finish(); } catch {} return; }
   console.log(`📝  "${transcript}"`);
   isProcessing = true;
+  // Taken here, not cleared at the end: a turn cut short ends after the cut, and cleared the note meant for the next.
+  const interruption = pendingInterruption;
+  pendingInterruption = null;
   try {
-    await streamVoiceTurn(null, { transcript, interruption: pendingInterruption });
+    await streamVoiceTurn(null, { transcript, interruption });
   } catch (e) {
     if (e.code !== "ERR_CANCELED") console.error("✗ error:", e.response?.status || e.message);
   } finally {
     isProcessing = false;
-    pendingInterruption = null;
     // the last chunk may have ended while the stream was still open (onPlayDone waits for !isProcessing): left in
     // speaking, the next F8 read the whole answer as cut short
     if (!playerBusy && (conversation.state === "thinking" || conversation.state === "speaking")) conversation.finish();
@@ -510,6 +526,7 @@ async function stopFullDuplex() {
 // --- Hotkey ---
 let pressedAt = 0;
 uIOhook.on("keydown", (e) => {
+  if (e.keycode === HOTKEY) keyHeld = true;
   if (e.keycode === HOTKEY && !isRecording) {
     pressedAt = Date.now();
     console.log(`⌨  ${HOTKEY_NAME} down`);
@@ -519,6 +536,7 @@ uIOhook.on("keydown", (e) => {
 });
 uIOhook.on("keyup", (e) => {
   if (e.keycode === HOTKEY) {
+    keyHeld = false;
     const held = Date.now() - pressedAt;
     console.log(`⌨  ${HOTKEY_NAME} up (held ${held}ms)`);
     if (fullDuplex()) stopFullDuplex().catch((e) => console.error("✗ full-duplex:", e.message)); else stopRecording();
