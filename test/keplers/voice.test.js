@@ -54,6 +54,13 @@ test("it fails before the first sound: nothing is lost, and it is left alone for
   assert.deepEqual(said, ["one", "two"]);
 });
 
+test("an answer it speaks already is waited for longer than its first text", async () => {
+  await pieces({ text: "one", turn: "a" });
+  await pieces({ text: "two", turn: "a" });
+  await pieces({ text: "three", turn: "b" });
+  assert.deepEqual(other.asked.map((a) => a.opts.firstMs), [4_000, 12_000, 4_000]);
+});
+
 test("it breaks off in a sentence: no second voice says it again; as one sound this one says all of it", async () => {
   other.play = async function* () { yield theirs[0].toString("base64"); throw new Error("the line closed"); };
   assert.deepEqual(await pieces({ text: "one", turn: "a" }), [theirs[0]]);

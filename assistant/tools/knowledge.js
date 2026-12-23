@@ -9,7 +9,7 @@ import { assistantName, ownerName, languageName } from "../../core/identity.js";
 import { formatLocalIsoDate } from "../../core/localTime.js";
 import { voyageHealth } from "../../core/embeddings.js";
 import { searchMemories, addMemory, deriveEntities, shareableWithColleagues } from "../memoryStore.js";
-import { seedsFromText, seedsFromFacts, associate, formatRelated } from "../activation.js";
+import { graphReady, seedsFromText, seedsFromFacts, associate, formatRelated } from "../activation.js";
 import { peopleInText } from "../people.js";
 import { searchAtlas, nodeRecord, formatNode, changesWith, codeOf, clustersOf, atlasHasPath, ATLAS_REPOS } from "../atlas/index.js";
 import { excerptFor, notCovered } from "../../mcp/knowledgeTools.mjs";
@@ -58,6 +58,7 @@ async function handleRecallMemory({ query, topK = 5 }) {
   // What belongs to the hits without sounding like the query: the entities
   // the query names and the top hits carry, spread through the knowledge net.
   if (!turn.forOwner) return lines.join('\n');
+  await graphReady();
   const seeds = [...new Set([...seedsFromText(q), ...seedsFromFacts(memories.slice(0, 3).map(m => m.id))])];
   const related = await associate({ query: turn.question ?? q, seeds, exclude: shown, limit: 3 });
   if (related.length) lines.push('', formatRelated(related));

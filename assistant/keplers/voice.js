@@ -5,8 +5,11 @@
 import { getConfig } from "../../core/config.js";
 import { keplers } from "./current.js";
 
-const FIRST_MS = 4_000, NEXT_MS = 20_000, REST_MS = 30_000, KEPT = 200;
-const own = new Set(); // the answers this one speaks itself
+// GOES_ON_MS: the first sound of a further text of an answer it speaks already: some seconds of quiet are less of a break
+// than another voice in the middle of it.
+const FIRST_MS = 4_000, GOES_ON_MS = 12_000, NEXT_MS = 20_000, REST_MS = 30_000, KEPT = 200;
+const own = new Set(), theirs = new Set(); // the answers this one speaks itself, and those the other one speaks
+const keep = (set, turn) => { set.add(turn); if (set.size > KEPT) set.delete(set.values().next().value); };
 let restUntil = 0, said = null;
 
 // A session's or a room's own choice (assistant/tts.js speakers) is another Kepler's voice when it begins so.
@@ -27,7 +30,7 @@ export const borrowedSpeakers = () => (keplers()?.all() ?? []).filter((k) => k.a
 export const borrowedLabel = () => (chosen() ? borrowable().find((o) => o.value === getConfig().voice.tts.kepler)?.label ?? null : null);
 
 function stay(turn, why) {
-  if (turn) { own.add(turn); if (own.size > KEPT) own.delete(own.values().next().value); }
+  if (turn) keep(own, turn);
   if (why !== said) { said = why; console.log(`[tts] this Kepler speaks itself (${why})`); }
 }
 
@@ -46,8 +49,13 @@ export function borrowedVoice(turn, speaker) {
   if (t.why) { stay(turn, t.why); return null; }
   said = null;
   return {
-    async* parts(text) { for await (const p of keplers().stream(t.id, "voice", { text, voice: t.voice, turn }, { firstMs: FIRST_MS, nextMs: NEXT_MS })) yield Buffer.from(p, "base64"); },
+    async* parts(text) {
+      for await (const p of keplers().stream(t.id, "voice", { text, voice: t.voice, turn }, { firstMs: theirs.has(turn) ? GOES_ON_MS : FIRST_MS, nextMs: NEXT_MS })) {
+        if (turn) keep(theirs, turn);
+        yield Buffer.from(p, "base64");
+      }
+    },
     failed(e) { restUntil = Date.now() + REST_MS; stay(turn, `${t.k.name}: ${e.message}`); },
   };
 }
-export const _forgetForTests = () => { own.clear(); restUntil = 0; said = null; };
+export const _forgetForTests = () => { own.clear(); theirs.clear(); restUntil = 0; said = null; };

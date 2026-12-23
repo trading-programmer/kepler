@@ -8,9 +8,10 @@
 // facts that belong to what the question is about. Deterministic, no LLM; the
 // graph is rebuilt from the DB only when the net changed (knowledgeNetVersion:
 // facts, entities, the atlas) — rebuilt a minute after each use, it read all
-// 211k atlas edges again, ~2 s of the loop.
+// 211k atlas edges again, ~2 s of the loop. And then a slice at a time (graphReady): in one go it held the server for 5 s,
+// and a voice it lent another Kepler fell silent in the middle of an answer.
 
-import { readFactGraphRows, readEntities, readAtlasEdgeWeights, readAtlasChangedWeights, readAtlasRelations, knowledgeNetVersion } from "../core/db.js";
+import { readFactGraphRows, readEntities, atlasEdgeWeightPages, readAtlasChangedWeights, readAtlasRelations, knowledgeNetVersion } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { nodesInText } from "./atlas/index.js";
 import { deriveEntities, similarityToQuery } from "./memoryStore.js";
@@ -21,7 +22,9 @@ const HOPS = 2;
 const HALF_LIFE_DAYS = 30;   // recency weight of a returned fact, from its last use
 const NAME_KINDS = new Set(["service", "topic", "pipeline", "person"]);
 
-let graph = null;
+const SLICE_MS = 20;         // the graph is built for so long at a time, then whatever waits has its turn
+
+let graph = null, coming = null;
 
 // How fresh a fact is: half of its weight fades every HALF_LIFE_DAYS down to half, counted from its last use — noted,
 // recalled or confirmed. What keeps being recalled stays fresh, what nobody recalls fades ("what fires together, wires
@@ -34,7 +37,8 @@ export function freshness(f, now = Date.now()) {
 const words = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9äöüß]+/).filter(Boolean);
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function buildGraph() {
+// Yields where it may pause; returns the graph.
+function* graphSteps() {
   const rows = readFactGraphRows();
   const pair = new Map();
   const facts = new Map();
@@ -43,7 +47,9 @@ function buildGraph() {
     if (!pair.has(a)) pair.set(a, new Map());
     pair.get(a).set(b, (pair.get(a).get(b) ?? 0) + w);
   };
+  let n = 0;
   for (const f of rows) {
+    if (++n % 500 === 0) yield;
     const keys = [...new Set(f.entities)];
     f.entities = keys;
     byId.set(f.id, f);
@@ -60,7 +66,10 @@ function buildGraph() {
   // weight, at most 1), code a ticket or a person changed (fading with age),
   // and a typed relation, each like a fact about exactly those two.
   if (getConfig().atlas?.recallEdges !== false) {
-    for (const [a, b, weight] of readAtlasEdgeWeights()) { const w = Math.min(1, weight); link(a, b, w); link(b, a, w); }
+    for (const page of atlasEdgeWeightPages()) {
+      for (const [a, b, weight] of page) { const w = Math.min(1, weight); link(a, b, w); link(b, a, w); }
+      yield;
+    }
     for (const [entity, node, weight] of readAtlasChangedWeights()) { const w = Math.min(1, weight); link(entity, node, w); link(node, entity, w); }
   }
   for (const r of readAtlasRelations()) { link(r.a, r.b, 1); link(r.b, r.a, 1); }
@@ -68,6 +77,7 @@ function buildGraph() {
   // so a hub hands each neighbour only a sliver.
   const adj = new Map();
   for (const [a, nbrs] of pair) {
+    if (++n % 500 === 0) yield;
     const total = [...nbrs.values()].reduce((n, w) => n + w, 0);
     adj.set(a, new Map([...nbrs].map(([b, w]) => [b, w / total])));
   }
@@ -88,8 +98,21 @@ function buildGraph() {
 
 function current() {
   const v = knowledgeNetVersion();
-  if (!graph || graph.version !== v) graph = { ...buildGraph(), version: v };
-  return graph;
+  if (graph?.version === v) return graph;
+  const steps = graphSteps();
+  for (let s = steps.next(); ; s = steps.next()) if (s.done) return (graph = { ...s.value, version: v });
+}
+// The graph of now, built without holding the server: awaited before a recall, whose own steps are synchronous.
+export function graphReady() {
+  if (graph?.version === knowledgeNetVersion()) return Promise.resolve();
+  return coming ??= (async () => {
+    const v = knowledgeNetVersion(), steps = graphSteps();
+    for (let since = Date.now(); ;) {
+      const s = steps.next();
+      if (s.done) { graph = { ...s.value, version: v }; return; }
+      if (Date.now() - since > SLICE_MS) { await new Promise((r) => { setImmediate(r); }); since = Date.now(); }
+    }
+  })().finally(() => { coming = null; });
 }
 
 // Entity keys a text names: tickets and repos, code (by path, name or alias),
@@ -174,6 +197,7 @@ export function relatedFacts({ seeds, exclude = new Set(), limit = 5, mode = "al
 export async function associate({ query, seeds, exclude = new Set(), limit = 3, mode = "all" }) {
   // Switch for A/B measurement (the work-question eval's --no-activation).
   if (getConfig().memory?.activation === false) return [];
+  await graphReady();
   const candidates = relatedFacts({ seeds, exclude, limit: limit * 6, mode });
   if (!candidates.length) return [];
   const sims = await similarityToQuery(query, candidates.map((f) => f.id));

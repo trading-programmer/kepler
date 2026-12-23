@@ -6,11 +6,11 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {
-  insertMemory, readAtlasEdges, readAtlasEdgeWeights, replaceAtlasGraph, readAtlasChangedWeights, readAtlasPeopleChanged,
+  insertMemory, readAtlasEdges, atlasEdgeWeightPages, replaceAtlasGraph, readAtlasChangedWeights, readAtlasPeopleChanged,
   addAtlasLinks, readAtlasLinks, countAtlasLinks,
 } from "../../core/db.js";
 import { invalidateAtlas, atlasStatus } from "../../assistant/atlas/index.js";
-import { relatedFacts } from "../../assistant/activation.js";
+import { graphReady, relatedFacts } from "../../assistant/activation.js";
 import createAtlasRouter from "../../api/atlas.js";
 
 const A = "code:Harbor/api/Trips.cs", B = "code:Harbor/web/trips.ts", C = "code:Harbor/web/fleet.ts", D = "code:Harbor/infra/main.tf";
@@ -39,7 +39,8 @@ after(() => server.close());
 
 test("the read model reads all edges' five columns, recall the weighted edges' three, as arrays", () => {
   assert.deepEqual(readAtlasEdges(), [[A, C, 1, 1, 0], [A, B, 4, 4, 0], [B, D, 0, 0, 0.5]]); // in key order, as written
-  assert.deepEqual(readAtlasEdgeWeights(), [[A, B, 0.8], [B, D, 0.3]]);
+  assert.deepEqual([...atlasEdgeWeightPages()], [[[A, B, 0.8], [B, D, 0.3]]]);
+  assert.deepEqual([...atlasEdgeWeightPages(1)], [[[A, B, 0.8]], [[B, D, 0.3]]], "page by page, none twice");
 });
 
 test("a cluster's page draws the weighted edges among its members", async () => {
@@ -52,6 +53,12 @@ test("recall reaches a fact through a weighted edge, not through one without wei
   const viaB = Number(insertMemory({ content: "The trips page pages by 50.", embedding, source: "chat", entities: [B] }).lastInsertRowid);
   insertMemory({ content: "The fleet page shows no trips.", embedding, source: "chat", entities: [C] });
   assert.deepEqual(relatedFacts({ seeds: [A], mode: "associated" }).map((f) => f.id), [viaB]);
+});
+
+test("built in slices for a recall, the graph has what was noted since", async () => {
+  const id = Number(insertMemory({ content: "The trips page sorts by date.", embedding: new Array(512).fill(0.01), source: "chat", entities: [B] }).lastInsertRowid);
+  await graphReady();
+  assert.ok(relatedFacts({ seeds: [A], mode: "associated" }).some((f) => f.id === id));
 });
 
 test("recall reads what was changed as three columns, the code signals only the people's rows; the status counts the links", () => {

@@ -100,8 +100,17 @@ export function recountAtlasClusterFacts() {
 // The edges as arrays of just the columns their reader uses: the edges are the bulk of the graph, and objects of all
 // seven columns would double the time and memory of a read. The read model's: [a, b, together, support, anatomy].
 export const readAtlasEdges = () => db.prepare(`SELECT a, b, together, support, anatomy FROM atlas_edges`).raw().all();
-// Recall's: [a, b, weight] of the weighted ones.
-export const readAtlasEdgeWeights = () => db.prepare(`SELECT a, b, weight FROM atlas_edges WHERE weight > 0`).raw().all();
+// Recall's: [a, b, weight] of the weighted ones, a page at a time, in key order: read whole, 211k of them held the event
+// loop for 2 s and more.
+export function* atlasEdgeWeightPages(size = 5000) {
+  const page = db.prepare(`SELECT a, b, weight FROM atlas_edges WHERE (a, b) > (?, ?) AND weight > 0 ORDER BY a, b LIMIT ?`).raw();
+  for (let last = ["", ""]; ;) {
+    const rows = page.all(...last, size);
+    if (rows.length) yield rows;
+    if (rows.length < size) return;
+    last = rows.at(-1).slice(0, 2);
+  }
+}
 // The edges among the given keys at or above a weight. `+b`: seek by a, test b against the list —
 // seeking every (a, b) pair of n keys is n² index probes.
 export const readAtlasEdgesAmong = (keys, minWeight) => db.prepare(`SELECT * FROM atlas_edges
