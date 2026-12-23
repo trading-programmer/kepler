@@ -35,6 +35,7 @@
     <string name="answer_stop">Stopp</string>
     <string name="session_voice_hands">Freihändig mit einer Session</string>
     <string name="session_voice_talk">Gespräch mit einer Session</string>
+    <string name="session_voice_elsewhere">Jetzt hört eine andere Session zu</string>
     <string name="session_voice_off">Stimme aus</string>
     <string name="mute_assistant">Kepler stumm, Text läuft weiter</string>
     <string name="ask_placeholder">Frag Kepler…</string>
@@ -214,6 +215,7 @@
     <!-- Orbit -->
     <string name="orbit_loading">Verbinde mit dem Server…</string>
     <string name="orbit_unreachable">Der Server ist nicht erreichbar: %1$s</string>
+    <string name="orbit_no_answer">keine Antwort, der Rechner schläft vielleicht</string>
     <string name="orbit_refused">Der Server hat das Token abgelehnt. Prüfe es in den Einstellungen.</string>
     <string name="orbit_http">Der Server hat mit HTTP %1$d geantwortet.</string>
 

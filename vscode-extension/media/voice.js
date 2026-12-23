@@ -52,7 +52,7 @@
   }
   function appSound(ended) {
     const app = window.keplerApp;
-    return { load: (audio) => app.sound("load", audio), async play() { app.onVoiceEnded = ended; app.sound("play"); }, pause: () => app.sound("pause"), volume: (v) => app.sound("volume", v), unlock() {} };
+    return { load: (audio) => app.sound("load", audio), async play() { app.onVoiceEnded = ended; app.sound("play"); }, pause: () => app.sound("pause"), volume: (v) => app.sound("volume", v), hush: (on) => app.hush?.(on), more: (on) => app.more?.(on), unlock() {} };
   }
 
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
@@ -68,7 +68,10 @@
     let who = null, teaching = null; // who: whose voice counts, as Kepler has it (assistant/ownerVoice.js); teaching: what is said while it learns the owner's
 
     // ── speaking ──
-    function next() {
+    let more = false; // as the app knows it: another Kepler's voice waits until this answer is through
+    function tellMore() { const now = !!(asked || clips.length || queue.length); if (now !== more) player.more?.(more = now); }
+    function next() { speakNext(); tellMore(); }
+    function speakNext() {
       if (teaching !== null || playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
       if (clips.length) { play(clips.shift()); return; }
       asked = queue.shift();
@@ -110,9 +113,10 @@
       clips = [];
       asked = null;
       playing = held = false;
+      tellMore();
       draw();
     }
-    const speaking = () => (playing && !held) || Date.now() - spokeAt < TAIL_MS;
+    const speaking = () => (playing && !held) || Date.now() - spokeAt < TAIL_MS || !!window.keplerApp?.over;
 
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {
@@ -240,13 +244,14 @@
       hearing = false;
       heard = "";
       player.volume(1);
-      if (m) { m.off(); fetch(`/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`, { method: "DELETE" }).catch(() => {}); }
+      if (m) { player.hush?.(false); m.off(); fetch(`/api/sessions/${encodeURIComponent(m.of)}/listen/${m.id}`, { method: "DELETE" }).catch(() => {}); }
       if (playing && held) start();
       draw();
     }
     function onHeard(e) {
       player.volume(e.type === "maybe" ? LOW : 1);
       if (e.type === "maybe" || e.type === "echo") return;
+      player.hush?.(e.type === "speech" || e.type === "text"); // the other sessions' voices too
       if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) { held = true; player.pause(); } }
       else if (e.type === "text") heard = e.text;
       else if (e.type === "error") showError(e.error);

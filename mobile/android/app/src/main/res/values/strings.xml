@@ -37,6 +37,7 @@
     <string name="session_voice_hands">Hands-free with a session</string>
     <string name="session_voice_talk">Talking with a session</string>
     <string name="session_voice_off">Voice off</string>
+    <string name="session_voice_elsewhere">Another session listens now</string>
     <string name="mute_assistant">Mute Kepler, keep the text</string>
     <string name="ask_placeholder">Ask Kepler…</string>
     <string name="transcript_empty">Talk, type or send a photo — the conversation stays here to read back.</string>
@@ -215,6 +216,7 @@
     <!-- Orbit -->
     <string name="orbit_loading">Connecting to the server…</string>
     <string name="orbit_unreachable">The server could not be reached: %1$s</string>
+    <string name="orbit_no_answer">no answer, its computer may be asleep</string>
     <string name="orbit_refused">The server refused the token. Check it in the settings.</string>
     <string name="orbit_http">The server answered with HTTP %1$d.</string>
 

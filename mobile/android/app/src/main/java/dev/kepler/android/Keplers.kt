@@ -47,8 +47,9 @@ object Keplers {
     private suspend fun name(app: Context, id: String) {
         try {
             val s = Settings.serverOf(app, id) ?: return
+            if (s.name.isNotBlank()) return // the owner's own name for it stays
             val name = Server.ping(s.config).name
-            if (name.isNotBlank() && name != s.name) Settings.setServerName(app, id, name)
+            if (name.isNotBlank()) Settings.setServerName(app, id, name)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

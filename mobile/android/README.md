@@ -71,10 +71,20 @@ Tap **Test connection** (it calls `GET /api/ping`), then **Save**.
 ### More than one Kepler
 
 The app can be paired with several Keplers, a home one and a work one, say. Add another under Settings → Add a Kepler
-(the same way: its QR code or address and token; the same address again only updates its token). One is active: the
-voice, the orbit, the deck and the wake word are its, and the title on the voice tab switches between them (Settings →
-Keplers too). The others still bring their proactive messages and session questions as notifications, with their
-name; a tap opens the app on that Kepler, and a question's answer buttons answer it where it came from.
+(the same way: its QR code or address and token; the same address again only updates its token). One is active, the
+main one: the voice, On-call, Teams, the Backlog, the deck and the wake word are its, and the title on the voice tab
+switches between them (Settings → Keplers too).
+
+The Sessions tab shows the sessions of all of them in one list, what needs you first. Each Kepler has its colour and a
+line on top with its budgets and what is wrong there; a tap on it opens its sheet (the VPN, the numbers, its name on this
+phone, only its sessions). A session of another Kepler opens its chat there, and New session asks which Kepler it is for.
+One session of each can have its voice on at the same time: they speak one after the other, so give them different voices
+(the panel at the model's name) and you hear which one it is. The microphone belongs to one of them at a time. A Kepler
+that is asleep only takes its own sessions off the list; when it is the main one as the app opens, another one's page shows
+the list until it is back. It works with every Kepler from this version on.
+
+The others still bring their proactive messages and session questions as notifications, with their name; a tap opens the
+app on that Kepler, and a question's answer buttons answer it where it came from.
 
 ### Reaching the server away from home
 

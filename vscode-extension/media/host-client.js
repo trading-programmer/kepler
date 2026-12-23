@@ -128,6 +128,11 @@
       // "hands" its microphone's audio comes to onAudio(Int16Array | null, error). sound(): the app plays the voice, a
       // sentence's end or its error comes to onVoiceEnded(error | null).
       voice: app.voice ? (mode, title) => app.voice(mode, title) : null, sound: (action, data = "") => app.sound(action, String(data)), onAudio: null, onVoiceOff: null, onVoiceEnded: null,
+      // Several Keplers on this device (media/keplers.js): this page's name when it is not the main one's, what it tells the
+      // app of itself, what the main one sends another, a Kepler's name here. hush(on): the other voices wait; more(on): this one
+      // has more to say (media/voice.js).
+      guest: app.guest?.() ?? "", overview: (json) => app.overview?.(json), toGuest: (id, act) => app.toGuest(id, JSON.stringify(act)), rename: (id, name) => app.renameKepler(id, name),
+      hush: app.hush ? (on) => app.hush(on) : null, more: app.more ? (on) => app.more(on) : null, over: false,
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };
     window.keplerOrbit = {
@@ -135,6 +140,9 @@
       audio: (b64, error) => window.keplerApp.onAudio?.(b64 ? new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer) : null, error),
       voiceEnded: (error) => window.keplerApp.onVoiceEnded?.(error),
       voiceOff: () => window.keplerApp.onVoiceOff?.(),
+      voiceOver: (on) => { window.keplerApp.over = on; }, // another page's voice sounds now
+      guests: (d) => window.keplerTouch?.guests(d),
+      act: (a) => window.keplerTouch?.act(a),
       // What the recognizer heard: into the field its mic belongs to, else to the chat that asked (its pane).
       dictation: (d) => (field ? fieldHeard(d) : toPage({ type: "dictation", ...d, ...(dictatingPane != null ? { pane: dictatingPane } : {}) })),
     };
@@ -268,8 +276,9 @@
         d.close();
       });
       d.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { value = e.target.value; d.close(); } });
-      d.addEventListener("close", () => { d.remove(); resolve(value); });
+      d.addEventListener("close", () => { d.remove(); window.keplerTouch?.dialog(false, value); resolve(value); });
       document.body.append(d);
+      window.keplerTouch?.dialog(true);
       d.showModal();
       d.querySelector("input")?.focus();
     });

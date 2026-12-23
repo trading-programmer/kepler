@@ -435,10 +435,10 @@ fun AppScreen(
     val select: (Tab) -> Unit = { t -> if (t == tab) reselect++ else setTab(t) }
     // A pairing link opened from outside: the settings, prefilled.
     LaunchedEffect(pairLink) { if (pairLink != null) showSettings = true }
-    // The orbit's page, kept over the layouts below (OrbitScreen rememberOrbit): what it says of itself (where it is,
+    // The orbit's page, kept over the layouts below (OrbitScreen rememberOrbits): what it says of itself (where it is,
     // a detail or not, the bar's counts — OrbitChrome).
-    val orbit = rememberOrbit(
-        server, tab.dest, reselect, shown = !ambient && tab != Tab.Assistant,
+    val orbits = rememberOrbits(
+        server, activeKepler, keplers, tab.dest, reselect, shown = !ambient && tab != Tab.Assistant,
         onChrome = { c ->
             // Kepler not set up yet: the page's lock screen, not the voice tab (it could not answer). A tab the server no
             // longer offers (Teams without chats, no backlog): the sessions.
@@ -449,7 +449,7 @@ fun AppScreen(
         },
         onSettings = { showSettings = true },
     )
-    val chrome = orbit.chrome
+    val chrome = orbits.chrome
 
     val serverDnd = status?.let { it.dnd && StatusStore.isFresh(it, now) } ?: false
     val dnd = phoneDnd || serverDnd
@@ -579,7 +579,7 @@ fun AppScreen(
             val content = @Composable {
                 Box(Modifier.fillMaxSize()) {
                     // One page for the orbit's tabs, kept while the voice tab shows (paused and hidden then).
-                    OrbitTab(orbit, shown = tab != Tab.Assistant)
+                    OrbitTab(orbits, shown = tab != Tab.Assistant)
                     if (tab == Tab.Assistant) AssistantTab(
                             status = status, now = now, phoneDnd = phoneDnd, serverDnd = serverDnd,
                             phase = phase, transcript = transcript, error = error,
