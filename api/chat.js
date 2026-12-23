@@ -595,12 +595,6 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         onSaid();
       };
 
-      // While the assistant session works, its short "still on it" lines (assistant/assistantConversation.js) are said
-      // between its sentences; after a written part the voice stays quiet.
-      const onThinkingAloud = (line) => {
-        ttsChain = ttsChain.then(() => (written || turn.muted ? null : say(line)));
-      };
-
       // In a call the agent's 10-15 s must not be silence.
       if (callId) {
         ttsChain = ttsChain.then(async () => {
@@ -614,7 +608,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, voice: true, direct, place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onThinkingAloud, onPicture,
+        chatId, senderName, voice: true, direct, place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);

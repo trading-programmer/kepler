@@ -29,7 +29,7 @@ import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { othersOf } from "./keplers/index.js";
 import { OTHERS_FREE } from "./keplers/sessionTools.js";
-import { heardNote, heardRule } from "./heardAnswer.js";
+import { heardNote, heardNoteForAssistant, heardRule } from "./heardAnswer.js";
 import { reviewOf } from "./roundReview.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
@@ -1068,7 +1068,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (!s.driver) s.heard = heard || (s.busy && !!s.heard); // an ACP agent's turn begins later (sessionAcp.js drain)
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [
-      ...(heard ? [{ type: "text", text: heardNote() }] : []),
+      ...(heard ? [{ type: "text", text: s.owner ? heardNoteForAssistant() : heardNote() }] : []),
       ...(seen ? [{ type: "text", text: seen }] : []),
       ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
       ...(prompt ? [{ type: "text", text: prompt }] : []),

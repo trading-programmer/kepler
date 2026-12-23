@@ -8,6 +8,8 @@ const TAG = "heard";
 // It asks for a first word too: whoever only listens heard nothing for as long as the work took, unsure it had arrived.
 export const heardNote = () => `<${TAG}>The answer to this message is spoken aloud. If you need any tool for it, say comes with the very first `
   + `call: one short sentence that answers what they said and what you do now. On longer work, a word on how it goes about once a minute. Talk, do not write.</${TAG}>`;
+// The assistant's own session has its own rule for what it says while it works (assistant/ownerSession.js): next to nothing.
+export const heardNoteForAssistant = () => `<${TAG}>The answer to this message is spoken aloud. Talk, do not write.</${TAG}>`;
 
 // A good voice makes it plain when the words were written for the eye.
 const TALK = "Talk the way people talk to a friend across the table, not like an article read aloud: everyday words, short main clauses, "

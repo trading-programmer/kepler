@@ -60,15 +60,13 @@ among them.
 
 In front of it a **front desk** on the fast model answers first: a quick fact, the calendar, a timer, the music — the
 tools marked `fastLane` (a plugin marks its own). Anything more it hands over with the `handOver` tool and one bridge
-sentence you see at once ("One moment, I'll look at that"); the session answers with the turn's context (the time, the
+sentence you see at once ("Sure, will do"); the session answers with the turn's context (the time, the
 weather, what plugins add), the front desk's brief, and what the front desk answered since its last turn. Pictures,
 files and `/deep …` go straight to the session, and so does a follow-up within ten minutes of the session's answer. The
 phone's header has a switch that sends every message straight to the session (on by default there).
 
-Spoken, the same way: the bridge is said as soon as the front desk hands over, the session thinks aloud before a
-longer step and answers in a few sentences (a list or steps stay on the screen), and when it has been quiet for ten
-seconds a short line says what it is doing — reading up, running something, searching the web — or that it is still
-on it, each further one a little later.
+Spoken, the same way: the bridge is said as soon as the front desk hands over, then the session is quiet until it is
+done and answers in a few sentences (a list or steps stay on the screen). How it goes meanwhile it says when you ask.
 
 What one of your Claude sessions works on, the assistant asks that session instead of guessing, on this computer or on your
 other one, and passes on what you say about its work. "Put me through to web-app" lets you speak with the session itself,

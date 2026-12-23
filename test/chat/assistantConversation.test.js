@@ -3,7 +3,7 @@
 // the turn of a tool call made outside askKepler (assistant/tools/turn.js withTurn) is that call's own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askAssistant, sideAnswers, thinkingAloud, stepKind, stepDescriber, stepNote } from "../../assistant/assistantConversation.js";
+import { askAssistant, sideAnswers } from "../../assistant/assistantConversation.js";
 import { turn, withTurn } from "../../assistant/tools/turn.js";
 
 const OWNER = "dashboard:owner";
@@ -122,27 +122,6 @@ test("a spoken turn: the front desk hears it as spoken, the bridge goes out with
   assert.deepEqual(deltas, ["Moment, I'll look.", "\n\n", "The build is green."]);
   assert.equal(r.via, "session");
   assert.match(calls.turn[0].context, /Spoken: \w+ said this aloud/);
-  assert.match(calls.turn[0].context, /think aloud/);
-});
-
-test("thinking aloud: after a quiet while the latest step's kind, then that it is still on it; what the session writes starts the silence anew", async () => {
-  const { deps } = stubs({ handOver: true });
-  const lines = [];
-  deps.aloud = { quietMs: 30, maxGapMs: 30, tickMs: 5 };
-  deps.ownerTurn = async (args) => {
-    args.onTool("WebSearch", { query: "nightly build" });
-    await until(() => lines.length >= 2);
-    const before = lines.length;
-    args.onDelta("Found it.");
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(lines.length, before, "nothing said right after the session spoke");
-    return { text: "Found it.", tools: [{ name: "WebSearch", input: {} }] };
-  };
-  await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onThinkingAloud: (l) => lines.push(l) }, deps);
-  const after = lines.length;
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(lines.length, after, "quiet once the turn is over");
-  assert.notEqual(lines[0], lines[1], "the step's kind once, then that it is still on it");
 });
 
 test("what the session says while it works reaches the one who asked at once", async () => {
@@ -155,70 +134,6 @@ test("what the session says while it works reaches the one who asked at once", a
   };
   await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onTextDelta: (t) => out.push(t), onSaid: () => out.push("<said>") }, deps);
   assert.deepEqual(out.slice(-2), ["I'll look it up.", "<said>"]);
-});
-
-// Waits for what timers bring, however busy the machine running the tests is.
-async function until(done, ms = 5000) {
-  const end = Date.now() + ms;
-  while (!done()) {
-    if (Date.now() > end) throw new Error("waited in vain");
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
-
-test("a step's kind from its tool", () => {
-  assert.deepEqual(["Read", "Grep", "Bash", "WebFetch", "Task", "Edit", "mcp__kepler__recallMemory", "mcp__kepler__calendarList"].map(stepKind),
-    ["read", "read", "shell", "web", "helper", "change", "memory", "still"]);
-});
-
-test("thinkingAloud alternates its still-on-it lines and grows the gap", async () => {
-  const lines = [];
-  const a = thinkingAloud((l) => lines.push([l, Date.now()]), { quietMs: 20, maxGapMs: 45, tickMs: 2 });
-  await until(() => lines.length >= 3);
-  a.stop();
-  assert.notEqual(lines[0][0], lines[1][0]);
-  assert.equal(lines[0][0], lines[2][0]);
-  assert.ok(lines[1][1] - lines[0][1] >= 28, "the second line waits half as long again");
-  assert.ok(lines[2][1] - lines[1][1] >= 43, "the third up to the longest gap");
-});
-
-test("thinking aloud with a describer: the steps go to it, its line is said; nothing when the session spoke meanwhile or it failed", async () => {
-  const lines = [], asked = [];
-  // One answer, then failures: the next ask comes 20 ms later, and a busy runner looked only after it had answered too
-  // (CI, 2026-12-18) — a repeated answer made two lines.
-  const answers = ["I'm running the whole test suite, about a minute in."];
-  const a = thinkingAloud((l) => lines.push(l), { quietMs: 20, maxGapMs: 20, tickMs: 2, describe: async (q) => { asked.push(q); const next = answers.shift(); if (!next) throw new Error("down"); return next; } });
-  a.step("Bash", { command: "npm test", description: "Run the full Kepler test suite" });
-  await until(() => lines.length >= 1);
-  assert.deepEqual(lines, ["I'm running the whole test suite, about a minute in."]);
-  assert.deepEqual(asked[0].steps, ["Bash: Run the full Kepler test suite"]);
-  const before = asked.length;
-  await until(() => asked.length > before);
-  await new Promise((r) => setTimeout(r, 5));
-  a.stop();
-  assert.equal(lines.length, 1, "a failed describe says nothing");
-  // The describer answers only once the session has spoken: its line is stale by then (no timing race).
-  let answerSlow = null;
-  const slow = thinkingAloud((l) => lines.push(l), { quietMs: 10, maxGapMs: 10, tickMs: 2, describe: () => new Promise((r) => { answerSlow = r; }) });
-  slow.step("Read", { file_path: "C:/x/api/chat.js" });
-  await until(() => answerSlow);
-  await new Promise((r) => setTimeout(r, 2));
-  slow.heard();
-  answerSlow("late");
-  await new Promise((r) => setTimeout(r, 5));
-  slow.stop();
-  assert.equal(lines.filter((l) => l === "late").length, 0, "the session spoke while it was asked: not said");
-});
-
-test("stepDescriber asks the fast model with the request and the steps", async () => {
-  let sent;
-  const describe = stepDescriber("Run the tests please", { chat: async (p) => { sent = p; return { text: " Ich lasse die Tests laufen. " }; } });
-  assert.equal(await describe({ steps: [], runningMs: 0, said: "" }), "", "no step, nothing to say");
-  assert.equal(await describe({ steps: ["Bash: Run the full Kepler test suite"], runningMs: 64_000, said: "" }), "Ich lasse die Tests laufen.");
-  assert.match(sent.question, /asked: Run the tests please/);
-  assert.match(sent.question, /- Bash: Run the full Kepler test suite/);
-  assert.match(sent.question, /started 64 s ago/);
-  assert.equal(stepNote("mcp__kepler__recallMemory", { query: "dentist" }), "recallMemory: dentist");
 });
 
 test("side answers: only the front desk's, only since the session's last turn", () => {
@@ -272,5 +187,4 @@ test("put through to a session: what is said aloud goes to it, not to the assist
   assert.equal(calls.ask.at(-1).q, "what time is it?");
   line = { title: "Lights" };
   assert.equal((await ask("broken", { onLine() {}, onTextDelta() {} })).text, "gone: not connected");
-  assert.equal(stepKind("mcp__kepler__sessionAsk"), "session");
 });
