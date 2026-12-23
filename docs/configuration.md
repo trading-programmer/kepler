@@ -283,8 +283,9 @@ pairing only while they are open —, search the network from one of them, or ty
 too), and confirm on both that they show the same number.
 
 - **Ask.** "Ask my work Kepler which builds are red": it looks there, reading only, and answers through the one you talk to.
-  You need not say which one when only one can know it. What takes longer than about a minute follows as a message.
-- **Tell.** "Tell the work laptop that …" leaves you a message there.
+  You need not say which one when only one can know it. What takes longer than about a minute follows in the chat,
+  without a sound: ask for it when you want to know.
+- **Tell.** "Tell the work laptop that …" leaves you a message in the chat there; it is not read out.
 - **Have something done.** "Have the work Kepler start the build" works as if you had asked there — off until you allow it
   under Tasks, on the Kepler that is to do the work.
 - **Lend the voice.** *Voice comes from* (`voice.tts.kepler`) lets a computer with a graphics card for a live voice speak for

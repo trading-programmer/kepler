@@ -2,6 +2,7 @@
 // by only reading, passes a message on to the owner, or does a piece of work as if the owner had asked for it here.
 import { DASHBOARD_CHAT, appendChatMemory } from "../memory.js";
 import { ownerFirstName } from "../../core/identity.js";
+import { insertProactiveMessage } from "../../core/db.js";
 
 const MAX_TEXT = 8_000, MAX_SPOKEN = 4_000;
 const textOf = (input, max = MAX_TEXT) => {
@@ -16,10 +17,9 @@ export function createServices({ call, log = console, speak, answer, work, notif
   speak ??= async (what) => (await import("../tts.js")).synthesizeParts(what);
   answer ??= async (question, ctx) => (await import("../chatAgent.js")).askKepler(question, ctx);
   work ??= async (text, ctx) => (await import("../assistantConversation.js")).askAssistant(text, ctx);
-  notify ??= async (message, from) => {
-    const [{ dispatchProactiveDecision }, { getConfig }] = await Promise.all([import("../proactiveDispatcher.js"), import("../../core/config.js")]);
-    return dispatchProactiveDecision({ decision: { message, severity: "high", sources: [] }, triggerSource: `kepler:${from.name}`, cfg: getConfig() });
-  };
+  // Into the chat without a sound, at the PC and on the phone: what the Keplers say to each other is there for when the
+  // owner asks, not read out over whoever is speaking.
+  notify ??= async (message, from) => insertProactiveMessage({ severity: "low", triggerSource: `kepler:${from.name}`, message, route: "chat", sources: [], dispatchedAt: new Date().toISOString() });
 
   // Who asked waits only so long (waitMs), and its line may break meanwhile (signal): what takes longer runs on, and its
   // outcome follows as a message.
@@ -29,7 +29,7 @@ export function createServices({ call, log = console, speak, answer, work, notif
     const after = text.catch((e) => `It did not work: ${e.message}`).then(async (outcome) => {
       if (!late && !signal.aborted) return;
       try { await call(from.id, "tell", { text: outcome, asked }); } catch (e) {
-        log.warn(`[keplers] ${from.name} did not take the late answer (${e.message}): said here`);
+        log.warn(`[keplers] ${from.name} did not take the late answer (${e.message}): kept in the chat here`);
         await notify(outcome, from);
       }
     });

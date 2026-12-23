@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { keplers } from "../keplers/current.js";
 
-const WAIT_MS = 75_000; // who asked by voice waits no longer: what takes more follows as a message
+const WAIT_MS = 75_000; // who asked by voice waits no longer: what takes more follows in the chat
 
 // The one meant, by its name or a piece of it; none named: the only one there is.
 export function pickKepler(name, all = keplers().all()) {
@@ -19,7 +19,7 @@ const send = async (does, kepler, text) => {
   const k = pickKepler(kepler), r = await keplers().call(k.id, does, { text, waitMs: WAIT_MS }, { firstMs: WAIT_MS + 15_000 });
   return { k, r };
 };
-const answered = ({ k, r }) => (r.running ? `"${k.name}" is still working on it. What comes of it reaches the owner as a message from there; do not ask again.` : `"${k.name}" answers:\n${r.text}`);
+const answered = ({ k, r }) => (r.running ? `"${k.name}" is still working on it. What comes of it lands in the owner's chat here, without a sound: say that they can ask you for it later, and do not ask there again.` : `"${k.name}" answers:\n${r.text}`);
 
 const which = z.string().optional().describe("the other Kepler's name; may be left out when there is only one");
 const common = { ownerOnly: true, dashboardOnly: false, fastLane: true, required: ["text"], condition: () => !!keplers() };
@@ -37,7 +37,7 @@ export default [
   {
     ...common,
     name: "keplerTell",
-    description: "Leaves the owner a message on another Kepler of theirs, word for word (\"tell the work laptop …\"): it shows up and is spoken there. Nobody thinks about it and nothing is done with it. Only when the owner asks for it.",
+    description: "Leaves the owner a message on another Kepler of theirs, word for word (\"tell the work laptop …\"): it shows up in the chat there, without a sound. Nobody thinks about it and nothing is done with it. Only when the owner asks for it.",
     schema: { kepler: which, text: z.string().min(1).describe("the message, as the owner will read it there") },
     jsonSchema: { kepler: whichJson, text: { type: "string", description: "the message, as the owner will read it there" } },
     handler: async ({ kepler, text }) => { const { k } = await send("tell", kepler, text); return `"${k.name}" has the message.`; },

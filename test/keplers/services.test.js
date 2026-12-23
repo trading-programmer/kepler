@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServices } from "../../assistant/keplers/services.js";
+import db, { nextPendingVoiceMessage } from "../../core/db.js";
 
 const from = { id: "home-id", name: "Home" }, signal = new AbortController().signal, log = { warn() {}, error() {} };
 const setup = (over = {}) => {
@@ -31,7 +32,7 @@ test("work goes into the owner's own conversation here", async () => {
   assert.equal(seen.kept[0].question, "(through Home) start the build");
 });
 
-test("what takes longer than the other waits for follows as a message, or is said here when it does not get through", async (t) => {
+test("what takes longer than the other waits for follows as a message, or stays in the chat here when it does not get through", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const lost of [false, true]) {
     let finish;
@@ -60,6 +61,15 @@ test("a message is passed on with who it is from", async () => {
   const { s, seen } = setup();
   await s.tell({ text: "lunch at one" }, { from });
   assert.deepEqual(seen.told, ["Home: lunch at one"]);
+});
+
+test("what comes from another Kepler is in the chat and never read out, however long or urgent", async () => {
+  const s = createServices({ log, call: async () => {} }), long = "word ".repeat(400).trim();
+  await s.tell({ text: long, asked: "how many builds?" }, { from });
+  const row = db.prepare("SELECT message, route, severity, triggerSource, audioPath, dispatchedAt FROM proactive_messages ORDER BY id DESC LIMIT 1").get();
+  assert.ok(row.dispatchedAt);
+  assert.deepEqual({ ...row, dispatchedAt: null }, { message: `Home: ${long}`, route: "chat", severity: "low", triggerSource: "kepler:Home", audioPath: null, dispatchedAt: null });
+  assert.equal(nextPendingVoiceMessage(), null);
 });
 
 test("the voice goes out piece by piece, never through a third Kepler, and ends when nobody listens", async () => {
