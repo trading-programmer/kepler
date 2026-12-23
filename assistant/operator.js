@@ -11,9 +11,10 @@
 //
 // Every touch of the assistant's is a job, followed to its real end and reported the same way (the owner's thread, the
 // phone, the voice at the PC; the owner asked "is it done?" too often, 2026-12-21): a task given, an errand, a question
-// answered for the owner (answerFor), the assistant session's own work that runs on after its answer (helper). Jobs are
-// kept in session_jobs (core/db/jobs.js): a restart of Kepler ends their sessions, and one still running at the next
-// start is reported as cut off — the owner gives it again.
+// answered for the owner (answerFor), the assistant session's own work that runs on after its answer (helper). Each keeps
+// where the owner ordered it (origin, "pc" or "phone"): work ordered from the phone is reported on the phone alone, never
+// aloud at the PC (2026-12-23). Jobs are kept in session_jobs (core/db/jobs.js): a restart of Kepler ends their sessions,
+// and one still running at the next start is reported as cut off — the owner gives it again.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -180,19 +181,19 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     return { how: "new", cwd: r.path, repo: r.name };
   }
 
-  // A job followed from its session's item sentId on, kept in session_jobs until its end is reported. id, startedAt: a
-  // kept job's, re-attached.
-  function follow({ key, kind, title, task, session, repo = null, cwd = null, sentId, id = null, startedAt = null }) {
+  // A job followed from its session's item sentId on, kept in session_jobs until its end is reported. origin: where
+  // the owner ordered it. id, startedAt: a kept job's, re-attached.
+  function follow({ key, kind, title, task, session, repo = null, cwd = null, sentId, origin, id = null, startedAt = null }) {
     const sessionId = host.list().find((x) => x.key === key)?.sessionId ?? null;
-    id ??= insertJob({ sessionKey: key, sessionId, session, kind, title, task, repo, cwd, sentId });
-    jobs.set(key, { id, key, kind, title, task, session, repo, cwd, sentId, sessionId, startedAt: startedAt ?? new Date().toISOString(), asks: new Set(), cards: new Map(), background: false, settle: null });
+    id ??= insertJob({ sessionKey: key, sessionId, session, kind, title, task, repo, cwd, sentId, origin });
+    jobs.set(key, { id, key, kind, title, task, session, repo, cwd, sentId, origin, sessionId, startedAt: startedAt ?? new Date().toISOString(), asks: new Set(), cards: new Map(), background: false, settle: null });
     unsub ??= host.onChange((k, event) => { if (event !== "delta" && jobs.has(k)) check(k); });
     check(key);
   }
 
   // the owner's task into a session: the session it went to and how it got there (free, woken, new).
-  // files: absolute paths that go along with the task (a mail's attachments).
-  async function assign({ task, title, session = null, repo = null, cwd = null, files = [] }) {
+  // files: absolute paths that go along with the task (a mail's attachments). origin: where the owner gave it.
+  async function assign({ task, title, session = null, repo = null, cwd = null, files = [], origin = "pc" }) {
     const t = String(task ?? "").trim();
     if (!t) throw Object.assign(new Error("a task needs words"), { status: 400 });
     if (!session && !repo && !cwd) throw Object.assign(new Error("name a session or a repository"), { status: 400 });
@@ -212,13 +213,13 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     // A session in the owner's Chrome (an errand's, given the go): its questions stay the owner's, as the errand's were.
     const chrome = !!host.list().find((x) => x.key === key)?.chrome;
     const sentId = host.send(key, t, { from: "kepler", context: `(${chrome ? chromeGoRules() : rules()})`, files });
-    follow({ key, kind: chrome ? "errand" : "assign", title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId });
+    follow({ key, kind: chrome ? "errand" : "assign", title: name, task: t, session: sessionTitle ?? name, repo: c.repo, cwd: c.cwd, sentId, origin });
     return { key, session: sessionTitle ?? name, repo: c.repo, how: c.how };
   }
 
   // An errand on the web (the chat's errand tool): a new session with the owner's Chrome. It buys nothing; to buy or book,
   // the owner gives that same session the go later (assign, by its name).
-  async function errand({ task, title }) {
+  async function errand({ task, title, origin = "pc" }) {
     const t = String(task ?? "").trim();
     if (!t) throw Object.assign(new Error("an errand needs words"), { status: 400 });
     const cwd = errandsDir();
@@ -226,14 +227,14 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     const name = clip(title || t, 80);
     const m = await host.start({ cwd, permissionMode: "bypassPermissions", title: name, chrome: true });
     const sentId = host.send(m.key, t, { from: "kepler", context: `(${errandRules()})` });
-    follow({ key: m.key, kind: "errand", title: name, task: t, session: m.title ?? name, repo: "web", cwd, sentId });
+    follow({ key: m.key, kind: "errand", title: name, task: t, session: m.title ?? name, repo: "web", cwd, sentId, origin });
     return { key: m.key, session: m.title ?? name };
   }
 
   // The owner's answer to a session's question, given in chat or by voice (sessionAnswer): the session goes on, and its
   // next real end is reported — unless a task of Kepler's runs there, whose report covers it. text: the owner's words
   // (answerFrom). → the answer as given.
-  function answerFor(key, ask, text) {
+  function answerFor(key, ask, text, { origin = "pc" } = {}) {
     const s = host.list().find((x) => x.key === key);
     if (!s) throw Object.assign(new Error(`no session ${key}`), { status: 404 });
     const sentId = host.itemsAfter(key, null).at(-1)?.id;
@@ -241,15 +242,15 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     const r = answerFrom(ask, text, cards.pick);
     host.answer(key, ask.id, r);
     if (!jobs.has(key)) {
-      follow({ key, kind: "answer", title: s.title ?? key, task: `Its question: ${questionOf(ask)}\n${ownerFirstName()}'s answer: ${answerText(r)}`, session: s.title ?? key, repo: repoOfSession(s) || null, cwd: s.cwd ?? null, sentId });
+      follow({ key, kind: "answer", title: s.title ?? key, task: `Its question: ${questionOf(ask)}\n${ownerFirstName()}'s answer: ${answerText(r)}`, session: s.title ?? key, repo: repoOfSession(s) || null, cwd: s.cwd ?? null, sentId, origin });
     }
     return r;
   }
 
   // The owner was put through to a session (assistant/sessionTalk.js) and it works on after the talk: its end is reported.
   // Talked to again before that, they hear it themselves.
-  function talked({ key, title, task, sentId }) {
-    if (!jobs.has(key)) follow({ key, kind: "talk", title, task, session: title, sentId });
+  function talked({ key, title, task, sentId, origin = "pc" }) {
+    if (!jobs.has(key)) follow({ key, kind: "talk", title, task, session: title, sentId, origin });
   }
   function talkTaken(key) {
     const job = jobs.get(key);
@@ -261,11 +262,11 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
 
   // The assistant session's own work that runs on after its answer — a helper, a background command, a turn it takes on
   // its own (assistant/ownerSession.js): reported when it really ends. request: what the owner asked it.
-  function helper({ key, request, sentId }) {
+  function helper({ key, request, sentId, origin = "pc" }) {
     if (jobs.has(key)) return;
     const title = clip(request, 80);
     if (!title) throw new Error("a helper's job needs the request it works on");
-    follow({ key, kind: "helper", title, task: String(request), session: assistantName(), sentId });
+    follow({ key, kind: "helper", title, task: String(request), session: assistantName(), sentId, origin });
   }
 
   function check(key) {
@@ -380,7 +381,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
       const message = body ? `${head} ${body}` : head;
       // Its end is kept as it goes out: a Kepler stopped before that finds the job running and reports it cut off.
       endJob(job.id, { state: failed ? "failed" : "done", report: message });
-      await deliver.report(message);
+      await deliver.report(message, { origin: job.origin });
     })().catch((e) => log.warn(`[operator] the report on ${job.session} did not go out: ${e.message}`));
     // A session that ended may have ended with Kepler: told after the quiet a stopping Kepler does not live through.
     if (ended) setTimeout(report, settleMs).unref?.();
@@ -406,7 +407,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
       const tell = (last) => {
         const message = last ? `${cutOff} ${phrase(PHRASES, "lastWords", { text: last.length > 800 ? `${last.slice(0, 800)}…` : last })}` : cutOff;
         if (last) setJobReport(row.id, message);
-        deliver.report(message).catch((e) => log.warn(`[operator] the cut-off of "${row.title}" was not reported: ${e.message}`));
+        deliver.report(message, { origin: row.origin }).catch((e) => log.warn(`[operator] the cut-off of "${row.title}" was not reported: ${e.message}`));
       };
       if (!row.sessionId) { tell(null); continue; }
       host.transcriptLastWords(row.sessionId, row.cwd).then(tell, (e) => { log.warn(`[operator] the last words of "${row.title}" were not read: ${e.message}`); tell(null); });
@@ -429,11 +430,11 @@ const operator = createOperator({
     ask: async (message, card) => (await import("./proactiveDispatcher.js")).pushToPhone({ message, severity: "high", sources: ["operator"], triggerSource: "operator", cfg: getConfig(), card }),
     // Every done-notice, one way: into the owner's thread, where the chat's prompt and the assistant session read it
     // (assistant/memory.js formatHistory, assistantConversation.js sideAnswers); on the phone always; spoken at the PC
-    // where the voice would speak.
-    report: async (message) => {
+    // where the voice would speak, unless it was ordered from the phone.
+    report: async (message, { origin }) => {
       const { appendChatMemory, DASHBOARD_CHAT } = await import("./memory.js");
       appendChatMemory(DASHBOARD_CHAT, { reply: message, via: "notice" });
-      await (await import("./proactiveDispatcher.js")).pushDone({ message, severity: "high", sources: ["operator"], triggerSource: "operator", cfg: getConfig() });
+      await (await import("./proactiveDispatcher.js")).pushDone({ message, severity: "high", sources: ["operator"], triggerSource: "operator", origin, cfg: getConfig() });
     },
   },
   resolveRepo,

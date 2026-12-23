@@ -109,10 +109,10 @@ export default async function activate(ctx) {
   // The session the owner starts (the page hands it to the host: orbit:pluginSession).
   ctx.orbit.on("session", (d) => { const s = sessionOf(d ?? {}); return { cwd: s.cwd, prompt: s.prompt, title: s.title, files: s.files }; });
   // Kepler at the wheel: the operator takes the task, answers what it is sure of, asks the owner the rest, reports back.
-  ctx.orbit.on("handle", async (d) => {
+  ctx.orbit.on("handle", async (d, { origin }) => {
     const s = sessionOf(d ?? {});
     const { assign } = await import("../../assistant/operator.js");
-    const r = await assign({ task: s.prompt, title: s.title, ...(s.isRepo ? { repo: s.cwd } : { cwd: s.cwd }), files: s.files });
+    const r = await assign({ task: s.prompt, title: s.title, ...(s.isRepo ? { repo: s.cwd } : { cwd: s.cwd }), files: s.files, origin });
     return { session: r.session, how: r.how };
   });
   // An attachment in its program (Excel for an .xlsx): the PC's own, so only where Kepler runs.

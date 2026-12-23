@@ -122,13 +122,15 @@ export function sendLink({ url, title }) {
  * always, as pushToPhone puts it, and spoken at the PC as well where the voice route
  * would speak it. One row for both — its audio claimed by the companion like a voice
  * row's — so neither the chat nor the phone shows it twice.
+ * origin: where the owner ordered the work. From the phone: the phone alone, silent at the PC whatever the voice route
+ * says; the row carries it, and the app reads it aloud while it is open (Feeds.kt).
  * deps: a test's stand-ins for the route and the speech.
  */
-export async function pushDone({ message, severity = "high", sources = [], triggerSource, cfg }, { route = pickRoute, voice = deliverVoice } = {}) {
+export async function pushDone({ message, severity = "high", sources = [], triggerSource, origin = "pc", cfg }, { route = pickRoute, voice = deliverVoice } = {}) {
   const quiet = cfg?.silentMode || inMuteWindow(cfg);
-  const speak = !quiet && (await route({ severity, cfg })) === "voice";
+  const speak = !quiet && origin !== "phone" && (await route({ severity, cfg })) === "voice";
   const id = insertProactiveMessage({
-    severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, dispatchedAt: speak ? null : new Date().toISOString(),
+    severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, origin, dispatchedAt: speak ? null : new Date().toISOString(),
   });
   if (!quiet) emitPhoneReady();
   if (!speak) return { id, route: quiet ? "chat" : "phone", spoken: false };

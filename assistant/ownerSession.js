@@ -23,6 +23,15 @@ export const sessionEnabled = (cfg = getConfig()) => cfg.assistant?.session?.ena
 
 // What it works on now: the question the knowledge tools judge relevance against.
 let working = null;
+// The latest message ownerTurn sent in: { id (its item), origin }. What the session sets going — in that turn or in one it
+// takes on its own later — was ordered there, until a message typed into its tab follows: that is the PC's.
+let asked = null;
+function originOf(items) {
+  const at = items.findIndex((i) => i.id === asked?.id);
+  return at >= 0 && !items.slice(at + 1).some((i) => i.kind === "user" && i.text) ? asked.origin : "pc";
+}
+// The same for a tool the session calls now: it runs, or there were no call.
+const originNow = () => originOf(sessions.itemsAfter(sessions.list().find((m) => m.owner && m.status !== "ended").key, null));
 // The ownerTurn under way: a message sent meanwhile ends it with what it has, and goes on in its place.
 let takeOver = null;
 const CONTINUED = { en: { on: "(continued with the next message)" }, de: { on: "(weiter mit der nächsten Nachricht)" } };
@@ -36,12 +45,12 @@ You are ${assistantName()}, ${owner}'s daily assistant, in one long session acro
 - Messages come from ${owner}'s phone (spoken and transcribed, or typed), the orbit on the PC, your own timers (timerSet), or your quick front desk, which answers simple things itself and hands you the rest with a brief and a bridge sentence ${owner} already heard — do not repeat that sentence.
 - A <context> block after a message carries the time, the weather, what is open on ${owner}'s screens and what your plugins add for this turn; it is not ${owner}'s words.
 - Kepler's tools (mcp__kepler__*) are yours: the knowledge net (recallMemory, lookupEntity), the code atlas, the calendar and mail, timers, the backlog, the hosted sessions, and every plugin's. Your memory is that knowledge net and Claude Code's own memory files; look things up instead of guessing.
-- What you set going — a task or an answer you give a hosted session, an errand, a helper or a background command that runs past your reply — is reported to ${owner} when it really ends, on the phone and at the PC; those reports come with your next message, and jobsOverview lists them. Set no timer to check on such work.
+- What you set going — a task or an answer you give a hosted session, an errand, a helper or a background command that runs past your reply — is reported to ${owner} when it really ends, on the phone, and at the PC too unless it was ordered from the phone; those reports come with your next message, and jobsOverview lists them. Set no timer to check on such work.
 - Answer like the persona says: short unless ${owner} asks for more; a spoken message (marked so in its context) gets a spoken answer — a few sentences, no markup.
 - Talk with ${owner} as someone who has worked with them for years and simply gets things done; this goes before what is said elsewhere about telling ${owner} things while you work. Asked to do something, you briefly confirm the request (through say beside your first tool call, unless your front desk has confirmed it already) and speak again when it is done. In between you are quiet, however long it takes: ${owner} trusts you to be at it and does not want to hear what you look up, try or do next; they ask if they want to know, and you ask if you need a decision. Asked a question, you answer it. At the end the result counts, not how you got there or what else you came across, except what ${owner} has to know or decide. What you say comes from what was asked, not from a stock of phrases.`;
 }
 
-sessions.setOwnerExtras(() => ({ mcpServers: { kepler: ownerSessionMcpServer(() => working) }, append: appendPrompt() }));
+sessions.setOwnerExtras(() => ({ mcpServers: { kepler: ownerSessionMcpServer(() => working, originNow) }, append: appendPrompt() }));
 
 // A turn the owner session takes on its own while no message is under way — a helper or a background command it ran
 // ended, or something it set for later came due — is followed as a helper job (assistant/operator.js): its end is
@@ -59,7 +68,7 @@ export function followOwnTurns({ host = sessions, jobs = operator, log = console
       if (!end || end.kind === "user") return;
       const request = items.findLast((i) => i.kind === "user" && i.text)?.text;
       if (!request) { log.warn(`[owner-session] a turn of its own with no request before it: not followed`); return; }
-      jobs.helper({ key, request, sentId: end.id });
+      jobs.helper({ key, request, sentId: end.id, origin: originOf(items) });
     } catch (e) {
       log.warn(`[owner-session] its own turn is not followed: ${e.message}`);
     }
@@ -105,8 +114,9 @@ async function startOwnerSession(host, stateFile) {
 // had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
 // Work that runs on past the reply — helpers, background commands, a turn let go after TURN_MS — becomes a helper job
 // (assistant/operator.js): its end is reported, not lost.
+// origin: where the owner gave it, "pc" or "phone": that end is reported there.
 // → { text, tools: [{ name, input }], pictures: [{ url, caption? }], sessionId }
-export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onSaid = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
+export async function ownerTurn({ text, images = [], context = null, origin = "pc", onDelta = () => {}, onSaid = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
   takeOver?.();
   working = text;
@@ -122,7 +132,7 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
     const handOff = () => finish(() => { const r = result(); resolve(r.text ? r : { ...r, text: phrase(CONTINUED, "on") }); });
     takeOver = handOff;
     const timer = setTimeout(() => finish(() => {
-      jobs.helper({ key, request: text, sentId: mine });
+      jobs.helper({ key, request: text, sentId: mine, origin });
       resolve(result("(the turn runs on in the session — the orbit shows it)"));
     }), TURN_MS);
     const result = (tail) => {
@@ -152,7 +162,7 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       if (data.kind === "result") {
         // Helpers or background commands it set going run on past this reply: their end wakes the session for a turn of
         // its own, which nobody here waits for.
-        if (host.inBackground(key)) jobs.helper({ key, request: text, sentId: data.id });
+        if (host.inBackground(key)) jobs.helper({ key, request: text, sentId: data.id, origin });
         finish(() => (data.ok === false && !replies.size ? reject(new Error(data.error || "the assistant session's turn failed")) : resolve(result())));
         return;
       }
@@ -171,6 +181,7 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
         images: images.map((img) => ({ mediaType: img.contentType ?? img.mediaType, data: img.base64 ?? img.data })),
         context: context ? `<context>\n${context}\n</context>` : null,
       });
+      asked = { id: mine, origin };
     } catch (e) {
       finish(() => reject(e));
     }

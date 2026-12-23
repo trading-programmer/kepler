@@ -124,7 +124,9 @@ export default async function activate(ctx) {
   // background cut out — core/mascot.js spriteOf), its id changing with it; null for the core look. Cheap, no network; one plugin at a time.
   ctx.mascot(() => ({ id: "3", file: "/path/to/3-sprite.png" }));
 
-  ctx.orbit.on("refresh", async (data) => ({ items: [] }));   // answers KeplerOrbit.send("my-plugin", "refresh", data)
+  // Answers KeplerOrbit.send("my-plugin", "refresh", data). origin: the page is at the "pc" or on the "phone" — pass it to
+  // work the owner orders there (assistant/operator.js assign), which is then reported there.
+  ctx.orbit.on("refresh", async (data, { origin }) => ({ items: [] }));
   // ctx.orbit.broadcast("changed", { … }) reaches every open orbit page
 
   ctx.onStart(async () => { /* after the server listens */ });

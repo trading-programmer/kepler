@@ -27,15 +27,16 @@ export function broadcast(pluginId, type, data) {
 }
 
 // A page's message to a plugin: its handler's answer goes back to that page by the request id. handlers: plugin id →
-// Map(type → handler) | null (core/plugins.js orbitHandlers; a test's own).
-export async function handlePluginMessage(msg, send, { handlers = orbitHandlers } = {}) {
+// Map(type → handler) | null (core/plugins.js orbitHandlers; a test's own). origin: where the page is, "pc" or "phone":
+// the handler's second argument carries it.
+export async function handlePluginMessage(msg, send, { handlers = orbitHandlers, origin = "pc" } = {}) {
   const reply = (r) => { if (msg.rid != null) send({ type: "plugin:reply", rid: msg.rid, plugin: msg.plugin, msg: msg.msg, ...r }); };
   const own = typeof msg.plugin === "string" ? handlers(msg.plugin) : null;
   if (!own) return reply({ ok: false, error: `no active plugin "${msg.plugin}"` });
   const handler = own.get(msg.msg);
   if (!handler) return reply({ ok: false, error: `${msg.plugin} has no orbit handler for "${msg.msg}"` });
   try {
-    reply({ ok: true, data: (await handler(msg.data ?? null)) ?? null });
+    reply({ ok: true, data: (await handler(msg.data ?? null, { origin })) ?? null });
   } catch (e) {
     console.warn(`[plugin:${msg.plugin}] orbit "${msg.msg}" failed: ${e.message}`);
     reply({ ok: false, error: e.message });

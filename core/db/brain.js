@@ -189,9 +189,9 @@ export function lastBrainStartedAt(module, symbol) {
 
 const _insertProactiveMessage = db.prepare(`
   INSERT INTO proactive_messages
-    (createdAt, severity, triggerSource, message, route, sourcesJson, audioPath, dispatchedAt, picturesJson)
+    (createdAt, severity, triggerSource, message, route, sourcesJson, audioPath, dispatchedAt, picturesJson, origin)
   VALUES
-    (@createdAt, @severity, @triggerSource, @message, @route, @sourcesJson, @audioPath, @dispatchedAt, @picturesJson)
+    (@createdAt, @severity, @triggerSource, @message, @route, @sourcesJson, @audioPath, @dispatchedAt, @picturesJson, @origin)
 `);
 
 const attachOfferStmt = db.prepare(`
@@ -237,7 +237,7 @@ export function offerStats(sinceIso) {
 }
 
 export function insertProactiveMessage({
-  severity, triggerSource, message, route, sources, audioPath = null, dispatchedAt = null, pictures = [],
+  severity, triggerSource, message, route, sources, audioPath = null, dispatchedAt = null, pictures = [], origin = null,
 }) {
   const info = _insertProactiveMessage.run({
     createdAt: new Date().toISOString(),
@@ -249,6 +249,7 @@ export function insertProactiveMessage({
     audioPath,
     dispatchedAt,
     picturesJson: pictures.length ? JSON.stringify(pictures) : null,
+    origin,
   });
   return info.lastInsertRowid;
 }
@@ -317,7 +318,7 @@ export function setProactiveRoute(id, route, dispatchedAt = new Date().toISOStri
 }
 
 const _recentProactiveMessages = db.prepare(`
-  SELECT id, createdAt, severity, message, route, triggerSource, dispatchedAt, picturesJson
+  SELECT id, createdAt, severity, message, route, triggerSource, dispatchedAt, picturesJson, origin
   FROM proactive_messages
   ORDER BY createdAt DESC
   LIMIT @limit

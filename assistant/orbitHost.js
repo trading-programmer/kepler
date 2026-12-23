@@ -693,7 +693,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
   }
 
   // ── the orbit: every session at a glance (media/orbit.js) ──
-  function orbitPage({ send, ui }) {
+  function orbitPage({ send, ui, origin }) {
     let disposed = false, feed = null, last = null, shown = false; // last: the sessions as last sent (a reloaded page gets them at once)
     const post = (m) => { if (!disposed) send(m); };
     // The plugins' broadcasts (ctx.orbit.broadcast) reach this page while it is open.
@@ -1239,7 +1239,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         const res = await fetch(base + "/api/ask-deep", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sentence: mine.question, chatId: KEPLER_CHAT, senderName: ownerFirstName(), images: images?.length ? images : undefined }),
+          body: JSON.stringify({ sentence: mine.question, chatId: KEPLER_CHAT, senderName: ownerFirstName(), origin, images: images?.length ? images : undefined }),
           signal: AbortSignal.any([mine.ctrl.signal, AbortSignal.timeout(30 * 60_000)]),
         });
         if (!res.ok) throw new Error((await res.json().then((j) => j && j.error).catch(() => null)) || res.status + " " + res.statusText);
@@ -1338,7 +1338,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
 
     async function handle(msg) {
       // A plugin's own message (KeplerOrbit.send): to its handler, the answer back to this page.
-      if (msg.type === "plugin") return handlePluginMessage(msg, post);
+      if (msg.type === "plugin") return handlePluginMessage(msg, post, { origin });
       switch (msg.type) {
         case "orbit:ready":
           sent.clear(); // a page loaded again has none of it
@@ -1894,8 +1894,9 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
 
   // A page's host: page "orbit" or "session"; send(m) posts to the page, ui asks its client. "ide" is no page: a VS Code
   // window's own channel, through which Kepler's sessions show diffs and read diagnostics (assistant/ide.js).
-  function createHost({ page, send, ui }) {
-    if (page === "orbit") return orbitPage({ send, ui });
+  // origin: where the page is, "pc" or "phone" (core/access.js requestOrigin) — work the owner orders on it is reported there.
+  function createHost({ page, send, ui, origin = "pc" }) {
+    if (page === "orbit") return orbitPage({ send, ui, origin });
     if (page === "session") return sessionPage({ send, ui });
     if (page === "ide") return ide.connect({ ui });
     throw new Error(`no page "${page}"`);

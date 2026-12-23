@@ -129,7 +129,8 @@ export function createContext(plugin) {
     onStart: (fn) => { needFn(fn, "onStart()"); contributions.onStart.push({ fn }); },
     onStop: (fn) => { needFn(fn, "onStop()"); contributions.onStop.push({ fn }); },
 
-    // Messages from the plugin's UI in the orbit (KeplerOrbit.send(pluginId, type, data)): handler(data) => reply.
+    // Messages from the plugin's UI in the orbit (KeplerOrbit.send(pluginId, type, data)): handler(data, { origin }) => reply;
+    // origin: the page is at the "pc" or on the "phone".
     orbit: {
       on: (type, handler) => { needFn(handler, "orbit.on()"); contributions.orbit.set(type, handler); },
       // To every open orbit page: KeplerOrbit.on(pluginId, type, fn) receives it.

@@ -154,6 +154,16 @@ test("side answers carry the done-notices that went out since the session's last
   assert.doesNotMatch(side, /Old task|you: r/);
 });
 
+test("where the owner asked goes along: to the front desk and to the session it hands over to", async () => {
+  const { calls, deps } = stubs({ handOver: true });
+  let front;
+  const ask = deps.ask;
+  await askAssistant("Is the nightly build green?", { chatId: OWNER, origin: "phone" }, { ...deps, ask: (q, ctx) => { front = ctx.origin; return ask(q, ctx); } });
+  assert.deepEqual([front, calls.turn[0].origin], ["phone", "phone"]);
+  assert.equal(turn.origin, "pc", "a turn nobody gave is the PC's");
+  assert.equal(await withTurn({ origin: "phone" }, async () => turn.origin), "phone");
+});
+
 test("a call inside withTurn has its own turn; the shared one is untouched", async () => {
   turn.forOwner = false;
   turn.question = "a colleague's question";

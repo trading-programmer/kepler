@@ -9,6 +9,11 @@ import crypto from "node:crypto";
 export const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const TOKEN_COOKIE = "kepler_token";
 
+// Where the owner is as they ask: "pc" — at this computer — or "phone": on another device, which reaches the server over
+// the network (the app, a browser over LAN or Tailscale). The orbit's host asks over loopback for its page and passes the
+// page's place on in the body (assistant/orbitHost.js); the app names itself there too.
+export const requestOrigin = (req) => (!LOOPBACK.has(req.socket.remoteAddress) || req.body?.origin === "phone" ? "phone" : "pc");
+
 const sha256 = (s) => crypto.createHash("sha256").update(String(s)).digest();
 // Hashing both sides keeps timingSafeEqual's lengths equal and the token's length out of the timing.
 const same = (a, b) => crypto.timingSafeEqual(sha256(a), sha256(b));

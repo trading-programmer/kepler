@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAccessGuard, createOriginGuard } from "../../core/access.js";
+import { createAccessGuard, createOriginGuard, requestOrigin } from "../../core/access.js";
 
 function run(guard, req) {
   const out = { status: 200, headers: {}, body: null, redirect: null, next: false };
@@ -39,6 +39,13 @@ test("?token= becomes a cookie and leaves the address", () => {
   assert.equal(out.status, 302);
   assert.equal(out.redirect, "/orbit?transport=app");
   assert.match(out.headers["Set-Cookie"], /^kepler_token=.*HttpOnly; SameSite=Strict/);
+});
+
+test("where a request comes from: this computer, or the phone — another device, or one its host names", () => {
+  const from = (remoteAddress, body) => requestOrigin({ socket: { remoteAddress }, body });
+  assert.deepEqual(["127.0.0.1", "::1", "::ffff:127.0.0.1"].map((ip) => from(ip)), ["pc", "pc", "pc"]);
+  assert.deepEqual([from("100.64.0.7"), from("::ffff:192.168.1.20", { text: "hi" })], ["phone", "phone"]);
+  assert.deepEqual([from("127.0.0.1", { origin: "phone" }), from("127.0.0.1", { origin: "pc" }), from("100.64.0.7", { origin: "pc" })], ["phone", "pc", "phone"]);
 });
 
 test("no token configured: remote access is off", () => {

@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { turn } from "./turn.js";
 
 const WEB_SYSTEM = `You look something up on the web for a voice assistant: WebSearch first, WebFetch for a page when the search's snippets are not enough.
 Answer briefly with the facts that answer the question and the source of each (its URL). Say plainly when the web does not say.
@@ -51,7 +52,7 @@ export default [
     handler: async ({ task, title }) => {
       const { errand } = await import("../operator.js");
       try {
-        const r = await errand({ task, title });
+        const r = await errand({ task, title, origin: turn.origin });
         return `"${title}" is underway in ${r.session}, in the owner's Chrome. The owner gets the findings on their phone and here when it is done; nothing is bought or booked.`;
       } catch (e) {
         return `Not started: ${e.message}`;

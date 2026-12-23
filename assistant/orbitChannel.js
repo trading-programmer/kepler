@@ -6,7 +6,7 @@
 export function createChannels({ createHost, graceMs = 120_000 }) {
   const clients = new Map(); // client id → { page, host, sink, queue, pending, rid, gone }
 
-  function open(id, page) {
+  function open(id, page, origin) {
     const c = { page, sink: null, queue: [], pending: new Map(), rid: 0, gone: null };
     // Away (between a sink's drop and its return), what goes to the page waits.
     const emit = (m) => { if (c.sink) c.sink.send("m", m); else c.queue.push(m); };
@@ -24,7 +24,7 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
         emit({ ...payload, type: "host:" + type, rid });
       }),
     };
-    c.host = createHost({ page, send: emit, ui });
+    c.host = createHost({ page, send: emit, ui, origin });
     c.dispose = () => {
       clearTimeout(c.gone);
       clients.delete(id);
@@ -40,13 +40,13 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
   }
 
   // A client's sink comes (first, or back): hello, then what waited. Throws { status, message } for a client id that
-  // holds another page, or a page there is none of.
-  function attach(id, page, sink) {
+  // holds another page, or a page there is none of. origin: where the client is, "pc" or "phone" (core/access.js).
+  function attach(id, page, sink, { origin = "pc" } = {}) {
     let c = clients.get(id);
     const fresh = !c;
     if (c && c.page !== page) throw Object.assign(new Error(`client ${id} holds a ${c.page} page`), { status: 409 });
     if (!c) {
-      try { c = open(id, page); } catch (e) { throw Object.assign(e, { status: 400 }); }
+      try { c = open(id, page, origin); } catch (e) { throw Object.assign(e, { status: 400 }); }
     }
     clearTimeout(c.gone);
     const was = c.sink;

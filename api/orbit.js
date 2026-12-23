@@ -18,6 +18,7 @@ import QRCode from "qrcode";
 import { getConfig } from "../core/config.js";
 import { isPluginActive, pluginUi, themeScreensaverFile } from "../core/plugins.js";
 import { setSecret } from "../core/secrets.js";
+import { requestOrigin } from "../core/access.js";
 import { createOrbitHosts, orbitTheme, seed, startSettings } from "../assistant/orbitHost.js";
 import { createChannels } from "../assistant/orbitChannel.js";
 import { MEDIA, orbitPage, sessionPage } from "../assistant/orbitPages.js";
@@ -51,7 +52,7 @@ export default function createOrbitRouter({ base, retryMs, active = isPluginActi
       },
       end: () => res.end(),
     };
-    try { channels.attach(id, page, sink); } catch (e) { return res.status(e.status ?? 500).json({ error: e.message }); }
+    try { channels.attach(id, page, sink, { origin: requestOrigin(req) }); } catch (e) { return res.status(e.status ?? 500).json({ error: e.message }); }
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => { clearInterval(ping); channels.detach(id, sink); });
   });

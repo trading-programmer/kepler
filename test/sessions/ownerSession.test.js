@@ -187,7 +187,29 @@ test("helpers still at work when the reply comes: their end is followed as a hel
   host.bg = true;
   host.emit("item", { id: "r2", kind: "result", ok: true });
   assert.equal((await busy).text, "Two helpers are on it.", "the reply comes at once, as before");
-  assert.deepEqual(helpers, [{ key: "k1", request: "Review my two open PRs", sentId: "r2" }]);
+  assert.deepEqual(helpers, [{ key: "k1", request: "Review my two open PRs", sentId: "r2", origin: "pc" }]);
+});
+
+test("work that runs on is reported where the owner asked for it: the phone's message, not one typed into the tab after it", async () => {
+  const host = fakeHost();
+  const helpers = [];
+  const jobs = { helper: (j) => helpers.push(j.origin) };
+  host.send = () => "m7"; // an id of its own: the module remembers the latest message across the file's tests
+  const stop = followOwnTurns({ host, jobs, log: { warn() {} } });
+  const turn = ownerTurn({ text: "Watch the deploy", origin: "phone" }, { host, stateFile: tmpState(), jobs });
+  await new Promise((r) => setImmediate(r));
+  host.bg = true;
+  host.emit("item", { id: "r1", kind: "result", ok: true });
+  await turn;
+  assert.deepEqual(helpers, ["phone"]);
+  const wakes = () => { host.emit("meta", { owner: true, status: "idle" }); host.emit("meta", { owner: true, status: "working" }); };
+  host.items = [{ id: "m7", kind: "user", text: "Watch the deploy" }, { id: "r1", kind: "result", ok: true }];
+  wakes();
+  assert.deepEqual(helpers, ["phone", "phone"], "a turn it takes on its own later");
+  host.items.push({ id: "u2", kind: "user", text: "and the logs?" }, { id: "r2", kind: "result", ok: true });
+  wakes();
+  assert.deepEqual(helpers, ["phone", "phone", "pc"]);
+  stop();
 });
 
 test("a turn the session takes on its own while no message is under way is followed as a helper job; one typed into its tab is not", async () => {
@@ -197,7 +219,7 @@ test("a turn the session takes on its own while no message is under way is follo
   host.items = [{ id: "u1", kind: "user", text: "Watch the deploy" }, { id: "r1", kind: "result", ok: true }];
   host.emit("meta", { owner: true, status: "idle" });
   host.emit("meta", { owner: true, status: "working" }); // the CLI woke it: a helper ended
-  assert.deepEqual(helpers, [{ key: "k1", request: "Watch the deploy", sentId: "r1" }]);
+  assert.deepEqual(helpers, [{ key: "k1", request: "Watch the deploy", sentId: "r1", origin: "pc" }]);
   host.emit("meta", { owner: true, status: "working" }); // the same turn's meta again
   host.emit("meta", { owner: true, status: "idle" });
   host.items.push({ id: "u2", kind: "user", text: "and the logs?" }); // typed into its tab

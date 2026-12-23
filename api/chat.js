@@ -6,6 +6,7 @@ import { distillMemories } from '../assistant/memoryStore.js';
 import { transcribe } from '../assistant/stt.js';
 import { synthesize } from '../assistant/tts.js';
 import { ownerFirstName } from '../core/identity.js';
+import { requestOrigin } from '../core/access.js';
 import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
@@ -90,7 +91,7 @@ export function speakable(text) {
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf('\n'));
   return (end > SPEAK_MAX / 2 ? cut.slice(0, end + 1) : cut).trim();
 }
-const speakWithConfig = (text) => synthesize({ text });
+const speakWithConfig = (text, opts) => synthesize({ text, ...opts });
 
 // The spoken answers under way, by the id their stream opens with: a mute (POST /voice/mute) leaves the rest of one
 // unspoken, so the speech it would still cost is not paid. Gone with the stream.
@@ -129,7 +130,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       const effectiveSentence = sentence?.trim() || (images.length ? '(image to analyze)' : '');
-      const ctx = { chatId, senderName, fast: !!fast, voice: !!voice, images: images.length ? images : undefined };
+      const ctx = { chatId, senderName, fast: !!fast, voice: !!voice, origin: requestOrigin(req), images: images.length ? images : undefined };
       const { text, toolsUsed, toolDetails, via } = await ask(effectiveSentence, ctx);
       console.log(`Answer: ${text} [tools: ${toolsUsed.join(',')}]`);
       const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
@@ -181,7 +182,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       // config.deep.mode auto/manual/always), so this route doubles as the
       // generic streaming ask for all dashboard text messages.
       const ctx = {
-        chatId, senderName,
+        chatId, senderName, origin: requestOrigin(req),
         onToolCall: (name, input) => {
           let detail = '';
           try {
@@ -261,6 +262,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       severity: m.severity,
       route: m.route,
       triggerSource: m.triggerSource,
+      ...(m.origin && { origin: m.origin }),
       ...(m.pictures.length && { pictures: m.pictures }),
     })));
   });
@@ -280,12 +282,12 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   });
 
   // A reply read aloud (the orbit's chat bar): { text } → { audio } — base64 mp3 of its words in the assistant's voice
-  // (speakable), played where the owner clicked.
+  // (speakable), played where the owner clicked; the phone app's done-notices too (Feeds.kt), which move no mouth at the PC.
   router.post('/speak', async (req, res) => {
     const text = speakable(req.body?.text);
     if (!text) return res.status(400).json({ error: "nothing to say: 'text' has no words" });
     try {
-      res.json({ audio: (await speak(text)).toString('base64') });
+      res.json({ audio: (await speak(text, { markState: requestOrigin(req) === 'pc' })).toString('base64') });
     } catch (e) {
       console.warn('[speak] failed:', e.message);
       res.status(502).json({ error: e.message });
@@ -323,7 +325,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         return res.json({ transcript, reply: intent.reply, audioBase64, toolsUsed: intent.toolsUsed, toolDetails: [] });
       }
 
-      const { text, toolsUsed, toolDetails, via } = await ask(transcript, { chatId, senderName, voice: true });
+      const { text, toolsUsed, toolDetails, via } = await ask(transcript, { chatId, senderName, voice: true, origin: requestOrigin(req) });
       appendChatMemory(chatId, { question: transcript, reply: text, sender: senderName, toolDetails, ...(via && { via }) });
       if (text) {
         const usedNoDistillTools = toolsUsed.some(t => isNoDistillTool(t));
@@ -608,7 +610,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, voice: true, direct, place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
+        chatId, senderName, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);

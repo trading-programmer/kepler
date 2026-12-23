@@ -2,6 +2,7 @@
 // one, what one does, an answer to its question, a stop, and the jobs followed in them to their end.
 
 import { z } from "zod";
+import { turn } from "./turn.js";
 
 const clip = (x, n) => { const t = String(x ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
@@ -84,7 +85,7 @@ export default [
     handler: async ({ task, title, session, repo }) => {
       const { assign } = await import('../operator.js');
       try {
-        const r = await assign({ task, title, session: session ?? null, repo: repo ?? null });
+        const r = await assign({ task, title, session: session ?? null, repo: repo ?? null, origin: turn.origin });
         const how = r.how === 'new' ? 'a new session' : r.how === 'woken' ? 'woken from its sleep' : 'it was free';
         return `"${title}" is with ${r.session} (${r.repo}; ${how}). Its questions are answered where the answer is sure, the owner gets a card otherwise, and a report when it is really done — nothing to check on.`;
       } catch (e) {
@@ -207,7 +208,7 @@ export default [
         if (!open.length) return `${s.title} asks nothing now.`;
         // The oldest first: it is the one the session waits on.
         const a = open[0];
-        const r = answerFor(s.key, a, text);
+        const r = answerFor(s.key, a, text, { origin: turn.origin });
         return `Answered ${s.title}: ${answerText(r)}.${open.length > 1 ? ` It has ${open.length - 1} more question(s) open.` : ''} Its next end is reported to the owner on its own.`;
       } catch (e) {
         return `Not answered: ${e.message}`;

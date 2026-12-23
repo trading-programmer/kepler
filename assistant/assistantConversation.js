@@ -103,7 +103,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   ].filter(Boolean).join("\n\n");
 
   const r = await turn({
-    text, images, context,
+    text, images, context, origin: ctx.origin,
     onDelta: (t) => ctx.onTextDelta?.(t),
     onSaid: () => ctx.onSaid?.(),
     onTool: (name, input) => ctx.onToolCall?.(name, input),

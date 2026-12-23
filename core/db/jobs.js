@@ -5,10 +5,10 @@ import "./schema.js";
 
 const KEEP_DAYS = 30;
 
-export function insertJob({ sessionKey, sessionId = null, session = null, kind, title, task = null, repo = null, cwd = null, sentId = null }) {
+export function insertJob({ sessionKey, sessionId = null, session = null, kind, title, task = null, repo = null, cwd = null, sentId = null, origin = "pc" }) {
   db.prepare("DELETE FROM session_jobs WHERE state != 'running' AND endedAt < ?").run(new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString());
-  const info = db.prepare(`INSERT INTO session_jobs (sessionKey, sessionId, session, kind, title, task, repo, cwd, sentId, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(sessionKey, sessionId, session, kind, title, task, repo, cwd, sentId, new Date().toISOString());
+  const info = db.prepare(`INSERT INTO session_jobs (sessionKey, sessionId, session, kind, title, task, repo, cwd, sentId, origin, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(sessionKey, sessionId, session, kind, title, task, repo, cwd, sentId, origin, new Date().toISOString());
   return Number(info.lastInsertRowid);
 }
 

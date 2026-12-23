@@ -676,6 +676,10 @@ try { db.exec("ALTER TABLE proactive_messages ADD COLUMN offerStatus TEXT"); } c
 // Pictures shown with a proactive message (assistant/chatPictures.js): JSON [{ url, caption? }].
 try { db.exec("ALTER TABLE proactive_messages ADD COLUMN picturesJson TEXT"); } catch { /* exists */ }
 
+// Where the owner ordered the work a done-notice reports (assistant/operator.js): "phone" — the app reads it aloud —, "pc",
+// or null for any other message.
+try { db.exec("ALTER TABLE proactive_messages ADD COLUMN origin TEXT"); } catch { /* exists */ }
+
 // ── Jira knowledge feed ────────────────────────────────────────────────
 // jiraSync writes the active sprint here — pure knowledge (what exists,
 // who works on what), no TODO semantics. Tickets that drop out of the
@@ -960,6 +964,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS session_jobs (
   endedAt TEXT,
   report TEXT                     -- what the owner was told at its end
 )`);
+// Where the owner ordered it: "pc" or "phone" (its end is reported there).
+try { db.exec("ALTER TABLE session_jobs ADD COLUMN origin TEXT NOT NULL DEFAULT 'pc'"); } catch { /* exists */ }
 db.exec("CREATE INDEX IF NOT EXISTS idx_session_jobs_state ON session_jobs(state, endedAt)");
 // The owner's other Keplers this one is paired with (assistant/keplers/): the key is this pair's own, never logged,
 // never returned.

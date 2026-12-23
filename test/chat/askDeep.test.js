@@ -5,8 +5,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import createChatRouter, { speakable } from "../../api/chat.js";
+import { insertProactiveMessage } from "../../core/db.js";
 
-const asked = [], kept = [], spoken = [];
+const asked = [], kept = [], spoken = [], speakOpts = [];
 const app = express();
 app.use(express.json({ limit: "32mb" }));
 app.use("/api", createChatRouter({
@@ -19,7 +20,7 @@ app.use("/api", createChatRouter({
     return { text: "Three open.", toolsUsed: ["jira_search"], toolDetails: [], deep: false };
   },
   remember: (chatId, entry) => kept.push({ chatId, ...entry }),
-  speak: async (text) => { spoken.push(text); return Buffer.from(`mp3:${text}`); },
+  speak: async (text, opts) => { spoken.push(text); speakOpts.push(opts); return Buffer.from(`mp3:${text}`); },
 }));
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 after(() => server.close());
@@ -75,6 +76,23 @@ test("/speak: the reply's words in Kepler's voice, base64; no words, no speech",
   assert.equal(Buffer.from((await res.json()).audio, "base64").toString(), "mp3:Stand\n\nPROJ-1 in Review\nPR offen");
   assert.equal((await post("speak", { text: "```js\nx()\n```" })).status, 400);
   assert.equal(spoken.length, 1);
+});
+
+test("where the owner asks goes along with the question: this computer, or the phone as the orbit's host or the app names it", async () => {
+  asked.length = speakOpts.length = 0;
+  for (const origin of [undefined, "pc", "phone"]) await lines(await post("ask-deep", { sentence: "Hi", chatId: "dashboard:owner", origin }));
+  await lines(await post("voice/ask-stream", { text: "Tell me about sales", chatId: "dashboard:owner", origin: "phone", quiet: true }));
+  assert.deepEqual(asked.map((a) => a.ctx.origin), ["pc", "pc", "phone", "phone"]);
+  await post("speak", { text: "Done." });
+  await post("speak", { text: "Done.", origin: "phone" });
+  assert.deepEqual(speakOpts, [{ markState: true }, { markState: false }], "read out on the phone, no mouth moves at the PC");
+});
+
+test("the phone's feed says where the work a notice reports was ordered", async () => {
+  insertProactiveMessage({ severity: "high", triggerSource: "operator", message: "“KQL retry” is done.", route: "phone", origin: "phone", dispatchedAt: new Date().toISOString() });
+  insertProactiveMessage({ severity: "low", triggerSource: "git", message: "PR #4 is ready.", route: "phone", dispatchedAt: new Date().toISOString() });
+  const rows = await (await fetch(`${base}/chat/proactive-since`)).json();
+  assert.deepEqual(rows.map((m) => [m.message, m.origin]).sort(), [["PR #4 is ready.", undefined], ["“KQL retry” is done.", "phone"]]);
 });
 
 test("speakable: code and table rules go, a long reply ends at a sentence before the limit", () => {

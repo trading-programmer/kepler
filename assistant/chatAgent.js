@@ -661,6 +661,7 @@ async function askKeplerInner(question, ctx = {}) {
     // What a tool call over HTTP MCP (a turn on Copilot) is checked against: this turn's endpoint and tools.
     turn.scope = toolScopeOf({ forOwner: turn.forOwner, readOnly: !!ctx.readOnly });
     turn.tools = new Set(activeTools.map(t => t.name));
+    turn.origin = ctx.origin ?? "pc";
     // The owner's own turns (the dashboard, voice, a button they pressed) and what they call on their way are never held
     // for the reserve.
     const his = isDashboard || !!ctx.voice || !!ctx.interactive;
@@ -710,6 +711,7 @@ async function askKeplerInner(question, ctx = {}) {
     turn.forOwner = false;
     turn.scope = null;
     turn.tools = null;
+    turn.origin = "pc";
     release();
   }
 }

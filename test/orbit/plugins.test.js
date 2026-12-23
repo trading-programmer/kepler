@@ -15,6 +15,14 @@ test("a page's message goes to its plugin's handler, the answer back by its requ
   assert.deepEqual(sent, [{ type: "plugin:reply", rid: 7, plugin: "hello-widget", msg: "count", ok: true, data: { count: 42 } }]);
 });
 
+test("the handler learns where the page is: the PC unless its host says the phone", async () => {
+  const seen = [];
+  const where = () => new Map([["order", (data, { origin }) => { seen.push(origin); }]]);
+  await handlePluginMessage({ plugin: "hello-widget", msg: "order" }, () => {}, { handlers: where });
+  await handlePluginMessage({ plugin: "hello-widget", msg: "order" }, () => {}, { handlers: where, origin: "phone" });
+  assert.deepEqual(seen, ["pc", "phone"]);
+});
+
 test("a plugin that is not active, a message it has no handler for, a handler that throws: each answered with why", async () => {
   const sent = [];
   const send = (m) => sent.push(m);

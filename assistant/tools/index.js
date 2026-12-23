@@ -152,14 +152,15 @@ export function frontDeskMcpServer() {
 
 // The owner's assistant session (assistant/ownerSession.js): every tool of the owner's channels, each call as the owner's
 // own turn (withTurn) — outside askKepler's mutex, so the shared turn a colleague's chat may hold stays untouched.
-// question(): what the session works on now, for the tools that judge relevance against it.
-export function ownerSessionMcpServer(question = () => null) {
+// question(): what the session works on now, for the tools that judge relevance against it; origin(): where the owner gave
+// it that, for the work a call sets going.
+export function ownerSessionMcpServer(question = () => null, origin = () => "pc") {
   const tools = channelTools({ isDashboard: true, ownerSession: true });
   const names = new Set(tools.map((t) => t.name));
   return createSdkMcpServer({
     name: "kepler", version: "1.0.0",
     tools: tools.map((t) => tool(t.name, t.description, t.schema,
-      async (args) => withTurn({ question: question(), forOwner: true, scope: "owner", tools: names }, async () => (
+      async (args) => withTurn({ question: question(), origin: origin(), forOwner: true, scope: "owner", tools: names }, async () => (
         { content: [{ type: "text", text: await executeAgentTool({ name: t.name, args }, { workReposOnly: false, record: false }) }] })))),
   });
 }

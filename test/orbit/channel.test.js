@@ -6,6 +6,7 @@ import express from "express";
 import createOrbitRouter from "../../api/orbit.js";
 import { ide } from "../../assistant/ide.js";
 import { createOrbitHosts } from "../../assistant/orbitHost.js";
+import { createChannels } from "../../assistant/orbitChannel.js";
 
 const SESSIONS = [
   { key: "k1", kind: "kepler", provider: "claude", sessionId: "s1", cwd: "C:/Git/web-app", repo: "web-app", title: "Checkout flow", status: "idle" },
@@ -1182,13 +1183,24 @@ test("the Media station's calls reach /api/spotify/… and come back by their re
 // ── Kepler himself, to talk to (the orbit's bar) ──
 const streamed = (got, id) => got.filter((m) => m.type === "orbit:keplerStream" && m.id === id).map((m) => m.line);
 
+test("a question from the orbit on the phone says so: the host asks over loopback for it", async () => {
+  const channels = createChannels({ createHost: createOrbitHosts({ base, active }).createHost });
+  const got = [], id = `phone-client-${Date.now()}`;
+  const sink = { send: (event, data) => got.push(data), end() {} };
+  channels.attach(id, "orbit", sink, { origin: "phone" });
+  channels.post(id, [{ type: "orbit:keplerAsk", id: "p1", text: "Fix the build" }]);
+  await until(() => got.some((m) => m.type === "orbit:keplerStream" && m.line.type === "answer"));
+  assert.deepEqual([askBodies.at(-1).sentence, askBodies.at(-1).origin], ["Fix the build", "phone"]);
+  channels.post(id, [{ type: "host:bye" }]);
+});
+
 test("a question from the bar goes to /api/ask-deep in the dashboard's thread with its screenshots; its lines reach the page as they stream, the deltas gathered", async () => {
   const c = await client("orbit");
   await c.next((g) => g.event === "hello");
   const img = { type: "image/png", data: "cG5n", name: "screenshot-1.png" };
   await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" }, { type: "orbit:keplerAsk", id: "a1", text: "What is open?", images: [img] });
   await c.next((g) => g.type === "orbit:keplerStream" && g.line.type === "answer");
-  assert.deepEqual(askBodies.at(-1), { sentence: "What is open?", chatId: "dashboard:owner", senderName: "Alex", images: [img] });
+  assert.deepEqual(askBodies.at(-1), { sentence: "What is open?", chatId: "dashboard:owner", senderName: "Alex", origin: "pc", images: [img] });
   assert.deepEqual(streamed(c.got, "a1").map((l) => [l.type, l.name ?? l.text ?? l.answer]),
     [["tool", "mcp__tracker__search"], ["delta", "Three tickets open."], ["answer", "Three tickets open."]]);
   await c.post({ type: "host:bye" });

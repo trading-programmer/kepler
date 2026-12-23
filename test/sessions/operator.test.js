@@ -67,12 +67,12 @@ function fakeHost({ sessions = [], asleep = [], transcripts = {} } = {}) {
 
 function rig({ sessions, asleep, transcripts, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt." } = {}) {
   const { host, calls } = fakeHost({ sessions, asleep, transcripts });
-  const out = { cards: [], bound: [], dropped: [], asked: [], reports: [], llm: [] };
+  const out = { cards: [], bound: [], dropped: [], asked: [], reports: [], origins: [], llm: [] };
   const op = createOperator({
     host,
     llm: async (args) => { out.llm.push(args); return args.caller === "operator-judge" ? { json: await (typeof verdict === "function" ? verdict(args) : verdict) } : { text: summary }; },
     cards: { create: (c) => { out.cards.push(c); return `card-${out.cards.length}`; }, bind: (id, s) => out.bound.push([id, s]), drop: (s) => out.dropped.push(s), pick: pickAnswer },
-    deliver: { ask: async (message, card) => { out.asked.push({ message, card }); }, report: async (message) => { out.reports.push(message); } },
+    deliver: { ask: async (message, card) => { out.asked.push({ message, card }); }, report: async (message, { origin }) => { out.reports.push(message); out.origins.push(origin); } },
     resolveRepo: (name) => ({ "web-app": { name: "web-app", path: "C:/code/web-app" }, kepler: { name: "Kepler", path: "C:/code/Kepler" } })[String(name).toLowerCase()] ?? null,
     errandsDir: () => "C:/kepler/data/errands",
     log: { warn() {} },
@@ -386,6 +386,44 @@ test("at start, a job still running was cut off by the restart: told once; one w
   await tick();
   assert.equal(out.reports.length, 3);
   assert.equal(row(live).state, "done");
+});
+
+test("a job keeps where it was ordered, and its end is reported there: every kind of touch, the PC when nobody said", async () => {
+  const { op, host, out } = rig({ sessions: [{ key: "k1", title: "billing main", repo: "web-app" }, { key: "k2", title: "web main", repo: "web-app" }, { key: "own", title: "Kepler", owner: true }] });
+  const ends = async (key, origin) => {
+    assert.equal(lastRow().origin, origin);
+    host.done(key);
+    await tick();
+    assert.equal(out.origins.at(-1), origin);
+  };
+  await op.assign({ task: "Add a retry", title: "KQL retry", session: "billing", origin: "phone" });
+  await ends("k1", "phone");
+  await op.assign({ task: "Add a retry", title: "KQL retry", session: "billing" });
+  await ends("k1", "pc");
+  await op.errand({ task: "Flights to Palma", title: "Flights", origin: "phone" });
+  await ends("new-1", "phone");
+  host.say("k2", { id: "t0", kind: "text", text: "Which store?" });
+  host.ask("k2", QUESTION);
+  op.answerFor("k2", QUESTION, "1", { origin: "phone" });
+  await ends("k2", "phone");
+  host.say("own", { id: "r0", kind: "result", ok: true });
+  op.helper({ key: "own", request: "Review my PRs", sentId: "r0", origin: "phone" });
+  await ends("own", "phone");
+});
+
+test("a job ordered from the phone and cut off by a restart is told there; one followed on still ends there", async () => {
+  db.exec("DELETE FROM session_jobs");
+  insertJob({ sessionKey: "old-1", session: "billing main", kind: "assign", title: "KQL retry", sentId: "u1", origin: "phone" });
+  insertJob({ sessionKey: "old-2", session: "Kepler", kind: "helper", title: "Review my PRs", sentId: "r0" });
+  insertJob({ sessionKey: "old-3", sessionId: "s-live", session: "web main", kind: "assign", title: "Templates", sentId: "u7", origin: "phone" });
+  const { op, host, out } = rig({ sessions: [{ key: "k3", title: "web main", repo: "web-app", sessionId: "s-live", status: "working" }] });
+  host.say("k3", { id: "u7", kind: "user", text: "Move them" });
+  op.recover();
+  await tick();
+  assert.deepEqual(out.origins, ["phone", "pc"]);
+  host.done("k3");
+  await tick();
+  assert.deepEqual(out.origins, ["phone", "pc", "phone"]);
 });
 
 test("jobsOverview: what runs and since when, what ended in the last day with its state and report", async () => {
