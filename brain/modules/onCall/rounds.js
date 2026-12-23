@@ -132,6 +132,13 @@ stage is new, and it never justifies retiring or weakening a signal.
 `
   : "");
 
+// What an earlier round came to. Only an alert sent, or held to be sent, reached the owner: one kept back while they are
+// away, or too unsure (alert.js, worthAlert), did not — read as told, it would stay quiet when it turns out real.
+const outcomeOf = (r) => (r.state === "unreached" ? "could not reach its sources"
+  : !r.verdict?.alert ? "nothing"
+    : ["alerted", "held"].includes(r.state) ? `alerted "${r.verdict.title}"`
+      : `found "${r.verdict.title}" (${r.verdict.confidence} confidence), the owner was NOT told`);
+
 // A round: what the watcher saw, explained.
 export function roundPrompt(trigger, { now = new Date(), earlier = [], signals = [], brief = "", ignores = [], unreached = [], offWork = false } = {}) {
   const lines = [];
@@ -142,8 +149,9 @@ export function roundPrompt(trigger, { now = new Date(), earlier = [], signals =
 The watchdog started this round:
 ${lines.join("\n")}
 
-Earlier rounds today: ${earlier.length ? earlier.map((r) => `${r.createdAt.slice(11, 16)}Z ${r.kind}: ${r.state === "unreached" ? "could not reach its sources" : r.verdict?.alert ? `alerted "${r.verdict.title}"` : "nothing"}`).join("; ") : "none"}.
-Do not raise again what the owner already has, unless it got worse or changed.
+Earlier rounds today: ${earlier.length ? earlier.map((r) => `${r.createdAt.slice(11, 16)}Z ${r.kind}: ${outcomeOf(r)}`).join("; ") : "none"}.
+Do not raise again what the owner already has, unless it got worse or changed. A finding they were not told is still open: raise it once
+the evidence supports it, with the confidence it has now.
 ${reachBlock({ unreached, offWork })}${ignoresBlock(ignores)}
 ${readOnly()}
 ${briefBlock(brief)}

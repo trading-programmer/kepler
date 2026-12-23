@@ -745,6 +745,19 @@ test("an answer whose fact could not be stored — the embedding service timed o
   assert.equal(facts().length, 1);
 });
 
+test("a round knows which earlier findings the owner got: one kept back while they are away, or too unsure, is not told", () => {
+  const at = { createdAt: "2026-12-23T07:00:00Z", kind: "outlier" };
+  const promptAfter = (state, v = {}) => roundPrompt({ morning: true }, { earlier: [{ ...at, state, verdict: { ...verdict, ...v } }] });
+  for (const state of ["alerted", "held"]) assert.match(promptAfter(state), /07:00Z outlier: alerted "Disk full"/);
+  for (const state of ["kept", "quiet"]) {
+    const p = promptAfter(state, { confidence: "medium" });
+    assert.match(p, /07:00Z outlier: found "Disk full" \(medium confidence\), the owner was NOT told/);
+    assert.doesNotMatch(p, /alerted "Disk full"/);
+  }
+  assert.match(promptAfter("quiet", { alert: false }), /07:00Z outlier: nothing/);
+  assert.match(promptAfter("kept"), /they were not told is still open: raise it once/);
+});
+
 test("the newest answer archives the earlier lesson of its own scope only: one region's stands when another's comes", async (t) => {
   // The rounds word a scope's detail in parentheses anew each time; its words before hold.
   const { default: axios } = await import("axios");
