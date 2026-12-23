@@ -479,7 +479,9 @@ test("with the voice on a message asks for an answer to be heard, and that is fo
   host.setVoice(meta.key, "talk", "pc");
   host.send(meta.key, "How is the build?", { client: "pc" });
   await tick();
-  assert.deepEqual(q.sent.at(-1).message.content.map((b) => b.text), ["<heard>The answer to this message is spoken aloud.</heard>", "How is the build?"]);
+  const [note, words] = q.sent.at(-1).message.content.map((b) => b.text);
+  assert.match(note, /^<heard>The answer to this message is spoken aloud\. If you need any tool for it, say comes with the very first call[^]*<\/heard>$/);
+  assert.equal(words, "How is the build?");
   assert.equal(tab.items().findLast((i) => i.kind === "user").text, "How is the build?");
   q.emit(...begin("m1"), more("Green"));
   await tick();

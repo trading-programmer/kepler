@@ -5,7 +5,9 @@
 const TAG = "heard";
 // The session's prompt is fixed at its start, the voice goes on and off: each message says whether its answer is heard.
 // A block of its own that opens with a tag, so the chat shows only the owner's words, read back too.
-export const heardNote = () => `<${TAG}>The answer to this message is spoken aloud.</${TAG}>`;
+// It asks for a first word too: whoever only listens heard nothing for as long as the work took, unsure it had arrived.
+export const heardNote = () => `<${TAG}>The answer to this message is spoken aloud. If you need any tool for it, say comes with the very first `
+  + `call: one short sentence that answers what they said and what you do now. On longer work, a word on how it goes about once a minute.</${TAG}>`;
 
 const parts = (owner) => "Write it in two parts:\n"
   + "- First what is heard, in plain spoken sentences, the answer itself at the very start: the result, and where there is any, everything that "
@@ -21,7 +23,9 @@ export const heardRule = (owner) => `## Answers ${owner} hears\n`
 
 // For an agent whose system prompt is its own (assistant/sessionAcp.js): the rule comes with the message.
 export const heardNoteWithRule = (owner) => `<${TAG}>${owner} is listening, maybe away from the screen: your answer to this message is spoken `
-  + `word for word, while you write it. ${parts(owner)}</${TAG}>`;
+  + "word for word, while you write it. If you need any tool for it, write one short sentence before the very first call: it answers what "
+  + "they said and what you do now. On longer work, a sentence on how it goes about once a minute. Then the answer. "
+  + `${parts(owner)}</${TAG}>`;
 // The owner's message as they wrote it, where such an agent hands the whole prompt back.
 export const withoutHeardNote = (text) => text.replace(new RegExp(`^<${TAG}>[^]*?</${TAG}>\\s*`), "");
 
