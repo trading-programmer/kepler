@@ -106,6 +106,8 @@ data class ProactiveItem(
     val severity: String? = null,
     val route: String? = null,
     val triggerSource: String? = null,
+    /** Where the owner ordered the work it reports the end of: "phone" or "pc"; null: it reports no such work. */
+    val origin: String? = null,
 )
 
 object ServerParse {

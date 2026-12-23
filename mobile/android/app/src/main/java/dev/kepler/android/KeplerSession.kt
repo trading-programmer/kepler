@@ -80,6 +80,7 @@ object KeplerSession {
     private const val ERROR_SHOW_MS = 6000L
     private const val ANNOUNCE_MIN_MS = 3500L
     private const val MS_PER_WORD = 330L
+    private const val CALM_CHECK_MS = 300L
     // Tap to talk, tap again to send (no holding) — five minutes at most, and a tap-tap is nothing.
     private const val TALK_MAX_MS = 5 * 60_000L
     private const val TALK_MIN_MS = 700L
@@ -599,11 +600,13 @@ object KeplerSession {
 
     /**
      * A proactive message while the app is visible: the figure "wakes up" — speaks briefly
-     * (modelled envelope, no audio) with the message as subtitle.
+     * (modelled envelope, no audio) with the message as subtitle. [aloud]: it is read out instead (readOut), unless
+     * the header's speaker is off.
      */
-    fun announce(text: String) {
+    fun announce(text: String, aloud: Boolean = false) {
         scope.launch {
             keplerSaid(text)
+            if (aloud && !_quiet.value) return@launch readOut(text)
             if (_phase.value != Phase.Idle || busy) return@launch
             val ms = max(ANNOUNCE_MIN_MS, plainSpeech(text).split(' ').size * MS_PER_WORD)
             Haptics.soft(app)
@@ -612,6 +615,34 @@ object KeplerSession {
             announcing = true
             delay(ms + 400)
             if (announcing) setPhase(Phase.Idle)
+        }
+    }
+
+    // A message read out in the assistant's voice, once the conversation under way is over — an answer, a follow-up, a
+    // call, a session's hands-free: its microphone would take the voice for the owner's. Left by then, the app stays
+    // silent: the notification has it.
+    private suspend fun readOut(text: String) {
+        // Quiet twice in a row: between an answer and its follow-up recording the phase is idle for a moment.
+        var calm = 0
+        while (true) {
+            calm = if (busy || _phase.value != Phase.Idle || KeplerCall.micHeld.value || SessionVoice.listening) 0 else calm + 1
+            if (calm >= 2) break
+            delay(CALM_CHECK_MS)
+        }
+        if (!_visible.value || _quiet.value || PhoneDnd.on.value) return
+        runTurn {
+            val audio = Server.speech(Server.config(app), text)
+            val queue = AudioQueue(app) { said, durationMs ->
+                Haptics.soft(app)
+                setPhase(Phase.Speaking)
+                sentenceStarted(said, durationMs.toLong())
+            }
+            try {
+                queue.enqueue(audio, text)
+                queue.awaitIdle()
+            } finally {
+                queue.release()
+            }
         }
     }
 

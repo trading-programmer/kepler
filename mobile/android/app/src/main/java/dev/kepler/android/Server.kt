@@ -1,11 +1,16 @@
 package dev.kepler.android
 
 import android.content.Context
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -84,6 +89,18 @@ object Server {
         streaming.newCall(request(cfg, url(cfg, path)).get().build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ServerHttpException(resp.code, resp.body?.string().orEmpty())
             resp.body?.bytes() ?: throw ServerHttpException(resp.code, "empty body")
+        }
+    }
+
+    /** [text] in the assistant's voice (POST /api/speak): the audio's bytes, on the streaming client's longer timeouts. */
+    suspend fun speech(cfg: ServerConfig, text: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("text", text) }.toString().toRequestBody(jsonType)
+        streaming.newCall(request(cfg, url(cfg, "/api/speak")).post(body).build()).execute().use { resp ->
+            val answer = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw ServerHttpException(resp.code, answer)
+            val audio = serverJson.parseToJsonElement(answer).jsonObject["audio"]?.jsonPrimitive?.content
+                ?: throw ServerHttpException(resp.code, "no audio")
+            Base64.decode(audio, Base64.DEFAULT)
         }
     }
 

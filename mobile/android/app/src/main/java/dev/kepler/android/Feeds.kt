@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
  * status), 15 s (the deck) and 5 s (the conversation) while it is in front, and every 15 minutes in the background
  * (BackgroundSync). With "messages at once" on, a request held open to each Kepler brings them in seconds (InstantService).
  *
- *   proactive  GET /api/chat/proactive-since → a notification per new row routed "phone"; the avatar reads it out while the app shows
+ *   proactive  GET /api/chat/proactive-since → a notification per new row routed "phone"; while the app shows, the figure
+ *              brings it up too — aloud when it is the end of work ordered from the phone (the PC stays silent then)
  *   status     GET /api/mobile/status → do-not-disturb, next meeting, mails that need the owner (StatusStore, the widget)
  *   cards      each new open session question in the deck snapshot → a notification with its options; urgent ones ring
  *
@@ -136,8 +137,8 @@ object Feeds {
     }
 
     /**
-     * One proactive message: a notification, and the figure reads it out while the app shows its Kepler. [server]: the
-     * Kepler it came from (null: the active one).
+     * One proactive message: a notification, and the figure brings it up while the app shows its Kepler — aloud when it
+     * reports work ordered from the phone. [server]: the Kepler it came from (null: the active one).
      */
     suspend fun show(ctx: Context, item: ProactiveItem, server: SavedServer? = null) {
         if (PhoneDnd.on.value) return
@@ -147,7 +148,7 @@ object Feeds {
         val link = onlyLink(message)
         if (link != null) Notifications.postLink(ctx, titled(ctx, from, link.text), link.url!!)
         else Notifications.post(ctx, title, message, from.id)
-        if (KeplerSession.visible.value && from.id == Settings.activeServer(ctx).first()?.id) KeplerSession.announce(message)
+        if (KeplerSession.visible.value && from.id == Settings.activeServer(ctx).first()?.id) KeplerSession.announce(message, aloud = item.origin == "phone")
     }
 
     // With more than one Kepler, a notification says whose it is: "Nova · Important", "Nova · From billing".

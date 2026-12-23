@@ -17,6 +17,8 @@ no cloud relay, no push service, no account.
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer
   them straight from the notification; urgent ones ring like a call and turn into a hands-free conversation). A link the assistant sends to the phone opens right from its notification.
   *Messages at once* in the settings brings them within seconds while the app is closed.
+  Work you
+  ordered from the phone is reported here alone, the PC stays silent; while the app is open it reads the report aloud.
 - **Knowledge training** — swipe through the server's open fact checks (Settings → Knowledge training); answers wait
   on the phone while the server is out of reach.
 - **Desk display** — while charging, a clock with your next meeting and mails that need you.

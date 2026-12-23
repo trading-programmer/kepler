@@ -48,6 +48,8 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
 
     companion object {
         const val CHAT_ID = "dashboard:owner"
+        // Where the owner asks: work ordered here is reported here, not aloud at the PC.
+        private const val ORIGIN = "phone"
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -62,6 +64,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 audioFile.asRequestBody(mediaType.toMediaType()),
             )
             .addFormDataPart("chatId", chatId)
+            .addFormDataPart("origin", ORIGIN)
             .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
             .apply { if (quiet(chatId)) addFormDataPart("quiet", "1") }
             .attach(attachments)
@@ -75,6 +78,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
             buildJsonObject {
                 put("text", text)
                 put("chatId", chatId)
+                put("origin", ORIGIN)
                 if (direct(chatId)) put("direct", true)
                 if (quiet(chatId)) put("quiet", true)
             }.toString().toRequestBody("application/json".toMediaType())
@@ -83,6 +87,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("text", text)
                 .addFormDataPart("chatId", chatId)
+                .addFormDataPart("origin", ORIGIN)
                 .apply { if (direct(chatId)) addFormDataPart("direct", "1") }
                 .apply { if (quiet(chatId)) addFormDataPart("quiet", "1") }
                 .attach(attachments)

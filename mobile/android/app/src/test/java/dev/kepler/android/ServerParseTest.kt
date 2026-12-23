@@ -43,8 +43,9 @@ class ServerParseTest {
     fun proactiveFeedAndWatermark() {
         val items = ServerParse.proactive(
             """[{"ts":"2026-11-27T09:00:00.000Z","message":"A","severity":"low","route":"chat"},
-                {"ts":"2026-11-27T09:30:00.000Z","message":"B","severity":"high","route":"voice","triggerSource":"git"}]""",
+                {"ts":"2026-11-27T09:30:00.000Z","message":"B","severity":"high","route":"phone","triggerSource":"operator","origin":"phone"}]""",
         )
+        assertEquals(listOf(null, "phone"), items.map { it.origin })
         assertEquals(listOf("A", "B"), items.map { it.message })
         assertEquals("2026-11-27T09:30:00.000Z", ServerParse.proactiveWatermark("2026-11-27T08:00:00.000Z", items))
         assertEquals("2026-11-27T08:00:00.000Z", ServerParse.proactiveWatermark("2026-11-27T08:00:00.000Z", emptyList()))
