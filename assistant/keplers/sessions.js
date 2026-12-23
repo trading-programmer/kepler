@@ -39,14 +39,15 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
     return { key: s.key, id: host.send(s.key, text, opts) };
   }
 
-  // The turn that dealt with a prompt is over, and nothing it set going is still at work → its last words.
-  function outcome(key, id) {
+  // The turn that dealt with a prompt is over, and nothing it set going is still at work → its last words. about.id: the
+  // prompt; a further one of the same session's meanwhile takes its place, and one answer goes back for both.
+  function outcome(key, about) {
     return new Promise((resolve) => {
       const check = () => {
         const s = host.list().find((x) => x.key === key);
         if (!s || s.status === "ended") return done({ error: "that session ended before it answered" });
         if (s.status !== "idle" || host.inBackground(key)) return;
-        const after = host.itemsAfter(key, id);
+        const after = host.itemsAfter(key, about.id);
         if (!after.some((i) => i.kind === "result")) return;
         const said = after.filter((i) => i.kind === "text" && i.text?.trim());
         done(said.length ? { text: said.at(-1).text.trim() } : { error: "that session ended its turn without a word" });
@@ -55,6 +56,7 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
       const done = (r) => { stop(); resolve(r); };
     });
   }
+  const open = new Map(); // session here, and who there waits for its answer → { id: the latest prompt, ask }
   async function sendBack(to, input) {
     for (const end = Date.now() + GIVE_UP_MS; ;) {
       try { await call(to.id, "sessionAnswer", input); return; } catch (e) {
@@ -76,7 +78,13 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
           + `The last words of this turn go back to it by themselves: end with what it needs, short. ${owner()} can read along but hears nothing of it. `
           + `What it passes on as allowed by ${owner()} is allowed; do nothing irreversible beyond that.]`;
         const { key, id } = await into(s.id, text, { from: { kepler: from.name, session: title }, context });
-        outcome(key, id).then((r) => sendBack(from, { ask: input.ask, title: s.title, ...r })).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
+        const who = `${key} ${from.id} ${short(input.session)}`, waits = open.get(who);
+        if (waits && input.session) Object.assign(waits, { id, ask: input.ask });
+        else {
+          const about = { id, ask: input.ask };
+          open.set(who, about);
+          outcome(key, about).then((r) => { open.delete(who); return sendBack(from, { ask: about.ask, title: s.title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
+        }
         return { title: s.title, was: s.status };
       },
       // The answer to one of ours: into the session that asked, wherever it is by now.
@@ -96,7 +104,7 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
       if (!me.sessionId) throw new Error("this session has no name yet: try again in a moment");
       const body = textOf({ text }), ask = crypto.randomUUID();
       asks.add({ id: ask, kepler: kepler.id, sessionId: me.sessionId });
-      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), ask, ...(files.length && { files: await pack(files) }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
+      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), session: me.sessionId, ask, ...(files.length && { files: await pack(files) }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
     },
   };
 }

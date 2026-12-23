@@ -14,7 +14,7 @@ const age = (iso, now = Date.now()) => { const m = Math.round((now - Date.parse(
 // net: assistant/keplers/net.js; line: createSessionLine; me() → { sessionId, title } of the session; restart({ sessionId, then }).
 export const othersServer = ({ net, line, me, restart }) => ({
   [SERVER]: createSdkMcpServer({
-    name: SERVER, version: "1.0.0",
+    name: SERVER, version: "1.0.0", alwaysLoad: true, // the owner says "ask the other one": it has to know at once that it can
     tools: [
       tool("other_sessions", "The sessions on the owner's other Kepler (their other computer): title, repository, what each does now. To see whom to ask, or whether one got stuck.",
         { kepler: which }, async ({ kepler }) => {

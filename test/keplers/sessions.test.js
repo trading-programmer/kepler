@@ -32,7 +32,8 @@ function fakeHost(awake, asleep = [], reply = (t) => `done: ${t}`) {
       this.sent.push({ to: s.title, text, ...o });
       s.items.push({ id, kind: "user", text });
       s.status = "working";
-      setTimeout(() => { s.items.push({ kind: "text", text: "on it" }, { kind: "text", text: reply(text) }, { kind: "result" }); s.status = "idle"; tell(s); }, 20);
+      clearTimeout(s.turn); // one sent while it works is part of the running turn
+      s.turn = setTimeout(() => { s.items.push({ kind: "text", text: "on it" }, { kind: "text", text: reply(text) }, { kind: "result" }); s.status = "idle"; tell(s); }, 20);
       return id;
     },
   };
@@ -75,6 +76,12 @@ test("a session asks one on the other Kepler; its last words come back into the 
   await new Promise((r) => setTimeout(r, 150));
   assert.deepEqual([a.host.sent.length, b.host.sent.length], [1, 1], "an answer is not answered");
   await assert.rejects(b.net.call(a.id, "sessionAnswer", { ask: "made-up", text: "x" }), /nobody here asked that/);
+  // Written to again while it is at it: one answer for both.
+  await a.line.message(a.other(), { to: "docs", text: "one" }, me);
+  await a.line.message(a.other(), { to: "docs", text: "two" }, me);
+  await until("the answer", () => a.host.sent.length === 2);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual([a.host.sent.length, a.host.sent[1].text], [2, "done: two"]);
 });
 
 test("a sleeping session is woken, on both ends; an unclear name is asked back", async (t) => {
