@@ -1,6 +1,6 @@
 // media/voice.js — a session's voice (the headset in the composer, assistant/sessionHost.js setVoice). Talk: what the
-// session writes is summed up and spoken here, each text once it is whole (one still waiting gives way to a newer one),
-// and what it asks.
+// session writes is spoken here — an answer written to be heard as it is written, any other text summed up once it is
+// whole —, a text still waiting giving way to a newer one, and what it asks.
 // Hands-free: that, and the microphone stays open (assistant/handsFree.js): what the owner says goes into the session
 // once they pause. Only one chat speaks, the one the voice was switched on in or a message came from last (CLIENT). The
 // owner beginning to speak holds the voice; words, "Ruhe" or a message end it, a cough lets it go on.
@@ -63,6 +63,7 @@
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
+    const begun = new Set(); // the turn's texts asked for while they were written: not again once they are whole
     let mic = null, opening = false, hearing = false, heard = "";
     let who = null, teaching = null; // who: whose voice counts, as Kepler has it (assistant/ownerVoice.js); teaching: what is said while it learns the owner's
 
@@ -117,14 +118,15 @@
     function onItem(it, before) {
       if (!mode || !here) return;
       if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
-      else if (it.kind === "text" && !it.streaming && it.text?.trim() && (!before || before.streaming)) {
+      else if (it.kind === "text" && !begun.has(it.id) && (it.streaming ? it.heard || it.said : it.text?.trim() && (!before || before.streaming))) {
+        if (it.streaming) begun.add(it.id);
         queue = queue.filter((q) => !q.step); // overtaken before its turn came
         say(it.id, null, !answerDue);
         answerDue = false;
         saidTo = it.id;
       }
       else if (it.kind === "ask" && it.state === "open" && !before) { say(it.id, saidTo); saidTo = it.id; }
-      else if (it.kind === "result") { if (it.ok) say(it.id, saidTo); saidTo = null; answerDue = false; }
+      else if (it.kind === "result") { if (it.ok) say(it.id, saidTo); saidTo = null; answerDue = false; begun.clear(); }
     }
 
     // ── the microphone ──

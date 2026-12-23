@@ -1,9 +1,9 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
-import { readout, talk, warmTalk } from "../assistant/sessionReadout.js";
+import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
 import { createHandsFree } from "../assistant/handsFree.js";
 import { ownerVoice } from "../assistant/ownerVoice.js";
 import { aside } from "../assistant/sessionAside.js";
@@ -289,9 +289,10 @@ export default function createSessionsRouter() {
     res.on("close", () => { gone = true; });
     try {
       if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
-      const text = spokenOf(req.params.key, req.body.id, req.body.after ?? null);
+      const { key } = req.params, { id, after = null } = req.body, onText = (t) => handsFree.saying(key, t);
+      const parts = saidAsWritten(key, id) ? asWritten(writtenOf(key, id), { onText }) : talk(spokenOf(key, id, after), { onText });
       res.set("Content-Type", "application/x-ndjson");
-      for await (const part of talk(text, { onText: (t) => handsFree.saying(req.params.key, t), asWritten: saidAsWritten(req.params.key, req.body.id) })) {
+      for await (const part of parts) {
         if (gone) return;
         res.write(`${JSON.stringify(part)}\n`);
       }

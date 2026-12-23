@@ -6,6 +6,7 @@ import { getConfig } from "../core/config.js";
 import { assistantName, ownerFirstName, languageName } from "../core/identity.js";
 import { fastModel, dispatchChat, prewarmClaude } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
+import { heardPart } from "./heardAnswer.js";
 
 // The session's text is material, not a message: a small model given it bare answers the session's question itself.
 const system = () => {
@@ -36,11 +37,11 @@ export function createReadout({ llm, speak, model }) {
   };
 }
 
-// A text's sentences, a short one with the next ("Ja."); no cut inside "z. B." or "3. Januar".
+// A text's sentences, a short one with the next ("Ja."), a line's end one too; no cut inside "z. B." or "3. Januar".
 const MIN_SENTENCE = 25;
 export function sentencesOf(text) {
   const out = [];
-  for (const s of text.split(/(?<=[.!?…:])(?<!(?:^|\s)(?:\p{L}|\d+)\.)\s+/u)) {
+  for (const s of text.split(/(?<=[.!?…:])(?<!(?:^|\s)(?:\p{L}|\d+)\.)\s+|\s*\n\s*/u)) {
     if (out.length && out.at(-1).length < MIN_SENTENCE) out[out.length - 1] += ` ${s}`; else if (s) out.push(s);
   }
   return out;
@@ -49,14 +50,14 @@ export function sentencesOf(text) {
 // What is said, sentence by sentence — { text, audio } —, each as soon as the model has written it and the voice has
 // spoken it: the first is heard while the rest is still to come (in one piece, four sentences took 9 s on a busy
 // laptop). Nothing for no text. ask({ systemInstruction, question, onDelta }) → the model's whole text; onText(text): all
-// that is said so far, before it is. asWritten: the text is meant to be heard (assistant/sayTool.js), nothing is summed up.
+// that is said so far, before it is.
 export function createTalk({ ask, speak }) {
-  return async function* talk(text, { onText, asWritten = false } = {}) {
+  async function* talk(text, { onText } = {}) {
     if (!text) return;
-    if (asWritten || isPlain(text)) {
+    if (isPlain(text)) {
       const said = plain(text);
       onText?.(said);
-      for (const s of asWritten ? sentencesOf(said) : [said]) yield { text: s, audio: (await speak(s)).toString("base64") };
+      yield { text: said, audio: (await speak(said)).toString("base64") };
       return;
     }
     let written = "", ended = false, error = null, wake = null, n = 0;
@@ -74,7 +75,22 @@ export function createTalk({ ask, speak }) {
       else await new Promise((r) => { wake = r; });
     }
     if (!n) throw new Error("Found nothing to say about this");
-  };
+  }
+  // Words written to be heard (assistant/sayTool.js, assistant/heardAnswer.js), nothing summed up: spoken while they are
+  // written. written: { text, ended } — all so far — whenever there is more of it.
+  async function* asWritten(written, { onText } = {}) {
+    let n = 0;
+    for await (const { text, ended } of written) {
+      const part = heardPart(text), said = plain(part.text), all = sentencesOf(said);
+      while (n < all.length - (ended || part.over ? 0 : 1)) { // the last one may go on
+        const s = all[n++];
+        onText?.(said);
+        yield { text: s, audio: (await speak(s)).toString("base64") };
+      }
+      if (part.over) return;
+    }
+  }
+  return { talk, asWritten };
 }
 
 const live = {
@@ -91,7 +107,7 @@ export const readout = createReadout(live);
 
 // The voice's own warm process (core/llm.js): started as a session's voice is switched on, so the first answer needs none.
 const TALK = () => ({ warmKey: "session-talk", model: fastModel(), maxTurns: 1, disableThinking: true, bare: true });
-export const talk = createTalk({
+export const { talk, asWritten } = createTalk({
   ask: async ({ systemInstruction, question, onDelta }) => (await forOwner(() => dispatchChat({ caller: "session-talk", interactive: true, systemInstruction, question, claudeContext: { ...TALK(), onTextDelta: onDelta } }))).text,
   speak: live.speak,
 });

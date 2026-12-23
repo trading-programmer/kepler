@@ -27,6 +27,7 @@ import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
+import { heardNote, heardRule } from "./heardAnswer.js";
 import { reviewOf } from "./roundReview.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
@@ -167,6 +168,7 @@ function promptAppend(s) {
     profile ? `## Who you work for\n${ownerFirstName()}'s own profile, from getting to know them. Follow it in how you talk, plan, ask and report; what they ask for in the moment comes first.\n${profile}` : null,
     picturesRule(),
     sayRule(ownerFirstName()),
+    heardRule(ownerFirstName()),
     s.chrome ? chromeRule() : null,
   ].filter(Boolean);
   return parts.join("\n\n");
@@ -627,6 +629,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return "thinking";
   }
 
+  // Text of a turn whose message said it is heard (send): written to be spoken as it stands. Not a thinking block taken
+  // for text (kindOf): that is a summary, in whatever language.
+  const heardOf = (s, b) => (s.heard && b.type === "text" ? { heard: true } : {});
+
   // What Claude said through its say tool (assistant/sayTool.js): text like any other, but no place to fork or pin at.
   const saidItem = (id, text, streaming) => ({ id, kind: "text", text: String(text ?? ""), said: true, ...(streaming && { streaming }) });
 
@@ -683,10 +689,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       } else if (e.type === "content_block_start") {
         const b = e.content_block, id = `${s.message}:${e.index}`;
         if (b.type === "text" || b.type === "thinking") {
-          const kind = kindOf(s, s.message, b);
-          s.blocks.set(id, { kind, text: "" });
+          const kind = kindOf(s, s.message, b), heard = heardOf(s, b);
+          s.blocks.set(id, { kind, text: "", heard });
           s.streamed.add(s.message);
-          upsert(s, { id, kind, text: "", streaming: true });
+          upsert(s, { id, kind, text: "", streaming: true, ...heard });
         } else if (b.type === "tool_use") {
           // A tool call while Claude still writes it (a long Write or Edit took minutes with nothing to see): its row at
           // once, "composing", with what its input names so far; the whole call replaces it under the same id.
@@ -712,7 +718,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         }
       } else if (e.type === "content_block_stop") {
         const id = `${s.message}:${e.index}`, b = s.blocks.get(id);
-        if (b) { s.blocks.delete(id); upsert(s, { id, kind: b.kind, text: b.text }); }
+        if (b) { s.blocks.delete(id); upsert(s, { id, kind: b.kind, text: b.text, ...b.heard }); }
         s.composing.delete(id);
       }
     } else if (m.type === "assistant") {
@@ -725,7 +731,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         else if (b.type === "tool_use") upsert(s, { id: b.id, kind: "tool", name: b.name, input: b.input, state: "running", at: m.timestamp });
         // Not streamed (a transcript read back, a turn without partial messages): the whole text at once — the CLI
         // splits an API message into one SDK message per block, each block at index 0, so its index is the count.
-        else if ((b.type === "text" || b.type === "thinking") && !s.streamed.has(m.message.id)) upsert(s, { id, kind: kindOf(s, m.message.id, b), text: b.text ?? b.thinking ?? "", at: m.timestamp });
+        else if ((b.type === "text" || b.type === "thinking") && !s.streamed.has(m.message.id)) upsert(s, { id, kind: kindOf(s, m.message.id, b), text: b.text ?? b.thinking ?? "", at: m.timestamp, ...heardOf(s, b) });
         // A reply's transcript entry (its uuid; one entry per block, as above), live or read back: where a fork cuts.
         if (m.uuid && itemOf(s, id)?.kind === "text") s.entries.set(id, m.uuid);
       });
@@ -1021,8 +1027,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     }
     const prompt = [files.length ? `${t}\n\nAttached files:\n${files.map((f) => `- ${f}`).join("\n")}`.trim() : t, context].filter(Boolean).join("\n\n");
     const seen = ide ? ideBlock(ide) : null;
+    // Its voice on: the answer is written to be heard (assistant/heardAnswer.js). One sent into a
+    // running turn without it takes nothing from the rest of that turn.
+    const heard = !!s.voice && !s.driver;
+    s.heard = heard || (s.busy && !!s.heard);
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [
+      ...(heard ? [{ type: "text", text: heardNote() }] : []),
       ...(seen ? [{ type: "text", text: seen }] : []),
       ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
       ...(prompt ? [{ type: "text", text: prompt }] : []),
@@ -1042,7 +1053,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // from before it names no later turn.
     if (s.busy) s.queued.add(id);
     else { s.notice = null; beginRound(s, { promptId: id, prompt: t }); }
-    deliver(s, { type: "user", uuid: id, message: { role: "user", content: images.length || seen ? content : prompt }, parent_tool_use_id: null, origin: { kind: "human" } }, t);
+    deliver(s, { type: "user", uuid: id, message: { role: "user", content: images.length || seen || heard ? content : prompt }, parent_tool_use_id: null, origin: { kind: "human" } }, t);
     s.busy = true;
     makeWay(s);
     refresh(s);
@@ -1145,7 +1156,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     emit(s, "meta", meta(s));
   }
 
-  // The session's voice (the chat's headset, media/voice.js): "talk" — its answers are summed up and spoken —, "hands" —
+  // The session's voice (the chat's headset, media/voice.js): "talk" — its answers are spoken —, "hands" —
   // that, and the microphone stays open (assistant/handsFree.js) —, or null. It goes with the session, kept over a
   // restart; only one chat speaks, the one it was switched on in or a message came from last (client).
   const VOICES = [null, "talk", "hands"];
@@ -1629,8 +1640,32 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return text;
   }
 
-  // Whether an item is what Claude said through its say tool: spoken as written.
-  const saidAsWritten = (key, id) => !!itemOf(get(key), id)?.said;
+  // Whether an item is spoken as written: what Claude said through its say tool, an answer written to be heard.
+  const saidAsWritten = (key, id) => { const item = itemOf(get(key), id); return !!(item?.said || item?.heard); };
+
+  // A text while Claude writes it: { text, ended } — all of it so far — whenever there is more, the last one ended. A turn
+  // cut off in the middle of it ends it too.
+  async function* writtenOf(key, id) {
+    const s = get(key);
+    if (itemOf(s, id)?.kind !== "text") throw fail(404, "no such text in this session");
+    let wake = null, over = false, told = null;
+    const stop = onChange((of, event, data) => {
+      if (of !== key) return;
+      if (event === "item" && data.kind === "result") over = true;
+      wake?.();
+    });
+    try {
+      for (;;) {
+        const item = itemOf(s, id), ended = !item.streaming || over || !!s.ended;
+        const text = item.streaming ? s.live.get(id) ?? item.text : item.text;
+        if (ended || text !== told) {
+          told = text;
+          yield { text, ended };
+          if (ended) return;
+        } else await new Promise((r) => { wake = r; });
+      }
+    } finally { stop(); }
+  }
 
   // What to say aloud of an item (setVoice): a text, a question and its choices, or — for a turn's result — what the
   // turn wrote after the item `after`, said already. "" when that is nothing.
@@ -1693,11 +1728,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

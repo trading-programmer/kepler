@@ -458,6 +458,55 @@ test("what is said aloud: a turn without what was said already, a question with 
   assert.doesNotMatch(host.spokenOf(meta.key, "q1", tab.items().find((i) => i.text === "Two ways.").id), /Two ways/);
 });
 
+test("with the voice on a message asks for an answer to be heard, and that is followed while it is written", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key), q = queries[0];
+  const ev = (event) => ({ type: "stream_event", parent_tool_use_id: null, event });
+  const begin = (id) => [ev({ type: "message_start", message: { id } }), ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })];
+  const more = (text) => ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+  const result = (uuid) => ({ type: "result", subtype: "success", uuid, is_error: false });
+  const text = () => tab.events.filter((e) => e.event === "item" && e.data.kind === "text").at(-1).data;
+  assert.match(q.options.systemPrompt.append, /A message with <heard>/);
+
+  host.send(meta.key, "Quiet one");
+  await tick();
+  assert.equal(q.sent.at(-1).message.content, "Quiet one");
+  q.emit(...begin("m0"), more("Read me."), ev({ type: "content_block_stop", index: 0 }), result("r0"));
+  await tick();
+  assert.equal(host.saidAsWritten(meta.key, "m0:0"), false);
+
+  host.setVoice(meta.key, "talk", "pc");
+  host.send(meta.key, "How is the build?", { client: "pc" });
+  await tick();
+  assert.deepEqual(q.sent.at(-1).message.content.map((b) => b.text), ["<heard>The answer to this message is spoken aloud.</heard>", "How is the build?"]);
+  assert.equal(tab.items().findLast((i) => i.kind === "user").text, "How is the build?");
+  q.emit(...begin("m1"), more("Green"));
+  await tick();
+  assert.deepEqual([text().id, text().streaming, text().heard], ["m1:0", true, true]);
+  assert.equal(host.saidAsWritten(meta.key, "m1:0"), true);
+  const written = host.writtenOf(meta.key, "m1:0");
+  assert.deepEqual((await written.next()).value, { text: "Green", ended: false });
+  const next = written.next();
+  q.emit(more(" again."));
+  assert.deepEqual((await next).value, { text: "Green again.", ended: false });
+  const last = written.next();
+  q.emit(ev({ type: "content_block_stop", index: 0 }), result("r1"));
+  assert.deepEqual((await last).value, { text: "Green again.", ended: true });
+  assert.equal((await written.next()).done, true);
+  assert.equal(text().heard, true); // whole, too
+
+  // Cut off in the middle of it: what was written ends there.
+  host.send(meta.key, "And now?", { client: "pc" });
+  q.emit(...begin("m2"), more("Well"));
+  await tick();
+  const cut = host.writtenOf(meta.key, "m2:0");
+  await cut.next();
+  const end = cut.next();
+  q.emit(result("r2"));
+  assert.deepEqual((await end).value, { text: "Well", ended: true });
+});
+
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });

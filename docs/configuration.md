@@ -150,8 +150,9 @@ them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) o
 
 ### Talking with a session
 
-The headset beside a session's text field: **Talk** speaks what the session writes, step by step, summed up in a few sentences; you
-type or dictate as before. **Hands-free** keeps the microphone open: pause and what you said is sent, go on and that is
+The headset beside a session's text field: **Talk** speaks the session's answers while it writes them; you
+type or dictate as before. The answer is written for it: what you hear first, word for word, and below a line what is only
+read (tables, code, sources) — ask for it to have that read out too. **Hands-free** keeps the microphone open: pause and what you said is sent, go on and that is
 the next message. Speak over the voice and it stops; "Ruhe", "Stumm" or "Quiet" only cuts it off, "Stop" or "Abbrechen"
 stops the turn. It needs a voice (`voice.tts.provider`) and, for hands-free, offline recognition (below), in the browser
 on the computer Kepler runs on or in the Android app — not in VS Code, whose panels get no microphone. It takes every
