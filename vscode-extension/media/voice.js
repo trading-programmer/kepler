@@ -26,9 +26,10 @@
     tone.play().catch(() => {}); // the page not clicked yet: no tone
   }
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, "0")).join("");
-  // This tab's id: a reload keeps it, another tab has its own.
+  // This tab's id: a reload keeps it — after a restart of Kepler the voice goes on where it was —, another tab has its own.
+  // The phone's app has one page: it keeps it when Android ended the app meanwhile, too.
   const TAB = (() => {
-    try { const k = "kepler.voice"; if (!sessionStorage.getItem(k)) sessionStorage.setItem(k, newId()); return sessionStorage.getItem(k); }
+    try { const k = "kepler.voice", kept = window.keplerApp ? localStorage : sessionStorage; if (!kept.getItem(k)) kept.setItem(k, newId()); return kept.getItem(k); }
     catch { return newId(); }
   })();
   const canListen = () => (window.keplerApp ? !!window.keplerApp.voice : !!window.keplerCache && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
@@ -124,7 +125,7 @@
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {
       if (it.kind === "user" && !before) silent = !!it.from?.kepler && !it.from.answer;
-      if (!mode || !here || (silent && it.kind !== "ask")) return;
+      if (!mode || !here || (silent && it.kind !== "ask" && !it.said)) return; // what it says to the owner on purpose is heard all the same
       if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
       else if (it.kind === "text" && !begun.has(it.id) && (it.streaming ? it.heard || it.said : it.text?.trim() && (!before || before.streaming))) {
         if (it.streaming) begun.add(it.id);

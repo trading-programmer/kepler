@@ -421,7 +421,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A client that hung up (barge-in aborts the stream, a dropped connection) hears nothing more: nothing more is
     // synthesized. The answer is still kept in the thread — what of it the owner did not hear comes with their next
     // turn (heard / unheard).
-    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); });
+    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) floor.leave(who); });
     sendEvent({ type: 'turn', id: turnId });
 
     try {

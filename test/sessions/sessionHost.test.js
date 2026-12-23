@@ -433,6 +433,10 @@ test("a session's voice: only the chat it was switched on in or a message came f
   host.setVoice(meta.key, "talk"); // another session took the microphone: it goes on speaking where it did
   assert.deepEqual([tab.meta().voice, tab.meta().voiceAt], ["talk", "pc"]);
   assert.throws(() => host.setVoice(meta.key, "loud", "pc"), /no such voice mode/);
+  // Kepler starts again: the voice is on where it was, on the phone when that was the phone.
+  host.setVoice(meta.key, "talk", "phone");
+  const second = fakeSdk([], { load: () => saved.at(-1), save() {} }), woken = await second.host.wake("s-voice");
+  assert.deepEqual([woken.voice, woken.voiceAt], ["talk", "phone"]);
 });
 
 test("what is said aloud: a turn without what was said already, a question with the words before it and its choices", async (t) => {

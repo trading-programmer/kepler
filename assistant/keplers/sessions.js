@@ -2,7 +2,7 @@
 // on that as on a prompt, and its last words go back into the session that asked. Nobody retypes it, nothing of it lands in
 // the owner's chat with the assistant, and what the asked one works at is not spoken: the owner reads along in the two chats.
 import crypto from "node:crypto";
-import { pack, unpack } from "./parcel.js";
+import { createInbox, dispatch, survey } from "./parcel.js";
 
 const MAX_TEXT = 40_000;
 const AGAIN_MS = 15_000, GIVE_UP_MS = 60 * 60_000; // an answer that does not get through: the other one restarts, say
@@ -16,7 +16,7 @@ const textOf = (input) => {
 const short = (s, n = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 // call(keplerId, does, input); host: assistant/sessionHost.js; asks: core/db/keplers.js askStore; owner(): their name.
-export function createSessionLine({ call, host, asks, owner, log = console, againMs = AGAIN_MS }) {
+export function createSessionLine({ call, host, asks, owner, inbox = createInbox(), log = console, againMs = AGAIN_MS }) {
   // Kepler's own sessions, the ones asleep too: never the assistant's own conversation, nor what another client drives.
   function sessions() {
     const awake = host.list().filter((s) => !s.owner && s.status !== "ended" && s.sessionId);
@@ -69,13 +69,14 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
   return {
     // What the other Kepler asks for here (net.js decides whether it may).
     serve: {
-      sessions: async () => ({ sessions: sessions() }),
+      sessions: async (input) => { if (input?.to) pick(input.to); return { sessions: sessions() }; },
+      parcel: (input, { from }) => inbox.take(input, from),
       async session(input, { from }) {
         const said = textOf(input), s = pick(input.to), title = short(input.title) || "a session";
-        const parcel = input.files ? await unpack(input.files, from.name) : null;
+        const parcel = input.parcel ? inbox.close(input.parcel, from) : null;
         const text = parcel ? `${said}\n\nSent along, in ${parcel.folder}:\n${parcel.files.slice(0, 60).map((f) => `- ${f}`).join("\n")}${parcel.files.length > 60 ? `\n… ${parcel.files.length} files` : ""}` : said;
         const context = `[Not typed by ${owner()}: this comes from the session "${title}" on ${owner()}'s other Kepler, "${from.name}". You two work for the same owner, as colleagues. `
-          + `The last words of this turn go back to it by themselves: end with what it needs, short. ${owner()} can read along but hears nothing of it. `
+          + `The last words of this turn go back to it by themselves: end with what it needs, short. ${owner()} can read along but hears nothing of it, except what you tell them with say: only what they wait for. `
           + `What it passes on as allowed by ${owner()} is allowed; do nothing irreversible beyond that.]`;
         const { key, id } = await into(s.id, text, { from: { kepler: from.name, session: title }, context });
         const who = `${key} ${from.id} ${short(input.session)}`, waits = open.get(who);
@@ -102,9 +103,11 @@ export function createSessionLine({ call, host, asks, owner, log = console, agai
     // From a session here (me: { sessionId, title }) to one there.
     async message(kepler, { to, text, files = [] }, me) {
       if (!me.sessionId) throw new Error("this session has no name yet: try again in a moment");
-      const body = textOf({ text }), ask = crypto.randomUUID();
+      const body = textOf({ text }), ask = crypto.randomUUID(), along = files.length ? await survey(files) : null;
+      // Asked first whether it is the right one there: 60 MB for a session that does not exist would be a pity.
+      const parcel = along && (await call(kepler.id, "sessions", { to }), await dispatch(along, (input) => call(kepler.id, "parcel", input, { firstMs: 60_000 }), { againMs }));
       asks.add({ id: ask, kepler: kepler.id, sessionId: me.sessionId });
-      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), session: me.sessionId, ask, ...(files.length && { files: await pack(files) }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
+      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), session: me.sessionId, ask, ...(parcel && { parcel }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
     },
   };
 }

@@ -331,7 +331,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.provider === "claude") markHostedSession(s.sessionId);
     const k = {
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
-      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice }), ...(s.speaker && { speaker: s.speaker }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
+      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
     if (JSON.stringify(kept.get(s.sessionId)) === JSON.stringify(k)) return;
     kept.set(s.sessionId, k);
@@ -922,7 +922,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: null, speaker: kept.get(resume)?.speaker ?? null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,

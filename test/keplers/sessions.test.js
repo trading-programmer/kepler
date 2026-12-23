@@ -11,7 +11,7 @@ import { KEPLERS_TABLE, KEPLER_ASKS_TABLE, KEPLER_NOTES_TABLE } from "../../core
 import { askStore, keplerStore, noteStore } from "../../core/db/keplers.js";
 import { createKeplers, takeUpgrades } from "../../assistant/keplers/net.js";
 import { createSessionLine } from "../../assistant/keplers/sessions.js";
-import { pack, unpack } from "../../assistant/keplers/parcel.js";
+import { createInbox, dispatch, survey } from "../../assistant/keplers/parcel.js";
 
 const quiet = { info() {}, warn() {}, error() {} };
 const until = async (what, fn, ms = 4000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) assert.fail(`never: ${what}`); await new Promise((r) => setTimeout(r, 10)); } };
@@ -38,22 +38,22 @@ function fakeHost(awake, asleep = [], reply = (t) => `done: ${t}`) {
     },
   };
 }
-async function kepler(t, name, host) {
+async function kepler(t, name, host, o = {}) {
   const db = new Database(":memory:");
   for (const sql of [KEPLERS_TABLE, KEPLER_ASKS_TABLE]) db.exec(sql);
   const store = keplerStore(db), server = http.createServer(), id = crypto.randomUUID();
   let net;
   server.on("upgrade", takeUpgrades(() => net));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const line = createSessionLine({ call: (...a) => net.call(...a), host, asks: askStore(db), owner: () => "Alex", log: quiet, againMs: 20 });
+  const line = createSessionLine({ call: (...a) => net.call(...a), host, asks: askStore(db), owner: () => "Alex", log: quiet, againMs: 20, ...o });
   net = createKeplers({ id, port: server.address().port, name: () => name, about: () => ({ name }), store, serve: line.serve, log: quiet, retryMs: 20, finder: { answerSearches: () => ({ close() {} }), search: async () => [] } });
   net.start();
   net.openForPairing();
   t.after(() => { net.stop(); return new Promise((r) => server.close(r)); });
   return { net, line, id, host, address: `127.0.0.1:${server.address().port}`, other: () => net.all()[0] };
 }
-async function two(t, hostA, hostB) {
-  const a = await kepler(t, "Home", hostA), b = await kepler(t, "Work", hostB);
+async function two(t, hostA, hostB, o) {
+  const a = await kepler(t, "Home", hostA), b = await kepler(t, "Work", hostB, o);
   await a.net.pair(b.address);
   await until("seen", () => b.net.pairing());
   a.net.confirm();
@@ -99,21 +99,48 @@ test("a sleeping session is woken, on both ends; an unclear name is asked back",
   assert.equal(a.host.sent[0].to, "Lights");
 });
 
-test("files go along into a folder of their own; a name that leads out of it is refused", async (t) => {
+test("files go along in pieces into a folder of their own, a lost one again; a name that leads out of it is refused", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const src = path.join(dir, "lights"), inbox = path.join(dir, "in");
+  const src = path.join(dir, "lights"), inbox = path.join(dir, "in"), big = crypto.randomBytes(100_000), home = { id: "home-id", name: "My: Home/.." };
   fs.mkdirSync(path.join(src, "lib"), { recursive: true });
   fs.mkdirSync(path.join(src, "node_modules"));
-  for (const [f, text] of [["plugin.json", "{}"], ["lib/a.js", "1"], ["node_modules/x.js", "no"]]) fs.writeFileSync(path.join(src, f), text);
-  const files = await pack([src]);
-  assert.deepEqual(files.map((f) => f.path), ["lights/lib/a.js", "lights/plugin.json"]);
-  const got = await unpack(files, "My: Home/..", { inbox });
+  for (const [f, data] of [["plugin.json", "{}"], ["lib/a.bin", big], ["lib/empty", ""], ["node_modules/x.js", "no"]]) fs.writeFileSync(path.join(src, f), data);
+  const files = await survey([src]), box = createInbox({ inbox });
+  assert.deepEqual(files.map((f) => f.path), ["lights/lib/a.bin", "lights/lib/empty", "lights/plugin.json"]);
+  // Every third piece: it does not get there, or our word that it did gets lost.
+  let n = 0;
+  const id = await dispatch(files, async (input) => {
+    n++;
+    if (n % 3 === 1) throw new Error("Home is not connected right now");
+    const r = await box.take(input, home);
+    if (n % 3 === 2) throw new Error("the line closed");
+    return r;
+  }, { piece: 9000, againMs: 1 });
+  const got = box.close(id, home);
   assert.equal(path.dirname(got.folder), inbox);
-  assert.equal(fs.readFileSync(path.join(got.folder, "lights", "lib", "a.js"), "utf8"), "1");
-  for (const bad of ["../x", "a/../../x", "/etc/x", "C:/x", "a\\..\\x", "a/", "a/. "]) await assert.rejects(unpack([{ path: bad, data: "" }], "x", { inbox }), /no usable name/, bad);
-  await assert.rejects(pack(["relative.txt"]), /not an absolute path/);
-  assert.equal(fs.readdirSync(inbox).length, 1);
+  assert.deepEqual(fs.readFileSync(path.join(got.folder, "lights", "lib", "a.bin")), big);
+  assert.deepEqual(got.files, files.map((f) => f.path));
+  assert.throws(() => box.close(id, home), /did not arrive whole/);
+  await box.take({ id: "parcel-two", path: "a.txt", at: 0, data: "AAAA" }, home);
+  assert.throws(() => box.close("parcel-two", home), /did not arrive whole/, "its end is missing");
+  assert.throws(() => box.close("parcel-two", { id: "work-id" }), /whole/, "nobody else's");
+  await assert.rejects(box.take({ id: "parcel-two", path: "a.txt", at: 3, data: "AAAA", sha256: "00" }, home), /not arrive whole/);
+  await assert.rejects(box.take({ id: "parcel-two", path: "a.txt", at: 99, data: "" }, home), /is missing/);
+  for (const bad of ["../x", "a/../../x", "/etc/x", "C:/x", "a\\..\\x", "a/", "a/. ", ".", ""]) await assert.rejects(box.take({ id: "parcel-bad", path: bad, at: 0, data: "" }, home), /no usable name/, bad);
+  await assert.rejects(survey(["relative.txt"]), /not an absolute path/);
+});
+
+test("a folder sent with a message is there when the session reads it", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds"]), { inbox: createInbox({ inbox: path.join(dir, "in") }) });
+  b.net.setMay(a.id, { act: true });
+  fs.writeFileSync(path.join(dir, "voice.onnx"), Buffer.alloc(5_000_000, 7));
+  await a.line.message(a.other(), { to: "builds", text: "install it", files: [path.join(dir, "voice.onnx")] }, { sessionId: "id-Lights", title: "Lights" });
+  const folder = /Sent along, in (.+):\n- voice\.onnx/.exec(b.host.sent[0].text)[1];
+  assert.equal(fs.statSync(path.join(folder, "voice.onnx")).size, 5_000_000);
+  await assert.rejects(a.line.message(a.other(), { to: "nope", text: "x", files: [path.join(dir, "voice.onnx")] }, { sessionId: "id-Lights" }), /no session is called/);
 });
 
 test("notes beside the chat: the newest first", () => {

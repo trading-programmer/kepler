@@ -293,7 +293,7 @@ too), and confirm on both that they show the same number.
   is woken if it sleeps, and its last words come back by themselves. Just say so in the chat: "ask the session on my work
   laptop …", "send the plugin to the other Kepler and have it tested". You can read along in both chats; nothing of it is
   spoken or lands in your chat with the assistant. It belongs to Tasks, as does starting the other Kepler again. Files land
-  in `data/from-keplers/` for a month, 9 MB at a time. A session that already ran when the two were paired has this after it
+  in `data/from-keplers/` for a month, up to 1 GB at a time. A session that already ran when the two were paired has this after it
   was opened anew.
 - **Lend the voice.** *Voice comes from* (`voice.tts.kepler`) lets a computer with a graphics card for a live voice speak for
   one without. No Claude is involved. A single session can have any of its voices too, whatever the settings say: the panel

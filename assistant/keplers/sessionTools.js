@@ -25,7 +25,7 @@ export const othersServer = ({ net, line, me, restart }) => ({
         + "It works on it with everything it can do there; its last words come back into this session by themselves as a message, so do not wait or ask again: end your turn or go on with something else. "
         + "The owner reads along in both chats and hears nothing of it. Say what is needed to act on it, it does not see this conversation. Name what the owner allowed.",
         { kepler: which, session: z.string().describe("Its title, or its id from other_sessions"), text: z.string().min(1).describe("The message"),
-          files: z.array(z.string()).optional().describe("Absolute paths of files or folders to send along (a plugin to install and try there, say), 9 MB at most: they land in a folder of their own there. Never secrets") }, async ({ kepler, session, text, files }) => {
+          files: z.array(z.string()).optional().describe("Absolute paths of files or folders to send along (a plugin to install and try there, say), 1 GB at most: they land in a folder of their own there. Never secrets") }, async ({ kepler, session, text, files }) => {
           const k = pickKepler(kepler, net.all()), r = await line.message(k, { to: session, text, files }, me());
           return say(`"${r.title}" on "${k.name}" has it${r.was === "asleep" ? " (it was asleep and is awake now)" : r.was === "idle" ? "" : ` (it is ${r.was}: it takes it in as it goes)`}. Its answer comes here by itself.`);
         }),
