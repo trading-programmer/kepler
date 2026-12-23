@@ -111,7 +111,8 @@ test("a session that has its Kepler started again still owes its answer: it goes
   assert.deepEqual([kept.length, b.line.waiting("id-Lights").length], [1, 0]);
   // Kepler's other process: the same pairing, nothing in memory.
   const host = fakeHost(["Builds"]), after = createSessionLine({ call: (...x) => b.net.call(...x), host, asks: { add() {}, take() {} }, owner: () => "Alex", log: quiet, againMs: 20 });
-  clearTimeout(b.host.all[0].turn); // it ended before it could answer
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(a.host.sent.length, 0, "the turn that asked for the restart is no answer");
   after.goOn("k-Builds", host.send("k-Builds", "Kepler has started again", { from: "kepler" }), kept);
   await until("the answer", () => a.host.sent.length);
   assert.deepEqual([a.host.sent[0].to, a.host.sent[0].text], ["Lights", "done: Kepler has started again"]);

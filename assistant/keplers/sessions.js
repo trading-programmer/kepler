@@ -51,7 +51,7 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
     if (waits && asker) { Object.assign(waits, { id, ask }); return; }
     const about = { id, first: id, ask, of, from, title, asker };
     open.set(who, about);
-    outcome(key, about).then((r) => { open.delete(who); return sendBack(from, { ask: about.ask, title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
+    outcome(key, about).then((r) => { open.delete(who); return about.later ? null : sendBack(from, { ask: about.ask, title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
   }
   async function sendBack(to, input) {
     for (const end = Date.now() + GIVE_UP_MS; ;) {
@@ -90,9 +90,10 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
         return { taken: true };
       },
     },
-    // Who still waits for a session's answer, to be kept over a restart of this Kepler the session asks for — and followed
-    // on, once it goes on with a prompt (id).
-    waiting: (sessionId) => [...open.values()].filter((w) => w.of === sessionId).map(({ ask, of, from, title, asker }) => ({ ask, of, from, title, asker })),
+    // Who still waits for a session's answer, to be kept over a restart of this Kepler the session asks for — the turn that
+    // asked ends without one ("it starts again" went back as the answer, and the real one found nobody) — and followed on,
+    // once it goes on with a prompt (id).
+    waiting: (sessionId) => [...open.values()].filter((w) => w.of === sessionId).map((w) => { w.later = true; const { ask, of, from, title, asker } = w; return { ask, of, from, title, asker }; }),
     goOn(key, id, kept) { for (const w of kept) follow(key, { ...w, id }); },
     // From a session here (me: { sessionId, title }) to one there.
     async message(kepler, { to, text, files = [] }, me) {
