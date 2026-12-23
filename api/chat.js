@@ -100,7 +100,10 @@ const voiceTurns = new Map();
 // test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
 const THINKS_MS = 20_000; // how long the others wait for the first sound of an answer
 
-export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, picturesDir = PICTURES_DIR }) {
+// How long the phone app's waiting request is held open; the app gives up a minute later (Server.waiting).
+const PHONE_WAIT_MS = 4 * 60_000;
+
+export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, picturesDir = PICTURES_DIR, phoneWaitMs = PHONE_WAIT_MS }) {
   const router = express.Router();
 
   // ######################## MANUAL TEACHING ########################
@@ -260,6 +263,20 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       triggerSource: m.triggerSource,
       ...(m.pictures.length && { pictures: m.pictures }),
     })));
+  });
+
+  // The phone app's "messages at once": held open until there is a message for the phone after `since` → { fresh: true },
+  // or the wait is over → { fresh: false }. The app then reads proactive-since and asks again.
+  router.get('/chat/proactive-wait', (req, res) => {
+    const since = req.query.since;
+    if (!since) return res.status(400).json({ error: "'since' is missing" });
+    const fresh = () => shownProactive().some((m) => m.route === 'phone' && m.createdAt > since);
+    if (fresh()) return res.json({ fresh: true });
+    const end = () => { clearTimeout(timer); proactiveBus.off('phone-ready', look); };
+    const look = () => { if (fresh()) { end(); res.json({ fresh: true }); } };
+    const timer = setTimeout(() => { end(); res.json({ fresh: false }); }, phoneWaitMs);
+    proactiveBus.on('phone-ready', look);
+    res.on('close', end);
   });
 
   // A reply read aloud (the orbit's chat bar): { text } → { audio } — base64 mp3 of its words in the assistant's voice

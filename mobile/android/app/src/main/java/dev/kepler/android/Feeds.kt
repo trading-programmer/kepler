@@ -16,12 +16,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
  * What the server brings up on its own, without a push service: the app polls it — every 30 s (proactive messages,
- * status) and 15 s (the deck) while it is in front, and every 15 minutes in the background (BackgroundSync).
+ * status), 15 s (the deck) and 5 s (the conversation) while it is in front, and every 15 minutes in the background
+ * (BackgroundSync). With "messages at once" on, a request held open to each Kepler brings them in seconds (InstantService).
  *
  *   proactive  GET /api/chat/proactive-since → a notification per new row routed "phone"; the avatar reads it out while the app shows
  *   status     GET /api/mobile/status → do-not-disturb, next meeting, mails that need the owner (StatusStore, the widget)
@@ -36,6 +38,9 @@ object Feeds {
     private const val DECK_MS = 15_000L
     private const val FEED_MS = 30_000L
     private const val OTHERS_MS = 60_000L
+    private const val CHAT_MS = 5_000L
+    private const val RETRY_MS = 15_000L
+    private const val RETRY_MAX_MS = 300_000L
 
     private val proactiveLock = Mutex()
     private val cardsLock = Mutex()
@@ -45,6 +50,7 @@ object Feeds {
         launch { while (true) { DeckStore.refresh(); delay(DECK_MS) } }
         launch { while (true) { proactive(ctx); status(ctx); delay(FEED_MS) } }
         launch { while (true) { others(ctx); delay(OTHERS_MS) } }
+        launch { while (true) { delay(CHAT_MS); KeplerSession.syncHistory() } }
     }
 
     /** One background round (BackgroundSync). The deck first: its open questions keep their repeats out of the feed. */
@@ -59,15 +65,48 @@ object Feeds {
     suspend fun others(ctx: Context) {
         val active = Settings.activeServer(ctx).first() ?: return
         for (server in Settings.servers(ctx).first()) {
-            if (server.id == active.id) continue
+            if (server.id != active.id) other(ctx, server)
+        }
+    }
+
+    private suspend fun other(ctx: Context, server: SavedServer) {
+        try {
+            val snap = ServerParse.deckSnapshot(Server.get(server.config, "/api/deck/snapshot"))
+            cards(ctx, server, snap)
+            proactive(ctx, server, ServerParse.openCards(snap.sessions))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "${server.label}: ${e.message}")
+        }
+    }
+
+    /** Reads [server]'s messages, then waits for the next one, over and over (InstantService). */
+    suspend fun instant(ctx: Context, server: SavedServer) {
+        var pause = RETRY_MS
+        var fresh = true
+        while (true) {
             try {
-                val snap = ServerParse.deckSnapshot(Server.get(server.config, "/api/deck/snapshot"))
-                cards(ctx, server, snap)
-                proactive(ctx, server, ServerParse.openCards(snap.sessions))
+                if (fresh) InstantService.awake(ctx) {
+                    if (server.id == Settings.activeServer(ctx).first()?.id) {
+                        DeckStore.refresh()
+                        proactive(ctx)
+                    } else {
+                        other(ctx, server)
+                    }
+                }
+                // Still none: the read failed (it is logged there).
+                val since = Settings.proactiveSince(ctx, server.id).first() ?: throw IOException("no messages read yet")
+                fresh = Server.awaitMessage(server.config, since)
+                pause = RETRY_MS
+                if (fresh) delay(1_000) // a read that fails must not spin
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "${server.label}: ${e.message}")
+                Log.w(TAG, "waiting for ${server.label}: ${e.message}")
+                fresh = true
+                delay(pause)
+                pause = minOf(pause * 2, RETRY_MAX_MS)
             }
         }
     }
@@ -105,7 +144,9 @@ object Feeds {
         val from = server ?: Settings.activeServer(ctx).first() ?: return
         val message = item.message.trim()
         val title = titled(ctx, from, ctx.getString(if (item.severity == "high") R.string.notif_title_important else R.string.app_name))
-        Notifications.post(ctx, title, message, from.id)
+        val link = onlyLink(message)
+        if (link != null) Notifications.postLink(ctx, titled(ctx, from, link.text), link.url!!)
+        else Notifications.post(ctx, title, message, from.id)
         if (KeplerSession.visible.value && from.id == Settings.activeServer(ctx).first()?.id) KeplerSession.announce(message)
     }
 
@@ -148,6 +189,7 @@ object Feeds {
 /** The background round: WorkManager every 15 minutes while a network is up. */
 class BackgroundSync(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        InstantService.ensure(applicationContext)
         Feeds.background(applicationContext)
         return Result.success()
     }

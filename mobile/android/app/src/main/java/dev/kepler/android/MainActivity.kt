@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -952,7 +953,7 @@ private fun AssistantBubble(e: TranscriptEntry) {
                         withStyle(SpanStyle(color = JColors.Ink)) { append(current) }
                     }
                 } else {
-                    buildAnnotatedString { append(e.text) }
+                    linked(e.text, JColors.Ice)
                 },
                 color = JColors.Ink, fontSize = 15.sp, lineHeight = 22.sp,
             )
@@ -1274,6 +1275,32 @@ private fun OpenAICostsLine(server: ServerConfig) {
     }
 }
 
+// "Messages at once" (InstantService). Turned on, Android asks to leave the app out of battery saving: a sleeping phone
+// cuts off the network of an app that is not.
+@Composable
+private fun InstantSettings() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val on by remember { Settings.instant(ctx) }.collectAsState(initial = false)
+    FieldLabel(stringResource(R.string.instant))
+    Text(stringResource(R.string.instant_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
+    SetupAction(stringResource(if (on) R.string.instant_turn_off else R.string.instant_turn_on), Modifier.fillMaxWidth()) {
+        val turnOff = on // the state changes with the next line
+        scope.launch {
+            Settings.setInstant(ctx, !turnOff)
+            if (turnOff) {
+                InstantService.stop(ctx)
+            } else {
+                InstantService.ensure(ctx)
+                val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (!power.isIgnoringBatteryOptimizations(ctx.packageName)) {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(
@@ -1302,6 +1329,8 @@ private fun SettingsSheet(
             ServerSetup(current = null, prefill = pairLink, onSaved = onSaveServer)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
             OpenAICostsLine(server)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
+            InstantSettings()
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
             WakeWordSettings()
             Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))

@@ -22,7 +22,7 @@ import {
   setProactiveRoute,
   markProactiveDispatched,
 } from "../core/db.js";
-import { emitVoiceReady } from "./proactiveBus.js";
+import { emitVoiceReady, emitPhoneReady } from "./proactiveBus.js";
 
 const SEVERITY_RANK = { low: 1, med: 2, high: 3 };
 const AUDIO_DIR = path.resolve("data/proactive_audio");
@@ -94,7 +94,27 @@ export async function pushToPhone({ message, severity = "high", sources = [], tr
   const id = insertProactiveMessage({
     severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, dispatchedAt: new Date().toISOString(),
   });
+  if (!quiet) emitPhoneReady();
   return { id, pushOk: !quiet, pushReason: quiet ? "silent mode or mute window" : null };
+}
+
+/**
+ * A link the owner asked for, onto their phone: the row is nothing but the link, and the app opens such a notification's
+ * link on a tap. Asked for, so neither silent mode nor the mute window holds it back (the phone's own do-not-disturb does).
+ */
+export function sendLink({ url, title }) {
+  let address;
+  try { address = new URL(String(url ?? "").trim()); } catch { throw new Error(`'url' is not a full address: ${url}`); }
+  if (!/^https?:$/.test(address.protocol)) throw new Error(`'url' must start with https:// or http://, not ${address.protocol}`);
+  // What would end a Markdown link early: brackets in the title, parentheses in the address.
+  const shown = String(title ?? "").replace(/[\[\]\s]+/g, " ").trim();
+  if (!shown) throw new Error("'title' must say what the link is");
+  const href = address.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const id = insertProactiveMessage({
+    severity: "med", triggerSource: "link", message: `[${shown}](${href})`, route: "phone", sources: [], dispatchedAt: new Date().toISOString(),
+  });
+  emitPhoneReady();
+  return { id, url: href };
 }
 
 /**
@@ -110,6 +130,7 @@ export async function pushDone({ message, severity = "high", sources = [], trigg
   const id = insertProactiveMessage({
     severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, dispatchedAt: speak ? null : new Date().toISOString(),
   });
+  if (!quiet) emitPhoneReady();
   if (!speak) return { id, route: quiet ? "chat" : "phone", spoken: false };
   try {
     const audioPath = await voice({ id, message });
@@ -158,5 +179,6 @@ export async function dispatchProactiveDecision({ decision, triggerSource, cfg }
     severity, triggerSource, message, route, sources, pictures,
     dispatchedAt: new Date().toISOString(),
   });
+  if (route === "phone") emitPhoneReady();
   return { id, route };
 }

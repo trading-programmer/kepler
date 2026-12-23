@@ -32,6 +32,7 @@ object Settings {
     private val SERVERS = stringPreferencesKey("servers")
     private val ACTIVE_SERVER = stringPreferencesKey("active_server")
     private val PHONE_DND = booleanPreferencesKey("phone_dnd")
+    private val INSTANT = booleanPreferencesKey("instant")
     private val DIRECT = booleanPreferencesKey("direct")
     private val QUIET = booleanPreferencesKey("quiet")
     private val SERVER_STATUS = stringPreferencesKey("server_status")
@@ -154,6 +155,14 @@ object Settings {
 
     suspend fun setPhoneDnd(ctx: Context, on: Boolean) {
         ctx.dataStore.edit { it[PHONE_DND] = on }
+    }
+
+    // "Messages at once" (InstantService): off unless turned on, for it costs battery and a standing notification.
+    fun instant(ctx: Context): Flow<Boolean> =
+        ctx.dataStore.data.map { it[INSTANT] ?: false }
+
+    suspend fun setInstant(ctx: Context, on: Boolean) {
+        ctx.dataStore.edit { it[INSTANT] = on }
     }
 
     // The owner's messages straight to the server's assistant session, past its quick front desk: on unless turned off.

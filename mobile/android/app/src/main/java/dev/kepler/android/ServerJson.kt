@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // The server's JSON as the app reads it. Every field has a default: a server with less detail (deckDetail "reduced")
 // simply leaves the full-detail fields out. Pure JVM code, so the unit tests cover the parsing.
@@ -116,6 +118,9 @@ object ServerParse {
 
     fun proactive(text: String): List<ProactiveItem> =
         serverJson.decodeFromString(ListSerializer(ProactiveItem.serializer()), text)
+
+    /** GET /api/chat/proactive-wait: whether there is something new. */
+    fun fresh(text: String): Boolean = serverJson.parseToJsonElement(text).jsonObject.getValue("fresh").jsonPrimitive.boolean
 
     /** The watermark after [items]: the newest timestamp among them and [since] (ISO-8601 strings compare in order). */
     fun proactiveWatermark(since: String?, items: List<ProactiveItem>): String? =

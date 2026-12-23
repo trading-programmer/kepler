@@ -15,7 +15,8 @@ no cloud relay, no push service, no account.
   speech recognition for dictation and the photo picker for attachments. The headset in a session's chat speaks its
   answers; hands-free you just talk with it, the screen off or not (a notification says so and switches it off).
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer
-  them straight from the notification; urgent ones ring like a call and turn into a hands-free conversation).
+  them straight from the notification; urgent ones ring like a call and turn into a hands-free conversation). A link the assistant sends to the phone opens right from its notification.
+  *Messages at once* in the settings brings them within seconds while the app is closed.
 - **Knowledge training** — swipe through the server's open fact checks (Settings → Knowledge training); answers wait
   on the phone while the server is out of reach.
 - **Desk display** — while charging, a clock with your next meeting and mails that need you.
@@ -128,10 +129,12 @@ word with and without it.
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | the wake-word listener, calls and hands-free keep the mic while the screen is off |
 | `MODIFY_AUDIO_SETTINGS` | hands-free over the loudspeaker runs like a call, so the phone cancels the echo |
 | `USE_FULL_SCREEN_INTENT` | urgent questions ring over the lock screen like a call |
+| `FOREGROUND_SERVICE_SPECIAL_USE`, `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | *Messages at once*, when you turn it on: a connection held open to your server |
 | `WAKE_LOCK`, `VIBRATE` | background polling and haptic cues |
 
 The app polls the server every 15–30 seconds while it is open and every 15 minutes in the background (Android's
-WorkManager, only with a network). Nothing is sent anywhere but your server. The token is kept in the app's private
+WorkManager, only with a network). With *Messages at once* on, it holds a request open to each paired Kepler instead,
+which answers as soon as there is something. Nothing is sent anywhere but your server. The token is kept in the app's private
 storage and excluded from device backups.
 
 ## Licence

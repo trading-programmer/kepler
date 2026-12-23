@@ -261,4 +261,9 @@
     <string name="training_waiting_server">%1$d answers wait for the server</string>
     <string name="training_words_label">What is right</string>
     <string name="training_words_hint">The fact as it is right</string>
+    <string name="instant">Messages at once</string>
+    <string name="instant_hint">Keeps a connection to Kepler open, so messages and links arrive within seconds while the app is closed. Without it, within 15 minutes. Costs a little battery.</string>
+    <string name="instant_turn_on">Turn on</string>
+    <string name="instant_turn_off">Turn off</string>
+    <string name="instant_notif">Messages arrive at once</string>
 </resources>

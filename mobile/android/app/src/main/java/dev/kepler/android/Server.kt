@@ -3,14 +3,19 @@ package dev.kepler.android
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** The server answered, but not with 2xx. A network failure is an IOException instead. */
@@ -33,6 +38,8 @@ object Server {
         .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+    // Longer than the server holds the request (4 minutes, GET /api/chat/proactive-wait).
+    private val waiting: OkHttpClient = base.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
     private val jsonType = "application/json".toMediaType()
 
     /** The active server, or the one with [id]; throws [NoServerException] when there is none. */
@@ -50,6 +57,27 @@ object Server {
 
     suspend fun post(cfg: ServerConfig, path: String, body: JsonObject): String =
         call(request(cfg, url(cfg, path)).post(body.toString().toRequestBody(jsonType)).build())
+
+    /** Waits until the server has a message for the phone after [since] (true) or the wait is over; cancelling ends the request. */
+    suspend fun awaitMessage(cfg: ServerConfig, since: String): Boolean = suspendCancellableCoroutine { cont ->
+        val call = waiting.newCall(request(cfg, url(cfg, "/api/chat/proactive-wait", mapOf("since" to since))).get().build())
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                cont.resumeWith(Result.failure(e))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                cont.resumeWith(runCatching {
+                    response.use { resp ->
+                        val text = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) throw ServerHttpException(resp.code, text)
+                        ServerParse.fresh(text)
+                    }
+                })
+            }
+        })
+    }
 
     /** A file the server serves (a picture in the conversation): the bytes, on the streaming client's longer timeouts. */
     suspend fun bytes(cfg: ServerConfig, path: String): ByteArray = withContext(Dispatchers.IO) {

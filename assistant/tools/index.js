@@ -12,6 +12,7 @@ import reposTools from "./repos.js";
 import backlogTools from "./backlog.js";
 import sessionsTools from "./sessions.js";
 import picturesTools from "./pictures.js";
+import phoneTools from "./phone.js";
 import talkTools from "./talk.js";
 import webTools from "./web.js";
 import keplersTools from "./keplers.js";
@@ -24,6 +25,7 @@ const BUILTIN_TOOLS = [
   ...backlogTools,
   ...sessionsTools,
   ...picturesTools,
+  ...phoneTools,
   ...talkTools,
   ...webTools,
   ...keplersTools,

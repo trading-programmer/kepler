@@ -260,4 +260,9 @@
     <string name="training_waiting_server">%1$d Antworten warten auf den Server</string>
     <string name="training_words_label">Was stimmt</string>
     <string name="training_words_hint">Der Fakt, wie er stimmt</string>
+    <string name="instant">Nachrichten sofort</string>
+    <string name="instant_hint">Hält eine Verbindung zu Kepler offen, damit Nachrichten und Links auch bei geschlossener App in Sekunden ankommen. Ohne sie innerhalb von 15 Minuten. Kostet etwas Akku.</string>
+    <string name="instant_turn_on">Einschalten</string>
+    <string name="instant_turn_off">Ausschalten</string>
+    <string name="instant_notif">Nachrichten kommen sofort an</string>
 </resources>

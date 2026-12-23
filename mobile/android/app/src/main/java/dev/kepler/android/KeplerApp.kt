@@ -3,6 +3,7 @@ package dev.kepler.android
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.webkit.WebView
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class KeplerApp : Application() {
@@ -22,6 +23,7 @@ class KeplerApp : Application() {
         Notifications.ensureChannels(this)
         // Proactive messages and questions while the app is closed: a poll every 15 minutes.
         BackgroundSync.schedule(this)
+        KeplerSession.scope.launch { InstantService.ensure(this@KeplerApp) }
         if (BuildConfig.DEBUG) DebugReceiver.register(this)
     }
 }

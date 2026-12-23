@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -16,6 +18,7 @@ object Notifications {
     const val CALL_CHANNEL_ID = "kepler_calls"
     const val CALL_ONGOING_CHANNEL_ID = "kepler_call_ongoing"
     const val ANSWER_CHANNEL_ID = "kepler_answer"
+    const val INSTANT_CHANNEL_ID = "kepler_instant"
 
     // Android shows at most three actions on a notification.
     private const val MAX_ACTIONS = 3
@@ -60,6 +63,14 @@ object Notifications {
                 },
             )
         }
+        if (mgr.getNotificationChannel(INSTANT_CHANNEL_ID) == null) {
+            mgr.createNotificationChannel(
+                NotificationChannel(INSTANT_CHANNEL_ID, ctx.getString(R.string.instant), NotificationManager.IMPORTANCE_MIN).apply {
+                    description = ctx.getString(R.string.instant_hint)
+                    setShowBadge(false)
+                },
+            )
+        }
         if (mgr.getNotificationChannel(CALL_ONGOING_CHANNEL_ID) == null) {
             mgr.createNotificationChannel(
                 NotificationChannel(CALL_ONGOING_CHANNEL_ID, ctx.getString(R.string.channel_call_ongoing), NotificationManager.IMPORTANCE_LOW).apply {
@@ -95,6 +106,26 @@ object Notifications {
             .addAction(android.R.drawable.ic_btn_speak_now, ctx.getString(R.string.action_reply), replyPending(ctx, id, server))
             .build()
 
+        mgr.notify(id, notif)
+    }
+
+    /** A link the assistant sent: a tap opens [url] itself, not the app. */
+    fun postLink(ctx: Context, title: String, url: String) {
+        val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val id = notifIdSeq.incrementAndGet()
+        val open = PendingIntent.getActivity(
+            ctx, id * 2, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notif = NotificationCompat.Builder(ctx, PROACTIVE_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(url)
+            .setSmallIcon(R.drawable.ic_tile_kepler)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
         mgr.notify(id, notif)
     }
 

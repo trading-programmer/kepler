@@ -242,12 +242,12 @@ object KeplerSession {
     }
 
     /**
-     * The conversation here against the server's, when the app is back in view and after each answer: an answer that
-     * finished while the app was closed (killed mid-answer by an update) or a turn from the PC is missing here, and the
-     * server's conversation replaces this one. In step, nothing changes (pictures sent from here stay with their messages).
+     * The conversation here against the server's, when the app is back in view, after each answer and every few seconds
+     * while it is in front (Feeds): an answer that finished while the app was closed (killed mid-answer by an update) or a
+     * turn from the PC or a room is missing here, and the server's conversation replaces this one. In step, nothing changes (pictures sent from here stay with their messages).
      */
-    private fun syncHistory() {
-        if (!historyAsked || _transcript.value.isEmpty()) return
+    fun syncHistory() {
+        if (!historyAsked || _transcript.value.isEmpty() || busy || answerJob != null || _phase.value != Phase.Idle) return
         scope.launch {
             try {
                 val fresh = historyEntries(Server.get(Server.config(app), "/api/chat/history", mapOf("chatId" to VoiceStreamClient.CHAT_ID)))
@@ -545,7 +545,7 @@ object KeplerSession {
             queue.release()
             settle(live.get(), reply)
             // Finished while the owner is elsewhere: the answer comes to them (the background service's notice ends with it).
-            val done = reply?.let(::readable)?.takeIf { it.isNotBlank() }
+            val done = reply?.let(::readable)?.takeIf { it.isNotBlank() }?.let { linkParts(it).joinToString("") { p -> p.text } }
             if (done != null && !_visible.value && currentCoroutineContext().isActive) Notifications.post(ctx, ctx.getString(R.string.answer_ready), done)
             // Cancelled = replaced or stopped; whoever cancelled decides the next phase.
             if (currentCoroutineContext().isActive) setPhase(Phase.Idle)
@@ -646,10 +646,9 @@ object KeplerSession {
         .replace(Regex("\\s+"), " ")
         .trim()
 
-    // The transcript keeps an answer's lines and lists, without the markdown marks.
+    // The transcript keeps an answer's lines and lists, without the markdown marks; its links are shown as links (ChatLinks.kt).
     private fun readable(s: String): String = s
-        .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
-        .replace(Regex("\\*\\*|__|`"), "")
+        .replace(Regex("\\*\\*|(?<![\\w/])__|__(?![\\w/])|`"), "")
         .replace(Regex("(?m)^#{1,6}\\s*"), "")
         .replace(Regex("(?m)^\\s*[-*]\\s+"), "• ")
         .trim()

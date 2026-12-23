@@ -18,3 +18,8 @@ export const proactiveBus = bus;
 export function emitVoiceReady(payload) {
   bus.emit("voice-ready", payload);
 }
+
+// A row routed "phone" was written: the app's waiting request (GET /api/chat/proactive-wait) answers.
+export function emitPhoneReady() {
+  bus.emit("phone-ready");
+}
