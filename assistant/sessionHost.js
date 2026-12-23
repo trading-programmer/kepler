@@ -331,7 +331,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.provider === "claude") markHostedSession(s.sessionId);
     const k = {
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
-      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
+      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.away && { away: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
     if (JSON.stringify(kept.get(s.sessionId)) === JSON.stringify(k)) return;
     kept.set(s.sessionId, k);
@@ -922,7 +922,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
@@ -1051,6 +1051,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // Its voice on: the answer is written to be heard (assistant/heardAnswer.js). One sent into a
     // running turn without it takes nothing from the rest of that turn.
     // Another Kepler's session writes, and gets the answer: nothing the owner listens to. An answer to this one's is theirs.
+    // away: the owner listens from elsewhere for good (setAway), so also to what comes of its own work — not to what is typed at a page.
+    if (!voice && s.away && !client && (!from?.kepler || from.answer)) voice = "elsewhere";
     const heard = voice === "elsewhere" || (!!s.voice && voice !== "none" && (!from?.kepler || !!from.answer));
     // Sent into a turn they listen to here, a word nobody hears an answer to must not take the rest of that turn's from them.
     const elsewhere = voice === "elsewhere" || (voice === "none" && !(s.busy && s.heard));
@@ -1192,6 +1194,14 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     emit(s, "meta", meta(s));
   }
 
+  // The owner is put through to it for good (assistant/sessionTalk.js): all it says for them is written to be heard there. Kept
+  // over a restart, as its voice is.
+  function setAway(key, on) {
+    const s = get(key);
+    if (!!s.away === !!on) return;
+    s.away = !!on;
+    remember(s);
+  }
   // Who speaks its answers (a voice's id, assistant/tts.js speakers), null: the one of the settings. Kept as its voice is.
   function setSpeaker(key, speaker) {
     const s = get(key);
@@ -1760,11 +1770,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

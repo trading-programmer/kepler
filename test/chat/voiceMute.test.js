@@ -100,6 +100,7 @@ test("put through to a session: the stream names it and its voice, says all it s
     const res = await fetch(`http://127.0.0.1:${own.address().port}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Tell me about sailing in the Baltic", chatId: "dashboard:owner", quiet: "1", place: "room:1", fresh: "1" }) });
     const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)), of = (type) => events.filter((e) => e.type === type);
     assert.deepEqual(of("through"), [{ type: "through", session: "Lights", kepler: null, speaker: "clara" }]);
+    assert.deepEqual(of("connected"), [{ type: "connected", session: "Lights", kepler: null, lasting: false }]);
     assert.deepEqual([of("text")[0].text, of("expects_reply")[0].reply, kept], ["At room:1, called true.", true, []]);
   } finally { own.close(); sessionTalk.through = through; }
 });

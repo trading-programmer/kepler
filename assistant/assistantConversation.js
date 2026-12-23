@@ -149,7 +149,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
       return { ...said, toolsUsed: [], toolDetails: [], via: "through" };
     }
     if (line) {
-      const back = talks.hangUp();
+      const back = talks.hangUp(rest);
       if (!rest && !ctx.images?.length && !ctx.files?.length) return { text: back, toolsUsed: [], toolDetails: [], via: "through" };
       if (rest) question = rest;
     }

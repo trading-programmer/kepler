@@ -536,6 +536,21 @@ test("put through to it from elsewhere: written to be heard though its own voice
   host.send(meta.key, "Which hub?", { from: "kepler", voice: "none" });
   await tick();
   assert.equal(sent().elsewhere, undefined);
+  q.emit({ type: "result", subtype: "success", uuid: "r3", is_error: false });
+  await tick();
+  // Put through for good: what reaches it on its own is answered there too, what is typed at a page is not.
+  host.setVoice(meta.key, null);
+  host.setAway(meta.key, true);
+  host.send(meta.key, "Started again.", { from: "kepler" });
+  await tick();
+  assert.match(q.sent.at(-1).message.content[0].text, /^<heard>/);
+  assert.equal(sent().elsewhere, true);
+  q.emit({ type: "result", subtype: "success", uuid: "r4", is_error: false });
+  await tick();
+  host.send(meta.key, "Typed", { client: "pc" });
+  host.send(meta.key, "From a colleague", { from: { kepler: "Work", session: "Builds" } });
+  await tick();
+  assert.deepEqual(tab.items().filter((i) => i.kind === "user").slice(-2).map((i) => i.elsewhere), [undefined, undefined]);
 });
 
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {

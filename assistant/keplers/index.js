@@ -33,7 +33,7 @@ function about() {
 }
 
 // Its half of a talk with a session here (assistant/sessionTalk.js), loaded when first asked for: it needs the session host, which needs this file.
-const talkServe = Object.fromEntries(["sessionAsk", "sessionTell", "sessionTalk"].map((does) => [does, async (input, ctx) => (await import("../sessionTalk.js")).sessionTalk.serve[does](input, ctx)]));
+const talkServe = Object.fromEntries(["sessionAsk", "sessionTell", "sessionTalk", "sessionWatch"].map((does) => [does, async (input, ctx) => (await import("../sessionTalk.js")).sessionTalk.serve[does](input, ctx)]));
 
 export function startKeplers({ port }) {
   if (!getConfig().keplers?.enabled) return null;
