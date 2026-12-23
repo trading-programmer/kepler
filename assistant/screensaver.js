@@ -54,9 +54,10 @@ export const windowsPower = {
     return JSON.parse(await ps(`${OVERLAY}
 $g = [Guid]::Empty; if ([J.Pwr]::PowerGetEffectiveOverlayScheme([ref]$g) -ne 0) { throw "the power mode could not be read" }
 $q = powercfg /q SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX | Out-String
-$ac = [regex]::Match($q, 'Current AC Power Setting Index: 0x([0-9a-fA-F]+)').Groups[1].Value
-$dc = [regex]::Match($q, 'Current DC Power Setting Index: 0x([0-9a-fA-F]+)').Groups[1].Value
-if (-not $ac -or -not $dc) { throw "powercfg named no processor maximum" }
+# The words around the values are in Windows' language: they are told by their place, the last two (mains, battery).
+$v = @([regex]::Matches($q, ':\\s*0x([0-9a-fA-F]+)') | ForEach-Object { $_.Groups[1].Value })
+if ($v.Count -lt 2) { throw "powercfg named no processor maximum" }
+$ac = $v[-2]; $dc = $v[-1]
 @{ overlay = "$g"; ac = [Convert]::ToInt32($ac, 16); dc = [Convert]::ToInt32($dc, 16) } | ConvertTo-Json -Compress`));
   },
   async set({ overlay, ac, dc }) {
