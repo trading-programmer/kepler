@@ -29,6 +29,7 @@ const PEEK_MS = 640;              // over Kepler's voice this much of it is reco
 const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
 const LEAD_MS = 500;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
+const LATE_MS = 3000;             // what the voice said before its present text may echo this long into it (the room, the network, the voice filter)
 const ECHO_LIKE = 0.68;           // its letters run this close to a stretch of what the voice says: its echo (echoes measured 0.76 and up, replies 0.58 at most)
 const COMMANDS = {
   quiet: ["ruhe", "stumm", "still", "quiet", "mute", "silence"],
@@ -97,18 +98,21 @@ function distance(a, b) {
 // microphone now; owner: whose voice counts; engine, transcribe, pauseMs, endMs, now: a test's own.
 export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = ownerVoice(), engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
   let mic = null; // { id, key, client, … }: the one microphone open
+  const spoken = new Map(); // key → [{ text, until }]: what Kepler's voice says in the session, and what it said just before (until: when the next text came)
 
   // Rejects when offline recognition cannot run here (no model): said when it is switched on.
   async function open(key, { id, client }) {
     await Promise.all([engine().warm(), owner.on() && owner.warm()]);
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, said: "", chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
     const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
     const sure = () => { m.sure = true; tell({ type: "speech" }); };
-    const theirs = (text) => words(text).length > 0 && !isEcho(text, m.said);
+    // What the voice said while this was being said: its text, and the one before where the two run into each other.
+    const said = () => (spoken.get(key) ?? []).filter((s) => s.until === null || (m.heard ? m.began : now()) - s.until < LATE_MS).map((s) => s.text).join(" ");
+    const theirs = (text) => words(text).length > 0 && !isEcho(text, said());
     // "Ruhe" counts as soon as it is said, "Stop" once nothing follows it.
-    const command = (text) => commandOf(m.over ? foreign(text, m.said).join(" ") : text, m.over);
+    const command = (text) => commandOf(m.over ? foreign(text, said()).join(" ") : text, m.over);
     // Over Kepler's voice only words that are not its own are the owner's. The echo is dropped, so that what they say
     // into it does not drown in it; one strange word may be a misheard one of it: the next look tells.
     async function peek() {
@@ -121,7 +125,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
         if (m.frames !== frames || m.sure || !words(text).length) return;
         if (command(text) === "quiet") { reset(); segment(); tell({ type: "quiet" }); return; }
         if (command(text)) m.word = text; // so short that it may be no stretch of its own
-        if (m.word || (theirs(text) && foreign(text, m.said).length > 1)) sure();
+        if (m.word || (theirs(text) && foreign(text, said()).length > 1)) sure();
         else if (!theirs(text)) {
           if (!m.leaks) tell({ type: "echo" });
           m.leaks = true;
@@ -160,6 +164,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
         if (!m.heard && m.frames.length > (LEAD_MS + m.run) / FRAME_MS) m.frames.shift();
         if (!m.heard && m.run >= ONSET_MS) {
           m.heard = true;
+          m.began = now();
           m.over = m.speaking;
           m.looked = 0;
           m.peekAt = m.frames.length + (PEEK_MS - m.run) / FRAME_MS;
@@ -225,8 +230,14 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
   return {
     open, push,
     close(id) { if (mic?.id === id) { mic = null; owner.release(); } },
-    // What Kepler's voice says in the session, against its echo.
-    saying(key, text) { if (mic?.key === key) mic.said = text; },
+    // What Kepler's voice says in the session, against its echo: all of the text so far, again as it grows. Kept without a
+    // microphone too: one switched on hears the rest of it.
+    saying(key, text) {
+      const t = now(), all = (spoken.get(key) ?? []).filter((s) => s.until === null || t - s.until < GONE_MS), last = all.find((s) => s.until === null);
+      if (last && text.startsWith(last.text)) last.text = text;
+      else { if (last) last.until = t; all.push({ text, until: null }); }
+      spoken.set(key, all);
+    },
     listening: () => (mic && now() - mic.at < GONE_MS ? mic.key : null),
   };
 }

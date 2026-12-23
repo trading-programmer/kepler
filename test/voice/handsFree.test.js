@@ -9,13 +9,14 @@ const FRAME = 512; // 32 ms
 const audio = (ms, loud) => { const b = Buffer.alloc(Math.round(ms / 32) * FRAME * 2); if (loud) for (let i = 0; i < b.length; i += 2) b.writeInt16LE(9000, i); return b; };
 
 const EVERYONE = { on: () => false, release() {} };
-async function setup(texts, { key = "k1", endMs, owner = EVERYONE } = {}) {
+async function setup(texts, { key = "k1", endMs, owner = EVERYONE, before = () => {} } = {}) {
   const sent = [], stopped = [], taken = [];
   const hands = createHandsFree({
     send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner,
     engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }),
     transcribe: async () => texts.shift() ?? "", pauseMs: () => 500, endMs,
   });
+  before(hands);
   await hands.open(key, { id: "mic", client: "pc" });
   // ms of speech or quiet, in pieces of 128 ms as the page sends them; what happened, in order.
   const hear = async (ms, loud, opts) => {
@@ -113,6 +114,40 @@ test("the owner's short word over Kepler's voice cuts it off even where no word 
     assert.deepEqual(types([...await hear(384, true, { speaking: true }), ...await hear(2560, false)]).filter((x) => x !== "text"), ["speech", "quiet"]);
   }
   assert.deepEqual(sent, []);
+});
+
+// 2026-12-22, 22:02: three messages in a session were the voice's own words.
+test("the end of one text echoing while the next is asked for is still the voice's own", async () => {
+  const { hands, hear, sent } = await setup(["die Tests laufen", "Tests laufen jetzt durch", "die Tests laufen jetzt durch"]);
+  hands.saying("k1", "Der Build ist grün, und die Tests laufen jetzt durch.");
+  await hear(640, true, { speaking: true });
+  hands.saying("k1", "Ich melde mich.");
+  await hear(320, true, { speaking: true });
+  await hear(1920, false);
+  assert.deepEqual(sent, []);
+});
+
+test("hands-free switched on while the voice speaks knows what it says", async () => {
+  const { hear, sent } = await setup(["der Build ist", "Build ist grün", "der Build ist grün"], { before: (hands) => { hands.saying("k2", "Etwas anderes."); hands.saying("k1", "Der Build ist grün."); } });
+  await hear(960, true, { speaking: true });
+  await hear(1920, false);
+  assert.deepEqual(sent, []);
+});
+
+test("what the voice said a while ago is no echo any more", async () => {
+  let clock = 0;
+  const sent = [], hands = createHandsFree({
+    send: (...a) => sent.push(a), interrupt: async () => {}, owner: EVERYONE, now: () => clock, pauseMs: () => 500,
+    engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }), transcribe: async () => "Warte mit dem Build",
+  });
+  await hands.open("k1", { id: "mic", client: "pc" });
+  hands.saying("k1", "Warte mit dem Build, sagst du.");
+  hands.saying("k1", "Die Tests laufen.");
+  clock += 60_000;
+  const hear = async (ms, loud) => { for (let left = ms; left > 0; left -= 128) { hands.push("k1", "mic", audio(128, loud), { speaking: loud }); await tick(); } };
+  await hear(960, true);
+  await hear(1920, false);
+  assert.deepEqual(sent.map((s) => s[1]), ["Warte mit dem Build"]);
 });
 
 test("a noise is nothing: the page's voice goes on", async () => {
