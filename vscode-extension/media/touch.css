@@ -346,6 +346,13 @@ html[data-device] .e.steps b { font-weight: 600; color: var(--ink); }
 html[data-device] .e.steps span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .e.steps::after { content: "▸"; color: var(--mute); }
 html[data-device] .e.steps.open::after { content: "▾"; }
+/* the pictures of the steps in it: one row a thumb pushes on */
+html[data-device] .s-pics { flex-wrap: nowrap; overflow-x: auto; padding-left: 0; margin-bottom: -6px; }
+html[data-device] .s-pics img.pv.thumb { width: 112px; height: 72px; border-radius: 10px; }
+/* a picture large: to its edges, a swipe turns the page */
+html[data-device] .lb-slide { padding: 0; }
+html[data-device] .lb-slide img { border-radius: 0; }
+html[data-device] :is(.lb-prev, .lb-next) { display: none; }
 /* The focus view's line ("the states always stand out on the right"): its state before the names,
    so a narrow phone cuts the names, never "running" or "2 failed"; the mark says the state, not always ✓. */
 html[data-device] .e.steps { box-sizing: border-box; overflow: hidden; } /* its padding inside the 100 %, or it ran past */

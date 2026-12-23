@@ -181,9 +181,9 @@ function mountChat(root, pane) {
   const pics = new Map(); // path → data URL ("" while asked for, null: not readable)
   // One picture, however it is written (C:\… in a text, C:/… in a tool call, /c/… in Git Bash).
   const picKey = (p) => norm(p).replace(/^\/([a-z])\//i, "$1:/").replace(/^([a-z]):/i, (_, d) => `${d.toUpperCase()}:`);
-  const picHTML = (path) => {
+  const picHTML = (path, { cls = "pv", name = picKey(path) } = {}) => {
     const p = picKey(path);
-    return pics.get(p) === null ? "" : `<img class="pv" data-pic="${esc(p)}"${pics.get(p) ? ` src="${pics.get(p)}"` : ""} alt="${esc(base(p))}" title="${esc(p)}">`;
+    return pics.get(p) === null ? "" : `<img class="${cls}" data-pic="${esc(p)}"${pics.get(p) ? ` src="${pics.get(p)}"` : ""} alt="${esc(name)}" title="${esc(name)}">`;
   };
   // A ```mermaid block: its picture once drawn (drawDiagrams), the code till then — or for good, the reason under it.
   function diagramHTML(code) {
@@ -200,14 +200,16 @@ function mountChat(root, pane) {
       drawDiagram(code).then(() => { if (el.isConnected) el.outerHTML = diagramHTML(code); });
     }
   }
-  function askPics(root) {
-    for (const img of root.querySelectorAll("img[data-pic]:not([src])")) {
-      const p = img.dataset.pic;
-      if (pics.has(p)) continue;
-      pics.set(p, "");
-      post({ type: "image", path: p });
-    }
+  function askPic(p) {
+    if (pics.has(p)) return;
+    pics.set(p, "");
+    post({ type: "image", path: p });
   }
+  // Asked for as they come into sight: a long session has dozens, and the phone need not load the ones folded away.
+  const picsInSight = new IntersectionObserver((seen) => {
+    for (const e of seen) if (e.isIntersecting) { picsInSight.unobserve(e.target); askPic(e.target.dataset.pic); }
+  }, { root: log, rootMargin: "400px 0px" });
+  function askPics(root) { for (const img of root.querySelectorAll("img[data-pic]:not([src])")) picsInSight.observe(img); }
   // The images a text names by an absolute path (in backticks, or bare), a dozen at most — not one a tool call of the
   // session shows already (four screenshots read, then listed, showed each twice). read: those, when the caller keeps
   // them (a snapshot gathers them as it goes).
@@ -309,6 +311,7 @@ function mountChat(root, pane) {
     }
     return null;
   }
+  const shotName = (it, what = "Screenshot") => [what, it.input?.url, it.at && clockOf(it.at)].filter(Boolean).join(" · ");
   const firstLine = (t) => String(t ?? "").split("\n")[0];
   function summary(it) {
     const i = it.input ?? {};
@@ -425,12 +428,11 @@ function mountChat(root, pane) {
     const body = open ? toolBody(it) : "";
     // An image read or written shows, the tool open or not.
     const before = it.shot && it.name === PAGE_SHOT ? beforeOf(it) : null;
+    const shot = (x, what) => picHTML(x.shot, { cls: "pv shot", name: shotName(x, what) });
     const pic = (it.name === "Read" || it.name === "Write") && IMG.test(it.input?.file_path ?? "") ? picHTML(it.input.file_path)
-      : before ? `<div class="t-pair"><figure><img class="pv shot" src="${esc(before.shot)}" alt="Before"><figcaption>Before${before.at ? ` · ${esc(clockOf(before.at))}` : ""}</figcaption></figure>`
-        + `<figure><img class="pv shot" src="${esc(it.shot)}" alt="Now"><figcaption>Now</figcaption></figure></div>`
-      // A browser step's screenshot; the newest few keep theirs (the host drops older ones).
-      : it.shot ? `<img class="pv shot" src="${esc(it.shot)}" alt="Screenshot" title="Screenshot">`
-      : it.shotGone ? '<span class="t-shotgone">Screenshot dropped — only the newest few stay</span>' : "";
+      : before ? `<div class="t-pair"><figure>${shot(before, "Before")}<figcaption>Before${before.at ? ` · ${esc(clockOf(before.at))}` : ""}</figcaption></figure>`
+        + `<figure>${shot(it, "Now")}<figcaption>Now</figcaption></figure></div>`
+      : it.shot ? shot(it, "Screenshot") : ""; // a browser step's screenshot
     return `<div class="e tool ${esc(state)}${open ? " open" : ""}" data-id="${esc(it.id)}"><i class="tl"></i>
       <div class="t-head" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(toolName(it.name))}</b><span class="sum">${summary(it)}</span>${bgButton(it, "t-bg")}${stopButton(it, "t-stop")}${st}${it.state === "done" && EDITS.has(it.name) ? diffButton('class="t-diff" data-diff') : ""}</div>
       ${pic ? `<div class="t-pics">${pic}</div>` : ""}${!open ? '<div class="t-body" data-lazy></div>' : body ? `<div class="t-body">${body}</div>` : ""}</div>`;
@@ -817,7 +819,9 @@ function mountChat(root, pane) {
   // (its button), a note, a compaction's divider or a turn's end. With Show timestamps a line where the day changes
   // stands before the first item of a day that shows (a folded run counts as its line). Laid anew after each change,
   // at most once a frame.
+  // The pictures of the steps in a folded line stand small above it, a click on one shows it large.
   const openRuns = new Set(); // a run's first step id, opened
+  const strips = new Map(); // a run's first step id → its strip: the same node goes back in as long as its pictures are the same
   let foldFrame = 0;
   function foldSoon() { if ((touch || view.focus || view.times) && !foldFrame) foldFrame = requestAnimationFrame(fold); }
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -834,9 +838,28 @@ function mountChat(root, pane) {
     b.innerHTML = `<i class="tl"></i><b>${what}</b>${names.length ? `<span>— ${esc(names.slice(0, 3).join(", "))}${names.length > 3 ? ", …" : ""}</span>` : ""}${
       live ? '<em class="st">running</em>' : ""}${failed ? `<em class="st bad">${failed} failed</em>` : ""}`;
   }
+  function picStrip(first, run) {
+    const own = new Map();
+    for (const n of run) {
+      const it = items.get(n.dataset.id), read = it && toolPic(it);
+      if (read) own.set(read, read); else if (it?.shot) own.set(it.shot, shotName(it));
+    }
+    const html = [...own].map(([p, name]) => picHTML(p, { cls: "pv thumb", name })).join("");
+    if (!html) return null;
+    const sig = [...own.keys()].join("|"), had = strips.get(first);
+    if (had?.sig === sig) {
+      for (const img of had.node.querySelectorAll("img:not([src])")) if (pics.get(img.dataset.pic)) img.src = pics.get(img.dataset.pic); // came while it was out
+      return had.node;
+    }
+    const node = Object.assign(document.createElement("div"), { className: "s-pics", innerHTML: html });
+    node.dataset.first = first;
+    strips.set(first, { sig, node });
+    askPics(node);
+    return node;
+  }
   function fold() {
     foldFrame = 0;
-    for (const f of log.querySelectorAll(":scope > .steps, :scope > .day")) f.remove();
+    for (const f of log.querySelectorAll(":scope > .steps, :scope > .s-pics, :scope > .day")) f.remove();
     const step = view.focus ? (n) => n.matches(".e.tool, .e.answered, .e.thinking") && !n.querySelector("[data-bg]")
       : touch ? (n) => n.classList.contains("tool") && !n.querySelector(":scope > .ag") : () => false;
     let run = [];
@@ -856,6 +879,8 @@ function mountChat(root, pane) {
         }
         const ats = done.map((n) => items.get(n.dataset.id)?.at).filter(Boolean);
         if (ats.length) b.title = ats.length > 1 ? `${stampOf(ats[0])} – ${clockOf(ats.at(-1))}` : stampOf(ats[0]);
+        const strip = open ? null : picStrip(first, done);
+        if (strip) done[0].before(strip);
         done[0].before(b);
         for (const n of run) n.classList.toggle("folded", !open && done.includes(n));
       } else for (const n of run) n.classList.remove("folded");
@@ -869,7 +894,7 @@ function mountChat(root, pane) {
     if (!view.times) return;
     let day = null;
     for (const n of [...log.children]) {
-      const at = n.classList.contains("folded") ? null : items.get(n.dataset.fold ?? n.dataset.id)?.at;
+      const at = n.classList.contains("folded") ? null : items.get(n.dataset.fold ?? n.dataset.first ?? n.dataset.id)?.at;
       if (!at || dayOf(at) === day) continue;
       day = dayOf(at);
       const d = document.createElement("div");
@@ -1382,7 +1407,7 @@ function mountChat(root, pane) {
       case "image":
         pics.set(m.path, m.data ?? null);
         for (const img of root.querySelectorAll("img[data-pic]")) if (img.dataset.pic === m.path) { if (m.data) img.src = m.data; else img.remove(); }
-        if (!box.hidden && shownPic?.path === m.path) drawPic();
+        viewer.refresh();
         break;
       case "dictation": dictated(m); break;
       case "readout": readOut(m.data); break;
@@ -1800,9 +1825,7 @@ function mountChat(root, pane) {
     if (text) post({ type: "copy", text });
   });
   document.addEventListener("keydown", (e) => {
-    if (!box.hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); stepPic(e.key === "ArrowLeft" ? -1 : 1); return; }
-    if (e.key !== "Escape") return;
-    if (!box.hidden) { e.preventDefault(); closePic(); return; }
+    if (viewer.key(e) || e.key !== "Escape") return;
     if (!ours(document.activeElement)) return;
     if (aside.takesEscape()) { e.preventDefault(); aside.close(); msg.focus(); return; }
     if (diffs.takesEscape()) { e.preventDefault(); diffs.close(); msg.focus(); return; }
@@ -1870,9 +1893,9 @@ function mountChat(root, pane) {
     const link = e.target.closest("[data-href]");
     if (link) { e.preventDefault(); post({ type: "openLink", url: link.dataset.href }); return; }
     const pic = e.target.closest("img.pv, .u-imgs img");
-    if (pic) { openPic(pic.dataset.pic ? { path: pic.dataset.pic } : { src: pic.src, name: pic.alt }); return; }
+    if (pic) { openPic(pictureOf(pic)); return; }
     const file = e.target.closest("[data-file]");
-    if (file && IMG.test(file.dataset.file) && ABS.test(file.dataset.file)) { e.preventDefault(); openPic({ path: picKey(file.dataset.file) }); return; }
+    if (file && IMG.test(file.dataset.file) && ABS.test(file.dataset.file)) { e.preventDefault(); openPic({ path: picKey(file.dataset.file), name: picKey(file.dataset.file) }); return; }
     if (file) { e.preventDefault(); post({ type: "openFile", path: file.dataset.file, line: Number(file.dataset.line) || null }); return; }
     const bg = e.target.closest("[data-bg]");
     if (bg) { toBackground(bg.dataset.bg); return; }
@@ -1949,50 +1972,20 @@ function mountChat(root, pane) {
     else if (e.target.matches("[data-other]")) node.querySelector('[data-a="submit"]')?.click();
   });
 
-  // ── a picture large, over the chat: a click or Esc closes it, ← → go through the chat's pictures ──
-  const box = document.createElement("div");
-  box.className = "lightbox";
-  box.hidden = true;
-  box.tabIndex = -1;
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "Picture");
-  box.innerHTML = '<img alt=""><div class="lb-cap"></div>';
-  document.body.append(box);
-  let shownPic = null, lastFocus = null;
-  const gallery = () => {
-    const seen = new Set();
-    return [...log.querySelectorAll("img.pv, .u-imgs img")].map((img) => (img.dataset.pic ? { path: img.dataset.pic } : { src: img.src, name: img.alt }))
-      .filter((p) => { const k = p.path ?? p.src; if (seen.has(k)) return false; seen.add(k); return true; });
-  };
-  function drawPic() {
-    const p = shownPic, src = p.src ?? pics.get(p.path), img = box.querySelector("img");
-    if (p.path && !pics.has(p.path)) { pics.set(p.path, ""); post({ type: "image", path: p.path }); }
-    img.hidden = !src;
-    if (src) img.src = src;
-    img.alt = p.path ? base(p.path) : p.name || "Screenshot";
-    const all = gallery(), at = all.findIndex((x) => (x.path ?? x.src) === (p.path ?? p.src));
-    box.querySelector(".lb-cap").textContent = [p.path ?? (p.name || "Screenshot"), pics.get(p.path) === null ? "cannot be read" : !src ? "loading…" : null, all.length > 1 && at >= 0 ? `${at + 1} of ${all.length} · ← →` : null].filter(Boolean).join(" · ");
-  }
+  // ── a picture large, over the chat (media/viewer.js): from it through all of the chat's ──
+  const viewer = window.KeplerViewer({ srcOf: (p) => p.src ?? pics.get(p.path), ask: askPic });
+  const pictureOf = (img) => ({ ...(img.dataset.pic ? { path: img.dataset.pic } : { src: img.src }), name: img.title || img.alt });
   function openPic(p) {
-    lastFocus = document.activeElement;
-    shownPic = p;
-    box.hidden = false;
-    drawPic();
-    box.focus();
+    const all = new Map();
+    for (const x of [...log.querySelectorAll("img.pv, .u-imgs img")].map(pictureOf)) if (!all.has(x.path ?? x.src)) all.set(x.path ?? x.src, x);
+    viewer.open(p, [...all.values()]);
   }
-  function stepPic(d) {
-    const all = gallery(), at = all.findIndex((x) => (x.path ?? x.src) === (shownPic.path ?? shownPic.src));
-    if (all.length < 2) return;
-    shownPic = all[(at + d + all.length) % all.length];
-    drawPic();
-  }
-  function closePic() { box.hidden = true; shownPic = null; lastFocus?.focus?.(); }
-  box.addEventListener("click", closePic);
 
   // Another session in this chat (the orbit zoomed into one): what belonged to the last one goes — its items, the
   // screenshots and files waiting to go, a dictation, the open panel.
   function switchedTo() {
-    if (!box.hidden) closePic();
+    viewer.close();
+    strips.clear();
     roundPics.clear();
     roundStarts = new Set();
     roundsSeen = new Set();
@@ -2142,10 +2135,11 @@ function mountChat(root, pane) {
   // For the orbit: whether Esc is the chat's now (the panel, a dictation, a name being typed, a turn to stop) — per
   // pane in keplerChats, the first one also as keplerChat.
   const api = {
-    takesEscape: () => aside.takesEscape() || diffs.takesEscape() || !box.hidden || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
+    takesEscape: () => aside.takesEscape() || diffs.takesEscape() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
     focus: () => msg.focus(),
     showPicture: (src) => openPic({ src }), // the orbit's Teams pane: its pictures in the same lightbox
-    pictureOpen: () => !box.hidden,
+    pictureOpen: viewer.isOpen,
+    closePicture: viewer.close,
     attachImages, // the phone's photos (media/host-client.js): a file picker there, no paths
     md, // the orbit's assistant chat (orbit.js): its replies in the chat's own markdown
     drawDiagrams, // …and their diagrams

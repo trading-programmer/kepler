@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { createSessionHost, countRepos, compactionIn, commandOutputsIn, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
+import { createSessionHost, countRepos, compactionIn, commandOutputsIn, createShots, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
 import { getConfig } from "../../core/config.js";
 
@@ -21,7 +21,7 @@ process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one
 // bookmarks: what the owner pinned (createBookmarks); primer: Kepler's notes on a first task (assistant/sessionPrimer.js) —
 // none unless a test gives its own, as with the notes switched off.
 const NO_NOTES = { prime: async () => null, record() {} };
-function fakeSdk(history = [], store = undefined, info = undefined, { ide = undefined, compactions = {}, outputs = {}, bookmarks = undefined, primer = NO_NOTES, park = {} } = {}) {
+function fakeSdk(history = [], store = undefined, info = undefined, { ide = undefined, compactions = {}, outputs = {}, bookmarks = undefined, primer = NO_NOTES, park = {}, shots = undefined } = {}) {
   const queries = [];
   const query = ({ prompt, options }) => {
     const out = [];
@@ -67,7 +67,7 @@ function fakeSdk(history = [], store = undefined, info = undefined, { ide = unde
   return {
     queries, renames, lookups,
     host: createSessionHost({
-      query, store, bookmarks, renameSession: async (...a) => { renames.push(a); },
+      query, store, bookmarks, shots, renameSession: async (...a) => { renames.push(a); },
       getSessionMessages: async (id, o) => { lookups.push(["messages", id, o?.dir]); return history; },
       getSessionInfo: async (id, o) => { lookups.push(["info", id, o?.dir]); return info; },
       ide,
@@ -1089,13 +1089,15 @@ test("a session with Chrome runs the CLI with --chrome, says so in its meta, and
   await assert.rejects(plain.host.start({ cwd: process.cwd(), provider: "copilot", chrome: true }), { status: 400 });
 });
 
-test("a Chrome step and a page's picture show their screenshot; only the newest six keep theirs, other tools' images are not taken", async (t) => {
-  const { host, queries } = fakeSdk();
+test("a Chrome step's and a page's picture are kept as files the step names, all of them; other tools' images are not taken", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { host, queries } = fakeSdk([], undefined, undefined, { shots: createShots(dir) });
   const meta = await host.start({ cwd: process.cwd(), chrome: true });
   const tab = watch(t, host, meta.key);
   host.send(meta.key, "Look at the page");
   await tick();
-  const png = (n) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: `AAAA${n}` } });
+  const png = (n) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: `AAA${n}` } });
   for (let n = 1; n <= 7; n++) {
     const name = n % 2 ? "mcp__claude-in-chrome__computer" : "mcp__kepler-view__pageShot";
     queries[0].emit(
@@ -1109,11 +1111,25 @@ test("a Chrome step and a page's picture show their screenshot; only the newest 
   );
   await tick();
   const tool = (id) => tab.items().find((i) => i.id === id);
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((n) => [tool(`c${n}`).shot ?? null, !!tool(`c${n}`).shotGone]), [
-    [null, true], ...[2, 3, 4, 5, 6, 7].map((n) => [`data:image/png;base64,AAAA${n}`, false]),
-  ]);
+  for (let n = 1; n <= 7; n++) {
+    const { shot } = tool(`c${n}`);
+    assert.deepEqual([path.basename(shot), path.relative(dir, shot).split(path.sep).length], [`c${n}.png`, 2]);
+    assert.equal(fs.readFileSync(shot, "base64"), `AAA${n}`);
+  }
   assert.equal(tool("c4").result, "Took a screenshot\n[image]");
   assert.equal(tool("r8").shot, undefined);
+});
+
+test("a session's screenshots go two weeks after its last one", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const png = { media_type: "image/png", data: "AAAA" };
+  const [old, recent] = ["old", "recent"].map((id) => createShots(dir).keep(id, "c1", png));
+  const day = 86_400_000, at = (days) => new Date(Date.now() - days * day);
+  fs.utimesSync(path.dirname(old), at(15), at(15));
+  fs.utimesSync(path.dirname(recent), at(13), at(13));
+  createShots(dir);
+  assert.deepEqual([fs.existsSync(old), fs.existsSync(recent)], [false, true]);
 });
 
 test("every Claude session has kepler-view's pageShot, allowed without a question, and is told how to show pictures", async () => {

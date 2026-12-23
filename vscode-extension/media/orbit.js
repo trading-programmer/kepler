@@ -739,12 +739,14 @@
   }
   $("oGreet").addEventListener("click", () => { clearTimeout(greetTimer); $("oGreet").hidden = true; });
   // Esc: the sheet, then — when the chat does not take it (its panel, a dictation, a turn to stop) — back to the orbit.
+  const closedPicture = () => { const c = Object.values(window.keplerChats ?? {}).find((x) => x.pictureOpen()); c?.closePicture(); return !!c; }; // a chat's large picture first
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (closedPicture()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (sess) { e.preventDefault(); e.stopImmediatePropagation(); closeSession(); return; } // the Teams session popover, and only it
       if (!sheet.hidden) { e.preventDefault(); closeSheet(); return; }
       if (docked()) { deskEscape(e); return; }
-      if (focused === "teams" && !focusEl.hidden && !window.keplerChat?.pictureOpen?.()) { e.preventDefault(); e.stopImmediatePropagation(); zoomOut(); return; }
+      if (focused === "teams" && !focusEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); zoomOut(); return; }
       // The Backlog: its epic form or sheet first, then back to the orbit — never on to the chat hidden under it (an Esc
       // there stops its turn).
       if (focused === "backlog" && !focusEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); if (!backlog.escape()) zoomOut(); return; }
@@ -3351,6 +3353,7 @@
         reportChrome();
       },
       back() {
+        if (closedPicture()) return true;
         if (!sheet.hidden) { closeSheet(); return true; }
         if (focusEl.hidden) return false;
         if (focused === "oncall") return false;

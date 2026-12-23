@@ -136,11 +136,13 @@ const THUMB = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 // Claude in Chrome (a session that goes through a web page, a colleague's questionnaire): a session
 // started with chrome runs the CLI with --chrome, the owner's own Chrome its browser through the Claude extension — its
 // tools the claude-in-chrome server's. A screenshot one of them returns shows in its step, as a page's picture of the
-// session's own pageShot (assistant/pageShot.js) does; the last SHOTS_KEPT of a session keep theirs (each a few hundred kB
-// the tabs and the phone carry with every snapshot) — three before/after pairs —, older ones say so.
+// session's own pageShot (assistant/pageShot.js) does: kept as a file (createShots) the chat asks for once it is in
+// sight — each is a few hundred kB, which no snapshot has to carry.
 const CHROME_TOOL = /^mcp__claude-in-chrome__/;
 const SHOT_TOOL = new RegExp(`${CHROME_TOOL.source}|^${VIEW_TOOLS[0]}$`);
-const SHOTS_KEPT = 6;
+const SHOTS_DIR = path.resolve("data", "session-shots");
+const SHOTS_KEEP_MS = 14 * 86_400_000;
+const SHOT_EXT = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
 // the owner's browser is logged in as them: what leaves it on their behalf waits for their word.
 const chromeRule = () => {
   const owner = ownerFirstName();
@@ -179,8 +181,26 @@ const MAX_SHOT_CHARS = 3_000_000;
 const shotOf = (content) => {
   const b = Array.isArray(content) ? content.findLast((x) => x.type === "image" && x.source?.type === "base64") : null;
   if (!b || !IMAGE_TYPES.has(b.source.media_type) || !(b.source.data?.length <= MAX_SHOT_CHARS)) return null;
-  return `data:${b.source.media_type};base64,${b.source.data}`;
+  return b.source;
 };
+// The screenshots of the sessions' steps: <dir>/<session>/<step>.png. A session read back writes the ones it misses again
+// (its transcript has them); a session's folder no step came to for two weeks goes.
+export function createShots(dir = SHOTS_DIR, now = Date.now) {
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const d = path.join(dir, f);
+    if (now() - fs.statSync(d).mtimeMs > SHOTS_KEEP_MS) fs.rmSync(d, { recursive: true, force: true });
+  }
+  return {
+    keep(sessionId, id, { media_type, data }) {
+      const file = path.join(dir, path.basename(sessionId), `${path.basename(id)}${SHOT_EXT[media_type]}`);
+      if (!fs.existsSync(file)) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, Buffer.from(data, "base64"));
+      }
+      return file;
+    },
+  };
+}
 // The model and effort a session runs on when the tab picks none: their user settings', as the CLI reads them.
 function userSettings() {
   try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), ".claude", "settings.json"), "utf8")); }
@@ -276,14 +296,14 @@ export function defaultProvider() {
 export const isProviderReady = (key) => !!key && providers().some((p) => p.key === key);
 // query, getSessionMessages, getSessionInfo, Agent: the SDK's and the ACP client (a test hands in fakes); store: where
 // the sessions are kept over a restart ({ load, save }); ide: the VS Code windows (assistant/ide.js — diffs, diagnostics);
-// compaction(sessionId, uuid): a compaction's numbers in its transcript (compactionOf); commandOutputs(sessionId,
+// shots: their steps' screenshots (createShots); compaction(sessionId, uuid): a compaction's numbers in its transcript (compactionOf); commandOutputs(sessionId,
 // uuids): the local commands' outputs in it (commandOutputsOf); bookmarks: what the owner pinned (assistant/sessionBookmarks.js);
 // primer: Kepler's notes on a new session's first task and their record (assistant/sessionPrimer.js); rounds: what each
 // round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot of this
 // repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
 // under node --test); recordHint({ round, files, predicted }): the hints an ended round's map showed, kept for the atlas's
 // scoring (recordRoundHint — none under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
-export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
+export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), shots = createShots(process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), "kepler-test-shots") : SHOTS_DIR), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
   hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints, recordHint = process.env.NODE_TEST_CONTEXT ? async () => {} : recordRoundHint,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000, liveEveryMs = 2000 } = {}) {
   const sessions = new Map(); // key → session
@@ -374,13 +394,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   }
   const itemOf = (s, id) => { const i = s.index.get(id); return i === undefined ? null : s.items[i]; };
   const note = (s, text) => upsert(s, { id: randomUUID(), kind: "note", text });
-  // A step's screenshot (SHOT_TOOL): the newest SHOTS_KEPT keep theirs, an older step loses its own.
-  function keepShot(s, id) {
-    s.shots.push(id);
-    while (s.shots.length > SHOTS_KEPT) {
-      const old = itemOf(s, s.shots.shift());
-      if (old?.shot) upsert(s, { ...old, shot: null, shotGone: true });
-    }
+  // A step's screenshot (SHOT_TOOL) as a file; one that cannot be written costs the step its picture, not the session.
+  function shotFile(s, id, content) {
+    const shot = shotOf(content);
+    if (!shot) return null;
+    try { return shots.keep(s.sessionId ?? s.key, id, shot); } catch (e) { console.warn(`[sessions] the screenshot of ${id} was not kept: ${e.message}`); return null; }
   }
 
   // A question for the owner waits as an item until they answer it (answer()) or it is dropped: respond(their answer) and
@@ -750,9 +768,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
           if (m.tool_use_result?.backgroundTaskId) tool.task.background = true;
           else { Object.assign(tool.task, { state: b.is_error ? "failed" : "done", endedAt: new Date().toISOString() }); delete tool.task.live; }
         }
-        const shot = tool && SHOT_TOOL.test(tool.name) ? shotOf(b.content) : null;
+        const shot = tool && SHOT_TOOL.test(tool.name) ? shotFile(s, tool.id, b.content) : null;
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
-        if (shot) keepShot(s, tool.id);
       }
     } else if (m.type === "result") {
       s.busy = false;
@@ -903,7 +920,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: null, speaker: kept.get(resume)?.speaker ?? null, shots: [], items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: null, speaker: kept.get(resume)?.speaker ?? null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
