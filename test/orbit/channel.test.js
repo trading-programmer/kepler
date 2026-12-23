@@ -21,7 +21,8 @@ app.get("/api/sessions/orbit/stream", (req, res) => {
 });
 // The list; the next sessionsFail reads fail (Kepler in a restart's busy minutes).
 let sessionsFail = 0;
-app.get("/api/sessions", (req, res) => (sessionsFail-- > 0 ? res.status(503).json({ error: "busy" }) : res.json({ sessions: SESSIONS })));
+let onTheWay = []; // sessions being woken
+app.get("/api/sessions", (req, res) => (sessionsFail-- > 0 ? res.status(503).json({ error: "busy" }) : res.json({ sessions: SESSIONS, waking: onTheWay })));
 // Resume's list, each ask's query kept: the folders a new session's picker offers.
 const recentAsks = [];
 app.get("/api/sessions/recent", (req, res) => {
@@ -803,6 +804,18 @@ test("a page's first batch brings back its chat: bound by its key at once, by it
   assert.equal((await b.next((g) => g.type === "snapshot" && g.data.meta?.key === "k2")).data.since, undefined);
   await b.post({ type: "host:bye" });
   b.close();
+  // On its way (it had Kepler started again): waited for, then bound to what it became.
+  const w = await client("orbit");
+  onTheWay = ["s-late"];
+  await w.post({ type: "host:visible", visible: true }, { type: "orbit:ready" }, { type: "orbit:focus", meta: { key: "k-early", sessionId: "s-late" }, restore: true });
+  await new Promise((r) => setTimeout(r, 200));
+  SESSIONS.push({ ...SESSIONS[1], key: "k-late", sessionId: "s-late" });
+  onTheWay = [];
+  const heard = await w.next((g) => g.type === "orbit:rekey" || g.type === "orbit:unfocus");
+  SESSIONS.pop();
+  assert.deepEqual(heard, { event: "m", type: "orbit:rekey", from: "k-early", to: "k-late", pane: 0 });
+  await w.post({ type: "host:bye" });
+  w.close();
   // Gone: back to the list, the pane let go — shown again, it asks no stream.
   const c = await client("orbit");
   await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" }, { type: "orbit:focus", meta: { key: "k-gone", sessionId: "s-gone" }, have: { key: "k-gone", rev: 3, from: null }, restore: true });

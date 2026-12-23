@@ -728,22 +728,25 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     // A page's load brought back the chat it showed (media/orbit.js restoreAtLoad), its focus among the page's first
     // messages — before the sessions' stream has said a word: bound at once by the key the page kept, so what the page
     // says meanwhile (a message typed into the chat its cache drew) goes to it, never to nothing; then looked up — under
-    // another key now (woken, resumed) it is bound to that (the page hears the rekey, and gets the whole snapshot), a
-    // session Kepler has no more sends the page back to its list (orbit:unfocus). A focus or release of the pane since (a
+    // another key now (woken, resumed) it is bound to that (the page hears the rekey, and gets the whole snapshot), one on
+    // its way (a session that had Kepler started again is woken by it: the page was faster, lost the chat, and nothing of
+    // it was heard any more) is waited for, a session Kepler has no more sends the page back to its list (orbit:unfocus). A focus or release of the pane since (a
     // tap on another session) wins over the look-up's answer; a look-up that fails (Kepler in a restart's busy minutes)
     // leaves the key bound — its stream says whether it is there (its snapshot, or gone).
     function restoreFocus(msg) {
       const pane = msg.pane ?? 0, bridge = bridgeOf(msg), { key, sessionId } = msg.meta;
       bridge.bind(msg.meta, msg.have ?? null);
       const asked = bridge.gen();
-      api("/api/sessions").then(({ sessions }) => {
+      const look = () => api("/api/sessions").then(({ sessions, waking = [] }) => {
         if (bridge.gen() !== asked) return;
         const s = sessions.find((x) => x.key === key) ?? (sessionId ? sessions.find((x) => x.sessionId === sessionId && x.status !== "ended") : null);
+        if (!s && waking.includes(sessionId)) { setTimeout(look, 500); return; }
         if (!s) { bridge.release(); post({ type: "orbit:unfocus", key, pane }); return; }
         if (s.key === key) return;
         post({ type: "orbit:rekey", from: key, to: s.key, pane });
         bridge.bind(s);
       }, () => {});
+      look();
     }
 
     // The cockpit (api/cockpit.js): the meetings and the mails waiting, red runs, today's spend — the orbit's horizon,

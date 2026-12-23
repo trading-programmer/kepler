@@ -1,5 +1,5 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, waking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
@@ -40,7 +40,7 @@ export default function createSessionsRouter() {
   // deck keeps a session whose window closed until its prune (no SessionEnd then), so force overrides this.
   const openElsewhere = (sessionId) => !hosts(sessionId) && deckState().some((d) => d.id === sessionId);
 
-  router.get("/sessions", handle(() => ({ sessions: list() })));
+  router.get("/sessions", handle(() => ({ sessions: list(), waking: waking() })));
 
   // Resume's list (Open Session…): Claude Code's sessions and each ACP agent's (Copilot's), newest
   // first. One Kepler keeps (dormant()) is marked so — woken as it ran — and listed even where its agent's list lacks it;

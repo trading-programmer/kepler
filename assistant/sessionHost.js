@@ -1378,9 +1378,15 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // The kept sessions no process runs (a Kepler restart ended it), and one of them started again as it ran: its model,
   // effort and mode, its browser, on its own transcript.
   const dormant = () => [...kept.values()].filter((k) => ![...sessions.values()].some((s) => s.sessionId === k.sessionId));
+  // waking(): those on their way — a page that shows one waits for it instead of taking it for gone.
+  const onTheWay = new Set(), waking = () => [...onTheWay];
   async function wake(sessionId) {
     const k = kept.get(sessionId);
     if (!k) throw fail(404, `Kepler keeps no session ${sessionId}`);
+    onTheWay.add(sessionId);
+    try { return await startAgain(sessionId, k); } finally { onTheWay.delete(sessionId); }
+  }
+  function startAgain(sessionId, k) {
     // A Claude session takes its name from Claude Code again (start); an ACP agent keeps none, Kepler does.
     return start({ cwd: k.cwd, provider: k.provider, model: k.model ?? undefined, permissionMode: k.permissionMode ?? undefined, effort: k.effort ?? undefined, resume: sessionId, title: k.provider === "claude" ? undefined : k.title ?? undefined, chrome: !!k.chrome, owner: !!k.owner });
   }
@@ -1777,11 +1783,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.
