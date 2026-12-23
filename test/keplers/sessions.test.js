@@ -103,6 +103,21 @@ test("an answer waits for what the question set going, not for what ran before i
   assert.equal(a.host.sent[1].text, "built");
 });
 
+test("a session that has its Kepler started again still owes its answer: it goes back from the turn it goes on with", async (t) => {
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds"])), me = { sessionId: "id-Lights", title: "Lights" };
+  b.net.setMay(a.id, { act: true });
+  await a.line.message(a.other(), { to: "builds", text: "start again, please" }, me);
+  const kept = JSON.parse(JSON.stringify(b.line.waiting("id-Builds")));
+  assert.deepEqual([kept.length, b.line.waiting("id-Lights").length], [1, 0]);
+  // Kepler's other process: the same pairing, nothing in memory.
+  const host = fakeHost(["Builds"]), after = createSessionLine({ call: (...x) => b.net.call(...x), host, asks: { add() {}, take() {} }, owner: () => "Alex", log: quiet, againMs: 20 });
+  clearTimeout(b.host.all[0].turn); // it ended before it could answer
+  after.goOn("k-Builds", host.send("k-Builds", "Kepler has started again", { from: "kepler" }), kept);
+  await until("the answer", () => a.host.sent.length);
+  assert.deepEqual([a.host.sent[0].to, a.host.sent[0].text], ["Lights", "done: Kepler has started again"]);
+  assert.deepEqual(after.waiting("id-Builds"), []);
+});
+
 test("a sleeping session is woken, on both ends; an unclear name is asked back", async (t) => {
   const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds one", "Builds two"], ["Old one"]));
   b.net.setMay(a.id, { act: true });

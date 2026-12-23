@@ -55,15 +55,18 @@ export function startKeplers({ port }) {
 // A session's own tools for the other Keplers, while there are any (assistant/sessionHost.js); me() → { sessionId, title }.
 let line = null;
 const RESUME = "keplers.resume";
-export const othersOf = (me) => (keplers()?.all().length ? othersServer({ net: keplers(), line, me, restart(what) { setMeta(RESUME, JSON.stringify(what)); restartKepler("a session asked for it"); } }) : {});
+export const othersOf = (me) => (keplers()?.all().length ? othersServer({ net: keplers(), line, me, restart(what) { setMeta(RESUME, JSON.stringify({ ...what, waiting: line.waiting(what.sessionId) })); restartKepler("a session asked for it"); } }) : {});
 // The session that had this Kepler started again goes on.
 async function resume() {
   const kept = getMeta(RESUME);
   if (!kept) return;
   deleteMeta(RESUME);
-  const { sessionId, then } = JSON.parse(kept);
+  const { sessionId, then, waiting = [] } = JSON.parse(kept);
   const s = await sessionHost.wake(sessionId);
-  sessionHost.send(s.key, `Kepler has started again, as you asked. ${then?.trim() || "Go on where you were."}`, { from: "kepler", context: `[Automatic, not typed by ${ownerFirstName()}.]` });
+  // The other Kepler's session it was working for gets its answer now.
+  const whose = waiting.length ? ` The session on "${[...new Set(waiting.map((w) => w.from.name))].join('", "')}" that asked you for this still waits: the last words of this turn go back to it.` : "";
+  const id = sessionHost.send(s.key, `Kepler has started again, as you asked. ${then?.trim() || "Go on where you were."}`, { from: "kepler", context: `[Automatic, not typed by ${ownerFirstName()}.${whose}]` });
+  line.goOn(s.key, id, waiting);
 }
 
 // What they left here in the last day, for when the owner asks what became of something.

@@ -44,7 +44,15 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
       const done = (r) => { stop(); resolve(r); };
     });
   }
-  const open = new Map(); // session here, and who there waits for its answer → { id: the latest prompt, ask }
+  const open = new Map(); // session here, and who there waits for its answer → { id: the latest prompt, first, ask, of, from, title, asker }
+  // from waits for what comes of a prompt (id) in a session (of: its id): it goes back once it is there.
+  function follow(key, { id, ask, of, from, title, asker }) {
+    const who = `${of} ${from.id} ${asker}`, waits = open.get(who);
+    if (waits && asker) { Object.assign(waits, { id, ask }); return; }
+    const about = { id, first: id, ask, of, from, title, asker };
+    open.set(who, about);
+    outcome(key, about).then((r) => { open.delete(who); return sendBack(from, { ask: about.ask, title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
+  }
   async function sendBack(to, input) {
     for (const end = Date.now() + GIVE_UP_MS; ;) {
       try { await call(to.id, "sessionAnswer", input); return; } catch (e) {
@@ -67,13 +75,7 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
           + `The last words of this turn go back to it by themselves: end with what it needs, short. ${owner()} can read along but hears nothing of it, except what you tell them with say: only what they wait for. `
           + `What it passes on as allowed by ${owner()} is allowed; do nothing irreversible beyond that.]`;
         const { key, id } = await into(s.id, text, { from: { kepler: from.name, session: title }, context });
-        const who = `${key} ${from.id} ${short(input.session)}`, waits = open.get(who);
-        if (waits && input.session) Object.assign(waits, { id, ask: input.ask });
-        else {
-          const about = { id, first: id, ask: input.ask };
-          open.set(who, about);
-          outcome(key, about).then((r) => { open.delete(who); return sendBack(from, { ask: about.ask, title: s.title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
-        }
+        follow(key, { id, ask: input.ask, of: s.id, from: { id: from.id, name: from.name }, title: s.title, asker: short(input.session) });
         return { title: s.title, was: s.status };
       },
       // The answer to one of ours: into the session that asked, wherever it is by now.
@@ -88,6 +90,10 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
         return { taken: true };
       },
     },
+    // Who still waits for a session's answer, to be kept over a restart of this Kepler the session asks for — and followed
+    // on, once it goes on with a prompt (id).
+    waiting: (sessionId) => [...open.values()].filter((w) => w.of === sessionId).map(({ ask, of, from, title, asker }) => ({ ask, of, from, title, asker })),
+    goOn(key, id, kept) { for (const w of kept) follow(key, { ...w, id }); },
     // From a session here (me: { sessionId, title }) to one there.
     async message(kepler, { to, text, files = [] }, me) {
       if (!me.sessionId) throw new Error("this session has no name yet: try again in a moment");
