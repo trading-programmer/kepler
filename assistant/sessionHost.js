@@ -388,6 +388,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // A round without a prompt of the owner's (one the session started on its own) begins at its first item: its id is
     // the one the transcript gives it too, so the round finds its items after a resume.
     if (i === undefined && s.round && s.round.promptId == null && item.kind !== "note") s.round.promptId = item.id;
+    // hush: what of it no page speaks — "text": its words, they go to another Kepler's session; "all": the owner hears it elsewhere.
+    // Said here, on each item: a page that came back in between does not know who asked.
+    const hush = i === undefined ? ["text", "ask", "result"].includes(item.kind) && s.hush : s.items[i].hush;
+    if (hush) item.hush = hush;
     if (i === undefined) { s.index.set(item.id, s.items.length); s.items.push(item); }
     else s.items[i] = item;
     if (!item.streaming) s.live.delete(item.id);
@@ -788,6 +792,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         id: m.uuid ?? randomUUID(), kind: "result", ok: !m.is_error, subtype: m.subtype, durationMs: m.duration_ms,
         costUsd: m.total_cost_usd, error: m.is_error ? String(m.result ?? m.errors?.join("; ") ?? m.subtype) : null,
       });
+      if (!s.queued.size) s.hush = s.away ? "all" : null; // what it takes on by itself next is the owner's
       emit(s, "meta", meta(s));
       refresh(s);
       readContext(s);
@@ -922,7 +927,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
@@ -1056,6 +1061,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const heard = voice === "elsewhere" || (!!s.voice && voice !== "none" && (!from?.kepler || !!from.answer));
     // Sent into a turn they listen to here, a word nobody hears an answer to must not take the rest of that turn's from them.
     const elsewhere = voice === "elsewhere" || (voice === "none" && !(s.busy && s.heard));
+    if (elsewhere) s.hush = "all"; else if (from?.kepler && !from.answer) s.hush = "text"; else if (voice !== "none") s.hush = null;
     if (!s.driver) s.heard = heard || (s.busy && !!s.heard); // an ACP agent's turn begins later (sessionAcp.js drain)
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [
@@ -1200,6 +1206,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const s = get(key);
     if (!!s.away === !!on) return;
     s.away = !!on;
+    if (!s.busy) s.hush = on ? "all" : null;
     remember(s);
   }
   // Who speaks its answers (a voice's id, assistant/tts.js speakers), null: the one of the settings. Kept as its voice is.

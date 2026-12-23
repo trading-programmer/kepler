@@ -8,6 +8,7 @@ import os from "node:os";
 import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { createSessionHost, countRepos, compactionIn, commandOutputsIn, createShots, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
+import { SAY_TOOL } from "../../assistant/sayTool.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
 import { getConfig } from "../../core/config.js";
 
@@ -551,6 +552,34 @@ test("put through to it from elsewhere: written to be heard though its own voice
   host.send(meta.key, "From a colleague", { from: { kepler: "Work", session: "Builds" } });
   await tick();
   assert.deepEqual(tab.items().filter((i) => i.kind === "user").slice(-2).map((i) => i.elsewhere), [undefined, undefined]);
+});
+
+test("each item says who hears it: another Kepler's session gets the words of a turn it wrote into, what is said on purpose is the owner's", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key), q = queries[0];
+  const text = (id, words) => ({ type: "assistant", message: { id, content: [{ type: "text", text: words }] } });
+  const result = (uuid) => ({ type: "result", subtype: "success", uuid, is_error: false });
+  const hush = (words) => tab.items().find((i) => i.text === words || i.id === words).hush;
+  host.setVoice(meta.key, "talk", "pc");
+  host.send(meta.key, "Go on", { client: "pc" });
+  await tick();
+  q.emit(text("m1", "Yours."));
+  await tick();
+  const asked = host.send(meta.key, "Is it green?", { from: { kepler: "Work", session: "Builds" } });
+  await tick();
+  q.emit({ type: "assistant", message: { id: "m2", content: [{ type: "tool_use", id: "s1", name: SAY_TOOL, input: { text: "It is done." } }] } }, { ...text("m3", "Green, colleague."), user_message_uuids: [asked] }, result("r1"));
+  await tick();
+  assert.deepEqual([hush("Yours."), hush("Green, colleague."), hush("r1"), hush("It is done.")], [undefined, "text", "text", "text"]);
+  // What it takes on by itself afterwards is the owner's again.
+  q.emit(text("m4", "The tests are through."), result("r2"));
+  await tick();
+  assert.equal(hush("The tests are through."), undefined);
+  host.send(meta.key, "How far?", { voice: "elsewhere" });
+  await tick();
+  q.emit(text("m5", "Halfway."), result("r3"));
+  await tick();
+  assert.equal(hush("Halfway."), "all");
 });
 
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {

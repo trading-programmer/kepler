@@ -15,15 +15,16 @@ function fakeHost(titles, asleep = []) {
   const host = {
     all, sent: [], say(title, event, d) {
       const s = of(`k-${title}`);
+      if (event === "item" && s.hush) d.hush = s.hush;
       if (event === "item") { const i = s.items.findIndex((x) => x.id === d.id); if (i < 0) s.items.push(d); else s.items[i] = d; if (d.kind === "result") s.status = "idle"; }
       for (const f of [...watch]) f(s.key, event, d);
     },
     list: () => all, dormant: () => dorm.filter((d) => !all.includes(d)), asksOf: (key) => of(key).asks, inBackground: () => false,
-    setAway: (key, on) => { of(key).away = on; },
+    setAway: (key, on) => { Object.assign(of(key), { away: on, hush: on ? "all" : null }); },
     wake: async (id) => { const s = dorm.find((x) => x.sessionId === id); all.push(s); return s; },
     onChange: (f) => { watch.add(f); return () => watch.delete(f); }, watching: () => watch.size,
     itemsAfter: (key, id) => { const { items } = of(key); return items.slice(id ? items.findIndex((i) => i.id === id) + 1 : 0); },
-    send(key, text, o) { const s = of(key), id = `p${host.sent.length}`; host.sent.push({ to: s.title, text, ...o }); s.items.push({ id, kind: "user", text, ...(o.from && { from: o.from }), ...((o.voice === "elsewhere" || (s.away && !o.client)) && { elsewhere: true }) }); s.status = "working"; return id; },
+    send(key, text, o) { const s = of(key), id = `p${host.sent.length}`; host.sent.push({ to: s.title, text, ...o }); s.hush = o.from?.kepler ? "text" : o.voice || (s.away && !o.client) ? "all" : null; s.items.push({ id, kind: "user", text, ...(o.from && { from: o.from }), ...((o.voice === "elsewhere" || (s.away && !o.client)) && { elsewhere: true }) }); s.status = "working"; return id; },
   };
   return host;
 }
@@ -203,6 +204,13 @@ test("put through for good: the name does not end it, what it says on its own is
   host.say("Lights", "item", { id: "t3", kind: "text", heard: true, text: "Read this." });
   await tick();
   assert.deepEqual([said.length, notices.length], [1, 1]);
+  // Another Kepler's session asks: its answer is not the owner's, what is said to them on purpose is.
+  host.send("k-Lights", "is it green?", { from: { kepler: "Work", session: "Builds" } });
+  there = true;
+  host.say("Lights", "item", { id: "t4", kind: "text", heard: true, text: "Green, colleague." });
+  host.say("Lights", "item", { id: "s2", kind: "text", said: true, text: "For you: done." });
+  await tick();
+  assert.deepEqual(said.slice(1).map((w) => w.text), ["For you: done."]);
   // Something for the assistant in between ends nothing; "back" does.
   talk.hangUp("how late is it?");
   assert.ok(talk.through("room:1"));

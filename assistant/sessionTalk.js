@@ -178,8 +178,8 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
       const stop = host.onChange((of, event, d) => {
         attach();
         if (of !== key || event !== "item" || before.has(d.id) || d.streaming) return;
-        // Typed at a page, it is answered there.
-        if (!host.itemsAfter(key, null).findLast((i) => i.kind === "user" && (!i.from?.kepler || i.from.answer))?.elsewhere) return;
+        // What is typed at a page is answered there, what another Kepler's session asks goes to that one.
+        if (!d.hush || (d.hush === "text" && !d.said)) return;
         const text = d.kind === "text" && (d.said || d.heard) ? (d.said ? d.text : heardPart(d.text).text).trim() : d.kind === "ask" && d.state === "open" ? sessionsOf(host).find((x) => x.id === id)?.asks ?? "" : "";
         if (!text) return;
         before.add(d.id);
