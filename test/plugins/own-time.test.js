@@ -45,7 +45,14 @@ test("what it may do: read its room, write in its notebook, look — and nothing
   assert.equal(await ok(LOOK, { view: "orbit" }), true);
   for (const [name, input] of [["Read", { file_path: path.resolve("/rooms/secrets.env") }], ["Grep", { pattern: "x", path: ".." }], ["Glob", { pattern: "*", path: path.resolve("/") }],
     ["Read", { file_path: path.resolve("/rooms/own-other/a") }], ["Write", { file_path: path.join(room, "kepler", "server.js") }], ["Edit", { file_path: path.join(room, "notebook", "..", "traces", "x") }],
-    ["Glob", { pattern: path.join(path.resolve("/"), "Users", "*") }], ["Glob", { pattern: "notebook/../../*" }], ["Bash", { command: "ls" }], ["WebFetch", { url: "https://x.example" }], ["mcp__mail__send", {}]]) assert.equal(await ok(name, input), false, `${name} ${JSON.stringify(input)}`);
+    ["Glob", { pattern: path.join(path.resolve("/"), "Users", "*") }], ["Glob", { pattern: "notebook/../../*" }], ["Bash", { command: "ls" }], ["WebFetch", { url: "https://x.example" }], ["mcp__mail__send", {}],
+    // the CLI makes ~ the home folder, for a Grep's and a Glob's too, after this was asked (2026-12-23)
+    ["Grep", { pattern: "token", path: "~/.claude" }], ["Grep", { pattern: "x", path: "~" }], ["Glob", { pattern: "*", path: "~" }], ["Glob", { pattern: "~/.ssh/*" }], ["Read", { file_path: "~/.claude.json" }]]) assert.equal(await ok(name, input), false, `${name} ${JSON.stringify(input)}`);
+});
+
+test("a refused look at the home folder is no step of the evening", () => {
+  assert.equal(stepOf(path.resolve("/rooms/own"), "Grep", { pattern: "token", path: "~/.claude" }), null);
+  assert.equal(stepOf(path.resolve("/rooms/own"), "Glob", { pattern: "~/.ssh/*" }), null);
 });
 
 test("its word is what it says last; on the way to somewhere it says nothing, and a dash is nothing", async () => {

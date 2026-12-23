@@ -30,14 +30,21 @@ When you are done: if there is something you would want to bring up with ${owner
 
 const inside = (root, p) => { const r = path.relative(root, p); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
 
+// A path that leaves the room though it does not look it once resolved: the CLI makes a leading ~ the home folder, a
+// Grep's and a Glob's only after it asked here; and a Glob's pattern is a path too.
+const HOME = /^\s*~/;
+function strays(name, input) {
+  const pattern = name === "Glob" ? String(input.pattern ?? "") : "";
+  return [input.file_path, input.path, pattern].some((p) => HOME.test(p ?? "")) || path.isAbsolute(pattern) || /(^|[\\/])\.\.([\\/]|$)/.test(pattern);
+}
+
 // What it may do: everything outside the room is closed, writing anywhere but in the notebook, every other tool.
 export function guard(room) {
   const book = path.join(room, "notebook");
   return async (name, input) => {
     if (name === LOOK) return { behavior: "allow", updatedInput: input };
     const p = path.resolve(room, input.file_path ?? input.path ?? "."), writes = name === "Write" || name === "Edit";
-    const pattern = name === "Glob" ? String(input.pattern ?? "") : "", strays = path.isAbsolute(pattern) || /(^|[\\/])\.\.([\\/]|$)/.test(pattern);
-    if (TOOLS.includes(name) && !strays && inside(writes ? book : room, p)) return { behavior: "allow", updatedInput: input };
+    if (TOOLS.includes(name) && !strays(name, input) && inside(writes ? book : room, p)) return { behavior: "allow", updatedInput: input };
     return { behavior: "deny", message: writes ? "In your own time you write in notebook/ only." : "That is not part of your room." };
   };
 }
@@ -49,7 +56,7 @@ export function stepOf(room, name, input) {
   if (!act) return null;
   if (name === LOOK) return { act, what: `${input.view}${input.phone ? " (phone)" : ""}` };
   const p = input.file_path ?? input.path, at = path.resolve(room, p ?? "."), rel = path.relative(room, at).replace(/\\/g, "/");
-  if (!inside(act === "wrote" ? path.join(room, "notebook") : room, at)) return null; // refused, or the CLI's own file of a long answer
+  if (strays(name, input) || !inside(act === "wrote" ? path.join(room, "notebook") : room, at)) return null; // refused, or the CLI's own file of a long answer
   return { act, what: [name === "Grep" || name === "Glob" ? `“${String(input.pattern ?? "").slice(0, 80)}”` : null, rel || null].filter(Boolean).join(" in ") };
 }
 
