@@ -595,7 +595,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
-      const { text: finalText, toolsUsed, toolDetails, via, pictures, more } = await ask(question, {
+      const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
         chatId, senderName, voice: true, direct, place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onThinkingAloud, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
@@ -627,7 +627,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       sendEvent({ type: 'reply_text', text: finalText || '' });
       sendEvent({ type: 'tools', toolsUsed: toolsUsed || [], toolDetails: toolDetails || [] });
       // What was spoken: a written part (code, a table) is not where the answer asks.
-      if (through) sendEvent({ type: 'expects_reply', reply: !more }); // a talk goes on
+      // Put through, just now too: the talk goes on, with the session.
+      if (chatId === DASHBOARD_CHAT && sessionTalk.through(place)) sendEvent({ type: 'expects_reply', reply: true });
       else await sendExpects(splitSpoken(finalText || '').spoken);
       sendEvent({ type: 'done' });
       res.end();

@@ -84,6 +84,8 @@ test("what the session says while it works is out at once, however short, and no
 
 test("put through to a session: the stream names it and its voice, says all it says, and the talk goes on; nothing of it is the assistant's", async () => {
   const app = express(), kept = [];
+  const { sessionTalk } = await import("../../assistant/sessionTalk.js"), { through } = sessionTalk;
+  sessionTalk.through = (place) => (place === "room:1" ? { title: "Lights" } : null);
   app.use(express.json());
   app.use("/api", createChatRouter({
     cfg: {}, remember: (...a) => kept.push(a),
@@ -99,5 +101,5 @@ test("put through to a session: the stream names it and its voice, says all it s
     const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)), of = (type) => events.filter((e) => e.type === type);
     assert.deepEqual(of("through"), [{ type: "through", session: "Lights", kepler: null, speaker: "clara" }]);
     assert.deepEqual([of("text")[0].text, of("expects_reply")[0].reply, kept], ["At room:1, called true.", true, []]);
-  } finally { own.close(); }
+  } finally { own.close(); sessionTalk.through = through; }
 });
