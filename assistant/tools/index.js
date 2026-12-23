@@ -33,7 +33,7 @@ const BUILTIN_TOOLS = [
 // (ctx.readOnly) gets a server without them: the SDK lists in-process tools even when disallowed, so they must not be
 // registered. A plugin marks its own with `outward: true`; they join this set when the registry is built.
 export const OUTWARD_TOOLS = new Set([
-  "sessionAssign", "sessionAnswer", "sessionStop", "respondToOffer", "recordInsight", "errand",
+  "sessionAssign", "sessionAnswer", "sessionStop", "sessionAsk", "sessionTell", "sessionConnect", "respondToOffer", "recordInsight", "errand",
   "addBacklogItem", "updateBacklogItem", "setAway", "talkMode", "drawSketch",
   // keplerAsk only reads, but not here: a question that came from another Kepler is not passed on to a third, or back.
   "keplerAsk", "keplerTell", "keplerDo",

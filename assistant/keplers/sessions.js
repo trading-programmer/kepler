@@ -2,6 +2,7 @@
 // on that as on a prompt, and its last words go back into the session that asked. Nobody retypes it, nothing of it lands in
 // the owner's chat with the assistant, and what the asked one works at is not spoken: the owner reads along in the two chats.
 import crypto from "node:crypto";
+import { pickSession, sessionsOf } from "../sessionList.js";
 import { createInbox, dispatch, survey } from "./parcel.js";
 
 const MAX_TEXT = 40_000;
@@ -17,21 +18,7 @@ const short = (s, n = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0
 
 // call(keplerId, does, input); host: assistant/sessionHost.js; asks: core/db/keplers.js askStore; owner(): their name.
 export function createSessionLine({ call, host, asks, owner, inbox = createInbox(), log = console, againMs = AGAIN_MS }) {
-  // Kepler's own sessions, the ones asleep too: never the assistant's own conversation, nor what another client drives.
-  function sessions() {
-    const awake = host.list().filter((s) => !s.owner && s.status !== "ended" && s.sessionId);
-    return [
-      ...awake.map((s) => ({ id: s.sessionId, title: short(s.title) || "Session", repo: s.repo ?? null, status: s.status, since: s.since ?? null })),
-      ...host.dormant().filter((s) => !s.owner).map((s) => ({ id: s.sessionId, title: short(s.title) || "Session", repo: s.repo ?? null, status: "asleep", since: s.lastAt ?? null })),
-    ];
-  }
-  function pick(want) {
-    const all = sessions(), w = String(want ?? "").trim().toLowerCase(), names = () => all.slice(0, 20).map((s) => `"${s.title}"`).join(", ") || "none";
-    if (!w) throw new Error(`which session: ${names()}?`);
-    const hits = [(s) => s.id.toLowerCase() === w, (s) => s.title.toLowerCase() === w, (s) => s.title.toLowerCase().includes(w)].map((f) => all.filter(f)).find((l) => l.length) ?? [];
-    if (hits.length !== 1) throw new Error(hits.length ? `which one: ${hits.map((s) => `"${s.title}" (${s.id})`).join(", ")}?` : `no session is called "${want}"; there are: ${names()}`);
-    return hits[0];
-  }
+  const sessions = () => sessionsOf(host), pick = (want) => pickSession(sessions(), want);
   // Into a session, awake or not → { key, id }: the prompt's item in it.
   async function into(sessionId, text, opts) {
     const awake = () => host.list().find((s) => s.sessionId === sessionId && s.status !== "ended");

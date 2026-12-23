@@ -86,6 +86,13 @@ included (`parcel.js`), with the tools of `sessionTools.js`: under the right to 
 session that asked. `assistant/floor.js` keeps the voices apart, here and between the Keplers. The model reaches them with `keplerAsk`, `keplerTell` and `keplerDo`, from the
 front desk too; a question that came from another Kepler is a read-only turn and is never passed on.
 
+**A talk and the sessions** (`assistant/sessionTalk.js`): every turn of the owner's names their sessions, here and on their other
+Kepler, and what each is at. A question about one's work goes to it (`sessionAsk`: its transcript is read by the fast model,
+and only where that does not say the session itself is asked), a word for its work is passed on (`sessionTell`), and "put me
+through" (`sessionConnect`) routes what the owner says aloud at that place (`place` of `/api/voice/ask-stream`) to the session,
+whose spoken words come back in its own voice, until they say "back", call the assistant by its name (`fresh`), or say nothing
+for five minutes.
+
 **Plugins** (`core/plugins.js`, `core/pluginContext.js`) add everything optional. See [plugins.md](plugins.md).
 
 ## Data

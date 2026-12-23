@@ -165,9 +165,9 @@ async function wholeOf(pieces) {
 // Synthesize speech. Returns a Buffer: MP3, or a WAV from an offline voice. turn: the same for the texts of one answer.
 // markState=false for audio the voice companion plays: it reports the real playback start itself, so the HUD avatar
 // moves with the sound.
-export async function synthesize({ text, voiceId, modelId, markState = true, turn, own = false }) {
-  const conf = ttsConfig();
-  const other = own || conf.provider === "none" ? [] : await wholeOf(borrowed(text, turn));
+export async function synthesize({ text, voiceId, modelId, markState = true, turn, speaker, own = false }) {
+  const conf = confOf(speaker);
+  const other = own || conf.provider === "none" || (speaker && !isBorrowed(speaker)) ? [] : await wholeOf(borrowed(text, turn, speaker));
   const audio = other.length ? joinWavs(other)
     : conf.provider === "local"
       ? await localTts().synthesize(offline(text, conf))

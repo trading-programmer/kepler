@@ -342,6 +342,14 @@ export async function buildContext(question, ctx = {}) {
     keplersNote = keplersBlock() && `\n\n${keplersBlock()}`;
   }
 
+  // What their sessions are at: what they know better, they are asked (assistant/sessionTalk.js).
+  let sessionsNote = "";
+  if ((isDashboard || ctx.voice) && !ctx.systemPromptOverride && !ctx.readOnly) {
+    const { sessionTalk } = await import("./sessionTalk.js");
+    const text = await sessionTalk.block();
+    sessionsNote = text && `\n\n${text}`;
+  }
+
   // Repo map + working rules: every dashboard turn, voice turns about work, and every turn of a talk — a follow-up that
   // names no repo is still about the code (live 2026-12-14: without it the answer was "I can't reach the repos").
   const workBlock = !ctx.systemPromptOverride && !ctx.frontDesk && ((isDashboard && !ctx.voice) || ctx.workRepo || ctx.talk) ? workReposBlock() + atlasDigest() : "";
@@ -350,16 +358,16 @@ export async function buildContext(question, ctx = {}) {
     ? ctx.systemPromptOverride
     : SYSTEM_PROMPT + dashboardOverrideBlock + voiceBlock + workBlock + profileBlock + memoryBlock + styleBlock + templateBlock
       // Cold dashboard/voice turns (screenshots, deep mode) pace like pooled ones.
-      + (isDashboard || ctx.voice ? "\n\n" + pacingRule() : "")) + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote;
+      + (isDashboard || ctx.voice ? "\n\n" + pacingRule() : "")) + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote + sessionsNote;
 
   // Pooled (pre-warmed) calls need a system prompt that is identical across
   // turns: the per-turn blocks move into a <context> prefix of the user message.
   const staticPrompt = ctx.systemPromptOverride ? null
     : SYSTEM_PROMPT + dashboardOverrideBlock + voiceBlock + workBlock + profileBlock + styleBlock + turnContextNote();
-  const dynamicContext = (memoryBlock + templateBlock + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote).trim();
+  const dynamicContext = (memoryBlock + templateBlock + nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote + sessionsNote).trim();
   // The same per-turn blocks without the conversation: what the owner's assistant session gets with each message
   // (assistant/ownerSession.js) — it keeps the conversation itself.
-  const turnBlocks = (nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote).trim();
+  const turnBlocks = (nowStamp + awayBlock + weatherBlock + offerBlock + pluginBlock + backlogBlock + keplersNote + sessionsNote).trim();
 
   // The owner's channels — the dashboard and voice — have every tool (tools/index.js buildSdkTools).
 
@@ -552,6 +560,7 @@ Answer yourself ONLY these, when what is above or one quick tool call is enough:
 - a look into the calendar or the mail
 - a story to note, read, move or tick off on the backlog${keplers()?.all().length ? `
 - what another Kepler of ${owner}'s knows, a message or a task for it: first one short bridge sentence, then keplerAsk, keplerTell or keplerDo, then what came of it` : ""}
+- what one of ${owner}'s sessions listed above works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or "put me through" (sessionConnect)
 - a fact you can read above or recall with one quick look into memory
 - a greeting or thanks
 Everything else you hand over: call handOver at once, before any other tool, then write only one short natural bridge sentence in ${owner}'s language that fits what comes next ("Moment, I'll look at that.", "One second, I'm pulling up your calendar."). No answer, no promise you cannot keep. That is: code or the repos, building or changing anything, a plan or list to write up, documents, research or the web, planning, a judgement or advice, anything with several steps, a follow-up to what your deep session did, and whatever you are unsure about.

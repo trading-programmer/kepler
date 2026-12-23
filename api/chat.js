@@ -11,6 +11,7 @@ import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callT
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
+import { sessionTalk } from '../assistant/sessionTalk.js';
 import { playMs } from '../assistant/audioFile.js';
 import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
@@ -340,12 +341,15 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"text", text:"..."}             // a sentence left unspoken: muted, or asked with quiet=1
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
+  //   {type:"through", session:"...", kepler:"..."|null, speaker:"..."|null} // the owner is put through to a session: it answers, in its voice
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"expects_reply", reply:bool}    // the answer waits for the owner's reply now: the phone listens again (assistant/followUp.js)
   //   {type:"latency", stage:"...", ms:N}   // stage marks since the request: transcript, firstDelta, firstAudio
   //   {type:"ping"}                         // every 20 s: the stream is alive (ignored by readers)
   //   {type:"done"}
   //   {type:"error", message:"..."}
+  // place: where the owner speaks (a room's id, say), for whom they are put through to there (assistant/sessionTalk.js);
+  // fresh=1: they called the assistant by its name just now.
   // Multipart may carry pictures ("images") and files ("files") with the audio or the text (assistant/attachments.js).
   const voiceFields = voiceUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'images', maxCount: MAX_IMAGES }, { name: 'files', maxCount: MAX_FILES }]);
   router.post('/voice/ask-stream', voiceFields, async (req, res) => {
@@ -366,6 +370,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     const senderName = req.body?.senderName || ownerFirstName();
     // The phone's switch: straight to the assistant session, past its front desk (assistant/assistantConversation.js).
     const direct = ['1', 'true', true].includes(req.body?.direct);
+    const place = typeof req.body?.place === 'string' && req.body.place ? req.body.place.slice(0, 80) : null, fresh = ['1', 'true', true].includes(req.body?.fresh);
     // The phone's quiet switch (a seminar, a train): the answer as text only, nothing synthesized.
     const quiet = ['1', 'true', true].includes(req.body?.quiet);
     // Full-duplex barge-in (assistant/fullDuplex.js): what of the previous answer the owner actually heard before
@@ -399,7 +404,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     };
 
     // A phone that hung up hears nothing more either: what is left goes unspoken.
-    const turnId = randomUUID(), turn = { muted: quiet };
+    const turnId = randomUUID(), turn = { muted: quiet }, gone = new AbortController();
+    let through = null; // the session that answers, once the owner is put through: { session, kepler, speaker }
     voiceTurns.set(turnId, turn);
     // The owner asked aloud and waits for the answer: whoever else wanted to speak waits for it (assistant/floor.js).
     const who = `answer:${turnId}`;
@@ -421,7 +427,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A client that hung up (barge-in aborts the stream, a dropped connection) hears nothing more: nothing more is
     // synthesized. The answer is still kept in the thread — what of it the owner did not hear comes with their next
     // turn (heard / unheard).
-    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) floor.leave(who); });
+    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) { floor.leave(who); gone.abort(); } });
     sendEvent({ type: 'turn', id: turnId });
 
     try {
@@ -457,7 +463,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       // Fast-path: check local intent matcher before calling LLM
-      const intent = callId || attached ? { matched: false } : await matchIntent(transcript);
+      const intent = callId || attached || (chatId === DASHBOARD_CHAT && sessionTalk.through(place, { fresh })) ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
         if (intent.reply && turn.muted) sendEvent({ type: 'text', text: intent.reply });
@@ -503,7 +509,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         }
         const ts = Date.now();
         try {
-          const buf = await synthesize({ text: spoken, markState: false, turn: turnId });
+          const buf = await synthesize({ text: spoken, markState: false, turn: turnId, speaker: through?.speaker ?? undefined });
           tlog(`tts chunk #${seq + 1} ready (${buf.length}B, ${Date.now() - ts}ms): "${trimmed.slice(0, 40)}"`);
           sendEvent({ type: 'audio', seq: ++seq, text: trimmed, base64: buf.toString('base64') });
           if (!llmAudioEmitted) { tlog(`>>> first LLM audio sent`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }
@@ -520,7 +526,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       let written = false;
       const emitAudio = async (sentence) => {
         if (written) return;
-        if (chatId === DASHBOARD_CHAT && talking()) return say(sentence);
+        if (through || (chatId === DASHBOARD_CHAT && talking())) return say(sentence); // a session writes what is heard for the ear
         const cut = splitSpoken(sentence);
         await say(cut.spoken);
         if (cut.written) {
@@ -589,8 +595,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
-      const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, voice: true, direct, onTextDelta, onSaid, onToolCall, onThinkingAloud, onPicture,
+      const { text: finalText, toolsUsed, toolDetails, via, pictures, more } = await ask(question, {
+        chatId, senderName, voice: true, direct, place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onThinkingAloud, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
@@ -609,7 +615,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         await emitAudio(finalText);
       }
 
-      if (finalText) {
+      // What was said to a session stands in that session's chat.
+      if (finalText && via !== 'through') {
         try { remember(chatId, { question: withAttachments(transcript, images.length, files), reply: finalText, sender: senderName, toolDetails, ...(via && { via }), ...(pictures?.length && { pictures }) }); } catch (_) {}
         const usedNoDistillTools = (toolsUsed || []).some(t => isNoDistillTool(t));
         if (!usedNoDistillTools) {
@@ -620,7 +627,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       sendEvent({ type: 'reply_text', text: finalText || '' });
       sendEvent({ type: 'tools', toolsUsed: toolsUsed || [], toolDetails: toolDetails || [] });
       // What was spoken: a written part (code, a table) is not where the answer asks.
-      await sendExpects(splitSpoken(finalText || '').spoken);
+      if (through) sendEvent({ type: 'expects_reply', reply: !more }); // a talk goes on
+      else await sendExpects(splitSpoken(finalText || '').spoken);
       sendEvent({ type: 'done' });
       res.end();
     } catch (e) {

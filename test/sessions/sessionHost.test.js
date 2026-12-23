@@ -513,6 +513,31 @@ test("with the voice on a message asks for an answer to be heard, and that is fo
   assert.deepEqual((await end).value, { text: "Well", ended: true });
 });
 
+test("put through to it from elsewhere: written to be heard though its own voice is off, and marked, so no page speaks it", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key), q = queries[0], sent = () => tab.items().findLast((i) => i.kind === "user");
+  host.send(meta.key, "How far?", { voice: "elsewhere" });
+  await tick();
+  assert.match(q.sent.at(-1).message.content[0].text, /^<heard>/);
+  assert.equal(sent().elsewhere, true);
+  q.emit({ type: "result", subtype: "success", uuid: "r1", is_error: false });
+  await tick();
+  // The assistant asks it, its own voice on: nobody hears the answer.
+  host.setVoice(meta.key, "talk", "pc");
+  host.send(meta.key, "Which hub?", { from: "kepler", voice: "none" });
+  await tick();
+  assert.equal(q.sent.at(-1).message.content, "Which hub?");
+  assert.equal(sent().elsewhere, true);
+  q.emit({ type: "result", subtype: "success", uuid: "r2", is_error: false });
+  await tick();
+  // Into a turn the owner listens to here: the rest of it stays theirs.
+  host.send(meta.key, "Build it", { client: "pc" });
+  host.send(meta.key, "Which hub?", { from: "kepler", voice: "none" });
+  await tick();
+  assert.equal(sent().elsewhere, undefined);
+});
+
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });

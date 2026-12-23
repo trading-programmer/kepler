@@ -129,6 +129,67 @@ export default [
     condition: () => true,
   },
   {
+    name: 'sessionAsk',
+    fastLane: true,
+    description: "Asks one of the owner's sessions (listed in your context, on this computer or on their other one) what it knows: how something it works on stands, what it found or decided, what it thinks is possible there. Its transcript is read; where that does not say, the session itself is asked, which takes up to a minute and a half. Use it whenever the owner asks about something one of them works on, instead of answering from what you know. Then tell the owner what it said, short, and that it comes from that session.",
+    schema: { session: z.string().describe("A piece of the session's name"), question: z.string().min(1).describe("The question, complete in itself: it does not see this conversation") },
+    jsonSchema: { session: { type: 'string' }, question: { type: 'string' } },
+    required: ['session', 'question'],
+    handler: async ({ session, question }) => {
+      const { sessionTalk } = await import('../sessionTalk.js');
+      try {
+        const r = await sessionTalk.ask(session, question);
+        if (!r.waits && !r.late) return `${r.session} says: ${r.answer}`;
+        const known = r.answer ? ` What its transcript shows on it: ${r.answer}` : '';
+        return r.waits ? `${r.session} waits for the owner's own answer first, to: ${r.waits}${known}` : `${r.session} has not answered yet: what it says will stand in its chat.${known} Say so, and make nothing up in its place.`;
+      } catch (e) {
+        return `Not asked: ${e.message}`;
+      }
+    },
+    ownerOnly: true,
+    dashboardOnly: false,
+    condition: () => true,
+  },
+  {
+    name: 'sessionTell',
+    fastLane: true,
+    description: "Passes on to one of the owner's sessions (listed in your context, on this computer or on their other one) what the owner just said about its work: a decision, a wish, a finding. Only what they really said, never an idea of your own; a new piece of work is sessionAssign. Then tell the owner in a few words that you passed it on.",
+    schema: { session: z.string().describe("A piece of the session's name"), text: z.string().min(1).describe("What the owner said, in their words, complete in itself: it does not see this conversation") },
+    jsonSchema: { session: { type: 'string' }, text: { type: 'string' } },
+    required: ['session', 'text'],
+    handler: async ({ session, text }) => {
+      const { sessionTalk } = await import('../sessionTalk.js');
+      try {
+        return `${(await sessionTalk.tell(session, text)).session} has it.`;
+      } catch (e) {
+        return `Not passed on: ${e.message}`;
+      }
+    },
+    ownerOnly: true,
+    dashboardOnly: false,
+    condition: () => true,
+  },
+  {
+    name: 'sessionConnect',
+    fastLane: true,
+    description: "Puts the owner through to one of their sessions, in a talk aloud: from their next sentence on they speak with it itself, until they say \"back\" or your name. Only when they ask for exactly that (\"put me through to web-app\", \"let me talk to it myself\"); for a question to a session it is sessionAsk. Then say in one short sentence that it listens now.",
+    schema: { session: z.string().describe("A piece of the session's name") },
+    jsonSchema: { session: { type: 'string' } },
+    required: ['session'],
+    handler: async ({ session }) => {
+      const { sessionTalk } = await import('../sessionTalk.js');
+      try {
+        const r = await sessionTalk.connect(session);
+        return `The owner is put through to ${r.session}.${r.asks ? ` It waits for their answer, read it to them: ${r.asks}` : ''}`;
+      } catch (e) {
+        return `Not put through: ${e.message}`;
+      }
+    },
+    ownerOnly: true,
+    dashboardOnly: false,
+    condition: () => true,
+  },
+  {
     name: 'sessionAnswer',
     description: "Answer the open question of one of the owner's orbit sessions on their behalf — when they answer it in chat or by voice ('tell web-app: option 2', 'the backend should take the first one', 'allow it'). An option by its number or name, or their own words; for a tool that asks to run: allow, or deny with their reason. The session's next real end is reported to the owner on its own: set no timer to check on it (jobsOverview shows it).",
     schema: {

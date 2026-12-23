@@ -291,3 +291,14 @@ test("a hint's note the owner sends goes into the session as the assistant's and
   assert.equal(s.chat.at(-1).told, "Tom Berg reviews charge changes.");
   assert.throws(() => aside.tell("k1", " "), { status: 400 });
 });
+
+test("a question the owner asked the assistant elsewhere: the transcript answers it or says it does not, and nothing is kept or told", async () => {
+  const f = fakes({ replies: [{ json: { known: true, answer: "Green since noon." } }, { json: { known: false, answer: "" } }, { json: { known: true, answer: "" } }, { json: null, text: "?" }] });
+  assert.deepEqual(await f.aside.consult("k1", "Is it green?"), { known: true, answer: "Green since noon." });
+  assert.equal(f.asked[0].caller, "session-consult");
+  assert.match(f.asked[0].question, /<transcript>[^]*asks: Is it green\?/);
+  assert.deepEqual(await f.aside.consult("k1", "Can it fly?"), { known: false, answer: "" });
+  assert.equal((await f.aside.consult("k1", "x")).known, false, "an empty answer answers nothing");
+  await assert.rejects(f.aside.consult("k1", "x"), /unreadable/);
+  assert.deepEqual([f.sent.length, f.aside.state("k1").chat.length], [0, 0]);
+});

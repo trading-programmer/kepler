@@ -8,6 +8,7 @@
 // Pictures, files, "/deep …", a message sent with ctx.direct (the phone's switch) and a follow-up to what the session
 // answered last (STICKY_MS) go straight to the session. Every other chat — a colleague's, a call, a read-only or overridden
 // turn — and a Kepler without the session stays on askKepler as before.
+// Put through to one of their sessions (assistant/sessionTalk.js), what the owner says aloud goes to that one instead.
 
 import { askKepler, buildContext } from "./chatAgent.js";
 import { DASHBOARD_CHAT, getChatMemory } from "./memory.js";
@@ -15,6 +16,7 @@ import { sessionEnabled, ownerTurn, lastSessionTurnAt } from "./ownerSession.js"
 import { ownerFirstName, languageName } from "../core/identity.js";
 import { phrase } from "../core/i18n.js";
 import { dispatchChat, fastModel } from "../core/llm.js";
+import { sessionTalk } from "./sessionTalk.js";
 
 const DIRECT = /^\/(deep|opus)\s+/i;
 // Once the session answered, the next messages are its for this long: a follow-up is a talk with the one who knows.
@@ -38,12 +40,12 @@ const ALOUD = {
   en: {
     read: "I'm reading up on it.", shell: "I'm running something to check.", web: "I'm looking it up on the web.",
     helper: "I've put a helper on it.", change: "I'm making the change.", memory: "I'm checking what I know about it.",
-    kepler: "The other Kepler is looking into it.", still: "Still on it.", stillMore: "Bear with me a moment longer.",
+    kepler: "The other Kepler is looking into it.", session: "I'm asking the session.", still: "Still on it.", stillMore: "Bear with me a moment longer.",
   },
   de: {
     read: "Ich lese mich gerade ein.", shell: "Ich lasse gerade etwas laufen.", web: "Ich schaue gerade im Netz nach.",
     helper: "Ich hab einen Helfer drauf angesetzt.", change: "Ich ändere das gerade.", memory: "Ich schaue nach, was ich dazu weiß.",
-    kepler: "Der andere Kepler schaut gerade nach.", still: "Ich bin noch dran.", stillMore: "Einen Moment noch.",
+    kepler: "Der andere Kepler schaut gerade nach.", session: "Ich frag grad in der Session nach.", still: "Ich bin noch dran.", stillMore: "Einen Moment noch.",
   },
 };
 const QUIET_MS = 10_000;   // silence before the first line
@@ -58,6 +60,7 @@ export function stepKind(name) {
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n)) return "change";
   if (/recallMemory|lookupEntity|knowledge/i.test(n)) return "memory";
   if (/kepler(Ask|Do)$/.test(n)) return "kepler";
+  if (/sessionAsk$/.test(n)) return "session";
   return "still";
 }
 
@@ -138,6 +141,20 @@ export function stepDescriber(request, { chat = dispatchChat } = {}) {
 // front desk said before handing over, and the session's pictures ([{ url, caption? }], each to ctx.onPicture as it is shown).
 // deps: a test's stand-ins.
 export async function askAssistant(question, ctx = {}, deps = {}) {
+  const talks = deps.talks ?? sessionTalk;
+  if (ctx.voice && ctx.chatId === DASHBOARD_CHAT) {
+    const line = talks.through(ctx.place, { fresh: ctx.fresh }), rest = line && !ctx.images?.length && !ctx.files?.length ? talks.leaves(question) : "";
+    if (line && rest === null) {
+      const said = await talks.say(line, question, { onLine: ctx.onLine, onText: ctx.onTextDelta, onSaid: ctx.onSaid, signal: ctx.signal }).catch((e) => ({ text: talks.failed(e), more: false }));
+      return { ...said, toolsUsed: [], toolDetails: [], via: "through" };
+    }
+    if (line) {
+      const back = talks.hangUp();
+      if (!rest && !ctx.images?.length && !ctx.files?.length) return { text: back, toolsUsed: [], toolDetails: [], via: "through" };
+      if (rest) question = rest;
+    }
+    talks.spokenAt(ctx.place);
+  }
   const ask = deps.ask ?? askKepler;
   const turn = deps.ownerTurn ?? ownerTurn;
   const enabled = deps.enabled ?? sessionEnabled();
@@ -163,13 +180,13 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     // once (a paragraph's end lets the voice say it); only when it said nothing, what it says after. The hand-over itself
     // is no tool for the owner's eyes.
     let shown = "", handed = false, broke = false;
-    // The one quick tool that may take a minute: another Kepler thinks. Meanwhile it is said that it does.
+    // The quick tools that may take a minute: another Kepler thinks, a session is asked. Meanwhile it is said that it does.
     let waiting = null;
     const front = await ask(text, {
       ...ctx, frontDesk: true,
       onTextDelta: (t) => { waiting?.heard(); if (broke) return; shown += t; ctx.onTextDelta?.(t); },
       onToolCall: (name, input) => {
-        if (stepKind(name) === "kepler" && ctx.onThinkingAloud) { waiting ??= thinkingAloud(ctx.onThinkingAloud, deps.aloud); waiting.step(name, input); }
+        if (["kepler", "session"].includes(stepKind(name)) && ctx.onThinkingAloud) { waiting ??= thinkingAloud(ctx.onThinkingAloud, deps.aloud); waiting.step(name, input); }
         if (!String(name).endsWith("handOver")) return ctx.onToolCall?.(name, input);
         if (handed) return;
         handed = true;

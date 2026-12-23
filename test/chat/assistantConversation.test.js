@@ -252,3 +252,25 @@ test("a call inside withTurn has its own turn; the shared one is untouched", asy
   assert.deepEqual([turn.forOwner, turn.question, turn.scope], [false, "a colleague's question", null]);
   turn.question = null;
 });
+
+test("put through to a session: what is said aloud goes to it, not to the assistant, until the owner is back", async () => {
+  const { calls, deps } = stubs(), said = [], places = [];
+  let line = { title: "Lights" };
+  const talks = {
+    through: (place) => (place === "room" ? line : null), leaves: (t) => (t === "back" ? "" : t.startsWith("Kepler, ") ? t.slice(8) : null),
+    hangUp: () => { line = null; return "You have me again."; }, failed: (e) => { line = null; return `gone: ${e.message}`; }, spokenAt: (p) => places.push(p),
+    say: async (l, text, on) => { if (text === "broken") throw new Error("not connected"); on.onLine({ session: l.title }); on.onText("Dimmed."); said.push(text); return { text: "Dimmed.", more: false }; },
+  };
+  const ask = (text, o = {}) => askAssistant(text, { chatId: OWNER, voice: true, place: "room", ...o }, { ...deps, talks }), lines = [];
+  assert.deepEqual(await ask("dim them", { onLine: (l) => lines.push(l) , onTextDelta() {} }).then((r) => [r.text, r.via, r.more]), ["Dimmed.", "through", false]);
+  assert.deepEqual([said, lines, calls.ask.length, places], [["dim them"], [{ session: "Lights" }], 0, []]);
+  assert.equal((await ask("What time is it?", { place: "kitchen" })).via, "front"); // somebody else's talk goes on as ever
+  assert.equal((await ask("What time is it?", { voice: false })).via, "front");
+  assert.deepEqual(await ask("back").then((r) => [r.text, r.via]), ["You have me again.", "through"]);
+  line = { title: "Lights" };
+  assert.equal((await ask("Kepler, what time is it?")).via, "front");
+  assert.equal(calls.ask.at(-1).q, "what time is it?");
+  line = { title: "Lights" };
+  assert.equal((await ask("broken", { onLine() {}, onTextDelta() {} })).text, "gone: not connected");
+  assert.equal(stepKind("mcp__kepler__sessionAsk"), "session");
+});

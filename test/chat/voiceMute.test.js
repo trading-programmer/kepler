@@ -81,3 +81,23 @@ test("what the session says while it works is out at once, however short, and no
     assert.deepEqual(events.filter((e) => e.type === "text").map((e) => e.text), ["Good question, that one takes a look.", "One moment", "It was out."]);
   } finally { own.close(); }
 });
+
+test("put through to a session: the stream names it and its voice, says all it says, and the talk goes on; nothing of it is the assistant's", async () => {
+  const app = express(), kept = [];
+  app.use(express.json());
+  app.use("/api", createChatRouter({
+    cfg: {}, remember: (...a) => kept.push(a),
+    ask: async (question, ctx) => {
+      ctx.onLine({ session: "Lights", kepler: null, speaker: "clara" });
+      ctx.onTextDelta(`At ${ctx.place}, called ${ctx.fresh}. `);
+      return { text: "x", toolsUsed: [], toolDetails: [], via: "through", more: false };
+    },
+  }));
+  const own = app.listen(0);
+  try {
+    const res = await fetch(`http://127.0.0.1:${own.address().port}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Tell me about sailing in the Baltic", chatId: "dashboard:owner", quiet: "1", place: "room:1", fresh: "1" }) });
+    const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)), of = (type) => events.filter((e) => e.type === type);
+    assert.deepEqual(of("through"), [{ type: "through", session: "Lights", kepler: null, speaker: "clara" }]);
+    assert.deepEqual([of("text")[0].text, of("expects_reply")[0].reply, kept], ["At room:1, called true.", true, []]);
+  } finally { own.close(); }
+});

@@ -32,6 +32,9 @@ function about() {
   };
 }
 
+// Its half of a talk with a session here (assistant/sessionTalk.js), loaded when first asked for: it needs the session host, which needs this file.
+const talkServe = Object.fromEntries(["sessionAsk", "sessionTell", "sessionTalk"].map((does) => [does, async (input, ctx) => (await import("../sessionTalk.js")).sessionTalk.serve[does](input, ctx)]));
+
 export function startKeplers({ port }) {
   if (!getConfig().keplers?.enabled) return null;
   let id = getMeta("keplers.id");
@@ -40,7 +43,7 @@ export function startKeplers({ port }) {
   line = createSessionLine({ call, host: sessionHost, asks: askStore(), owner: ownerFirstName });
   const net = createKeplers({
     id, port, name: thisName, about, store: keplerStore(), floor,
-    serve: { ...createServices({ call }), ...line.serve, async restart(_input, { from }) { restartKepler(`${from.name} asked for it`); return {}; } },
+    serve: { ...createServices({ call }), ...line.serve, ...talkServe, async restart(_input, { from }) { restartKepler(`${from.name} asked for it`); return {}; } },
   });
   floor.join(id, (m) => net.tellAll({ t: "floor", ...m }));
   net.start();

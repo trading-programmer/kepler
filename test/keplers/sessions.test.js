@@ -23,7 +23,7 @@ function fakeHost(awake, asleep = [], reply = (t) => `done: ${t}`) {
   const tell = (s) => { for (const f of watch) f(s.key, "item", {}); };
   return {
     all, sent: [],
-    list: () => all, dormant: () => dorm.filter((d) => !all.includes(d)), inBackground: () => false,
+    list: () => all, dormant: () => dorm.filter((d) => !all.includes(d)), inBackground: () => false, asksOf: () => [],
     wake: async (id) => { const s = dorm.find((x) => x.sessionId === id); if (!s) throw new Error(`Kepler keeps no session ${id}`); s.status = "idle"; all.push(s); return s; },
     onChange: (f) => { watch.add(f); return () => watch.delete(f); },
     itemsAfter: (key, id) => { const { items } = all.find((s) => s.key === key); return items.slice(items.findIndex((i) => i.id === id) + 1); },

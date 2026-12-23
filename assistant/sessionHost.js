@@ -1024,9 +1024,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // from: who typed it — "kepler" when Kepler drives the session for the owner (assistant/operator.js), { kepler, session }
   // when a session of another Kepler of theirs wrote it (assistant/keplers/sessions.js), shown so in the chat;
   // client: the chat it came from (assistant/orbitHost.js), which speaks the answers from then on (setVoice);
+  // voice: "elsewhere" — spoken where the owner is put through to it, "none" — by nobody (assistant/sessionTalk.js): no page speaks it;
   // context: words for Claude the chat does not show (the operator's rules); ide: what their editor shows (ideBlock) —
   // the chat keeps its file and lines, not its text. Returns the message's item id.
-  function send(key, text, { images = [], files = [], ide = null, from = null, context = null, client = null } = {}) {
+  function send(key, text, { images = [], files = [], ide = null, from = null, context = null, client = null, voice = null } = {}) {
     const s = get(key);
     if (s.ended) throw fail(409, "the session has ended");
     if (ide && s.driver) throw fail(400, "the editor's context goes to Claude Code sessions only");
@@ -1050,7 +1051,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // Its voice on: the answer is written to be heard (assistant/heardAnswer.js). One sent into a
     // running turn without it takes nothing from the rest of that turn.
     // Another Kepler's session writes, and gets the answer: nothing the owner listens to. An answer to this one's is theirs.
-    const heard = !!s.voice && (!from?.kepler || !!from.answer);
+    const heard = voice === "elsewhere" || (!!s.voice && voice !== "none" && (!from?.kepler || !!from.answer));
+    // Sent into a turn they listen to here, a word nobody hears an answer to must not take the rest of that turn's from them.
+    const elsewhere = voice === "elsewhere" || (voice === "none" && !(s.busy && s.heard));
     if (!s.driver) s.heard = heard || (s.busy && !!s.heard); // an ACP agent's turn begins later (sessionAcp.js drain)
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [
@@ -1064,7 +1067,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     upsert(s, {
       id, kind: "user", text: t, thumbs: images.map((img) => img.thumb).filter((x) => THUMB.test(x ?? "")), files,
       ...(s.busy && !s.driver ? { queued: true } : {}),
-      ...(seen ? { ide: { path: ide.path, startLine: ide.selection?.startLine ?? null, endLine: ide.selection?.endLine ?? null } } : {}), ...(from ? { from } : {}),
+      ...(seen ? { ide: { path: ide.path, startLine: ide.selection?.startLine ?? null, endLine: ide.selection?.endLine ?? null } } : {}), ...(from ? { from } : {}), ...(elsewhere ? { elsewhere } : {}),
     });
     if (ide && !seen) note(s, `${path.basename(ide.path)} is not there any more: the message went without what the editor showed.`);
     if (s.driver) { s.driver.send(prompt, images, { promptId: id, prompt: t }, { heard }); return id; } // it says when it works: one prompt at a time

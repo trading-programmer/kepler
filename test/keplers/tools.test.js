@@ -52,10 +52,13 @@ test("a question from another Kepler changes nothing here: no timer, no time awa
 });
 
 test("every way a turn of the owner's gets its context names the others; a question from one of them does not", async () => {
-  useKeplers({ all: () => [work] });
+  useKeplers({ all: () => [work], call: async () => ({ sessions: [{ id: "1", title: "Billing main", repo: "billing", status: "working", at: new Date().toISOString(), said: "fix the rounding" }] }) });
   for (const ctx of [{ chatId: "dashboard:owner" }, { chatId: "dashboard:owner", voice: true }]) {
     const c = await buildContext("which builds are red?", { ...ctx, senderName: "Alex" });
-    for (const part of ["dynamicContext", "turnBlocks", "fullPrompt"]) assert.match(c[part], /"Work laptop" \(connected\)/, part);
+    for (const part of ["dynamicContext", "turnBlocks", "fullPrompt"]) {
+      assert.match(c[part], /"Work laptop" \(connected\)/, part);
+      assert.match(c[part], /- "Billing main" on "Work laptop" in billing, working; .* said to it last: "fix the rounding"/, part);
+    }
     assert.doesNotMatch(c.staticPrompt, /Work laptop/, "a warm process keeps its prompt");
   }
   assert.doesNotMatch((await buildContext("which builds are red?", { chatId: "dashboard:kepler:w", senderName: "Alex", readOnly: true })).fullPrompt, /Work laptop/);

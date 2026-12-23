@@ -246,6 +246,19 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
     return r;
   }
 
+  // The owner was put through to a session (assistant/sessionTalk.js) and it works on after the talk: its end is reported.
+  // Talked to again before that, they hear it themselves.
+  function talked({ key, title, task, sentId }) {
+    if (!jobs.has(key)) follow({ key, kind: "talk", title, task, session: title, sentId });
+  }
+  function talkTaken(key) {
+    const job = jobs.get(key);
+    if (job?.kind !== "talk") return;
+    jobs.delete(key);
+    clearTimeout(job.settle);
+    endJob(job.id, { state: "done", report: "heard in the talk" });
+  }
+
   // The assistant session's own work that runs on after its answer — a helper, a background command, a turn it takes on
   // its own (assistant/ownerSession.js): reported when it really ends. request: what the owner asked it.
   function helper({ key, request, sentId }) {
@@ -404,7 +417,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
   // a helper's job leaves the session's questions where they are asked.
   const jobOf = (key) => { const j = jobs.get(key); return j && (j.kind === "assign" || j.kind === "errand") ? { title: j.title, startedAt: j.startedAt } : null; };
 
-  return { assign, errand, answerFor, helper, recover, answered, jobOf };
+  return { assign, errand, answerFor, helper, talked, talkTaken, recover, answered, jobOf };
 }
 
 const operator = createOperator({
@@ -431,7 +444,7 @@ const operator = createOperator({
   },
   models: { get judge() { return getConfig().operator?.model ?? chatModel(); }, get summary() { return fastModel(); } },
 });
-export const { assign, errand, answerFor, helper, jobOf } = operator;
+export const { assign, errand, answerFor, helper, talked, talkTaken, jobOf } = operator;
 // Imported at start (api/sessions.js): what the restart cut off is told now.
 operator.recover();
 

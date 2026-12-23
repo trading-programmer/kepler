@@ -64,6 +64,7 @@
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let silent = false; // another Kepler's session asked, and gets the answer (assistant/keplers/sessions.js): not for the owner's ears
+    let elsewhere = false; // the owner is put through to the session from another place, or the assistant asked it: nothing of it is said here
     let waits = false;  // another voice is heard right now: this one is next
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     const begun = new Set(); // the turn's texts asked for while they were written: not again once they are whole
@@ -124,8 +125,8 @@
 
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {
-      if (it.kind === "user" && !before) silent = !!it.from?.kepler && !it.from.answer;
-      if (!mode || !here || (silent && it.kind !== "ask" && !it.said)) return; // what it says to the owner on purpose is heard all the same
+      if (it.kind === "user" && !before) { silent = !!it.from?.kepler && !it.from.answer; elsewhere = !!it.elsewhere; }
+      if (!mode || !here || elsewhere || (silent && it.kind !== "ask" && !it.said)) return; // what it says to the owner on purpose is heard all the same
       if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
       else if (it.kind === "text" && !begun.has(it.id) && (it.streaming ? it.heard || it.said : it.text?.trim() && (!before || before.streaming))) {
         if (it.streaming) begun.add(it.id);
