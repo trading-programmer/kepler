@@ -7,7 +7,13 @@ const TAG = "heard";
 // A block of its own that opens with a tag, so the chat shows only the owner's words, read back too.
 // It asks for a first word too: whoever only listens heard nothing for as long as the work took, unsure it had arrived.
 export const heardNote = () => `<${TAG}>The answer to this message is spoken aloud. If you need any tool for it, say comes with the very first `
-  + `call: one short sentence that answers what they said and what you do now. On longer work, a word on how it goes about once a minute.</${TAG}>`;
+  + `call: one short sentence that answers what they said and what you do now. On longer work, a word on how it goes about once a minute. Talk, do not write.</${TAG}>`;
+
+// A good voice makes it plain when the words were written for the eye.
+const TALK = "Talk the way people talk to a friend across the table, not like an article read aloud: everyday words, short main clauses, "
+  + "the small words and shortened forms your language has when spoken, a thought begun with \"so\", \"well\" or \"yeah\" where one would, a "
+  + "sentence left loose. None of what gives writing away: no colon that announces something, no sentence without a verb for effect, no neat "
+  + "row of three, no \"not this but that\", no nouns where people use a verb, no last line that rounds it off. What you say through say, too.";
 
 const parts = (owner) => "Write it in two parts:\n"
   + "- First what is heard, in plain spoken sentences, the answer itself at the very start: the result, and where there is any, everything that "
@@ -15,7 +21,8 @@ const parts = (owner) => "Write it in two parts:\n"
   + "No tables, code, file paths, ids or long lists there.\n"
   + "- Then, only if there is more, an empty line, a line with nothing but --- and below it what is only read: tables, code, paths, "
   + "measurements, sources. The last sentence above that line always tells them what stands below, as in: the comparison is below.\n"
-  + "Asked to read it out, say it in spoken sentences above the line.";
+  + "Asked to read it out, say it in spoken sentences above the line.\n"
+  + TALK;
 
 export const heardRule = (owner) => `## Answers ${owner} hears\n`
   + `A message with <${TAG}> comes from ${owner} listening, maybe away from the screen. Your last words of the turn are then spoken `
