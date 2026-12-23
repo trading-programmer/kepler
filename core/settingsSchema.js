@@ -29,6 +29,7 @@ import { COPILOT_MODEL } from "./providers.js";
 import { dayError } from "./away.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import { localTts, pronunciation } from "../assistant/ttsLocal.js";
+import { borrowable } from "../assistant/keplers/voice.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -51,7 +52,7 @@ export const GROUPS = [
   { id: "knowledge", label: "Knowledge", help: "How facts are remembered, recalled, checked and mined from sessions; the atlas of your code; research." },
   { id: "plugins", label: "Plugins", help: "The keys and settings of the plugins that are on." },
   { id: "connections", label: "Connections", help: "What each connection needs to work: keys, providers, remote access. Never their values." },
-  { id: "remote", label: "Phone & remote", help: "Pair the phone app and reach the assistant from your other devices." },
+  { id: "remote", label: "Phone & remote", help: "Pair the phone app, connect your other Keplers and reach the assistant from your other devices." },
   { id: "system", label: "System", help: "Background tasks, the work network check and housekeeping." },
 ];
 
@@ -391,6 +392,15 @@ export const SETTINGS = [
   // ── Phone & remote ──
   ...section("remote", "Address", [
     { path: "remote.publicUrl", label: "Public address", help: "How your phone and other devices reach the server: a Tailscale name or a reverse proxy, like https://assistant.example.com. Empty, this computer's address on the local network.", type: "text", default: null, check: urlError },
+  ]),
+  ...section("remote", "Other Keplers", [
+    { path: "keplers.enabled", label: "Other Keplers", help: "Connects this Kepler with others of yours in the same network or over Tailscale, your work laptop's for example: they ask each other, pass on messages and lend each other their voice. Each one is paired by hand below. While it is on, other computers in your network can see this Kepler's name.", type: "bool", default: false, restart: true },
+    { path: "keplers.name", label: "This Kepler's name", help: "What the others, and you when you talk, call this one: Home, Work. Empty: the computer's name.", type: "text", default: null },
+    { path: "keplers.about", label: "What this Kepler is for", help: "One or two sentences the others go by when they decide whom to ask: my work laptop, with the team's repositories, Teams and Jira.", type: "textarea", default: "" },
+    {
+      path: "voice.tts.kepler", label: "Voice comes from", help: "Another Kepler speaks for this one: a computer with a graphics card for a live voice lends it to one without. While it is not there, this one speaks as set under General › Voice.", type: "select", default: "own",
+      options: borrowable,
+    },
   ]),
 
   // ── System ──

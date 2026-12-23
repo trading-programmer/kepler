@@ -20,6 +20,11 @@ within a week; fixes are released as soon as they are ready, and you are credite
 - **Secrets stay local.** API keys and tokens live in `data/secrets.env` (or your environment). No API returns them;
   Settings and the setup wizard only show whether each one is set. Log lines and anything an integration answers are
   scrubbed of known secrets before they are written or shown to a model.
+- **Other Keplers of yours come in by a key of their own.** Off by default. Two Keplers are paired by hand, while
+  both have these settings open, with a number that both show, and have a key only they know; the line between them is encrypted with it, and nothing that comes in
+  without it is acted on. What each may use this one for (voice, questions, messages, tasks) is checked here on every
+  request; tasks are off until you allow them, a question can only read. While the feature is on, devices in your network
+  can learn this Kepler's name.
 - **The setup is local.** The setup wizard's API only answers on loopback.
 - **Outward actions are gated.** Chat tools that act outside Kepler (sending a message, triggering a build, writing to
   Jira) are only available on the owner's own channels, never to people who message you (for example colleagues in

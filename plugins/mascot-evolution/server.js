@@ -77,6 +77,7 @@ export default async function activate(ctx, deps = {}) {
       + "change from what the knowledge net says, OpenAI's image model draws it (a few cents), and the owner gets the picture and the reason. "
       + "Only when the owner asks for it.",
     schema: {},
+    outward: true,
     ownerOnly: true,
     handler: async () => {
       const entry = await evolution.evolve({ interactive: true });
@@ -106,6 +107,7 @@ export default async function activate(ctx, deps = {}) {
     description: "Puts your mascot back to one of its kept looks (its number from mascotLooks), or to the base mascot with 0. The next "
       + "change builds on the look it shows.",
     schema: { n: z.number().int().min(0).describe("the look's number; 0: the base mascot") },
+    outward: true,
     ownerOnly: true,
     handler: async ({ n }) => {
       const entry = evolution.use(n);

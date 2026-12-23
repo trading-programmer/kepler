@@ -53,6 +53,7 @@ export default async function activate(ctx, deps = {}) {
       until: z.string().optional().describe("the last ring at or before this time, ISO 8601 with its offset"),
       times: z.number().int().optional().describe("or: ring this many times"),
     },
+    outward: true,
     ownerOnly: true,
     handler: async (args) => {
       const now = Date.now();
@@ -77,6 +78,7 @@ export default async function activate(ctx, deps = {}) {
     name: "timerCancel",
     description: "Cancels one of your timers by its id (timerList), when the owner says so or it is no longer needed.",
     schema: { id: z.string() },
+    outward: true,
     ownerOnly: true,
     handler: async ({ id }) => { if (!drop(id)) throw new Error(`no timer ${id}`); return `Timer ${id} cancelled.`; },
   });

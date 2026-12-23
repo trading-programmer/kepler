@@ -961,3 +961,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS session_jobs (
   report TEXT                     -- what the owner was told at its end
 )`);
 db.exec("CREATE INDEX IF NOT EXISTS idx_session_jobs_state ON session_jobs(state, endedAt)");
+// The owner's other Keplers this one is paired with (assistant/keplers/): the key is this pair's own, never logged,
+// never returned.
+export const KEPLERS_TABLE = `CREATE TABLE IF NOT EXISTS keplers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  key TEXT NOT NULL,
+  address TEXT,                   -- host:port this one reaches it at; NULL: it opens the line to us
+  may TEXT NOT NULL,              -- JSON { voice, ask, tell, act }: what it may have done here
+  about TEXT,                     -- JSON: what it last said of itself
+  pairedAt TEXT NOT NULL,
+  seenAt TEXT
+)`;
+db.exec(KEPLERS_TABLE);

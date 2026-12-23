@@ -198,6 +198,7 @@ export default async function activate(ctx, deps = {}) {
     name: "ownTime",
     description: `Your own time: evenings you spend without a task, reading and looking around, with a notebook of your own. action "notebook": your latest pages — read them when ${ownerFirstName()} answers something you brought up from there, or asks what is on your mind. action "start": begin now, only when ${ownerFirstName()} says so; you then speak up yourself when something caught you.`,
     schema: { action: z.enum(["notebook", "start"]) },
+    outward: true,
     ownerOnly: true,
     handler: async ({ action }) => {
       if (action === "start") { if (current) return "You are at it already."; begin("now"); return "It has begun; it takes a few minutes."; }

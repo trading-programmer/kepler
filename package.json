@@ -44,6 +44,7 @@
     "pngjs": "^5.0.0",
     "qrcode": "1.5.4",
     "sanitize-html": "^2.17.3",
+    "ws": "^8.23.4",
     "zod": "^4.3.6"
   },
   "optionalDependencies": {

@@ -349,8 +349,8 @@ export function createLocalTts({
   return { support, voices, choices, problem, state, download, remove, installLive, example, warm, release, parts, inPieces, synthesize, live };
 }
 
-// Pieces of one text as one WAV: all of the same rate, a header of 44 bytes each.
-function joinWavs(wavs) {
+// Pieces of one text as one WAV: all of the same rate, a header of 44 bytes each. A single one stays as it is.
+export function joinWavs(wavs) {
   if (wavs.length === 1) return wavs[0];
   const sound = Buffer.concat(wavs.map((w) => w.subarray(44))), head = Buffer.from(wavs[0].subarray(0, 44));
   head.writeUInt32LE(36 + sound.length, 4);

@@ -7,7 +7,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { getConfig, patchConfig } from "../core/config.js";
-import { localTts, pronounced } from "./ttsLocal.js";
+import { joinWavs, localTts, pronounced } from "./ttsLocal.js";
+import { borrowedInPieces, borrowedVoice } from "./keplers/voice.js";
 
 const DEFAULTS = {
   openai: { voice: "fable", model: "gpt-4o-mini-tts" },
@@ -45,8 +46,11 @@ export function prewarmTts() {
   if (getConfig().voice?.tts?.provider === "local") warmOffline("start");
 }
 
-// Whether what speaks now is heard while it still speaks (a program that is there).
-export const speaksInPieces = (speaker) => { const c = confOf(speaker); return c.provider === "local" && localTts().inPieces(c.voice); };
+// Whether what speaks now is heard while it still speaks (a program that is there). own: not another Kepler's voice.
+export const speaksInPieces = (speaker, { own = false } = {}) => {
+  const c = confOf(speaker), borrowed = own || speaker || c.provider === "none" ? null : borrowedInPieces();
+  return borrowed ?? (c.provider === "local" && localTts().inPieces(c.voice));
+};
 
 // A session's voice was switched on: it is about to speak.
 export function warmTts(speaker) {
@@ -104,25 +108,61 @@ function request({ text, voiceId, modelId, responseType }) {
 
 const offline = (text, conf) => ({ text, as: pronounced(text, getConfig().voice?.tts?.pronunciations ?? []), voice: conf.voice });
 
+// Spoken by another Kepler (assistant/keplers/voice.js), piece by piece; → false, nothing given, when this one has to.
+async function* borrowed(text, turn) {
+  const other = borrowedVoice(turn);
+  if (!other) return false;
+  let given = false;
+  try {
+    for await (const audio of other.parts(text)) { given = true; yield audio; }
+  } catch (e) {
+    other.failed(e);
+    if (given) throw e; // half a sentence from one voice and the whole of it from another would be worse
+  }
+  return given;
+}
+
 // The same piece by piece, as an offline voice speaks it (assistant/voiceProgram.js); any other provider's in one.
-export async function* synthesizeParts({ text, voiceId, modelId, turn, speaker }) {
+// own: never another Kepler's voice; quiet: not said on this computer, its figure stays still.
+export async function* synthesizeParts({ text, voiceId, modelId, turn, speaker, own = false, quiet = false }) {
   const conf = confOf(speaker);
-  if (conf.provider !== "local") { yield await synthesize({ text, voiceId, modelId }); return; }
-  let marked = false;
+  let marked = quiet;
+  const mark = () => { if (!marked) { marked = true; import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {}); } };
+  if (!own && !speaker && conf.provider !== "none") {
+    const other = borrowed(text, turn);
+    try {
+      for (;;) {
+        // It broke off in this text: what was heard of it stands, and this Kepler's own voice goes on with the next one.
+        const { done, value } = await other.next().catch(() => ({ done: true, value: true }));
+        if (done && value) return;
+        if (done) break;
+        mark();
+        yield value;
+      }
+    } finally { await other.return(); } // nobody listens any more: the other one stops too
+  }
+  if (conf.provider !== "local") { yield await synthesize({ text, voiceId, modelId, own: true, markState: !quiet }); return; }
   for await (const audio of localTts().parts({ ...offline(text, conf), turn })) {
-    if (!marked) { marked = true; import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {}); }
+    mark();
     yield audio;
   }
 }
 
-// Synthesize speech. Returns a Buffer: MP3, or a WAV from an offline voice.
+// Another Kepler's pieces of one text, all or none of them: nothing of it is out yet, so this one may still say it all.
+async function wholeOf(pieces) {
+  try { return await Array.fromAsync(pieces); } catch { return []; }
+}
+
+// Synthesize speech. Returns a Buffer: MP3, or a WAV from an offline voice. turn: the same for the texts of one answer.
 // markState=false for audio the voice companion plays: it reports the real playback start itself, so the HUD avatar
 // moves with the sound.
-export async function synthesize({ text, voiceId, modelId, markState = true }) {
+export async function synthesize({ text, voiceId, modelId, markState = true, turn, own = false }) {
   const conf = ttsConfig();
-  const audio = conf.provider === "local"
-    ? await localTts().synthesize(offline(text, conf))
-    : Buffer.from((await request({ text, voiceId, modelId, responseType: "arraybuffer" })).data);
+  const other = own || conf.provider === "none" ? [] : await wholeOf(borrowed(text, turn));
+  const audio = other.length ? joinWavs(other)
+    : conf.provider === "local"
+      ? await localTts().synthesize(offline(text, conf))
+      : Buffer.from((await request({ text, voiceId, modelId, responseType: "arraybuffer" })).data);
   if (markState) import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {});
   return audio;
 }

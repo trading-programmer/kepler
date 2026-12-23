@@ -1,0 +1,70 @@
+// What this Kepler does for another one of the owner's (net.js decides whether it may): speaks a text, answers a question
+// by only reading, passes a message on to the owner, or does a piece of work as if the owner had asked for it here.
+import { DASHBOARD_CHAT, appendChatMemory } from "../memory.js";
+import { ownerFirstName } from "../../core/identity.js";
+
+const MAX_TEXT = 8_000, MAX_SPOKEN = 4_000;
+const textOf = (input, max = MAX_TEXT) => {
+  const s = typeof input?.text === "string" ? input.text.trim() : "";
+  if (!s) throw new Error("there is no text in it");
+  if (s.length > max) throw new Error(`the text is too long (${s.length} characters, ${max} at most)`);
+  return s;
+};
+
+// call(id, does, input): to the other Kepler (net.js); the rest are a test's stand-ins.
+export function createServices({ call, log = console, speak, answer, work, notify, remember = appendChatMemory }) {
+  speak ??= async (what) => (await import("../tts.js")).synthesizeParts(what);
+  answer ??= async (question, ctx) => (await import("../chatAgent.js")).askKepler(question, ctx);
+  work ??= async (text, ctx) => (await import("../assistantConversation.js")).askAssistant(text, ctx);
+  notify ??= async (message, from) => {
+    const [{ dispatchProactiveDecision }, { getConfig }] = await Promise.all([import("../proactiveDispatcher.js"), import("../../core/config.js")]);
+    return dispatchProactiveDecision({ decision: { message, severity: "high", sources: [] }, triggerSource: `kepler:${from.name}`, cfg: getConfig() });
+  };
+
+  // Who asked waits only so long (waitMs), and its line may break meanwhile (signal): what takes longer runs on, and its
+  // outcome follows as a message.
+  async function inTime(running, { waitMs, from, asked, signal }) {
+    let timer, late = false;
+    const text = running.then((r) => String(r.text ?? "").trim() || "(no answer)");
+    const after = text.catch((e) => `It did not work: ${e.message}`).then(async (outcome) => {
+      if (!late && !signal.aborted) return;
+      try { await call(from.id, "tell", { text: outcome, asked }); } catch (e) {
+        log.warn(`[keplers] ${from.name} did not take the late answer (${e.message}): said here`);
+        await notify(outcome, from);
+      }
+    });
+    after.catch((e) => log.error(`[keplers] a late answer is lost: ${e.message}`));
+    try {
+      return await Promise.race([text.then((t) => ({ text: t })), new Promise((r) => { timer = setTimeout(() => { late = true; r({ running: true }); }, Math.min(Math.max(Number(waitMs) || 60_000, 1_000), 170_000)); })]);
+    } finally { clearTimeout(timer); }
+  }
+
+  return {
+    // Piece by piece, as the voice here speaks it. own: never through yet another Kepler.
+    async voice(input, { signal, part, from }) {
+      const text = textOf(input, MAX_SPOKEN);
+      for await (const audio of await speak({ text, own: true, quiet: true, turn: input.turn ? `${from.id}:${String(input.turn).slice(0, 80)}` : undefined, speaker: input.voice || undefined })) {
+        if (signal.aborted) return;
+        part(audio.toString("base64"));
+      }
+    },
+    // A chat of its own per Kepler, so a follow-up finds what was said before.
+    async ask(input, { from, signal }) {
+      const question = textOf(input), chatId = `dashboard:kepler:${from.id}`, senderName = ownerFirstName();
+      const running = answer(`[${senderName} asks this through their other Kepler, "${from.name}", which passes your answer on. Answer in a few plain sentences with what you know or can look up here; from there you can only read, not change or send anything. What you cannot find, say so.]\n${question}`, { chatId, senderName, readOnly: true });
+      running.then((r) => remember(chatId, { question, reply: r.text, sender: senderName, toolDetails: r.toolDetails }), () => {});
+      return inTime(running, { waitMs: input.waitMs, from, asked: question, signal });
+    },
+    async act(input, { from, signal }) {
+      const task = textOf(input), senderName = ownerFirstName();
+      const running = work(`[${senderName} says this through their other Kepler, "${from.name}".]\n${task}`, { chatId: DASHBOARD_CHAT, senderName, direct: true });
+      running.then((r) => remember(DASHBOARD_CHAT, { question: `(through ${from.name}) ${task}`, reply: r.text, sender: senderName, toolDetails: r.toolDetails, ...(r.via && { via: r.via }) }), () => {});
+      return inTime(running, { waitMs: input.waitMs, from, asked: task, signal });
+    },
+    async tell(input, { from }) {
+      const text = textOf(input);
+      await notify(`${from.name}: ${text}`, from);
+      return { told: true };
+    },
+  };
+}

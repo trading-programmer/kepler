@@ -38,12 +38,12 @@ const ALOUD = {
   en: {
     read: "I'm reading up on it.", shell: "I'm running something to check.", web: "I'm looking it up on the web.",
     helper: "I've put a helper on it.", change: "I'm making the change.", memory: "I'm checking what I know about it.",
-    still: "Still on it.", stillMore: "Bear with me a moment longer.",
+    kepler: "The other Kepler is looking into it.", still: "Still on it.", stillMore: "Bear with me a moment longer.",
   },
   de: {
     read: "Ich lese mich gerade ein.", shell: "Ich lasse gerade etwas laufen.", web: "Ich schaue gerade im Netz nach.",
     helper: "Ich hab einen Helfer drauf angesetzt.", change: "Ich ändere das gerade.", memory: "Ich schaue nach, was ich dazu weiß.",
-    still: "Ich bin noch dran.", stillMore: "Einen Moment noch.",
+    kepler: "Der andere Kepler schaut gerade nach.", still: "Ich bin noch dran.", stillMore: "Einen Moment noch.",
   },
 };
 const QUIET_MS = 10_000;   // silence before the first line
@@ -57,6 +57,7 @@ export function stepKind(name) {
   if (/^(Task|Agent)$/.test(n)) return "helper";
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n)) return "change";
   if (/recallMemory|lookupEntity|knowledge/i.test(n)) return "memory";
+  if (/kepler(Ask|Do)$/.test(n)) return "kepler";
   return "still";
 }
 
@@ -162,16 +163,19 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     // once (a paragraph's end lets the voice say it); only when it said nothing, what it says after. The hand-over itself
     // is no tool for the owner's eyes.
     let shown = "", handed = false, broke = false;
+    // The one quick tool that may take a minute: another Kepler thinks. Meanwhile it is said that it does.
+    let waiting = null;
     const front = await ask(text, {
       ...ctx, frontDesk: true,
-      onTextDelta: (t) => { if (broke) return; shown += t; ctx.onTextDelta?.(t); },
+      onTextDelta: (t) => { waiting?.heard(); if (broke) return; shown += t; ctx.onTextDelta?.(t); },
       onToolCall: (name, input) => {
+        if (stepKind(name) === "kepler" && ctx.onThinkingAloud) { waiting ??= thinkingAloud(ctx.onThinkingAloud, deps.aloud); waiting.step(name, input); }
         if (!String(name).endsWith("handOver")) return ctx.onToolCall?.(name, input);
         if (handed) return;
         handed = true;
         if (shown.trim()) { broke = true; ctx.onTextDelta?.("\n\n"); }
       },
-    });
+    }).finally(() => waiting?.stop());
     const hand = (front.toolDetails ?? []).find((d) => d.name === "handOver");
     if (!hand) return { ...front, via: "front" };
     bridge = shown.trim();

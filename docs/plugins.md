@@ -99,7 +99,7 @@ export default async function activate(ctx) {
     description: "Looks up a thing in Example. Use it when the owner asks about …",
     schema: { query: z.string() },     // a zod raw shape (import { z } from "zod")
     handler: async ({ query }) => "…a short text answer…",
-    outward: false,                    // true for tools that act outside Kepler (send, create, trigger)
+    outward: false,                    // true for tools that do something: send, create, trigger, set a timer
     ownerOnly: false,                  // true for tools only the owner's own channels may use
   });
 

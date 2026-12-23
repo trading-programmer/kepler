@@ -273,6 +273,30 @@ Remote access is off until a token exists. Settings › Phone & remote (or the w
 `KEPLER_LAN_TOKEN` and shows a QR code for the Android app. `remote.publicUrl` is the address the phone should use when
 it is not the PC's LAN address — for example your Tailscale name. Don't expose the port to the internet.
 
+## Other Keplers
+
+One at home, one on the work laptop: Settings › Phone & remote › Other Keplers connects them. Switch it on on both
+(`keplers.enabled`, after a restart), give each a name (`keplers.name`) and say in a sentence what it is for
+(`keplers.about`: the others decide by it whom to ask). Then open these settings on both — a Kepler takes a
+pairing only while they are open —, search the network from one of them, or type the other's address (a Tailscale name works
+too), and confirm on both that they show the same number.
+
+- **Ask.** "Ask my work Kepler which builds are red": it looks there, reading only, and answers through the one you talk to.
+  You need not say which one when only one can know it. What takes longer than about a minute follows as a message.
+- **Tell.** "Tell the work laptop that …" leaves you a message there.
+- **Have something done.** "Have the work Kepler start the build" works as if you had asked there — off until you allow it
+  under Tasks, on the Kepler that is to do the work.
+- **Lend the voice.** *Voice comes from* (`voice.tts.kepler`) lets a computer with a graphics card for a live voice speak for
+  one without. No Claude is involved. While the other one is not there, this one speaks itself, and changes back with the
+  next answer.
+
+What each other Kepler may use this one for is set here, per Kepler, and *Unpair* ends it at once on both. Either may be off
+for a night or a month: the other knocks once a minute and is connected again when it is back.
+
+Start the pairing on the computer that is harder to reach: whoever started it opens the line from then on, so the other
+one's firewall has to let port 8081 in (and UDP 48081 for the search), not its own. The line is encrypted with a key only the
+two have; it needs no remote-access token.
+
 ## Plugins
 
 `plugins.<id>.enabled` switches a plugin; its other settings sit next to it (`plugins.<id>.<key>`), its secrets in

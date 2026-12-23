@@ -78,6 +78,12 @@ only while a turn of that kind is in flight. Background work stops for the day a
 both choices on Copilot, Kepler runs without Claude, and what reads Claude Code's own files (the session deck's hooks,
 the session miner, the memory notes) finds nothing and stays quiet.
 
+**Other Keplers** (`assistant/keplers/`): the owner's Keplers on several computers. `net.js` finds, pairs and connects them
+(one WebSocket per pair, `/api/keplers/line`, encrypted by `crypt.js`), and checks on every request what the other one may
+have done here; `services.js` is what one does for another (speak, answer, pass on a message, do a task); `voice.js` is
+another one's voice inside `assistant/tts.js`. The model reaches them with `keplerAsk`, `keplerTell` and `keplerDo`, from the
+front desk too; a question that came from another Kepler is a read-only turn and is never passed on.
+
 **Plugins** (`core/plugins.js`, `core/pluginContext.js`) add everything optional. See [plugins.md](plugins.md).
 
 ## Data

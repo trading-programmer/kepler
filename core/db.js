@@ -14,6 +14,7 @@ export * from "./db/brain.js";
 export * from "./db/runs.js";
 export * from "./db/factChecks.js";
 export * from "./db/holodeck.js";
+export * from "./db/keplers.js";
 export * from "./db/knowledge.js";
 export * from "./db/meta.js";
 export * from "./db/personal.js";

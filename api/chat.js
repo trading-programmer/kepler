@@ -492,7 +492,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         }
         const ts = Date.now();
         try {
-          const buf = await synthesize({ text: spoken, markState: false });
+          const buf = await synthesize({ text: spoken, markState: false, turn: turnId });
           tlog(`tts chunk #${seq + 1} ready (${buf.length}B, ${Date.now() - ts}ms): "${trimmed.slice(0, 40)}"`);
           sendEvent({ type: 'audio', seq: ++seq, text: trimmed, base64: buf.toString('base64') });
           if (!llmAudioEmitted) { tlog(`>>> first LLM audio sent`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }

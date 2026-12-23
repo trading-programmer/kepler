@@ -22,6 +22,9 @@ import { slowAfterMs } from "./core/httpSlow.js";
 import { watchCheckpoints } from "./core/dbCheckpoint.js";
 import { maintainDb } from "./core/dbMaintenance.js";
 import { bootMcpHub } from "./assistant/mcpHub.js";
+import { startKeplers } from "./assistant/keplers/index.js";
+import { keplers } from "./assistant/keplers/current.js";
+import { takeUpgrades } from "./assistant/keplers/net.js";
 
 process.on('unhandledRejection', (reason) => {
   console.error('[FATAL] Unhandled rejection:', reason);
@@ -137,6 +140,7 @@ const server = app.listen(PORT, () => {
   watchCheckpoints();
   // the shared MCP servers (the active plugins' and config mcpHub.servers), registered in Claude Code
   bootMcpHub().catch((e) => console.error(`[mcp] the hub did not start: ${e.stack ?? e.message}`));
+  startKeplers({ port: PORT });
   for (const s of contributions("onStart")) {
     Promise.resolve().then(() => s.fn()).catch((e) => console.error(`[plugins] ${s.plugin}: onStart failed: ${e.stack ?? e.message}`));
   }
@@ -144,6 +148,10 @@ const server = app.listen(PORT, () => {
   prewarmStt(); // the offline recognizer, when it is the choice: its failure is logged, the server runs on
   prewarmTts(); // the offline voice, the same way
 });
+
+// The line to the owner's other Keplers (assistant/keplers/) is the one WebSocket here. It has its own proof of who
+// comes in — a pair's key —, so it is outside the access guard.
+server.on("upgrade", takeUpgrades(keplers));
 
 // The setup in the default browser on a first start (KEPLER_NO_BROWSER=1 keeps it closed, e.g. on a server).
 function openBrowser(url) {
@@ -161,6 +169,7 @@ function gracefulShutdown(signal) {
   console.log(`[shutdown] ${signal} received — draining connections...`);
   insertAudit({ action: 'shutdown', details: signal });
   stopBackgroundTasks();
+  keplers()?.stop();
   for (const s of contributions("onStop")) {
     try { s.fn(); } catch (e) { console.warn(`[plugins] ${s.plugin}: onStop failed: ${e.message}`); }
   }

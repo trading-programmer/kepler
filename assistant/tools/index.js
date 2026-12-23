@@ -14,6 +14,7 @@ import sessionsTools from "./sessions.js";
 import picturesTools from "./pictures.js";
 import talkTools from "./talk.js";
 import webTools from "./web.js";
+import keplersTools from "./keplers.js";
 
 // Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
 const BUILTIN_TOOLS = [
@@ -25,14 +26,17 @@ const BUILTIN_TOOLS = [
   ...picturesTools,
   ...talkTools,
   ...webTools,
+  ...keplersTools,
 ];
 
-// Tools that act outside the process: send, create, trigger, play, write the knowledge base. A read-only turn
+// Tools that do something: send, create, trigger, play, write the knowledge base, change what is set here. A read-only turn
 // (ctx.readOnly) gets a server without them: the SDK lists in-process tools even when disallowed, so they must not be
 // registered. A plugin marks its own with `outward: true`; they join this set when the registry is built.
 export const OUTWARD_TOOLS = new Set([
   "sessionAssign", "sessionAnswer", "sessionStop", "respondToOffer", "recordInsight", "errand",
-  "addBacklogItem", "updateBacklogItem",
+  "addBacklogItem", "updateBacklogItem", "setAway", "talkMode", "drawSketch",
+  // keplerAsk only reads, but not here: a question that came from another Kepler is not passed on to a third, or back.
+  "keplerAsk", "keplerTell", "keplerDo",
 ]);
 
 // Built on first use: plugins are activated at start, before the first turn, and a module imported during their

@@ -55,6 +55,8 @@ Kepler grew into a personal engineering aide around that screen. All of it is op
   sources (Jira, Confluence, …) and writes an answer with references.
 - **Voice.** Push-to-talk on the PC, spoken answers (OpenAI, ElevenLabs or an offline voice, your own if you like), dictation into any chat.
   Talk with a session: its answers spoken in short, hands-free if you like, on the phone with the screen off too.
+- **Several Keplers.** The one at home and the one on the work laptop, paired once: they ask each other what only one of
+  them can know, pass on messages, and the one with the graphics card speaks for the other.
 - **The Android app.** The same orbit on your phone or tablet, push-to-talk, notifications for what needs you.
 - **Plugins.** Everything optional is a plugin you switch on: a morning newspaper about your work, a live wire of
   what changes in your tools, a watchdog that learns what to watch from your tools, the Holodeck (3D holograms of

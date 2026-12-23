@@ -15,7 +15,7 @@
 // GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
 // as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), ttsVoices(d, error), ttsSample(m), bgHealth(map), service(m),
-// plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
+// keplers(m), plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
 function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -38,6 +38,8 @@ let stm = null, stmBusy = false, stmNote = null; // the offline speech model (GE
 let stmWant = false; // Listening picked as this computer while its model is not there yet: saved once the download is done
 let ttv = null, ttvBusy = false, ttvNote = null; // the offline voices (GET /api/settings/tts-voices), an action on its way, its refusal
 let ttvSample = null;                     // the voice whose sample is on its way or playing
+let kep = null, kepBusy = false, kepNote = null; // the other Keplers (GET /api/keplers), an action on its way, its refusal
+let kepFound = null, kepAddress = "";     // what the last search found, the address typed
 let plugs = null;                         // the plugins (core/plugins.js pluginSummaries): null until read
 let group = kept.group ?? null;           // the group picked (kept)
 let advanced = kept.advanced === true;    // "Show advanced" (kept)
@@ -447,6 +449,47 @@ function pairSection() {
   return sec("Pair a phone", status + inner);
 }
 
+// ── Phone & remote: the owner's other Keplers (assistant/keplers/) — paired ones with what each may have done here, the
+// search, and a pairing's number, which both sides show and confirm ──
+const KEP_MAY = [["voice", "Voice"], ["ask", "Questions"], ["tell", "Messages"], ["act", "Tasks"]];
+function keplersSection() {
+  if (!kep?.on) return "";
+  const off = kepBusy ? " disabled" : "", p = kep.pairing;
+  const btn = (act, label, { id = "", primary = false, dis = off } = {}) => `<button type="button" class="btn sm${primary ? " primary" : ""}" data-kep="${act}" data-id="${esc(id)}"${dis}>${label}</button>`;
+  const line = (dot, name, help, acts, why = "") => `<div class="st-row"><div class="st-l"><div class="st-lt">${dot ? `<i class="st-dot ${dot}"></i>` : ""}${esc(name)}</div><div class="st-help st-in">${esc(help)}</div>${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}</div><div class="st-c">${acts}</div></div>`;
+  const rows = kep.keplers.map((k) => {
+    const knows = [k.about?.about, k.about?.version && `Version ${k.about.version}.`].filter(Boolean).join(" ");
+    const state = k.connected ? "Connected." : `Not there${k.why ? `: ${k.why}` : ""}${k.seenAt ? `, last seen ${ago(k.seenAt)}` : ""}. It connects by itself.`;
+    return line(k.connected ? "ok" : "off", k.name, `${state} ${knows}`, btn("unpair", armed.has(`kepUnpair:${k.id}`) ? "Click again to unpair" : "Unpair", { id: k.id }))
+      + `<div class="st-row"><div class="st-l"><div class="st-help st-in">What ${esc(k.name)} may use this Kepler for. Voice: it speaks through this one. Questions: answered here by reading only. Messages: for you, shown and spoken here. Tasks: done here as if you had asked for them on this computer.</div></div><div class="st-c"><span class="st-days" role="group" aria-label="What ${esc(k.name)} may use this Kepler for">${KEP_MAY.map(([right, label]) => `<button type="button" data-kep="may" data-id="${esc(k.id)}" data-right="${right}" aria-pressed="${!!k.may[right]}"${off}>${label}</button>`).join("")}</span></div></div>`;
+  }).join("");
+  let add;
+  if (p && !p.over) {
+    add = `<div class="st-pad st-kep"><p>${p.incoming ? `<b>${esc(p.name)}</b> wants to be connected with this Kepler.` : `Connecting with <b>${esc(p.name)}</b>.`} Open these settings there too: both must show this number.</p>
+      <div class="st-kepn" aria-label="Pairing number">${esc(p.code.slice(0, 3))} ${esc(p.code.slice(3))}</div>
+      ${p.mine ? `<p class="st-help">Confirmed here. Now confirm it on ${esc(p.name)}.</p>` : `<p class="st-help">Another number there means somebody is in between: cancel then.</p>`}
+      <div class="st-acts">${p.mine ? "" : btn("confirm", "The numbers match", { primary: true })}${btn("cancel", "Cancel")}</div></div>`;
+  } else {
+    const fresh = (kepFound ?? []).filter((f) => !f.paired);
+    const found = fresh.map((f) => line("", f.name, f.address, btn("pair", "Connect", { id: f.address, primary: true }))).join("");
+    const none = kepFound && !fresh.length ? `<p class="st-help">No other Kepler answered in this network. It must run there with "Other Keplers" switched on, and a firewall may hide it: then start from the other computer, or type its address.</p>` : "";
+    const over = p?.over && p.over !== "paired" && p.over !== "cancelled" ? `<div class="st-err">Not connected with ${esc(p.name)}: ${esc(p.over)}.</div>` : "";
+    add = `${found}<div class="st-pad"><p class="st-help">This one is "${esc(kep.me.name)}". Open these settings on the other computer too, then connect from one of them. Best from the one that is harder to reach, a work laptop: it opens the line from then on.</p>${none}${over}
+      <div class="st-acts">${btn("search", kepBusy === "search" ? "Searching…" : "Search this network", { primary: !found })}<input type="text" class="st-text" data-kep-address value="${esc(kepAddress)}" placeholder="or its address: 192.168.1.20" aria-label="The other Kepler's address" autocomplete="off" spellcheck="false">${btn("address", "Connect")}</div></div>`;
+  }
+  return sec("Paired Keplers", `${rows}${add}${kepNote ? `<div class="st-pad"><div class="st-err">${esc(kepNote)}</div></div>` : ""}`);
+}
+function keplersAction(d) {
+  if (d.kep === "unpair" && !armedTwice(`kepUnpair:${d.id}`)) return;
+  const send = d.kep === "may" ? { action: "may", id: d.id, may: { [d.right]: !kep.keplers.find((k) => k.id === d.id).may[d.right] } }
+    : d.kep === "pair" ? { action: "pair", address: d.id } : d.kep === "address" ? { action: "pair", address: kepAddress } : { action: d.kep, id: d.id };
+  kepBusy = d.kep;
+  kepNote = null;
+  if (d.kep === "search") kepFound = null;
+  post({ type: "orbit:keplers", ...send });
+  render();
+}
+
 // ── System: the background tasks (background.js bgHealth), stopped or started until the next restart ──
 function bgSection() {
   if (!bg) return sec("Background tasks", '<div class="st-empty">Reading…</div>');
@@ -475,7 +518,7 @@ function groupView(g) {
   const rows = sections(all.filter(shows));
   const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, liveVoicesSection(), ttsVoicesSection(), sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
-    : g.id === "remote" ? [rows, pairSection()]
+    : g.id === "remote" ? [sections(all.filter((e) => shows(e) && e.section !== "Other Keplers")), pairSection(), sections(all.filter((e) => shows(e) && e.section === "Other Keplers")), keplersSection()]
     : g.id === "system" ? [rows, bgSection()]
     : [rows];
   const inner = parts.join("");
@@ -571,7 +614,10 @@ function saveSecret(id, env) {
 }
 
 qEl.addEventListener("input", () => { q = qEl.value.trim().toLowerCase(); render(); });
-root.addEventListener("input", (ev) => { if (ev.target.dataset?.secret) drafts.set(ev.target.dataset.secret, ev.target.value); });
+root.addEventListener("input", (ev) => {
+  if (ev.target.dataset?.secret) drafts.set(ev.target.dataset.secret, ev.target.value);
+  if (ev.target.hasAttribute("data-kep-address")) kepAddress = ev.target.value;
+});
 root.addEventListener("click", (ev) => {
   const b = ev.target.closest("button, a[data-open]");
   if (!b || !root.contains(b)) return;
@@ -622,6 +668,7 @@ root.addEventListener("click", (ev) => {
   if (d.sttModel === "remove") { if (armedTwice("sttRemove")) sttModelAction("remove"); return; }
   if (d.live) { liveAction(d.live); return; }
   if (d.tts) { if (d.tts !== "remove" || armedTwice(`ttsRemove:${d.voice}`)) ttsAction(d.tts, d.voice); return; }
+  if (d.kep) { keplersAction(d); return; }
   if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
   if (b.hasAttribute("data-pair-hide")) { pairing = null; render(); return; }
   if (d.goto) {
@@ -660,6 +707,7 @@ root.addEventListener("keydown", (ev) => {
   const el = ev.target;
   if (ev.key !== "Enter" || ev.isComposing) return;
   if (el.dataset.add) { ev.preventDefault(); add(el); return; }
+  if (el.hasAttribute("data-kep-address")) { ev.preventDefault(); keplersAction({ kep: "address" }); return; }
   if (el.dataset.secret) { ev.preventDefault(); const [id, env] = el.dataset.secret.split(":"); saveSecret(id, env); return; }
   if (el.dataset.path && el.tagName === "INPUT") { ev.preventDefault(); commit(el); }
 });
@@ -759,6 +807,14 @@ return {
         plNote.set(m.id, { ok: true, text: m.action === "install" ? "Installed: it runs after a restart." : "Uninstalled: it is gone after a restart." });
       } else plNote.set(m.id, { ok: false, text: m.error ?? `Not ${m.action === "install" ? "installed" : "uninstalled"}` });
     }
+    render();
+  },
+  // The other Keplers: their state, what a search found, or why an action was refused (the state follows).
+  keplers({ data: d, found, error }) {
+    if (d) { if (kep && d.keplers.length > kep.keplers.length) { kepFound = null; kepAddress = ""; } kep = d; }
+    if (found) kepFound = found;
+    if (error) kepNote = error;
+    if (found || error || kepBusy !== "search") kepBusy = false;
     render();
   },
   // The pairing code: { url, payload, svg } or { error }.

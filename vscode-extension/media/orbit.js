@@ -951,6 +951,7 @@
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
       case "orbit:sttModel": settingsStation.sttModel(m.data, m.error); break;
       case "orbit:ttsVoices": settingsStation.ttsVoices(m.data, m.error); break;
+      case "orbit:keplers": settingsStation.keplers(m); break;
       case "orbit:ttsSample": settingsStation.ttsSample(m); break;
       case "orbit:pluginsRegistry": marketStation.registry(m); break;
       case "orbit:pluginResult": settingsStation.pluginResult(m); marketStation.result(m); break;

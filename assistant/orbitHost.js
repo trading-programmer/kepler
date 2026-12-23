@@ -980,7 +980,20 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       if (ttsVoicesSeen !== null && seen !== ttsVoicesSeen) settingsRead("the settings", "/api/settings", "orbit:settings", false);
       ttsVoicesSeen = seen;
     }
+    // The owner's other Keplers, sooner while a pairing waits for its two confirmations. Another one there, or another
+    // voice: the settings again, whose "Voice comes from" offers it.
+    let keplersSeen = null, keplersSoon = null;
+    async function keplersRead(onlyNew) {
+      const d = await settingsRead("the other Keplers", "/api/keplers", "orbit:keplers", onlyNew);
+      if (!d) return;
+      const seen = JSON.stringify(d.keplers.map((k) => [k.id, k.name, k.about?.voices]));
+      if (keplersSeen !== null && seen !== keplersSeen) settingsRead("the settings", "/api/settings", "orbit:settings", false);
+      keplersSeen = seen;
+      clearTimeout(keplersSoon);
+      if (d.pairing && !d.pairing.over && settingsOpen) keplersSoon = setTimeout(() => { if (shown && settingsOpen) keplersRead(true); }, 1000);
+    }
     function settingsOpened() {
+      keplersRead(false);
       settingsRead("the settings", "/api/settings", "orbit:settings", false);
       settingsConnections(false);
       embeddingsRead(false);
@@ -992,6 +1005,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     const settingsTimer = every(() => {
       if (!shown || !settingsOpen) return;
       settingsTicks++;
+      keplersRead(true);
       if (settingsTicks % 3 === 0) { bgHealthRead(true); settingsConnections(true); }
       if (reembedding || settingsTicks % 3 === 0) embeddingsRead(true);
       if (sttDownloading || settingsTicks % 3 === 0) sttModelRead(true);
@@ -1671,6 +1685,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "orbit:ttsVoices", error: e.message }))
             .finally(() => ttsVoicesRead(false));
           break;
+        // The other Keplers: searched for, paired (asked, confirmed, cancelled), what one may have done here, unpaired.
+        case "orbit:keplers": {
+          const at = `/api/keplers${msg.id ? `/${encodeURIComponent(msg.id)}` : ""}`;
+          const [pathname, options] = { search: ["/api/keplers/search", { method: "POST" }], pair: ["/api/keplers/pair", { method: "POST", body: { address: msg.address } }], confirm: ["/api/keplers/pair/confirm", { method: "POST" }],
+            cancel: ["/api/keplers/pair", { method: "DELETE" }], may: [at, { method: "PATCH", body: { may: msg.may } }], unpair: [at, { method: "DELETE" }] }[msg.action];
+          api(pathname, { ...options, timeout: 20000 })
+            .then((r) => { if (msg.action === "search") post({ type: "orbit:keplers", found: r.found }); })
+            .catch((e) => post({ type: "orbit:keplers", error: e.message }))
+            .finally(() => keplersRead(false));
+          break;
+        }
         // The live voices: installed, or taken off again.
         case "orbit:liveVoices":
           api("/api/settings/live-voices", { method: msg.action === "remove" ? "DELETE" : "POST", timeout: 60000 })

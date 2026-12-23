@@ -201,3 +201,7 @@
 .st .st-plnote.ok { color: var(--green); } .st .st-plnote.err { color: var(--red); }
 .st .st-plr { margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-soft); color: var(--said); font-size: 12.5px; }
 .st .st-plr.err { border-color: rgba(255,107,107,.45); background: var(--del-bg); }
+/* A pairing with another Kepler: the number both sides show. */
+.st .st-kep p { margin: 0 0 8px; }
+.st .st-kepn { margin: 4px 0 10px; font: 600 28px var(--mono); letter-spacing: .12em; color: var(--ice); }
+.st .st-acts input.st-text { width: 240px; max-width: 100%; height: 28px; padding: 0 9px; }

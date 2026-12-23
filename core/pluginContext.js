@@ -85,7 +85,8 @@ export function createContext(plugin) {
     },
 
     // A chat tool: { name, description, schema (a zod raw shape), handler: async (args, opts) => string, outward?: true
-    // for tools that act outside Kepler (send, create, trigger), ownerOnly?: true for the owner's own channels only,
+    // for tools that do something (send, create, trigger, or set something here: a timer) — a read-only turn, such as a
+    // question from another Kepler, has none of them —, ownerOnly?: true for the owner's own channels only,
     // condition?: () => bool }.
     tool: (t) => {
       needFn(t?.handler, "tool()");
