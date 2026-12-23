@@ -5,7 +5,7 @@
  *   mic capture (SoX / node-record-lpcm16)
  *     → POST WAV multipart to /api/voice/ask-stream
  *     → server: speech to text → LLM streamed sentence-by-sentence → TTS per sentence
- *     → consume NDJSON, decode each {type:"audio"} chunk to a temp MP3
+ *     → consume NDJSON, decode each {type:"audio"} chunk to a temp file
  *     → play each chunk through the persistent WPF MediaPlayer daemon in arrival order
  *
  *   - The first sentence plays as soon as ~10 chars are streamed
@@ -31,6 +31,7 @@ import dotenv from "dotenv";
 import { getConfig } from "../core/config.js";
 import { ownerFirstName } from "../core/identity.js";
 import { createConversation, cutIn } from "./fullDuplex.js";
+import { playMs, extOf } from "./audioFile.js";
 
 dotenv.config();
 
@@ -92,8 +93,8 @@ try {
 // loop) — a StreamReader over the raw stdin stream is truly async.
 // Why we Play() even when NaturalDuration didn't resolve: WPF MediaPlayer's
 // duration metadata can lag for rapid MP3 successions. After 2s we play
-// anyway with the duration Node read from the MP3 frame header — each stdin
-// line is "path|ms" (see mp3DurationMs).
+// anyway with the duration Node read from the file (audioFile.js playMs) — each
+// stdin line is "path|ms".
 const PLAYER_SCRIPT = String.raw`
 Add-Type -AssemblyName presentationCore
 $players = @((New-Object System.Windows.Media.MediaPlayer), (New-Object System.Windows.Media.MediaPlayer))
@@ -180,30 +181,13 @@ function spawnPlayerDaemon() {
 const playQueue = [];     // [{filePath, deleteAfter, text, proactive}]
 let playerBusy = false;
 
-// Layer III bitrates (kbps) by header index, MPEG-1 and MPEG-2/2.5.
-const MP3_KBPS = { v1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0], v2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0] };
-
-// Playback length of a CBR MP3 from its first frame header — what the player
-// daemon uses when WPF's NaturalDuration hasn't resolved. OpenAI TTS writes
-// 128 kbps / 24 kHz; the old size guess assumed 32 kbps, so a 4 s sentence
-// held the next one back for 17 s. 0 when there is no frame header.
-function mp3DurationMs(filePath) {
-  const b = fs.readFileSync(filePath);
-  let i = 0;
-  if (b.subarray(0, 3).toString("latin1") === "ID3") i = 10 + (((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127));
-  while (i < b.length - 4 && !(b[i] === 0xff && (b[i + 1] & 0xe0) === 0xe0)) i++;
-  if (i >= b.length - 4) return 0;
-  const kbps = (((b[i + 1] >> 3) & 3) === 3 ? MP3_KBPS.v1 : MP3_KBPS.v2)[b[i + 2] >> 4];
-  return kbps ? Math.round(((b.length - i) * 8) / kbps) : 0;
-}
-
 function enqueuePlay(filePath, { deleteAfter = false, text = "", proactive = false } = {}) {
   if (!playerProc) playerProc = spawnPlayerDaemon();
   const item = { filePath, deleteAfter, text, proactive };
   playQueue.push(item);
   playerBusy = true;
   try {
-    playerProc.stdin.write(`${filePath}|${mp3DurationMs(filePath)}\n`);
+    playerProc.stdin.write(`${filePath}|${playMs(fs.readFileSync(filePath))}\n`);
   } catch (e) {
     console.error("✗ player stdin write failed:", e.message);
     playQueue.splice(playQueue.indexOf(item), 1);
@@ -326,7 +310,7 @@ function isSilent() {
 
 // Stream the voice turn through /api/voice/ask-stream. The endpoint emits an
 // NDJSON stream of {type:"transcript"|"audio"|"reply_text"|"tools"|"done"|"error"}
-// events. We decode each audio chunk to a temp MP3 and enqueue it for the WPF
+// events. We decode each audio chunk to a temp file and enqueue it for the WPF
 // daemon — sequential playback preserves arrival order naturally.
 async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = null } = {}) {
   const turnStart = Date.now();
@@ -367,9 +351,9 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
           break;
         case "audio": {
           if (isSilent()) { tlog(`🔇  silent — discarding chunk seq=${event.seq}`); return; }
-          const file = path.join(os.tmpdir(), `kepler-stream-${turnStart}-${chunkCounter++}.mp3`);
+          const audio = Buffer.from(event.base64, "base64"), file = path.join(os.tmpdir(), `kepler-stream-${turnStart}-${chunkCounter++}${extOf(audio)}`);
           try {
-            fs.writeFileSync(file, Buffer.from(event.base64, "base64"));
+            fs.writeFileSync(file, audio);
             if (fullDuplex()) { try { conversation.onChunk(event.text ?? ""); } catch { /* muted chunk */ } }
             enqueuePlay(file, { deleteAfter: true, text: event.text });
             tlog(`🔊  queued chunk seq=${event.seq} (${(event.base64.length * 0.75 / 1024).toFixed(0)}kb)`);
@@ -586,9 +570,9 @@ async function proactivePollLoop() {
         killPlayback();
       }
 
-      const file = path.join(os.tmpdir(), `kepler-proactive-${res.data.id}.mp3`);
+      const audio = Buffer.from(res.data.audio, "base64"), file = path.join(os.tmpdir(), `kepler-proactive-${res.data.id}${extOf(audio)}`);
       try {
-        fs.writeFileSync(file, Buffer.from(res.data.audio, "base64"));
+        fs.writeFileSync(file, audio);
         console.log(`📡  proactive [${res.data.severity}] "${res.data.message?.slice(0, 80) ?? ""}"`);
         enqueuePlay(file, { deleteAfter: true, text: res.data.message, proactive: true });
       } catch (e) {
