@@ -104,3 +104,26 @@ test("put through to a session: the stream names it and its voice, says all it s
     assert.deepEqual([of("text")[0].text, of("expects_reply")[0].reply, kept], ["At room:1, called true.", true, []]);
   } finally { own.close(); sessionTalk.through = through; }
 });
+
+test("called by the other Kepler's name, that one answers, in its voice; away, it is said; any other name is this one's", async (t) => {
+  const { useKeplers } = await import("../../assistant/keplers/current.js"), asked = [], here = [];
+  let connected = true;
+  t.after(() => useKeplers(null));
+  useKeplers({
+    all: () => [{ id: "w", name: "Work", connected }],
+    async* stream(id, does, input) { asked.push([id, does, input]); yield { type: "turn", id: "x" }; yield { type: "text", text: "Two builds are red." }; yield { type: "reply_text", text: "Two builds are red." }; yield { type: "expects_reply", reply: true }; yield { type: "done" }; },
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createChatRouter({ cfg: {}, remember() {}, ask: async (q, ctx) => { here.push(q); ctx.onTextDelta("From here. "); return { text: "From here.", toolsUsed: [], toolDetails: [], via: "through" }; } }));
+  const own = app.listen(0);
+  t.after(() => own.close());
+  const say = async (to) => (await (await fetch(`http://127.0.0.1:${own.address().port}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Which builds are red, tell me?", chatId: "dashboard:owner", quiet: "1", place: "room:1", fresh: "1", to }) })).text()).trim().split("\n").map((l) => JSON.parse(l)).filter((e) => !["turn", "transcript", "latency"].includes(e.type));
+  assert.deepEqual(await say("work"), [{ type: "through", session: null, kepler: "Work", speaker: "kepler:w" }, { type: "text", text: "Two builds are red." }, { type: "reply_text", text: "Two builds are red." }, { type: "expects_reply", reply: true }, { type: "done" }]);
+  assert.deepEqual(asked, [["w", "spoken", { text: "Which builds are red, tell me?", place: "room:1", fresh: true }]]);
+  connected = false;
+  assert.match((await say("Work")).find((e) => e.type === "text").text, /^Work .*\.$/);
+  assert.equal(asked.length, 1);
+  assert.equal((await say("Jarvis")).find((e) => e.type === "text").text, "From here.");
+  assert.equal(here.length, 1);
+});

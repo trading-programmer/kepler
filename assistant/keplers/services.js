@@ -1,5 +1,6 @@
 // What this Kepler does for another one of the owner's (net.js decides whether it may): speaks a text, answers a question
-// by only reading, passes a message on to the owner, or does a piece of work as if the owner had asked for it here.
+// by only reading, passes a message on to the owner, does a piece of work as if the owner had asked for it here, or answers
+// the owner who called it by its name in a room the other one hears.
 import { DASHBOARD_CHAT, appendChatMemory } from "../memory.js";
 import { ownerFirstName } from "../../core/identity.js";
 import { insertProactiveMessage, noteStore } from "../../core/db.js";
@@ -12,8 +13,20 @@ const textOf = (input, max = MAX_TEXT) => {
   return s;
 };
 
-// call(id, does, input): to the other Kepler (net.js); the rest are a test's stand-ins.
-export function createServices({ call, log = console, speak, answer, work, notify, note = (n) => noteStore().add(n), remember = appendChatMemory }) {
+// This Kepler's own way for what the owner says aloud (api/chat.js), as a room of its own takes it: its events, one by one.
+async function* spokenHere(port, body, signal) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`);
+  let rest = "";
+  for await (const text of res.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (rest + text).split("\n");
+    rest = lines.pop();
+    for (const l of lines) if (l) yield JSON.parse(l);
+  }
+}
+
+// call(id, does, input): to the other Kepler (net.js); port: where this one listens; the rest are a test's stand-ins.
+export function createServices({ call, port, log = console, listen = (body, signal) => spokenHere(port, body, signal), speak, answer, work, notify, note = (n) => noteStore().add(n), remember = appendChatMemory }) {
   speak ??= async (what) => (await import("../tts.js")).synthesizeParts(what);
   answer ??= async (question, ctx) => (await import("../chatAgent.js")).askKepler(question, ctx);
   work ??= async (text, ctx) => (await import("../assistantConversation.js")).askAssistant(text, ctx);
@@ -47,6 +60,13 @@ export function createServices({ call, log = console, speak, answer, work, notif
         if (signal.aborted) return;
         part(audio.toString("base64"));
       }
+    },
+    // Called by its name in a room over there: as if said in a room here, in the owner's own conversation. The other one says
+    // the words, in this one's voice.
+    async spoken(input, { signal, part, from }) {
+      const body = { text: textOf(input), chatId: DASHBOARD_CHAT, quiet: "1", place: `${from.id}:${String(input.place ?? "").slice(0, 80)}`, ...(input.fresh && { fresh: "1" }) };
+      for await (const e of listen(body, signal)) part(e);
+      return {};
     },
     // A chat of its own per Kepler, so a follow-up finds what was said before.
     async ask(input, { from, signal }) {

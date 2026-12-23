@@ -13,7 +13,7 @@ const V = 1, MAX_MESSAGE = 16 * 1024 * 1024;
 const HELLO_MS = 8_000, PAIR_MS = 5 * 60_000, FIRST_RETRY_MS = 2_000, MAX_RETRY_MS = 60_000, ABOUT_MS = 60_000;
 // What the other one asks for and the right it takes: its sessions work here, so talking to them is a task. Its answer to
 // one of ours needs none: only what was asked is taken (sessions.js).
-const NEEDS = { voice: "voice", ask: "ask", tell: "tell", act: "act", sessions: "act", session: "act", parcel: "act", restart: "act", sessionAsk: "act", sessionTell: "act", sessionTalk: "act", sessionWatch: "act", sessionAnswer: null };
+const NEEDS = { voice: "voice", ask: "ask", tell: "tell", act: "act", sessions: "act", session: "act", parcel: "act", spoken: "act", restart: "act", sessionAsk: "act", sessionTell: "act", sessionTalk: "act", sessionWatch: "act", sessionAnswer: null };
 const LOOK_EVERY = 3; // tries: in between nobody else in the network is bothered
 const MAX_FIRST = 4096, MAX_UNPROVEN = 256 * 1024, MAX_STRANGERS = 40; // bytes and lines, for who has not shown yet who it is
 const OPEN_MS = 2 * 60_000, MAX_REST_MS = 60_000;

@@ -239,7 +239,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
   function hold(l) { if (line) drop(); line = l; if (l.lasting) { store.set(kept(l)); watch(l); } }
 
   // Its voice, as this Kepler can speak it: another one's session has a voice there, or borrows one from here.
-  const voiceOf = (l, speaker) => {
+  const voiceOf = (l, speaker = null) => {
     if (!l.kepler) return speaker;
     if (isBorrowed(speaker)) { const [id, ...voice] = speaker.split(":").slice(1); return id === me() && voice.length ? voice.join(":") : `kepler:${l.kepler.id}`; }
     return `kepler:${l.kepler.id}${speaker ? `:${speaker}` : ""}`;
@@ -305,7 +305,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     carry(place, speak) { carriers.set(place, speak); return () => { if (carriers.get(place) === speak) carriers.delete(place); }; },
     // The line put through for good, up again after a restart.
     resume() { const l = store.get(); if (l && !line) hold({ ...l, at: now() }); },
-    say,
+    say, voiceOf,
     serve: { sessionAsk: askHere, sessionTell: tellHere, sessionTalk: talkHere, sessionWatch: watchHere },
   };
 }

@@ -25,6 +25,15 @@ test("a question is answered by reading only, in a chat of its own per Kepler", 
   await assert.rejects(s.ask({ text: "x".repeat(9000) }, { from }), /too long/);
 });
 
+test("called by its name in a room of the other's: said as in a room here, its events go back as they come", async () => {
+  const bodies = [], parts = [];
+  const { s } = setup({ listen: async function* (body) { bodies.push(body); yield { type: "text", text: "Two builds." }; yield { type: "done" }; } });
+  await s.spoken({ text: "how many builds?", place: "room:1", fresh: true }, { from, signal, part: (p) => parts.push(p) });
+  assert.deepEqual(bodies, [{ text: "how many builds?", chatId: "dashboard:owner", quiet: "1", place: "home-id:room:1", fresh: "1" }]);
+  assert.deepEqual(parts, [{ type: "text", text: "Two builds." }, { type: "done" }]);
+  await assert.rejects(s.spoken({ text: " " }, { from, signal, part() {} }), /no text/);
+});
+
 test("work goes into the owner's own conversation here, but its report is no message in their chat", async () => {
   const { s, seen } = setup();
   assert.deepEqual(await s.act({ text: "start the build" }, { from, signal }), { text: "started" });

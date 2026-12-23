@@ -84,7 +84,9 @@ have done here; `services.js` is what one does for another (speak, answer, pass 
 another one's voice inside `assistant/tts.js`. `sessions.js` lets a Claude session write to one on the other computer, files
 included (`parcel.js`), with the tools of `sessionTools.js`: under the right to do tasks; the answer comes back into the
 session that asked. `assistant/floor.js` keeps the voices apart, here and between the Keplers. The model reaches them with `keplerAsk`, `keplerTell` and `keplerDo`, from the
-front desk too; a question that came from another Kepler is a read-only turn and is never passed on.
+front desk too; a question that came from another Kepler is a read-only turn and is never passed on. A room that listens for
+several names says which one was called (`to` of `/api/voice/ask-stream`): another Kepler's name has that one answer, in its
+own conversation and voice (`spoken`), wherever the room hangs.
 
 **A talk and the sessions** (`assistant/sessionTalk.js`): every turn of the owner's names their sessions, here and on their other
 Kepler, and what each is at. A question about one's work goes to it (`sessionAsk`: its transcript is read by the fast model,

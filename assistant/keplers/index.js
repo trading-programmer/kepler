@@ -43,7 +43,7 @@ export function startKeplers({ port }) {
   line = createSessionLine({ call, host: sessionHost, asks: askStore(), owner: ownerFirstName });
   const net = createKeplers({
     id, port, name: thisName, about, store: keplerStore(), floor,
-    serve: { ...createServices({ call }), ...line.serve, ...talkServe, async restart(_input, { from }) { restartKepler(`${from.name} asked for it`); return {}; } },
+    serve: { ...createServices({ call, port }), ...line.serve, ...talkServe, async restart(_input, { from }) { restartKepler(`${from.name} asked for it`); return {}; } },
   });
   floor.join(id, (m) => net.tellAll({ t: "floor", ...m }));
   net.start();

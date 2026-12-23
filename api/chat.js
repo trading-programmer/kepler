@@ -13,6 +13,8 @@ import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
 import { sessionTalk } from '../assistant/sessionTalk.js';
+import { keplers } from '../assistant/keplers/current.js';
+import { phrase } from '../core/i18n.js';
 import { playMs } from '../assistant/audioFile.js';
 import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
@@ -100,6 +102,8 @@ const voiceTurns = new Map();
 // ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
 const THINKS_MS = 20_000; // how long the others wait for the first sound of an answer
+// Called by its name, and its computer is off.
+const AWAY = { en: { away: "{name} is not there right now." }, de: { away: "{name} ist gerade nicht da." } };
 
 // How long the phone app's waiting request is held open; the app gives up a minute later (Server.waiting).
 const PHONE_WAIT_MS = 4 * 60_000;
@@ -370,6 +374,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"error", message:"..."}
   // place: where the owner speaks (a room's id, say), for whom they are put through to there (assistant/sessionTalk.js);
   // fresh=1: they called the assistant by its name just now.
+  // to: the name they called (a room that listens for several). Another Kepler's of theirs: that one answers, in its voice
+  // ({type:"through", session:null, kepler, speaker}); any other name is this one's.
   // Multipart may carry pictures ("images") and files ("files") with the audio or the text (assistant/attachments.js).
   const voiceFields = voiceUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'images', maxCount: MAX_IMAGES }, { name: 'files', maxCount: MAX_FILES }]);
   router.post('/voice/ask-stream', voiceFields, async (req, res) => {
@@ -391,6 +397,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // The phone's switch: straight to the assistant session, past its front desk (assistant/assistantConversation.js).
     const direct = ['1', 'true', true].includes(req.body?.direct);
     const place = typeof req.body?.place === 'string' && req.body.place ? req.body.place.slice(0, 80) : null, fresh = ['1', 'true', true].includes(req.body?.fresh);
+    const to = String(req.body?.to ?? '').trim().toLowerCase(), other = to ? keplers()?.all().find((k) => k.name.toLowerCase() === to) ?? null : null;
     // The phone's quiet switch (a seminar, a train): the answer as text only, nothing synthesized.
     const quiet = ['1', 'true', true].includes(req.body?.quiet);
     // Full-duplex barge-in (assistant/fullDuplex.js): what of the previous answer the owner actually heard before
@@ -483,7 +490,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       }
 
       // Fast-path: check local intent matcher before calling LLM
-      const intent = callId || attached || (chatId === DASHBOARD_CHAT && sessionTalk.through(place, { fresh })) ? { matched: false } : await matchIntent(transcript);
+      const intent = callId || attached || other || (chatId === DASHBOARD_CHAT && sessionTalk.through(place, { fresh })) ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
         if (intent.reply && turn.muted) sendEvent({ type: 'text', text: intent.reply });
@@ -605,6 +612,32 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           const buf = await synthesize({ text: filler, markState: false });
           sendEvent({ type: 'audio', seq: ++seq, text: filler, base64: buf.toString('base64') });
         });
+      }
+
+      // Called by the other Kepler's name: it hears this as said in a room of its own, and what it says is spoken here.
+      if (other && !attached) {
+        const say1 = (t) => { ttsChain = ttsChain.then(() => say(t)); };
+        through = { session: null, kepler: other.name, speaker: sessionTalk.voiceOf({ kepler: other }) };
+        let whole = '', reply = false;
+        if (!other.connected) { through = null; say1(whole = phrase(AWAY, 'away', { name: other.name })); }
+        else {
+          sendEvent({ type: 'through', ...through });
+          const events = keplers().stream(other.id, 'spoken', { text: question, place, fresh }, { firstMs: 30_000, nextMs: 60_000 });
+          gone.signal.addEventListener('abort', () => { events.return(); }, { once: true });
+          for await (const e of events) {
+            if (e.type === 'text') say1(e.text);
+            else if (e.type === 'through') sendEvent({ type: 'through', ...(through = { session: e.session, kepler: e.kepler ?? other.name, speaker: sessionTalk.voiceOf({ kepler: other }, e.speaker), lasting: !!e.lasting }) });
+            else if (e.type === 'reply_text') whole = e.text;
+            else if (e.type === 'expects_reply') reply = !!e.reply;
+            else if (e.type === 'connected') sendEvent({ ...e, kepler: e.kepler ?? other.name });
+            else if (e.type === 'error') throw new Error(`${other.name}: ${e.message}`);
+          }
+        }
+        await ttsChain;
+        sendEvent({ type: 'reply_text', text: whole });
+        sendEvent({ type: 'expects_reply', reply });
+        sendEvent({ type: 'done' });
+        return res.end();
       }
 
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
