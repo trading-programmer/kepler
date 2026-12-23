@@ -32,10 +32,21 @@
   html { scrollbar-color: rgba(200,215,255,.18) transparent; }
   * { scrollbar-width: thin; }
   .app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .obar { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  /* Always one line. The lines and counts (.o-lead) take what the buttons leave: the last of them, the plugins' lines,
+     shortens, and one that does not fit at all wraps out of sight. The app's bar has its own way (touch.css). */
+  .obar { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  html:not([data-device]) .obar > * { flex: none; }
+  html:not([data-device]) .obar > .o-lead { flex: 1 1 0; min-width: 0; height: 30px; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; align-content: flex-start; overflow: hidden; }
+  html:not([data-device]) .o-lead::before { content: ""; height: 30px; margin-right: -10px; } /* the line's height */
+  html:not([data-device]) .o-lead > .o-sum { display: contents; }
+  html:not([data-device]) .obar > .o-grow { display: none; }
+  html[data-device] .o-lead { display: contents; }
+  @media (max-width: 1800px) { .obar:has(.o-pb) .o-keys { display: none; } }
+  @media (max-width: 1000px) { .o-brand b { display: none; } }
   .o-brand { display: flex; align-items: center; gap: 9px; font: 600 16px var(--display); }
+  .o-brand b { font: inherit; }
   .o-orb { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--ice-hi), var(--ice) 45%, transparent 72%); box-shadow: 0 0 12px var(--ice); }
-  .o-sum { display: flex; gap: 6px; flex-wrap: wrap; }
+  .o-sum { display: flex; gap: 6px; }
   .o-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card2); font: 500 11.5px var(--sans); color: var(--said); font-variant-numeric: tabular-nums; }
   .o-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .o-chip.need { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: pointer; }
@@ -44,7 +55,7 @@
   .o-chip.vpn.up { color: var(--green); cursor: default; }
   .o-chip.vpn.busy { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: default; }
   /* The plugins' lines in the bar (KeplerOrbit.registerBar): they give up their width before the rest. */
-  .o-pbar { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .o-pbar { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 180px; overflow: hidden; }
   .o-pb { display: inline-flex; min-width: 0; max-width: 100%; }
   .o-chip.vpn.off { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); cursor: pointer; }
   .o-chip.idle { color: var(--mute); }
@@ -207,8 +218,8 @@
   .o-horizon .nowline { stroke: rgba(159,214,255,.4); stroke-width: 1; }
   /* Zoomed, the day stays in full sight below the chat. */
   .stage.list .o-horizon { display: none; }
-  .o-meet { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px var(--sans); color: var(--said); white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
-  .o-meet::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: rgba(197,156,255,.9); flex: none; }
+  .o-meet { font: 500 11.5px/30px var(--sans); color: var(--said); white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
+  .o-meet::before { content: ""; display: inline-block; margin-right: 6px; width: 7px; height: 7px; border-radius: 2px; background: rgba(197,156,255,.9); flex: none; }
   .o-meet.soon { color: var(--amber); } .o-meet.soon::before { background: var(--amber); }
   .o-meet.now { color: var(--ice); } .o-meet.now::before { background: var(--ice); }
   .o-chip.mail { cursor: pointer; }
@@ -997,12 +1008,14 @@
 <body>
 <div class="app">
   <div class="obar">
-    <div class="o-brand"><span class="o-orb" aria-hidden="true"></span>Orbit</div>
-    <div class="o-sum" id="oSum"></div>
-    <span class="o-meet" id="oMeet" hidden></span>
-    <button type="button" class="o-chip mail" id="oMail" hidden></button>
-    <button type="button" class="o-chip vpn" id="oVpn" hidden></button>
-    <span class="o-pbar" id="oPBar" hidden></span>
+    <div class="o-brand"><span class="o-orb" aria-hidden="true"></span><b>Orbit</b></div>
+    <div class="o-lead">
+      <div class="o-sum" id="oSum"></div>
+      <button type="button" class="o-chip mail" id="oMail" hidden></button>
+      <button type="button" class="o-chip vpn" id="oVpn" hidden></button>
+      <span class="o-meet" id="oMeet" hidden></span>
+      <span class="o-pbar" id="oPBar" hidden></span>
+    </div>
     <span class="o-off" id="oOff" hidden>The server is not reachable. Reconnecting…</span>
     <span class="o-upd" id="oUpd" title="As this device kept it: the server's answer is on its way" hidden>updating…</span>
     <span class="o-grow"></span>
