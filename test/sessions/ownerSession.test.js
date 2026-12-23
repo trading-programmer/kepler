@@ -118,6 +118,26 @@ test("a second text of the turn starts its own paragraph in the stream", async (
   assert.deepEqual(deltas, ["Let me look.", "\n\n", "Found", " it."]);
 });
 
+test("what the session says while it works goes out at once and whole, as a paragraph of its own", async () => {
+  const host = fakeHost();
+  const out = [];
+  const t = ownerTurn({ text: "can it tell two names apart?", onDelta: (d) => out.push(d), onSaid: () => out.push("<said>"), onTool: (n) => out.push(`<${n}>`) }, { host, stateFile: tmpState() });
+  await new Promise((r) => setImmediate(r));
+  // As the host shows a say call: its row while it is written, then the whole of it.
+  host.emit("item", { id: "s1", kind: "text", text: "", said: true, streaming: true });
+  host.emit("item", { id: "s1", kind: "text", text: "Nice idea. I'll", said: true, streaming: true });
+  assert.deepEqual(out, [], "half a sentence is not said");
+  host.emit("item", { id: "s1", kind: "text", text: "Nice idea. I'll look", said: true });
+  assert.deepEqual(out, ["Nice idea. I'll look", "<said>"]);
+  host.emit("item", { id: "c1", kind: "tool", name: "Bash", input: {}, state: "running" });
+  host.emit("item", { id: "a:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "a:0", text: "Yes, it can." });
+  host.emit("item", { id: "a:0", kind: "text", text: "Yes, it can." });
+  host.emit("item", { id: "r", kind: "result", ok: true });
+  assert.equal((await t).text, "Nice idea. I'll look\n\nYes, it can.");
+  assert.deepEqual(out, ["Nice idea. I'll look", "<said>", "<Bash>", "\n\n", "Yes, it can."]);
+});
+
 test("a session that ends mid-turn says so", async () => {
   const host = fakeHost();
   const t = ownerTurn({ text: "hi" }, { host, stateFile: tmpState() });

@@ -97,14 +97,15 @@ async function startOwnerSession(host, stateFile) {
 }
 
 // One turn of the owner session: the text (with pictures and the turn's context) sent in, its reply collected — every text
-// it writes after the message until the turn's result — while onDelta hears the reply as it streams, onTool each tool it
-// calls and onPicture each picture it shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
+// it writes after the message until the turn's result — while onDelta hears the reply as it streams, onSaid that a sentence
+// said while it works (assistant/sayTool.js) stands whole in it, onTool each tool it calls and onPicture each picture it
+// shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
 // over: from its message on, what the session writes is this message's, and the turn that was running ends with what it
 // had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
 // Work that runs on past the reply — helpers, background commands, a turn let go after TURN_MS — becomes a helper job
 // (assistant/operator.js): its end is reported, not lost.
 // → { text, tools: [{ name, input }], pictures: [{ url, caption? }], sessionId }
-export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
+export async function ownerTurn({ text, images = [], context = null, onDelta = () => {}, onSaid = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
   takeOver?.();
   working = text;
@@ -134,14 +135,16 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       pictures.push(p);
       try { onPicture(p); } catch { /* display only */ }
     });
+    const write = (id, piece) => {
+      if (lastText !== null && lastText !== id) onDelta("\n\n");
+      lastText = id;
+      onDelta(piece);
+    };
     const off = host.onChange((k, event, data) => {
       if (k !== key || mine === null || settled) return;
       if (event === "meta" && data?.status === "ended") { finish(() => reject(new Error(data.error || "the assistant session ended"))); return; }
       if (event === "delta") {
-        if (!streaming.has(data?.id)) return;
-        if (lastText !== null && lastText !== data.id) onDelta("\n\n");
-        lastText = data.id;
-        onDelta(data.text);
+        if (streaming.has(data?.id)) write(data.id, data.text);
         return;
       }
       if (event !== "item" || !data) return;
@@ -155,6 +158,8 @@ export async function ownerTurn({ text, images = [], context = null, onDelta = (
       if (data.kind === "text") {
         if (data.streaming) streaming.add(data.id);
         replies.set(data.id, data.text ?? "");
+        // Its deltas are a tool's input, which nobody hears: it goes out once it is whole.
+        if (data.said && !data.streaming && data.text) { write(data.id, data.text); onSaid(); }
       } else if (data.kind === "tool" && data.state === "running" && !tools.some((t) => t.id === data.id)) {
         tools.push({ id: data.id, name: data.name, input: data.input });
         try { onTool(data.name, data.input); } catch { /* display only */ }

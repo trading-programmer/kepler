@@ -145,6 +145,18 @@ test("thinking aloud: after a quiet while the latest step's kind, then that it i
   assert.notEqual(lines[0], lines[1], "the step's kind once, then that it is still on it");
 });
 
+test("what the session says while it works reaches the one who asked at once", async () => {
+  const { deps } = stubs({ handOver: true });
+  const out = [];
+  deps.ownerTurn = async (args) => {
+    args.onDelta("I'll look it up.");
+    args.onSaid();
+    return { text: "I'll look it up.", tools: [] };
+  };
+  await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onTextDelta: (t) => out.push(t), onSaid: () => out.push("<said>") }, deps);
+  assert.deepEqual(out.slice(-2), ["I'll look it up.", "<said>"]);
+});
+
 // Waits for what timers bring, however busy the machine running the tests is.
 async function until(done, ms = 5000) {
   const end = Date.now() + ms;

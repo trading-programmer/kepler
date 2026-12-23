@@ -556,15 +556,19 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         tryFlush();
       };
 
+      // What is written so far is said now, whether a sentence ends there or not.
+      const onSaid = () => {
+        if (!textBuffer.trim()) return;
+        const pending = textBuffer;
+        textBuffer = '';
+        ttsChain = ttsChain.then(() => emitAudio(pending));
+      };
       // A tool call ends a text block without trailing whitespace, so the
       // boundary regex never fires — flush the "one moment, let me check"
       // preamble now instead of after the tools return.
       const onToolCall = (name, input) => {
         sendEvent(stepEvent(name, input));
-        if (!textBuffer.trim()) return;
-        const pending = textBuffer;
-        textBuffer = '';
-        ttsChain = ttsChain.then(() => emitAudio(pending));
+        onSaid();
       };
 
       // While the assistant session works, its short "still on it" lines (assistant/assistantConversation.js) are said
@@ -586,7 +590,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, voice: true, direct, onTextDelta, onToolCall, onThinkingAloud, onPicture,
+        chatId, senderName, voice: true, direct, onTextDelta, onSaid, onToolCall, onThinkingAloud, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);

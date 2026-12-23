@@ -190,7 +190,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     brief ? `Your front desk handed this over with a brief: ${brief}` : "",
     bridge ? `It already told ${owner}: "${bridge}"` : "",
     files.length ? `${owner} attached ${files.length > 1 ? "these files" : "this file"}, kept on this computer — read ${files.length > 1 ? "them" : "it"} with your tools:\n${files.map((x) => `- ${x.name} (${x.contentType}, ${Math.max(1, Math.round(x.size / 1024))} KB): ${x.path}`).join("\n")}` : "",
-    ctx.voice ? `Spoken: ${owner} said this aloud and hears your reply read out. While you work, think aloud: before a step that takes a while, one short sentence of what you are doing — it is said at once. Then answer in one to three short sentences of plain spoken ${languageName()} (or the language ${owner} spoke), no markup; what needs more (a list, steps, details) may follow as written text — it is shown, not read out.` : "",
+    ctx.voice ? `Spoken: ${owner} said this aloud and hears your reply read out. While you work, think aloud: before a step that takes a while, one short sentence of what you are doing — it is said at once. Then answer, without saying that again, in one to three short sentences of plain spoken ${languageName()} (or the language ${owner} spoke), no markup; what needs more (a list, steps, details) may follow as written text — it is shown, not read out.` : "",
   ].filter(Boolean).join("\n\n");
 
   const aloud = ctx.onThinkingAloud ? thinkingAloud(ctx.onThinkingAloud, deps.aloud ?? { describe: stepDescriber(text) }) : null;
@@ -199,6 +199,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
     r = await turn({
       text, images, context,
       onDelta: (t) => { aloud?.heard(); ctx.onTextDelta?.(t); },
+      onSaid: () => ctx.onSaid?.(),
       onTool: (name, input) => { aloud?.step(name, input); ctx.onToolCall?.(name, input); },
       onPicture: (picture) => ctx.onPicture?.(picture),
     });

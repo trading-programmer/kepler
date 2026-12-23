@@ -52,3 +52,32 @@ test("asked quiet, the answer comes as text from the start", async () => {
   assert.deepEqual(events.filter((e) => e.type === "audio"), []);
   assert.match(events.filter((e) => e.type === "text").map((e) => e.text).join(" "), /The first sentence is here\./);
 });
+
+test("what the session says while it works is out at once, however short, and not again with the answer", async () => {
+  let heard;
+  const out = new Promise((r) => { heard = r; });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createChatRouter({
+    cfg: {},
+    ask: async (question, ctx) => {
+      ctx.onTextDelta("Good question, that one takes a look. ");
+      ctx.onTextDelta("One moment");
+      ctx.onSaid();
+      const waited = await Promise.race([out.then(() => "out"), new Promise((r) => setTimeout(r, 2000, "still held back"))]);
+      ctx.onTextDelta(`\n\nIt was ${waited}.`);
+      return { text: `Good question, that one takes a look.\n\nOne moment\n\nIt was ${waited}.`, toolsUsed: [], toolDetails: [] };
+    },
+  }));
+  const own = app.listen(0);
+  try {
+    const res = await fetch(`http://127.0.0.1:${own.address().port}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Can it tell two names apart in the Baltic", chatId: "test:said", quiet: true }) });
+    let all = "";
+    for await (const chunk of res.body) {
+      all += Buffer.from(chunk).toString();
+      if (all.includes("One moment")) heard();
+    }
+    const events = all.trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(events.filter((e) => e.type === "text").map((e) => e.text), ["Good question, that one takes a look.", "One moment", "It was out."]);
+  } finally { own.close(); }
+});
