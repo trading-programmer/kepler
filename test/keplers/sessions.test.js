@@ -23,6 +23,7 @@ function fakeHost(awake, asleep = [], reply = (t) => `done: ${t}`) {
   const tell = (s) => { for (const f of watch) f(s.key, "item", {}); };
   return {
     all, sent: [],
+    say(title, item) { const s = all.find((x) => x.title === title); s.items.push(item); tell(s); },
     list: () => all, dormant: () => dorm.filter((d) => !all.includes(d)), inBackground: () => false, asksOf: () => [],
     wake: async (id) => { const s = dorm.find((x) => x.sessionId === id); if (!s) throw new Error(`Kepler keeps no session ${id}`); s.status = "idle"; all.push(s); return s; },
     onChange: (f) => { watch.add(f); return () => watch.delete(f); },
@@ -82,6 +83,24 @@ test("a session asks one on the other Kepler; its last words come back into the 
   await until("the answer", () => a.host.sent.length === 2);
   await new Promise((r) => setTimeout(r, 150));
   assert.deepEqual([a.host.sent.length, a.host.sent[1].text], [2, "done: two"]);
+});
+
+test("an answer waits for what the question set going, not for what ran before it", async (t) => {
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds"])), me = { sessionId: "id-Lights", title: "Lights" };
+  b.net.setMay(a.id, { act: true });
+  const [s] = b.host.all;
+  s.items.push({ id: "old", kind: "tool", task: { state: "running" } });
+  await a.line.message(a.other(), { to: "builds", text: "is it green?" }, me);
+  await until("the answer", () => a.host.sent.length);
+  await a.line.message(a.other(), { to: "builds", text: "build it" }, me);
+  const own = { id: "new", kind: "tool", task: { state: "running" } };
+  s.items.push(own);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(a.host.sent.length, 1, "its build still runs");
+  own.task.state = "completed";
+  b.host.say("Builds", { kind: "text", text: "built" });
+  await until("the answer", () => a.host.sent.length === 2);
+  assert.equal(a.host.sent[1].text, "built");
 });
 
 test("a sleeping session is woken, on both ends; an unclear name is asked back", async (t) => {

@@ -27,13 +27,14 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
   }
 
   // The turn that dealt with a prompt is over, and nothing it set going is still at work → its last words. about.id: the
-  // prompt; a further one of the same session's meanwhile takes its place, and one answer goes back for both.
+  // prompt; a further one of the same session's meanwhile takes its place, and one answer goes back for both. about.first:
+  // the first of them: what ran before it (a wait for a training, an hour long) is no part of the answer.
   function outcome(key, about) {
     return new Promise((resolve) => {
       const check = () => {
         const s = host.list().find((x) => x.key === key);
         if (!s || s.status === "ended") return done({ error: "that session ended before it answered" });
-        if (s.status !== "idle" || host.inBackground(key)) return;
+        if (s.status !== "idle" || host.itemsAfter(key, about.first).some((i) => i.agent?.state === "running" || i.task?.state === "running")) return;
         const after = host.itemsAfter(key, about.id);
         if (!after.some((i) => i.kind === "result")) return;
         const said = after.filter((i) => i.kind === "text" && i.text?.trim());
@@ -69,7 +70,7 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
         const who = `${key} ${from.id} ${short(input.session)}`, waits = open.get(who);
         if (waits && input.session) Object.assign(waits, { id, ask: input.ask });
         else {
-          const about = { id, ask: input.ask };
+          const about = { id, first: id, ask: input.ask };
           open.set(who, about);
           outcome(key, about).then((r) => { open.delete(who); return sendBack(from, { ask: about.ask, title: s.title, ...r }); }).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
         }
