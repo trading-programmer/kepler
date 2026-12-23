@@ -8,7 +8,7 @@ import os from "os";
 import path from "path";
 import { getConfig, patchConfig } from "../core/config.js";
 import { joinWavs, localTts, pronounced } from "./ttsLocal.js";
-import { borrowedInPieces, borrowedVoice } from "./keplers/voice.js";
+import { borrowedInPieces, borrowedLabel, borrowedSpeakers, borrowedVoice, isBorrowed } from "./keplers/voice.js";
 
 const DEFAULTS = {
   openai: { voice: "fable", model: "gpt-4o-mini-tts" },
@@ -56,7 +56,7 @@ function keepReady() {
 
 // Whether what speaks now is heard while it still speaks (a program that is there). own: not another Kepler's voice.
 export const speaksInPieces = (speaker, { own = false } = {}) => {
-  const c = confOf(speaker), borrowed = own || speaker || c.provider === "none" ? null : borrowedInPieces();
+  const c = confOf(speaker), borrowed = own || (speaker && !isBorrowed(speaker)) || c.provider === "none" ? null : borrowedInPieces(speaker);
   return borrowed ?? (c.provider === "local" && localTts().inPieces(c.voice));
 };
 
@@ -66,15 +66,16 @@ export function warmTts(speaker) {
 }
 
 // The voices a session can have of its own (assistant/sessionHost.js setSpeaker): the offline ones that work, while this
-// computer speaks; standard: the name of the one in the settings.
-export function speakers() {
-  const conf = ttsConfig(), voices = conf.provider === "local" ? localTts().choices(conf.voice).map(({ id, label, language }) => ({ id, label, language })) : [];
-  return { voices, standard: voices.find((v) => v.id === conf.voice)?.label ?? conf.voice ?? null };
+// computer speaks, and the ones another Kepler lends (own: without them); standard: the name of the one in the settings.
+export function speakers({ own = false } = {}) {
+  const conf = ttsConfig(), here = conf.provider === "local" ? localTts().choices(conf.voice).map(({ id, label, language }) => ({ id, label, language })) : [];
+  const lent = own || conf.provider === "none" ? [] : borrowedSpeakers();
+  return { voices: [...here, ...lent], standard: (lent.length && borrowedLabel()) || (here.find((v) => v.id === conf.voice)?.label ?? conf.voice ?? null) };
 }
 // The configuration with a session's own voice in it; one that is gone, or another provider now: as in the settings.
 function confOf(speaker) {
   const conf = ttsConfig();
-  if (!speaker || conf.provider !== "local") return conf;
+  if (!speaker || isBorrowed(speaker) || conf.provider !== "local") return conf;
   if (!localTts().problem(speaker)) return { ...conf, voice: speaker };
   console.warn(`[tts] this session's voice "${speaker}" cannot speak: the one of the settings does (${localTts().problem(speaker)})`);
   return conf;
@@ -117,8 +118,8 @@ function request({ text, voiceId, modelId, responseType }) {
 const offline = (text, conf) => ({ text, as: pronounced(text, getConfig().voice?.tts?.pronunciations ?? []), voice: conf.voice });
 
 // Spoken by another Kepler (assistant/keplers/voice.js), piece by piece; → false, nothing given, when this one has to.
-async function* borrowed(text, turn) {
-  const other = borrowedVoice(turn);
+async function* borrowed(text, turn, speaker) {
+  const other = borrowedVoice(turn, speaker);
   if (!other) return false;
   let given = false;
   try {
@@ -136,8 +137,8 @@ export async function* synthesizeParts({ text, voiceId, modelId, turn, speaker, 
   const conf = confOf(speaker);
   let marked = quiet;
   const mark = () => { if (!marked) { marked = true; import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {}); } };
-  if (!own && !speaker && conf.provider !== "none") {
-    const other = borrowed(text, turn);
+  if (!own && (!speaker || isBorrowed(speaker)) && conf.provider !== "none") {
+    const other = borrowed(text, turn, speaker);
     try {
       for (;;) {
         // It broke off in this text: what was heard of it stands, and this Kepler's own voice goes on with the next one.

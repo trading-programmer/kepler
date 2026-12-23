@@ -28,7 +28,7 @@ function about() {
     name: thisName(), about: getConfig().keplers?.about?.trim() || null, version: KEPLER_VERSION,
     repos: listRepos().map((r) => r.name).slice(0, 60),
     plugins: activePlugins().map((p) => p.manifest.name),
-    speaks, voices: speaks ? speakers().voices : [], pieces: speaks && speaksInPieces(undefined, { own: true }),
+    speaks, voices: speaks ? speakers({ own: true }).voices : [], pieces: speaks && speaksInPieces(undefined, { own: true }),
   };
 }
 

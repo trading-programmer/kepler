@@ -296,7 +296,8 @@ too), and confirm on both that they show the same number.
   in `data/from-keplers/` for a month, 9 MB at a time. A session that already ran when the two were paired has this after it
   was opened anew.
 - **Lend the voice.** *Voice comes from* (`voice.tts.kepler`) lets a computer with a graphics card for a live voice speak for
-  one without. No Claude is involved. While the other one is not there, this one speaks itself, and changes back with the
+  one without. No Claude is involved. A single session can have any of its voices too, whatever the settings say: the panel
+  at the model's name, Voice. While the other one is not there, this one speaks itself, and changes back with the
   next answer.
 
 **One voice at a time.** You have one pair of ears: while something is spoken on one of them — a session, the assistant, a

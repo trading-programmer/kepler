@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getConfig } from "../../core/config.js";
 import { useKeplers } from "../../assistant/keplers/current.js";
 import { _forgetForTests, borrowable } from "../../assistant/keplers/voice.js";
-import { speaksInPieces, synthesize, synthesizeParts } from "../../assistant/tts.js";
+import { speakers, speaksInPieces, synthesize, synthesizeParts } from "../../assistant/tts.js";
 import { _useLocalTtsForTests } from "../../assistant/ttsLocal.js";
 import { wavFromPcm } from "../../assistant/sttLocal.js";
 
@@ -14,9 +14,9 @@ beforeEach(() => {
   _forgetForTests();
   said = [];
   other = { connected: true, asked: [], play: async function* () { yield* theirs.map((b) => b.toString("base64")); } };
-  _useLocalTtsForTests({ parts: async function* ({ text }) { said.push(text); yield mine; }, synthesize: async ({ text }) => { said.push(text); return mine; }, inPieces: () => false, problem: () => null, choices: () => [] });
+  _useLocalTtsForTests({ parts: async function* ({ text }) { said.push(text); yield mine; }, synthesize: async ({ text }) => { said.push(text); return mine; }, inPieces: () => false, problem: () => null, choices: () => [{ id: "small", label: "Small", language: "de" }] });
   useKeplers({
-    all: () => [{ id: "work-id", name: "Work", connected: other.connected, about: { speaks: true, pieces: true, voices: [{ id: "tony", label: "Tony" }] } }],
+    all: () => [{ id: "work-id", name: "Work", connected: other.connected, about: { speaks: true, pieces: true, voices: [{ id: "tony", label: "Tony", language: "de" }] } }],
     stream: (id, does, input, opts) => { other.asked.push({ id, does, input, opts }); return other.play(input); },
   });
   getConfig().voice = { tts: { provider: "local", localVoice: "small", kepler: "work-id:tony" } };
@@ -79,4 +79,19 @@ test("a session's own voice, a voice lent to another, and no voice at all stay h
   getConfig().voice.tts = { provider: "local", localVoice: "small" };
   assert.deepEqual(await pieces({ text: "four" }), [mine]);
   assert.equal(other.asked.length, 0);
+});
+
+test("one session has another Kepler's voice while this one speaks for the rest, and the other way round", async () => {
+  getConfig().voice.tts.kepler = "own";
+  const lent = speakers().voices.at(-1);
+  assert.deepEqual(lent, { id: "kepler:work-id:tony", label: "Tony (Work)", language: "de" });
+  assert.deepEqual(speakers({ own: true }).voices.map((v) => v.id), ["small"], "what is lent is not lent on");
+  assert.deepEqual(await pieces({ text: "hello", speaker: lent.id }), theirs);
+  assert.equal(speaksInPieces(lent.id), true);
+  assert.deepEqual(await pieces({ text: "and the rest" }), [mine]);
+  getConfig().voice.tts.kepler = "work-id:tony";
+  assert.equal(speakers().standard, "Work: Tony");
+  assert.deepEqual(await pieces({ text: "in my own", speaker: "small" }), [mine]);
+  other.connected = false;
+  assert.deepEqual(await pieces({ text: "away", speaker: lent.id }), [mine]);
 });

@@ -34,7 +34,7 @@ function aboutOf(a) {
     name: cleanName(a.name), about: oneLine(a.about, 500) || null, version: oneLine(a.version, 20) || null,
     repos: list(a.repos, (r) => oneLine(r, 80)), plugins: list(a.plugins, (p) => oneLine(p, 60)),
     speaks: a.speaks === true, pieces: a.pieces === true,
-    voices: list(a.voices, (v) => typeof v?.id === "string" && v.id.length <= 80 && { id: v.id, label: oneLine(v.label, 60) || oneLine(v.id, 60) }),
+    voices: list(a.voices, (v) => typeof v?.id === "string" && v.id.length <= 80 && { id: v.id, label: oneLine(v.label, 60) || oneLine(v.id, 60), language: oneLine(v.language, 12) || null }),
     may: Object.fromEntries(Object.keys(RIGHTS).map((r) => [r, a.may?.[r] === true])),
   };
 }

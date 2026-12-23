@@ -342,7 +342,7 @@ test("a paired one is held to its limits: what it says of itself is cut to what 
   const key = b.store.get(a.id).key, x = await byHand(t, b, a.id, key);
   x.send({ t: "about", about: { name: "Home", about: "a".repeat(5000), repos: "x", plugins: [{}, "mail", 3], voices: [{ id: "tony", label: "Tony<b>" }, { id: {} }, null], speaks: "yes", more: "?", may: { act: "yes", ask: true } } });
   await until("kept", () => b.net.all()[0].about?.plugins?.length);
-  assert.deepEqual(b.net.all()[0].about, { name: "Home", about: "a".repeat(500), version: null, repos: [], plugins: ["mail"], speaks: false, pieces: false, voices: [{ id: "tony", label: "Tony b" }], may: { voice: false, ask: true, tell: false, act: false } });
+  assert.deepEqual(b.net.all()[0].about, { name: "Home", about: "a".repeat(500), version: null, repos: [], plugins: ["mail"], speaks: false, pieces: false, voices: [{ id: "tony", label: "Tony b", language: null }], may: { voice: false, ask: true, tell: false, act: false } });
   for (let i = 0; i < 30; i++) x.send({ t: "ask", id: 1, does: "ask", input: {} });
   await until("the line is ended", () => x.got.includes("closed"));
   assert.equal(running, 1);

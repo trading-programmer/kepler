@@ -9,7 +9,10 @@ const FIRST_MS = 4_000, NEXT_MS = 20_000, REST_MS = 30_000, KEPT = 200;
 const own = new Set(); // the answers this one speaks itself
 let restUntil = 0, said = null;
 
-const chosen = () => { const v = getConfig().voice?.tts?.kepler; if (!v || v === "own") return null; const [id, ...voice] = v.split(":"); return { id, voice: voice.join(":") || null }; };
+// A session's or a room's own choice (assistant/tts.js speakers) is another Kepler's voice when it begins so.
+const MARK = "kepler:";
+export const isBorrowed = (speaker) => typeof speaker === "string" && speaker.startsWith(MARK);
+const chosen = (speaker) => { const v = isBorrowed(speaker) ? speaker.slice(MARK.length) : getConfig().voice?.tts?.kepler; if (!v || v === "own") return null; const [id, ...voice] = v.split(":"); return { id, voice: voice.join(":") || null }; };
 
 // What Settings offers: each paired Kepler that speaks, and the voices it has.
 export function borrowable() {
@@ -18,22 +21,27 @@ export function borrowable() {
   ])];
 }
 
+// Each of their voices on its own, to pick for a session: { id, label, language }.
+export const borrowedSpeakers = () => (keplers()?.all() ?? []).filter((k) => k.about?.speaks).flatMap((k) => (k.about.voices ?? []).map((v) => ({ id: `${MARK}${k.id}:${v.id}`, label: `${v.label} (${k.name})`, language: v.language ?? null })));
+// What the settings have picked of another Kepler's, as it is called; null: this one speaks.
+export const borrowedLabel = () => (chosen() ? borrowable().find((o) => o.value === getConfig().voice.tts.kepler)?.label ?? null : null);
+
 function stay(turn, why) {
   if (turn) { own.add(turn); if (own.size > KEPT) own.delete(own.values().next().value); }
   if (why !== said) { said = why; console.log(`[tts] this Kepler speaks itself (${why})`); }
 }
 
-const there = () => {
-  const c = chosen(), k = c && keplers()?.all().find((x) => x.id === c.id);
+const there = (speaker) => {
+  const c = chosen(speaker), k = c && keplers()?.all().find((x) => x.id === c.id);
   return !c ? null : { ...c, k, why: !k ? "the other Kepler is not paired or switched off" : !k.connected ? `${k.name} is not connected` : Date.now() < restUntil ? `${k.name} just failed` : null };
 };
 
 // Whether what it speaks is heard while it still speaks; null: this one speaks.
-export const borrowedInPieces = () => { const t = there(); return !t || t.why ? null : !!t.k.about?.pieces; };
+export const borrowedInPieces = (speaker) => { const t = there(speaker); return !t || t.why ? null : !!t.k.about?.pieces; };
 
 // Its sound, piece by piece, or null when this one speaks: { parts(text), failed(e) }.
-export function borrowedVoice(turn) {
-  const t = there();
+export function borrowedVoice(turn, speaker) {
+  const t = there(speaker);
   if (!t || (turn && own.has(turn))) return null;
   if (t.why) { stay(turn, t.why); return null; }
   said = null;

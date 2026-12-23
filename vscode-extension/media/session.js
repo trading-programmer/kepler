@@ -1665,7 +1665,7 @@ function mountChat(root, pane) {
     $("secSpeaker").hidden = !speakers?.voices.length;
     if (!speakers || document.activeElement === pick) return;
     const opt = (id, label) => `<option value="${esc(id)}"${id === (meta?.speaker ?? "") ? " selected" : ""}>${esc(label)}</option>`;
-    pick.innerHTML = opt("", `As in the settings: ${speakers.standard ?? "none"}`) + speakers.voices.map((v) => opt(v.id, `${v.label} · ${languageName(v.language)}`)).join("");
+    pick.innerHTML = opt("", `As in the settings: ${speakers.standard ?? "none"}`) + speakers.voices.map((v) => opt(v.id, `${v.label}${v.language ? ` · ${languageName(v.language)}` : ""}`)).join("");
   }
   $("speaker").addEventListener("change", (e) => { meta.speaker = e.target.value || null; post({ type: "speaker", speaker: meta.speaker }); });
   // As high as there is room between the chat's top and the text field; it scrolls beyond that.
