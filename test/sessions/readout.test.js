@@ -54,7 +54,7 @@ test("the session's own voice: a long answer is summed up in the first person an
   let write, finish;
   const { talk } = createTalk({
     ask: (args) => { asked.push(args); write = args.onDelta; return new Promise((r) => { finish = r; }); },
-    speak: async (text) => { spoken.push(text); return Buffer.from("mp3"); },
+    speak: async function* (text) { spoken.push(text); yield Buffer.from("mp3"); },
   });
   assert.deepEqual(await Array.fromAsync(talk("")), []);
   assert.deepEqual(await Array.fromAsync(talk("42, and the build is green.")), [{ text: "42, and the build is green.", audio: "bXAz" }]);
@@ -78,7 +78,7 @@ test("an answer written to be heard is spoken while it is written, word for word
   const spoken = [], told = [];
   let next;
   const written = (async function* () { for (;;) { const w = await new Promise((r) => { next = r; }); yield w; if (w.ended) return; } })();
-  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async (text) => { spoken.push(text); return Buffer.from("mp3"); } });
+  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text) { spoken.push(text); yield Buffer.from("mp3"); } });
   const said = asWritten(written, { onText: (t) => told.push(t) });
   const first = said.next();
   await new Promise(setImmediate);
@@ -92,6 +92,37 @@ test("an answer written to be heard is spoken while it is written, word for word
   assert.equal(told.at(-1), "The build is green again, Alex. I blame the builder, not the tests.");
   const long = `The build is green. ${"It took a while, as builds do. ".repeat(12)}I blame the builder.`;
   assert.equal((await Array.fromAsync(asWritten([{ text: long, ended: true }]))).map((p) => p.text).join(" "), long);
+});
+
+test("a voice heard while it speaks gets the first sentence, then what is written by then as one paragraph, all of one turn", async () => {
+  const spoken = [], turns = new Set();
+  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text, { turn }) { spoken.push(text); turns.add(turn); yield Buffer.from("a"); yield Buffer.from("b"); }, inPieces: () => true });
+  const s = (n) => `This is sentence number ${n}, and it goes on a little.`, many = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => s(from + i)).join(" ");
+  const text = `${many(1, 3)}\n- a point without its full stop\n- ${many(4, 16)}`;
+  const said = await Array.fromAsync(asWritten([{ text, ended: true }]));
+  assert.equal(spoken[0], s(1));
+  assert.ok(spoken[1].startsWith(`${s(2)} ${s(3)} a point without its full stop. ${s(4)}`));
+  assert.ok(spoken.length === 3 && spoken.every((p) => p.length <= 650), String(spoken.map((p) => p.length)));
+  assert.deepEqual(said.map((p) => !!p.text), [true, false, true, false, true, false]);
+  assert.equal(turns.size, 1);
+});
+
+test("the paragraph waits until what is heard is nearly over, and goes then with what is there, the writer still at it", async () => {
+  const wav = (ms) => { const n = 48 * ms, h = Buffer.alloc(44 + n); h.write("RIFF"); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16); h.writeUInt32LE(48000, 28); h.write("data", 36); h.writeUInt32LE(n, 40); return h; };
+  const spoken = [], t0 = Date.now();
+  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text) { spoken.push([text, Date.now() - t0]); yield wav(2500); }, inPieces: () => true });
+  const s = (n) => `This is sentence number ${n}, and it goes on a little.`;
+  const written = (async function* () {
+    yield { text: `${s(1)} ${s(2)} Th`, ended: false };
+    await new Promise((r) => setTimeout(r, 60));
+    yield { text: `${s(1)} ${s(2)} ${s(3)} Th`, ended: false };
+    await new Promise(() => {}); // stalls
+  })();
+  const it = asWritten(written);
+  await it.next();
+  await it.next();
+  assert.deepEqual(spoken.map(([t]) => t), [s(1), `${s(2)} ${s(3)}`]);
+  assert.ok(spoken[1][1] - spoken[0][1] >= 250, "2.5 s to hear, asked for 2.2 s before their end");
 });
 
 test("what is heard: the words above the line, no code and no table; a line in code is none", () => {

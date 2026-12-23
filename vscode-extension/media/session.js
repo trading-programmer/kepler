@@ -913,10 +913,6 @@ function mountChat(root, pane) {
     $("showTimes").setAttribute("aria-pressed", String(view.times));
     log.classList.toggle("times", view.times);
   }
-  // The phone's ⋯: what folds into it (touch.css), closed by the next tap.
-  const unfold = (open) => { $("fold").classList.toggle("open", open); $("more").setAttribute("aria-expanded", String(open)); };
-  $("more").addEventListener("click", (e) => { e.stopPropagation(); unfold(!$("fold").classList.contains("open")); });
-  document.addEventListener("click", () => unfold(false));
   $("focusView").addEventListener("click", () => {
     view.focus = !view.focus;
     keepView();
@@ -1232,7 +1228,6 @@ function mountChat(root, pane) {
     $("stop").hidden = !busy || !live;
     drawHint();
     msg.disabled = $("send").disabled = $("cfg").disabled = $("attach").disabled = $("end").disabled = !live;
-    $("chromeTag").hidden = !m.chrome; // its browser is the owner's Chrome
     if (!live) showPop(false);
     talk.setMeta(meta, live);
     mic.disabled = (!live && dictation === "idle") || talk.listening(); // hands-free listens already
@@ -1392,6 +1387,7 @@ function mountChat(root, pane) {
       case "dictation": dictated(m); break;
       case "readout": readOut(m.data); break;
       case "talk": talk.onTalk(m.data); break;
+      case "speakers": speakers = m.data; drawSpeakers(); break;
       case "ide": ide = m.context; drawIde(); break;
       case "prefs":
         escapeStops = !!m.escapeStopsClaude;
@@ -1603,6 +1599,7 @@ function mountChat(root, pane) {
     $("providers").hidden = provs.length < 2;
     $("providers").innerHTML = provs.map((p) => `<button type="button" role="radio" aria-checked="${p.key === shown}" data-provider="${esc(p.key)}">${esc(p.label)}</button>`).join("");
     const other = shown !== own;
+    drawSpeakers();
     $("switchNote").hidden = !other;
     $("secEffort").hidden = $("secModes").hidden = other;
     $("secChrome").hidden = other || own !== "claude";
@@ -1633,11 +1630,26 @@ function mountChat(root, pane) {
         : "Your own Chrome as its browser, through the Claude extension. Switching starts the session again on its history.";
     }
   }
+  // Who speaks this session's answers: one of the offline voices, or the one of the settings.
+  const languageName = (code) => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code); } catch { return code; } };
+  let speakers = null; // { voices: [{ id, label, language }], standard: its label }, asked for as the panel opens
+  function drawSpeakers() {
+    const pick = $("speaker");
+    $("secSpeaker").hidden = !speakers?.voices.length;
+    if (!speakers || document.activeElement === pick) return;
+    const opt = (id, label) => `<option value="${esc(id)}"${id === (meta?.speaker ?? "") ? " selected" : ""}>${esc(label)}</option>`;
+    pick.innerHTML = opt("", `As in the settings: ${speakers.standard ?? "none"}`) + speakers.voices.map((v) => opt(v.id, `${v.label} · ${languageName(v.language)}`)).join("");
+  }
+  $("speaker").addEventListener("change", (e) => { meta.speaker = e.target.value || null; post({ type: "speaker", speaker: meta.speaker }); });
+  // As high as there is room between the chat's top and the text field; it scrolls beyond that.
+  function fitPop() { if (!pop.hidden) pop.style.maxHeight = `${Math.max(180, pop.offsetParent.getBoundingClientRect().top - pop.closest(".chat").getBoundingClientRect().top - 16)}px`; }
+  new ResizeObserver(fitPop).observe(pop.closest(".chat"));
   function showPop(open) {
     pop.hidden = !open;
+    fitPop();
     $("cfg").setAttribute("aria-expanded", String(open));
     if (!open) viewing = null;
-    if (open) { drawPop(); pop.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { post({ type: "speakers" }); drawPop(); pop.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("cfg").addEventListener("click", () => showPop(pop.hidden));
   document.addEventListener("mousedown", (e) => { if (!pop.hidden && !pop.contains(e.target) && !$("cfg").contains(e.target)) showPop(false); });

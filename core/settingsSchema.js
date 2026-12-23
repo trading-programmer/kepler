@@ -133,7 +133,7 @@ export const SETTINGS = [
     },
     {
       path: "voice.tts.localVoice", label: "Offline voice", help: "The voice this computer speaks with: one of those under Offline voices below.", type: "select", default: null,
-      options: () => localTts().voices().filter((v) => !v.problem).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
+      options: () => localTts().choices(getConfig().voice?.tts?.localVoice).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
       check: (value, next) => (value === null && next("voice.tts.provider") !== "local" ? null : localTts().problem(value)),
     },
     {

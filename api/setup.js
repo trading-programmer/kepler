@@ -364,8 +364,11 @@ export default function createSetupRouter({
       const o = localTts(), why = o.problem(b.voice);
       if (why) throw badRequest(why);
       // In the voice's own language: one trained on English cannot read German.
-      const { language } = o.voices().find((v) => v.id === b.voice);
-      try { return { ok: true, audio: (await o.synthesize({ text: sampleIn(language), voice: b.voice })).toString("base64") }; } catch (e) { return { ok: false, detail: e.message }; }
+      const { language, live } = o.voices().find((v) => v.id === b.voice);
+      try {
+        if (live) await o.warm(b.voice, { soon: true }); // itself, not the one that speaks while it loads
+        return { ok: true, audio: (await o.synthesize({ text: sampleIn(language), voice: b.voice })).toString("base64") };
+      } catch (e) { return { ok: false, detail: e.message }; }
     }
     let voice, model;
     if (provider === "openai") {

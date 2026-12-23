@@ -1,9 +1,10 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
 import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
+import { speakers, warmTts } from "../assistant/tts.js";
 import { createHandsFree } from "../assistant/handsFree.js";
 import { ownerVoice } from "../assistant/ownerVoice.js";
 import { aside } from "../assistant/sessionAside.js";
@@ -281,7 +282,15 @@ export default function createSessionsRouter() {
   router.post("/sessions/:key/voice", handle((req) => {
     const mode = req.body?.mode ?? null;
     setVoice(req.params.key, mode, req.body?.client ?? null);
-    if (mode) warmTalk();
+    if (mode) { warmTalk(); warmTts(speakerOf(req.params.key)); }
+    return { ok: true };
+  }));
+  // Who speaks a session's answers: what there is to pick, and one picked (null: as in the settings).
+  router.get("/sessions/speakers", handle(() => speakers()));
+  router.post("/sessions/:key/speaker", handle((req) => {
+    const speaker = req.body?.speaker ?? null;
+    if (speaker !== null && !speakers().voices.some((v) => v.id === speaker)) throw Object.assign(new Error(`no such voice: ${speaker}`), { status: 400 });
+    setSpeaker(req.params.key, speaker);
     return { ok: true };
   }));
   router.post("/sessions/:key/talk", async (req, res) => {
@@ -289,8 +298,8 @@ export default function createSessionsRouter() {
     res.on("close", () => { gone = true; });
     try {
       if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
-      const { key } = req.params, { id, after = null } = req.body, onText = (t) => handsFree.saying(key, t);
-      const parts = saidAsWritten(key, id) ? asWritten(writtenOf(key, id), { onText }) : talk(spokenOf(key, id, after), { onText });
+      const { key } = req.params, { id, after = null } = req.body, opts = { onText: (t) => handsFree.saying(key, t), speaker: speakerOf(key) };
+      const parts = saidAsWritten(key, id) ? asWritten(writtenOf(key, id), opts) : talk(spokenOf(key, id, after), opts);
       res.set("Content-Type", "application/x-ndjson");
       for await (const part of parts) {
         if (gone) return;

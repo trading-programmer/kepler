@@ -7,6 +7,7 @@
 import express from "express";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
+import { language } from "../core/identity.js";
 import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, optionsOf, lookup, effective } from "../core/settingsSchema.js";
 import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet, setSecret, deleteSecret } from "../core/secrets.js";
@@ -288,6 +289,9 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
       res.status(202).json(o.state());
     } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
+  router.get("/settings/tts-voices/:id/example", async (req, res) => {
+    try { res.json({ audio: (await localTts().example(req.params.id)).toString("base64") }); } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
   router.delete("/settings/tts-voices/:id", async (req, res) => {
     try {
       const conf = ttsConfig();
@@ -296,6 +300,20 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
     } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
 
+  // The live voices (assistant/liveVoice.js; their state comes with the offline voices'): installed or taken off again.
+  router.post("/settings/live-voices", (req, res) => {
+    const { live, installLive } = localTts();
+    installLive(language()).catch(() => { /* the status keeps the error */ });
+    res.status(202).json(live.status());
+  });
+  router.delete("/settings/live-voices", async (req, res) => {
+    try {
+      const conf = ttsConfig(), o = localTts();
+      if (conf.provider === "local" && o.voices().find((v) => v.id === conf.voice)?.live) return res.status(409).json({ error: "A live voice is speaking: pick another one first" });
+      await o.live.remove();
+      res.json(o.live.status());
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
+  });
   router.get("/settings/connections", (req, res) => {
     try { res.json(connections()); } catch (e) { res.status(500).json({ error: e.message }); }
   });

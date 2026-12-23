@@ -59,7 +59,9 @@ on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fo
 tasks); only the providers ready on this machine are offered, and a new session starts on the chat's. A message sent into
 a running turn is taken at its next step; a command or sub-agent in front goes on in the background for it. With its
 voice on (the headset in the chat, `media/voice.js`) a session's answers are written to be heard (`assistant/heardAnswer.js`)
-and spoken sentence by sentence while it writes (`assistant/sessionReadout.js`); hands-free keeps the microphone open too, and `assistant/handsFree.js` tells speech,
+and spoken sentence by sentence while it writes (`assistant/sessionReadout.js`) — by an online voice, a small offline one (`assistant/ttsLocal.js`) or a live one, a large
+model in a Python process of its own on the owner's graphics card (`assistant/liveVoice.js`, `assistant/voiceEngine/`), each
+session's its own if wanted; hands-free keeps the microphone open too, and `assistant/handsFree.js` tells speech,
 pauses, "Ruhe" / "Stop" and Kepler's own echo apart — and, once it has learned the owner's voice
 (`assistant/ownerVoice.js`), the owner from everyone else. The page records in the browser on this computer; on the phone the
 app does, plays the voice as a call (so the phone cancels its echo) and keeps the page running with the screen off.

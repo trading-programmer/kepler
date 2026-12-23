@@ -26,6 +26,9 @@ It includes or uses the following third-party material:
 
 - WeSpeaker CAM++, trained on VoxCeleb (hands-free's voice filter, downloaded at run time when the owner teaches it their
   voice, not distributed), in the ONNX export of the sherpa-onnx project — CC BY 4.0, the WeSpeaker team and VoxCeleb.
+- VoxCPM2 by openbmb (the live voices, downloaded at run time when the owner installs them, not distributed) — Apache-2.0;
+  uv by Astral installs it (MIT or Apache-2.0). The voices Clara, Mia and Ben (assistant/voiceEngine/voices/) were invented
+  with it from a description, after no one's recording.
 
 Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
 part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or

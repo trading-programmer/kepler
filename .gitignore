@@ -26,3 +26,6 @@ mobile/android/local.properties
 mobile/android/app/google-services.json
 mobile/android/*.jks
 mobile/android/*.keystore
+
+# The live voices' engine (assistant/voiceEngine) as Python compiled it
+__pycache__/

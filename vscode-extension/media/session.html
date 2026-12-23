@@ -72,8 +72,6 @@
   /* How the chat reads (session.js view): a quiet switch in the head, ice while it is on. */
   .h-tog { font: 600 10px var(--mono); letter-spacing: .06em; padding: 3px 9px; border-radius: 99px; background: transparent; color: var(--mute); }
   .h-tog[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
-  .h-more { display: none; }     /* on the phone the rest folds into it (touch.css) */
-  .h-fold { display: contents; }
   .h-tog svg { display: block; width: 12px; height: 12px; margin: 1px -2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
   /* The pinned ones (session.js marks): ★ N in the head opens the list under it; a row goes to its message. */
   .marks b { font-weight: 600; color: var(--said); }
@@ -422,11 +420,11 @@
   .meter i { width: 2.5px; border-radius: 1px; background: var(--dim); }
   .meter i:nth-child(1) { height: 3px; } .meter i:nth-child(2) { height: 4.75px; } .meter i:nth-child(3) { height: 6.5px; } .meter i:nth-child(4) { height: 8.25px; } .meter i:nth-child(5) { height: 10px; }
   .meter i.on { background: var(--ice); }
-  .pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 10; width: min(470px, 100%); display: grid; gap: 16px; padding: 14px;
+  .pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 10; width: min(470px, 100%); overflow-y: auto; box-sizing: border-box; display: grid; gap: 16px; padding: 14px;
     border-radius: 16px; background: var(--card); border: 1px solid var(--edge); box-shadow: 0 22px 60px rgba(0,0,0,.55); }
   .pop h4 { margin: 0 0 8px; display: flex; justify-content: space-between; gap: 10px; font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
   .pop h4 span { letter-spacing: 0; text-transform: none; font-weight: 500; }
-  .models { display: grid; gap: 3px; max-height: 290px; overflow-y: auto; }
+  .models { display: grid; gap: 3px; max-height: 236px; overflow-y: auto; }
   .model { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 10px; align-items: center; text-align: left; padding: 7px 10px; border-radius: 10px; background: transparent; border: 1px solid transparent; }
   .model:hover { background: var(--card2); }
   .model .radio { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--dim); }
@@ -446,6 +444,9 @@
   .seg button:hover { color: var(--ink); }
   .seg button[aria-checked="true"] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
   .seg button.bypass[aria-checked="true"] { color: var(--red); }
+  .pick { width: 100%; padding: 8px 10px; border-radius: 11px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font: inherit; font-size: 12.5px; }
+  .pick option { background: var(--card); color: var(--ink); }
+  .views { display: flex; gap: 8px; }
   .pop-note { margin: 8px 0 0; font-size: 11.5px; color: var(--soft); }
   /* slash commands (session.js drawSlash): the session's commands over the composer while "/" starts the message; the
      one taken leaves its argument hint dim after the caret (.ghost: the message's own text, invisible, then the hint) */
@@ -589,7 +590,7 @@
   <header>
     <div class="h-main"><div class="where" id="where"></div><h1 id="title" role="button" tabindex="0" title="Rename (click or F2)">Session</h1>
       <input id="titleEdit" class="title-edit" maxlength="120" aria-label="Session name" hidden></div>
-    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="asideView" class="h-tog ka-btn" aria-pressed="false" aria-label="The assistant beside this session" title="Beside this session: its timeline, questions about it, a note into it" hidden>✦</button><button type="button" id="diffView" class="h-tog dx-btn" aria-pressed="false" aria-label="What this round changed" title="What this round changed: every file, live while it runs (Ctrl+Shift+D)" hidden>Δ</button><button type="button" id="more" class="h-tog h-more" aria-haspopup="true" aria-expanded="false" aria-label="More" title="More">⋯</button><span class="h-fold" id="fold"><button type="button" id="focusView" class="h-tog" aria-pressed="false" title="Focus view: your prompts and Claude's words; the steps between them fold into one line">Focus</button><button type="button" id="showTimes" class="h-tog" aria-pressed="false" aria-label="Show timestamps" title="Show timestamps: the time beside your prompts and Claude's words, a line where the day changes (the hover always tells it)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><span class="pill" id="chromeTag" title="This session works in your Chrome (the Claude extension)" hidden>Chrome</span></span><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
+    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="asideView" class="h-tog ka-btn" aria-pressed="false" aria-label="The assistant beside this session" title="Beside this session: its timeline, questions about it, a note into it" hidden>✦</button><button type="button" id="diffView" class="h-tog dx-btn" aria-pressed="false" aria-label="What this round changed" title="What this round changed: every file, live while it runs (Ctrl+Shift+D)" hidden>Δ</button><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
     <div class="c-sync" id="sync" role="progressbar" aria-label="Catching up with the server" hidden></div>
   </header>
   <main id="log" class="c-log" aria-live="polite"><div class="empty">Connecting to the Kepler server…</div></main>
@@ -610,7 +611,7 @@
       <textarea id="msg" rows="2" placeholder="Message Claude… (Ctrl+V pastes a screenshot)" aria-controls="slash"></textarea>
       <div class="ghost" id="ghost" aria-hidden="true" hidden></div>
       <div class="crow">
-        <button type="button" id="cfg" class="cfg" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop" title="Model, effort and permissions">
+        <button type="button" id="cfg" class="cfg" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop" title="Model, effort, permissions, voice and view">
           <span class="c-model" id="cModel">Model</span><i class="sep"></i>
           <span class="meter" id="cMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="c-effort" id="cEffort">Effort</span><i class="sep"></i>
           <span class="c-mode" id="cMode">Mode</span><span class="chev" aria-hidden="true">▾</span>
@@ -636,13 +637,15 @@
       </div>
       <div class="slash" id="slash" hidden><div class="sl-list" role="listbox" aria-label="Slash commands"></div>
         <div class="sl-foot"><span>↑ ↓ choose · Enter or Tab takes · Esc closes</span><span class="sl-n"></span></div></div>
-      <div class="pop" id="pop" role="dialog" aria-label="Model, effort, permissions and Chrome" hidden>
+      <div class="pop" id="pop" role="dialog" aria-label="Model, effort, permissions, Chrome, voice and view" hidden>
         <div class="seg" id="providers" role="radiogroup" aria-label="Provider"></div>
         <section><h4>Model</h4><div class="models" id="models" role="radiogroup" aria-label="Model"></div>
           <p class="pop-note" id="switchNote" hidden>A model here starts a new session in this folder. This conversation stays as it is.</p></section>
         <section id="secEffort"><h4>Effort <span id="effortNote"></span></h4><div class="levels" id="levels" role="radiogroup" aria-label="Effort"></div></section>
         <section id="secModes"><h4>Permissions</h4><div class="seg" id="modes" role="radiogroup" aria-label="Permissions"></div><p class="pop-note" id="modeNote"></p></section>
         <section id="secChrome"><h4>Chrome</h4><div class="seg" id="chromeSeg" role="radiogroup" aria-label="Chrome"></div><p class="pop-note" id="chromeNote"></p></section>
+        <section id="secSpeaker" hidden><h4><label for="speaker">Voice</label></h4><select id="speaker" class="pick"></select><p class="pop-note">Who speaks this session's answers (the headset beside the text field).</p></section>
+        <section><h4>View</h4><div class="views"><button type="button" id="focusView" class="h-tog" aria-pressed="false" title="Your prompts and Claude's words; the steps between them fold into one line">Focus</button><button type="button" id="showTimes" class="h-tog" aria-pressed="false" title="The time beside your prompts and Claude's words, a line where the day changes (the hover always tells it)">Timestamps</button></div></section>
       </div>
     </div>
     <div id="err" class="c-err" hidden></div>

@@ -6,7 +6,9 @@ import { getConfig } from "../core/config.js";
 import { assistantName, ownerFirstName, languageName } from "../core/identity.js";
 import { fastModel, dispatchChat, prewarmClaude } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
+import { playMs } from "./audioFile.js";
 import { heardPart } from "./heardAnswer.js";
+import { speaksInPieces, synthesizeParts } from "./tts.js";
 
 // The session's text is material, not a message: a small model given it bare answers the session's question itself.
 const system = () => {
@@ -39,6 +41,9 @@ export function createReadout({ llm, speak, model }) {
 
 // A text's sentences, a short one with the next ("Ja."), a line's end one too; no cut inside "z. B." or "3. Januar".
 const MIN_SENTENCE = 25;
+// A paragraph for a voice heard while it speaks: at most so many characters (about 40 s), asked for so long before the one
+// before it is over.
+const PARAGRAPH = 650, LEAD_MS = 2200;
 export function sentencesOf(text) {
   const out = [];
   for (const s of text.split(/(?<=[.!?…:])(?<!(?:^|\s)(?:\p{L}|\d+)\.)\s+|\s*\n\s*/u)) {
@@ -51,13 +56,21 @@ export function sentencesOf(text) {
 // spoken it: the first is heard while the rest is still to come (in one piece, four sentences took 9 s on a busy
 // laptop). Nothing for no text. ask({ systemInstruction, question, onDelta }) → the model's whole text; onText(text): all
 // that is said so far, before it is.
-export function createTalk({ ask, speak }) {
-  async function* talk(text, { onText } = {}) {
+// speak: text → its sound in pieces (assistant/tts.js synthesizeParts), each { text, audio }, the text with the first; turn: the same
+// for the texts of one answer. speaker: whose voice, unless the one of the settings.
+// inPieces: whether that voice is heard while it still speaks: it gets paragraphs, not sentences (asWritten).
+export function createTalk({ ask, speak, inPieces = () => false }) {
+  let turns = 0;
+  async function* aloud(s, turn, speaker) {
+    let text = s;
+    for await (const audio of speak(s, { turn, speaker })) { yield { text, audio: audio.toString("base64") }; text = ""; }
+  }
+  async function* talk(text, { onText, speaker } = {}) {
     if (!text) return;
     if (isPlain(text)) {
       const said = plain(text);
       onText?.(said);
-      yield { text: said, audio: (await speak(said)).toString("base64") };
+      yield* aloud(said, undefined, speaker);
       return;
     }
     let written = "", ended = false, error = null, wake = null, n = 0;
@@ -70,25 +83,43 @@ export function createTalk({ ask, speak }) {
       if (n < all.length - (ended ? 0 : 1)) { // the last one may go on
         const s = all[n++];
         onText?.(said);
-        yield { text: s, audio: (await speak(s)).toString("base64") };
+        yield* aloud(s, undefined, speaker);
       } else if (ended) break;
       else await new Promise((r) => { wake = r; });
     }
     if (!n) throw new Error("Found nothing to say about this");
   }
   // Words written to be heard (assistant/sayTool.js, assistant/heardAnswer.js), nothing summed up: spoken while they are
-  // written. written: { text, ended } — all so far — whenever there is more of it.
-  async function* asWritten(written, { onText } = {}) {
-    let n = 0;
-    for await (const { text, ended } of written) {
-      const part = heardPart(text), said = plain(part.text), all = sentencesOf(said);
-      while (n < all.length - (ended || part.over ? 0 : 1)) { // the last one may go on
-        const s = all[n++];
+  // written. written: { text, ended } — all so far — whenever there is more of it. A voice heard while it speaks gets the
+  // first sentence at once and then, when that is nearly over, all that was written meanwhile as one paragraph: sentence by
+  // sentence it began each anew, now and then far too high.
+  async function* asWritten(written, { onText, speaker } = {}) {
+    const texts = (written[Symbol.asyncIterator] ?? written[Symbol.iterator]).call(written), turn = ++turns;
+    let n = 0, said = "", all = [], done = false, heardTill = 0, coming = null;
+    try {
+      for (;;) {
+        if (!done && !coming) { coming = Promise.resolve(texts.next()); coming.catch(() => {}); }
+        const next = all.slice(n, done ? undefined : -1), spare = heardTill - Date.now() - LEAD_MS; // the last one may go on
+        const now = next.length > 0 && (done || n === 0 || !inPieces(speaker) || spare <= 0 || next.join(" ").length >= PARAGRAPH);
+        if (coming) {
+          const r = await Promise.race([coming, ...(now ? [new Promise((ok) => setImmediate(ok))] : next.length ? [new Promise((ok) => setTimeout(ok, spare))] : [])]);
+          if (r) { // more of it: read before anything is said
+            coming = null;
+            if (r.done) { done = true; continue; }
+            const part = heardPart(r.value.text);
+            said = plain(part.text);
+            all = sentencesOf(said);
+            done = r.value.ended || part.over;
+            continue;
+          }
+        }
+        if (!now) { if (done) return; continue; }
+        let s = all[n++];
+        if (n > 1 && inPieces(speaker)) for (const more of next.slice(1)) { if (s.length + more.length >= PARAGRAPH) break; s += `${/[.!?…:,;]$/.test(s) ? "" : "."} ${more}`; n++; }
         onText?.(said);
-        yield { text: s, audio: (await speak(s)).toString("base64") };
+        for await (const p of aloud(s, turn, speaker)) { heardTill = Math.max(heardTill, Date.now()) + playMs(Buffer.from(p.audio, "base64")); yield p; }
       }
-      if (part.over) return;
-    }
+    } finally { Promise.resolve(texts.return?.()).catch(() => {}); }
   }
   return { talk, asWritten };
 }
@@ -109,6 +140,10 @@ export const readout = createReadout(live);
 const TALK = () => ({ warmKey: "session-talk", model: fastModel(), maxTurns: 1, disableThinking: true, bare: true });
 export const { talk, asWritten } = createTalk({
   ask: async ({ systemInstruction, question, onDelta }) => (await forOwner(() => dispatchChat({ caller: "session-talk", interactive: true, systemInstruction, question, claudeContext: { ...TALK(), onTextDelta: onDelta } }))).text,
-  speak: live.speak,
+  speak: async function* (text, { turn, speaker }) {
+    const tts = getConfig().tts ?? {};
+    yield* synthesizeParts({ text, voiceId: tts.defaultVoiceId, modelId: tts.modelId, turn, speaker });
+  },
+  inPieces: speaksInPieces,
 });
 export const warmTalk = () => prewarmClaude({ ...TALK(), systemInstruction: talkSystem() });

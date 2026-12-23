@@ -133,12 +133,6 @@ html[data-device=phone] .chat .h-side::before { content: ""; order: 1; flex: 0 0
 html[data-device=phone] .chat .h-side > :is(.pill, .ctx) { order: 2; }
 html[data-device=phone] .chat .h-side > .pill:not(.waiting) { padding: 0; border: 0; background: none; }
 html[data-device=phone] .chat .h-side .ctx span { display: none; }
-html[data-device=phone] .chat .h-side .h-more { display: block; }
-html[data-device=phone] .chat .h-fold { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; min-width: 200px; padding: 6px; border-radius: 12px; border: 1px solid var(--edge); background: #0D1220; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
-html[data-device=phone] .chat .h-fold.open { display: grid; gap: 4px; }
-html[data-device=phone] .chat .h-fold > button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border-radius: 8px; border-color: transparent; font-size: 13px; }
-html[data-device=phone] .chat .h-fold > button[aria-label]::after { content: attr(aria-label); }
-html[data-device=phone] .chat .h-fold > .pill { justify-self: start; margin: 6px 12px; }
 html[data-device] .c-log { padding: 14px 16px 16px; gap: 14px; }
 html[data-device] .c-log > .e { padding-left: 0; }
 html[data-device] .c-log .tl { display: none; }

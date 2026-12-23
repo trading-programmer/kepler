@@ -1,17 +1,20 @@
 // Offline speech on this computer (voice.tts.provider "local"): Piper voices through sherpa-onnx's Node binding (the
 // optional dependency offline listening uses too), their phonemes from assistant/phonemizer.js. A voice is a folder in
 // data/voices/ holding a Piper .onnx and its .onnx.json: one the owner trained or got elsewhere, or a starter voice
-// downloaded here. It loads on first use (or when Settings picks it), stays warm, and speaks on the binding's own
+// downloaded here — or a live voice (assistant/liveVoice.js), an example of a few seconds with a live.json. A Piper voice loads on first use (or when Settings picks it), stays warm, and speaks on the binding's own
 // threads, one text at a time; the result is a WAV.
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createPhonemizer } from "./phonemizer.js";
 import { loadSherpa, wavFromPcm } from "./sttLocal.js";
 import { createSttModel } from "./sttModel.js";
+import { createLiveVoice, invented } from "./liveVoice.js";
 
 const THREADS = Math.min(4, os.availableParallelism());
+const EXAMPLES = fileURLToPath(new URL("./voiceEngine/voices/", import.meta.url));
 const PIPER_VOICES = "97f2183611472245675bc257b5849a85ad0e853e";
 const starter = (id, label, language, at, onnx, json) => ({
   id, label, language, license: "CC0",
@@ -126,7 +129,7 @@ function readConfig(file) {
 // dir: the voices; cache: where a voice's copy with metadata goes; phonemizer, starters, sherpa, fetchImpl: a test's own.
 export function createLocalTts({
   dir = path.resolve("data", "voices"), cache = path.resolve("data", "models", "voices"),
-  phonemizer = createPhonemizer(), starters = STARTERS, sherpa = () => loadSherpa("Offline speech"), fetchImpl,
+  phonemizer = createPhonemizer(), starters = STARTERS, sherpa = () => loadSherpa("Offline speech"), fetchImpl, live = createLiveVoice(), comeAlong = invented,
 } = {}) {
   const downloads = starters.map((s) => ({ ...s, model: createSttModel({ dir, model: s.model, ...(fetchImpl && { fetchImpl }) }) }));
   let binding = null, bindingError = null;
@@ -144,19 +147,47 @@ export function createLocalTts({
   // The voices there: { id, label, language, starter, problem }, problem being why a folder holds none that works. A
   // starter counts once its download is whole.
   function voices() {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
-      if (e.code === "ENOENT") return [];
-      throw e;
-    }
-    return entries.filter((e) => e.isDirectory()).flatMap(({ name: id }) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (e.code !== "ENOENT") throw e; }
+    const along = live.ready() ? comeAlong().map((v) => ({ id: v.id, label: v.label, language: v.language, starter: false, live: true, problem: null })) : [];
+    return along.concat(entries.filter((e) => e.isDirectory()).flatMap(({ name: id }) => {
       const s = downloads.find((x) => x.id === id);
       if (s && s.model.status().state !== "ready") return [];
       try {
+        const v = liveOf(id);
+        if (v) return [{ id, label: v.label, language: v.language, starter: false, live: true, problem: live.problem() }];
         const { config } = filesOf(id);
         return [{ id, label: s?.label ?? id, language: config.espeak.voice, starter: !!s, problem: null }];
       } catch (e) { return [{ id, label: s?.label ?? id, language: null, starter: !!s, problem: e.message }]; }
-    });
+    }));
+  }
+
+  // What there is to pick: the voices that work, without one that a live voice names as its backup — it only stands in.
+  // keep: the one already chosen stays in the list.
+  function choices(keep = null) {
+    const ok = voices().filter((v) => !v.problem), standIns = new Set(ok.filter((v) => v.live).map((v) => liveOf(v.id).backup));
+    return ok.filter((v) => v.id === keep || !standIns.has(v.id));
+  }
+
+  // A live voice, or null for any other: one that comes along, or a folder with a live.json — { label, language, sound: the
+  // example's file, words: what is said in it, whose?: another file for whose voice it is, pace?: 1 as it is, less is
+  // slower, backup?: the offline voice that speaks while it cannot }.
+  function liveOf(id) {
+    const along = comeAlong().find((v) => v.id === id);
+    if (along) return along;
+    const folder = path.join(dir, id), file = path.join(folder, "live.json");
+    if (path.dirname(folder) !== dir || !fs.existsSync(file)) return null;
+    let v;
+    try { v = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { throw new Error(`live.json is not readable: ${e.message}`); }
+    if (!v.words?.trim() || !v.language || !v.sound) throw new Error('live.json needs "sound", the example\'s file, "words", what is said in it, and "language"');
+    const there = (name) => { const f = path.join(folder, path.basename(name)); if (!fs.existsSync(f)) throw new Error(`${name} is missing next to live.json`); return f; };
+    return { id, label: v.label ?? id, language: v.language, words: v.words.trim(), pace: v.pace ?? 1, backup: v.backup ?? null, sound: there(v.sound), ...(v.whose && { whose: there(v.whose) }) };
+  }
+  // Who speaks while a live voice cannot (it loads, the laptop is on battery): its own backup, else an offline voice of its
+  // language. null: none, the live voice is waited for.
+  function backupOf(v) {
+    const small = voices().filter((x) => !x.live && !x.problem && (v.backup ? x.id === v.backup : x.language?.slice(0, 2) === v.language.slice(0, 2)));
+    return small.length && !problem(small[0].id) ? small[0].id : null;
   }
 
   function filesOf(id) {
@@ -169,10 +200,11 @@ export function createLocalTts({
 
   // Why this voice cannot speak now, or null.
   function problem(id) {
+    const voice = id ? voices().find((v) => v.id === id) : null;
+    if (voice?.live) return voice.problem;
     const s = support();
     if (!s.ok) return s.detail;
     if (!id) return "Pick an offline voice first (Settings › General › Offline voices)";
-    const voice = voices().find((v) => v.id === id);
     if (!voice) return `The offline voice "${id}" is not in ${dir}`;
     if (voice.problem) return `The offline voice "${id}" does not work: ${voice.problem}`;
     return phonemizer.model.status().state === "ready" ? null : "The phonemizer is not downloaded yet (Settings › General › Offline voices)";
@@ -180,7 +212,9 @@ export function createLocalTts({
 
   // For the setup and Settings: what is there, what can be downloaded, and whether this computer can run it.
   const state = () => ({
-    support: support(), folder: dir, phonemizer: phonemizer.model.status(), voices: voices(),
+    support: support(), folder: dir, live: live.status(), phonemizer: phonemizer.model.status(), voices: voices(),
+    // Heard before anything is downloaded (example).
+    along: comeAlong().map(({ id, label, language }) => ({ id, label, language })),
     starters: downloads.map(({ id, label, language, license, model }) => ({ id, label, language, license, ...model.status() })),
   });
 
@@ -189,6 +223,20 @@ export function createLocalTts({
     const s = id === null ? null : downloads.find((x) => x.id === id);
     if (s === undefined) throw Object.assign(new Error(`There is no starter voice "${id}"`), { status: 404 });
     return Promise.all([phonemizer.model.download(), s?.model.download()]).then(state);
+  }
+
+  // How a voice sounds that is not here yet, from a small file that came with Kepler: a starter's or one of the live voices'.
+  async function example(id) {
+    const file = comeAlong().find((v) => v.id === id)?.sound ?? (downloads.some((s) => s.id === id) ? path.join(EXAMPLES, `${id}.flac`) : null);
+    if (!file) throw Object.assign(new Error(`There is no example of the voice "${id}"`), { status: 404 });
+    return fs.promises.readFile(file);
+  }
+
+  // The live voices, and with them a small voice of the owner's language when there is none: it speaks while they load, half
+  // a minute the first time, and on battery.
+  function installLive(language) {
+    const s = downloads.find((x) => x.language === language), there = voices().some((v) => !v.live && !v.problem && v.language?.slice(0, 2) === language);
+    return Promise.all([live.install(), s && !there && support().ok ? download(s.id) : null]);
   }
 
   async function remove(id) {
@@ -248,11 +296,17 @@ export function createLocalTts({
     return entry.voice;
   }
 
-  // Loads the voice before the first answer needs it; rejects with why it cannot.
-  const warm = (id) => Promise.resolve().then(() => voiceOf(id)).then(() => {});
+  // Loads the voice before the first answer needs it; rejects with why it cannot. Of a live one its backup alone, unless
+  // it is about to be heard (soon): it takes the graphics card.
+  const warm = (id, { soon = false } = {}) => Promise.resolve().then(() => {
+    const why = problem(id);
+    if (why) throw new Error(why);
+    const v = liveOf(id), small = v ? backupOf(v) : id;
+    return Promise.all([small && voiceOf(small), v && soon && live.engine().warm()]);
+  }).then(() => {});
 
-  // Lets go of the voice: the binding frees it once nothing holds it.
-  function release() { loaded = null; }
+  // Lets go of the voice: the binding frees it once nothing holds it, the live voices' engine ends.
+  function release() { loaded = null; if (live.ready()) live.engine().stop(); }
 
   async function speak(text, id) {
     const { tts, table, language, sid } = await voiceOf(id);
@@ -262,14 +316,46 @@ export function createLocalTts({
     return wavFromPcm(audio.samples, audio.sampleRate);
   }
 
-  // A text spoken by a voice, as a WAV. One at a time: each uses the cores it was given.
-  function synthesize({ text, voice }) {
-    const run = queue.then(() => speak(text, voice));
+  // A text spoken by a voice, piece by piece, each a WAV: a live one's as it speaks them, any other voice's the whole text at
+  // once, one text at a time — each uses the cores it was given. as: the text as a voice of phonemes should read it; turn:
+  // the same for the texts of one answer. While a live voice cannot speak its backup does, and says so in the log; without
+  // one the live voice is waited for.
+  async function* parts({ text, as = text, voice, turn }) {
+    const why = problem(voice);
+    if (why) throw new Error(why);
+    const v = liveOf(voice), small = v ? backupOf(v) : voice;
+    if (v) {
+      const engine = live.engine();
+      let absent = engine.absent(), said = false;
+      if (absent && !small) { await engine.warm(); absent = null; }
+      if (!absent) {
+        const { sound, whose, words, pace, language } = v;
+        try { for await (const p of engine.parts(text, turn, { sound, whose, words, pace, language })) { said = true; yield p; } return; } catch (e) {
+          if (said || !small) throw e; // half a sentence from one voice and the whole of it from another would be worse
+          absent = e.message;
+        }
+      }
+      console.log(`[tts] ${small} speaks for ${voice} (${absent})`);
+      engine.warm().catch((e) => console.warn(`[tts] ${e.message}`));
+    }
+    const run = queue.then(() => speak(as, small));
     queue = run.catch(() => {});
-    return run;
+    yield await run;
   }
+  const inPieces = (id) => !!id && !!liveOf(id) && !live.engine().absent();
+  // The same as one WAV.
+  async function synthesize(what) { return joinWavs(await Array.fromAsync(parts(what))); }
 
-  return { support, voices, problem, state, download, remove, warm, release, synthesize };
+  return { support, voices, choices, problem, state, download, remove, installLive, example, warm, release, parts, inPieces, synthesize, live };
+}
+
+// Pieces of one text as one WAV: all of the same rate, a header of 44 bytes each.
+function joinWavs(wavs) {
+  if (wavs.length === 1) return wavs[0];
+  const sound = Buffer.concat(wavs.map((w) => w.subarray(44))), head = Buffer.from(wavs[0].subarray(0, 44));
+  head.writeUInt32LE(36 + sound.length, 4);
+  head.writeUInt32LE(sound.length, 40);
+  return Buffer.concat([head, sound]);
 }
 
 // One entry of voice.tts.pronunciations, "Pipeline = Paiplein": what is written and what the offline voice reads instead.

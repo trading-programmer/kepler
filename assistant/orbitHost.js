@@ -459,6 +459,11 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           voice = msg.client;
           call("/api/sessions/" + key() + "/voice", { method: "POST", body: { mode: msg.mode ?? null, client: msg.client } });
           break;
+        // Who speaks its answers (assistant/tts.js speakers): the choice of the panel, and one made.
+        case "speakers":
+          api("/api/sessions/speakers").then((data) => post({ type: "speakers", data })).catch((e) => post({ type: "error", error: e.message }));
+          break;
+        case "speaker": call("/api/sessions/" + key() + "/speaker", { method: "POST", body: { speaker: msg.speaker ?? null } }); break;
         case "talk": {
           talking?.abort();
           const mine = talking = new AbortController(), of = current.key, id = String(msg.id);
@@ -970,7 +975,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     async function ttsVoicesRead(onlyNew) {
       const d = await settingsRead("the offline voices", "/api/settings/tts-voices", "orbit:ttsVoices", onlyNew);
       if (!d) return;
-      ttsDownloading = [d.phonemizer, ...d.starters].some((x) => x.state === "downloading");
+      ttsDownloading = [d.phonemizer, ...d.starters].some((x) => x.state === "downloading") || d.live.state === "installing" || d.live.support.ok === null;
       const seen = JSON.stringify(d.voices);
       if (ttsVoicesSeen !== null && seen !== ttsVoicesSeen) settingsRead("the settings", "/api/settings", "orbit:settings", false);
       ttsVoicesSeen = seen;
@@ -1666,8 +1671,15 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "orbit:ttsVoices", error: e.message }))
             .finally(() => ttsVoicesRead(false));
           break;
+        // The live voices: installed, or taken off again.
+        case "orbit:liveVoices":
+          api("/api/settings/live-voices", { method: msg.action === "remove" ? "DELETE" : "POST", timeout: 60000 })
+            .catch((e) => post({ type: "orbit:ttsVoices", error: e.message }))
+            .finally(() => ttsVoicesRead(false));
+          break;
         case "orbit:ttsSample":
-          api("/api/setup/voice/preview", { method: "POST", body: { provider: "local", voice: msg.voice }, timeout: 60000 })
+          (msg.example ? api(`/api/settings/tts-voices/${encodeURIComponent(msg.voice)}/example`).then((r) => ({ ok: true, ...r }))
+            : api("/api/setup/voice/preview", { method: "POST", body: { provider: "local", voice: msg.voice }, timeout: 150000 }))
             .then((r) => post({ type: "orbit:ttsSample", voice: msg.voice, audio: r.audio, error: r.ok ? null : r.detail }))
             .catch((e) => post({ type: "orbit:ttsSample", voice: msg.voice, error: e.message }));
           break;

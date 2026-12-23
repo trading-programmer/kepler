@@ -1,0 +1,44 @@
+[
+  {
+    "id": "clara-en",
+    "label": "Clara",
+    "language": "en",
+    "sound": "clara-en.flac",
+    "words": "Good morning. The build is green, the tests have passed, and your colleagues are still asleep."
+  },
+  {
+    "id": "mia-en",
+    "label": "Mia",
+    "language": "en",
+    "sound": "mia-en.flac",
+    "words": "Good morning. The build is green, the tests have passed, and your colleagues are still asleep."
+  },
+  {
+    "id": "ben-en",
+    "label": "Ben",
+    "language": "en",
+    "sound": "ben-en.flac",
+    "words": "Good morning. The build is green, the tests have passed, and your colleagues are still asleep."
+  },
+  {
+    "id": "clara-de",
+    "label": "Clara",
+    "language": "de",
+    "sound": "clara-de.flac",
+    "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
+  },
+  {
+    "id": "mia-de",
+    "label": "Mia",
+    "language": "de",
+    "sound": "mia-de.flac",
+    "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
+  },
+  {
+    "id": "ben-de",
+    "label": "Ben",
+    "language": "de",
+    "sound": "ben-de.flac",
+    "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
+  }
+]

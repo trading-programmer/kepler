@@ -228,7 +228,7 @@ function sttModelAction(action) {
 // and picked; the owner's own ones are folders this only lists ──
 function ttsVoicesSection() {
   if (!ttv) return "";
-  const s = ttv, mb = (b) => `${Math.round(b / 1e6)} MB`;
+  const s = { ...ttv, voices: ttv.voices.filter((v) => !v.live) }, mb = (b) => `${Math.round(b / 1e6)} MB`;
   const intro = `<div class="st-pad"><p class="st-help">Speech on this computer instead of OpenAI or ElevenLabs: free, offline and quick. A voice of your own works too: train one with <a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noreferrer">Piper</a> or get one elsewhere, and put its .onnx and .onnx.json into a folder of their own in <code>${esc(s.folder)}</code>.</p></div>`;
   if (!s.support.ok) return sec("Offline voices", `${intro}<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot missing"></i>Not available on this computer</div><div class="st-err st-in">${esc(s.support.detail)}</div></div></div>`);
   const speaking = current(entry("voice.tts.provider")) === "local" ? current(entry("voice.tts.localVoice")) : null;
@@ -239,21 +239,51 @@ function ttsVoicesSection() {
   const item = (m, voice, name, what) => {
     const loading = m.state === "downloading";
     return line(loading ? "" : m.state === "failed" ? "error" : "off", name, `${what} ${loading ? `Downloading: ${mb(m.done)} of ${mb(m.total)}` : `Not downloaded (${mb(m.total)})`}.`, m.state === "failed" ? m.error : null,
-      loading ? `<progress class="st-prog" value="${m.done}" max="${m.total}" aria-label="Download"></progress>` : "", loading ? "" : btn("download", voice, m.state === "failed" ? "Try again" : "Download", { primary: true }));
+      loading ? `<progress class="st-prog" value="${m.done}" max="${m.total}" aria-label="Download"></progress>` : "", loading ? "" : `${voice ? btn("example", voice, ttvSample === voice ? "Playing…" : "Listen", { off: ttvSample !== null }) : ""}` + btn("download", voice, m.state === "failed" ? "Try again" : "Download", { primary: true }));
   };
   const usable = s.phonemizer.state === "ready";
   const rows = s.voices.map((v) => (v.problem ? line("error", v.label, "This folder holds no voice that works.", v.problem, "", "")
-    : line(v.id === speaking ? "ok" : "off", v.label, `${v.starter ? "Starter voice" : "Your own voice"}, language: ${v.language}.${v.id === speaking ? " It speaks now." : ""}`, null, "",
+    : line(v.id === speaking ? "ok" : "off", v.label, `${v.starter ? "Starter voice" : "Your own voice"}, speaks ${languageOf(v.language)}.${v.id === speaking ? " It speaks now." : ""}`, null, "",
       `${btn("sample", v.id, ttvSample === v.id ? "Playing…" : "Listen", { off: !usable || ttvSample !== null })}${v.id === speaking ? "" : btn("use", v.id, "Use", { primary: true, off: !usable })}${v.starter && v.id !== speaking ? btn("remove", v.id, armed.has(`ttsRemove:${v.id}`) ? "Click again to remove" : "Remove") : ""}`)));
-  const more = s.starters.filter((x) => x.state !== "ready").map((x) => item(x, x.id, x.label, `Starter voice, language: ${x.language}, licence ${x.license}.`));
+  const more = s.starters.filter((x) => x.state !== "ready").map((x) => item(x, x.id, x.label, `Starter voice, speaks ${languageOf(x.language)}, licence ${x.license}.`));
   const ph = usable ? "" : item(s.phonemizer, "", "Phonemizer", "Every offline voice needs it: it turns text into sounds (espeak-ng, licence GPL-3.0). It is not part of the program and comes from npm, with the first starter voice or on its own.");
   return sec("Offline voices", `${intro}${ph}${rows.join("")}${more.join("")}${ttvNote ? `<div class="st-pad"><div class="st-err st-in">${esc(ttvNote)}</div></div>` : ""}`);
 }
 function ttsAction(action, voice) {
   ttvNote = null;
   if (action === "use") useVoice(voice);
-  else if (action === "sample") { ttvSample = voice; post({ type: "orbit:ttsSample", voice }); }
+  else if (action === "sample" || action === "example") { ttvSample = voice; post({ type: "orbit:ttsSample", voice, example: action === "example" }); }
   else { ttvBusy = true; post({ type: "orbit:ttsVoices", action, voice: voice || null }); }
+  render();
+}
+const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language" });
+const languageOf = (code) => { try { return LANGUAGES.of(code); } catch { return code; } };
+// ── General: the live voices (assistant/liveVoice.js) — a large model on the owner's Nvidia card, installed here; the ones
+// that come along ──
+function liveVoicesSection() {
+  if (!ttv) return "";
+  const s = ttv.live, at = (html) => sec("Live voices", html), help = "Speech with a tone of its own, on this computer: a large model reads out of the text how a sentence is meant. It needs an Nvidia card with 6 GB and starts speaking within a second.";
+  const intro = `<div class="st-pad"><p class="st-help">${help}</p></div>`;
+  const row = (dot, name, text, why, bar, acts) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(name)}</div><div class="st-help st-in">${esc(text)}</div>${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}</div><div class="st-c">${acts}</div></div>`;
+  const btn = (data, label, { primary = false, off = false } = {}) => `<button type="button" class="btn sm${primary ? " primary" : ""}" ${data}${off ? " disabled" : ""}>${label}</button>`;
+  const tts = (a, v) => `data-tts="${a}" data-voice="${esc(v)}"`;
+  // Before it is installed the voices that come along are heard from their examples.
+  const heard = ttv.along.map((v) => row("off", v.label, `Comes along, speaks ${languageOf(v.language)}.`, null, "", btn(tts("example", v.id), ttvSample === v.id ? "Playing…" : "Listen", { off: ttvSample !== null }))).join("");
+  if (s.support.ok === false && s.state !== "ready") return at(intro + row("missing", "Not available on this computer", s.support.detail, null, "", ""));
+  if (s.state === "installing") {
+    const gb = (b) => (b / 1e9).toFixed(1), step = { packages: "Step 1 of 3: the packages (about 3.5 GB)", model: `Step 2 of 3: the model, ${gb(s.done)} of ${gb(s.total)} GB`, start: "Step 3 of 3: started once" }[s.step];
+    return at(intro + row("", "Installing", `${step}. It goes on while you do something else.${s.note ? ` ${s.note}` : ""}`, null, s.step === "model" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : '<progress class="st-prog" aria-label="Installing"></progress>', "") + heard);
+  }
+  if (s.state !== "ready") return at(intro + row(s.state === "failed" ? "error" : "off", s.support.detail, `Not installed. About ${s.neededGb} GB of disk space, 9 GB of it downloaded: the model VoxCPM2 (Apache-2.0) and its packages. A small offline voice for English or German comes with it, if you have none: it speaks while the large one loads (70 MB, its phonemizer under GPL-3.0).`, s.error, "", btn('data-live="install"', s.state === "failed" ? "Try again" : "Install", { primary: true, off: s.support.ok !== true })) + heard + (ttvNote ? `<div class="st-pad"><div class="st-err st-in">${esc(ttvNote)}</div></div>` : ""));
+  const speaking = current(entry("voice.tts.provider")) === "local" ? current(entry("voice.tts.localVoice")) : null;
+  const rows = ttv.voices.filter((v) => v.live).map((v) => row(v.id === speaking ? "ok" : v.problem ? "error" : "off", v.label, `Live voice, speaks ${languageOf(v.language)}.${v.id === speaking ? " It speaks now." : ""}`, v.problem, "",
+    `${btn(tts("sample", v.id), ttvSample === v.id ? "Playing…" : "Listen", { off: ttvSample !== null })}${v.id === speaking ? "" : btn(tts("use", v.id), "Use", { primary: true })}`));
+  return at(`${intro}${rows.join("")}${ttv.voices.some((v) => v.live && v.id === speaking) ? "" : `<div class="st-pad">${btn('data-live="remove"', armed.has("liveRemove") ? "Click again to remove them all" : "Remove the live voices")}</div>`}`);
+}
+function liveAction(action) {
+  if (action === "remove" && !armedTwice("liveRemove")) return;
+  ttvNote = null;
+  post({ type: "orbit:liveVoices", action });
   render();
 }
 // An offline voice picked: it and Speech on this computer saved together, since the one is refused without the other.
@@ -443,7 +473,7 @@ function groupView(g) {
   if (g.id === "plugins") return head + pluginsView();
   const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, ttsVoicesSection(), sttModelSection()]
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, liveVoicesSection(), ttsVoicesSection(), sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [rows, pairSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -590,6 +620,7 @@ root.addEventListener("click", (ev) => {
   if (b.hasAttribute("data-reembed")) { reembedAsked = true; post({ type: "orbit:reembed" }); render(); return; }
   if (d.sttModel === "download") { sttModelAction("download"); return; }
   if (d.sttModel === "remove") { if (armedTwice("sttRemove")) sttModelAction("remove"); return; }
+  if (d.live) { liveAction(d.live); return; }
   if (d.tts) { if (d.tts !== "remove" || armedTwice(`ttsRemove:${d.voice}`)) ttsAction(d.tts, d.voice); return; }
   if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
   if (b.hasAttribute("data-pair-hide")) { pairing = null; render(); return; }
@@ -691,7 +722,7 @@ return {
   ttsSample({ voice, audio, error }) {
     const over = (why) => { ttvNote = why; if (ttvSample === voice) ttvSample = null; render(); };
     if (error) { over(error); return; }
-    const player = new Audio(`data:audio/wav;base64,${audio}`);
+    const player = new Audio(`data:audio/${audio.startsWith("UklGR") ? "wav" : "flac"};base64,${audio}`);
     player.onended = () => over(null);
     player.play().catch((e) => over(`The sample does not play: ${e.message}`));
   },

@@ -188,6 +188,27 @@ works says why in Settings.
 "Pipeline" the German way. `voice.tts.pronunciations` (Settings › General › Voice › Pronunciation) lists what it reads
 instead: `["Pipeline = Paiplein", "Daily = Dehli"]`. Whole words only, upper or lower case; the chat keeps its spelling.
 
+### Live voices
+
+The small offline voices read every sentence in much the same tone. A live voice is spoken by a large model (VoxCPM2 by
+openbmb, Apache-2.0) that reads the tone out of the text, on this computer. It needs Windows or Linux and an Nvidia card
+with 6 GB. Settings › General › Live voices installs it into `data/models/live-voice/`: about 9 GB to download, 13 GB on
+the disk — a Python of its own and pinned packages (through [uv](https://github.com/astral-sh/uv)) and the model. Three
+invented voices come along, in English and German: Clara, Mia and Ben belong to nobody.
+
+It takes 2.5 GB on the card while it runs, needs half a second for a second of speech on a laptop's RTX 4050, and is heard
+after about a second. It starts when a session's voice is switched on, which takes half a minute; it leaves the card after
+20 quiet minutes. While it loads, or the laptop is on battery, an offline voice of the same language speaks: Thorsten or Joe
+is installed with it, for an owner whose language is German or English and who has none. Without one the live voice is
+waited for. One process speaks with all live voices, so each session can have its own: the panel at the model's name, Voice.
+
+**More voices.** There is no training: a few seconds of speech are the example a voice goes on from. A folder in
+`data/voices/` with the sound and a `live.json` is one: `label`, `language`, `sound` (the file), `words` (what is said in
+it, word for word), and if you like `pace` (0.9 is a little slower), `backup` (the offline voice that stands in, no longer
+offered on its own) and `whose` (another recording, for whose voice it is, while `sound` stays the way of speaking). All of
+the example is copied: hiss, a hall, a sentence cut short, and how it ends is how the voice ends its sentences. Only a
+voice whose owner agreed.
+
 ### Offline speech recognition
 
 `voice.stt.provider: "local"` transcribes on the computer Kepler runs on, with no account:

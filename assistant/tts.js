@@ -45,8 +45,31 @@ export function prewarmTts() {
   if (getConfig().voice?.tts?.provider === "local") warmOffline("start");
 }
 
-function warmOffline(why) {
-  localTts().warm(ttsConfig().voice).catch((e) => console.warn(`[tts] the offline voice did not load (${why}): ${e.message}`));
+// Whether what speaks now is heard while it still speaks (a program that is there).
+export const speaksInPieces = (speaker) => { const c = confOf(speaker); return c.provider === "local" && localTts().inPieces(c.voice); };
+
+// A session's voice was switched on: it is about to speak.
+export function warmTts(speaker) {
+  if (getConfig().voice?.tts?.provider === "local") warmOffline("a session's voice", { soon: true }, confOf(speaker).voice);
+}
+
+// The voices a session can have of its own (assistant/sessionHost.js setSpeaker): the offline ones that work, while this
+// computer speaks; standard: the name of the one in the settings.
+export function speakers() {
+  const conf = ttsConfig(), voices = conf.provider === "local" ? localTts().choices(conf.voice).map(({ id, label, language }) => ({ id, label, language })) : [];
+  return { voices, standard: voices.find((v) => v.id === conf.voice)?.label ?? conf.voice ?? null };
+}
+// The configuration with a session's own voice in it; one that is gone, or another provider now: as in the settings.
+function confOf(speaker) {
+  const conf = ttsConfig();
+  if (!speaker || conf.provider !== "local") return conf;
+  if (!localTts().problem(speaker)) return { ...conf, voice: speaker };
+  console.warn(`[tts] this session's voice "${speaker}" cannot speak: the one of the settings does (${localTts().problem(speaker)})`);
+  return conf;
+}
+
+function warmOffline(why, opts, voice = ttsConfig().voice) {
+  localTts().warm(voice, opts).catch((e) => console.warn(`[tts] the offline voice did not load (${why}): ${e.message}`));
 }
 
 function secret(name) {
@@ -79,13 +102,26 @@ function request({ text, voiceId, modelId, responseType }) {
   });
 }
 
+const offline = (text, conf) => ({ text, as: pronounced(text, getConfig().voice?.tts?.pronunciations ?? []), voice: conf.voice });
+
+// The same piece by piece, as an offline voice speaks it (assistant/voiceProgram.js); any other provider's in one.
+export async function* synthesizeParts({ text, voiceId, modelId, turn, speaker }) {
+  const conf = confOf(speaker);
+  if (conf.provider !== "local") { yield await synthesize({ text, voiceId, modelId }); return; }
+  let marked = false;
+  for await (const audio of localTts().parts({ ...offline(text, conf), turn })) {
+    if (!marked) { marked = true; import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {}); }
+    yield audio;
+  }
+}
+
 // Synthesize speech. Returns a Buffer: MP3, or a WAV from an offline voice.
 // markState=false for audio the voice companion plays: it reports the real playback start itself, so the HUD avatar
 // moves with the sound.
 export async function synthesize({ text, voiceId, modelId, markState = true }) {
   const conf = ttsConfig();
   const audio = conf.provider === "local"
-    ? await localTts().synthesize({ text: pronounced(text, getConfig().voice?.tts?.pronunciations ?? []), voice: conf.voice })
+    ? await localTts().synthesize(offline(text, conf))
     : Buffer.from((await request({ text, voiceId, modelId, responseType: "arraybuffer" })).data);
   if (markState) import("../core/keplerState.js").then(m => m.markSpeaking(text)).catch(() => {});
   return audio;

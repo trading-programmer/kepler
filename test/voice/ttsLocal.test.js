@@ -11,6 +11,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
+import { createLiveVoice } from "../../assistant/liveVoice.js";
 import { createPhonemizer, unpackTgz } from "../../assistant/phonemizer.js";
 import { createSttModel } from "../../assistant/sttModel.js";
 import { codePoints, createLocalTts, metadataBytes, onnxMetadata, pronounced, tokenTable, _useLocalTtsForTests } from "../../assistant/ttsLocal.js";
@@ -58,7 +59,7 @@ const phonemizer = createPhonemizer({
 const created = [], asked = [];
 const binding = { OfflineTts: { async createAsync(config) { created.push(config.model.vits); return { generateAsync: async (r) => { asked.push(r.generationConfig); return { samples: new Float32Array(10), sampleRate: 22050 }; } }; } } };
 const engine = createLocalTts({
-  dir, cache, phonemizer, fetchImpl, sherpa: () => binding,
+  dir, cache, phonemizer, fetchImpl, sherpa: () => binding, live: createLiveVoice({ dir: path.join(root, "live"), run: () => {} }), // none installed, whatever this computer has
   starters: [{ id: "starter", label: "Starter", language: "de", license: "CC0", model: { name: "Starter", what: "voice Starter", tag: "tts", folder: "starter", revision: "1", base: "https://hf.example.com", files: { config: spec("starter.onnx.json"), voice: spec("starter.onnx") } } }],
 });
 _useLocalTtsForTests(engine);
@@ -158,6 +159,72 @@ test("the owner's own voices: a folder of its own; one that holds none says why 
   assert.equal((await change({ "voice.tts.localVoice": "mine" })).status, 200);
   await synthesize({ text: "a", markState: false });
   assert.equal(created.length, 2, "another voice is loaded");
+});
+
+test("a live voice: its pieces as they come, an offline voice of its language while it cannot, waited for without one", async () => {
+  const wav = (n) => { const h = Buffer.alloc(44); h.write("RIFF"); h.writeUInt32LE(36 + n, 4); h.write("WAVE", 8); h.writeUInt32LE(n, 40); return Buffer.concat([h, Buffer.alloc(n, n)]); };
+  const big = { why: "not running", there: false, warmed: 0, asked: [] }, folder = path.join(dir, "hers");
+  const engine = { absent: () => big.why, warm: async () => { big.warmed++; }, stop() {}, async *parts(text, turn, voice) { big.asked.push([text, turn, voice]); if (text === "fails") throw new Error("no memory"); yield wav(2); yield wav(4); } };
+  const live = { ready: () => big.there, problem: () => (big.there ? null : "not installed yet"), status: () => ({ state: "ready" }), engine: () => engine };
+  const comeAlong = () => [{ id: "clara-fr", label: "Clara", language: "fr", sound: "clara.flac", words: "Bonjour." }];
+  const tts = createLocalTts({ dir, cache, phonemizer, starters: [], sherpa: () => binding, live, comeAlong }), of = (id) => tts.voices().find((v) => v.id === id);
+  fs.mkdirSync(folder);
+  const write = (o) => fs.writeFileSync(path.join(folder, "live.json"), JSON.stringify(o));
+  write({ sound: "me.wav", language: "de" });
+  assert.match(of("hers").problem, /needs "sound"[^]*"words"/);
+  write({ sound: "me.wav", language: "de", words: "Hallo." });
+  assert.match(of("hers").problem, /me\.wav is missing/);
+  fs.writeFileSync(path.join(folder, "me.wav"), "x");
+  write({ sound: "../../me.wav", language: "de", words: "Hallo.", label: "Hers", pace: 0.9 });
+  assert.equal(tts.problem("hers"), "not installed yet");
+  assert.equal(of("clara-fr"), undefined); // comes along with the engine
+  big.there = true;
+  assert.deepEqual(of("hers"), { id: "hers", label: "Hers", language: "de", starter: false, live: true, problem: null });
+  assert.equal(tts.problem("clara-fr"), null);
+
+  const listed = (keep) => tts.choices(keep).map((v) => v.id);
+  assert.ok(listed().includes("mine") && !listed().includes("bare")); // one that does not work is no choice
+  write({ sound: "me.wav", language: "de", words: "Hallo.", label: "Hers", pace: 0.9, backup: "mine" });
+  assert.deepEqual([listed().includes("mine"), listed("mine").includes("mine")], [false, true]); // it only stands in, unless it is the choice
+  write({ sound: "../../me.wav", language: "de", words: "Hallo.", label: "Hers", pace: 0.9 });
+
+  await tts.warm("hers");
+  assert.equal(big.warmed, 0); // the small voice alone: the graphics card is not taken for nothing
+  await tts.warm("hers", { soon: true });
+  assert.equal(big.warmed, 1);
+  const n = asked.length;
+  assert.equal((await Array.fromAsync(tts.parts({ text: "an", voice: "hers" }))).length, 1);
+  assert.deepEqual([asked.length - n, big.asked, big.warmed], [1, [], 2]); // the small voice spoke, and it is on its way
+  assert.match(logs.at(-1), /mine speaks for hers \(not running\)/);
+  assert.equal((await Array.fromAsync(tts.parts({ text: "Salut", voice: "clara-fr" }))).length, 2); // no French one: waited for
+  assert.deepEqual(big.asked.pop(), ["Salut", undefined, { sound: "clara.flac", whose: undefined, words: "Bonjour.", pace: undefined, language: "fr" }]);
+  assert.equal(tts.inPieces("hers"), false);
+  big.why = null;
+  assert.deepEqual([tts.inPieces("hers"), tts.inPieces("mine")], [true, false]);
+  assert.deepEqual((await Array.fromAsync(tts.parts({ text: "Pipeline", as: "an", voice: "hers", turn: 7 }))).map((w) => w.length), [46, 48]);
+  assert.deepEqual(big.asked.pop(), ["Pipeline", 7, { sound: path.join(folder, "me.wav"), whose: undefined, words: "Hallo.", pace: 0.9, language: "de" }]); // the word as it is written: only a voice of phonemes needs it spelled
+  const whole = await tts.synthesize({ text: "an", voice: "hers" });
+  assert.deepEqual([whole.length, whole.readUInt32LE(4), whole.readUInt32LE(40)], [50, 42, 6]);
+  assert.equal((await Array.fromAsync(tts.parts({ text: "fails", as: "an", voice: "hers" }))).length, 1);
+  assert.match(logs.at(-1), /mine speaks for hers \(no memory\)/);
+  await assert.rejects(tts.remove("hers"), /no starter voice/); // its folder is the owner's
+  fs.rmSync(folder, { recursive: true });
+});
+
+test("the live voices bring a small voice of the owner's language along, unless there is one", async () => {
+  const at = path.join(root, "fresh"), spoken = [], small = (id, language) => ({ id, label: id, language, license: "CC0", model: { name: id, what: id, tag: "tts", folder: id, revision: "1", base: "https://hf.example.com", files: { config: spec("starter.onnx.json"), voice: spec("starter.onnx") } } });
+  const tts = createLocalTts({ dir: at, cache, phonemizer, fetchImpl, sherpa: () => binding, starters: [small("de-one", "de"), small("en-one", "en")], comeAlong: () => [], live: { ready: () => false, status: () => ({}), install: async () => { spoken.push("live"); } } });
+  await tts.installLive("fr");
+  assert.deepEqual(tts.voices(), []); // none to bring
+  await tts.installLive("de");
+  await tts.installLive("de");
+  assert.deepEqual([tts.voices().map((v) => v.id), spoken.length], [["de-one"], 3]);
+});
+
+test("a voice is heard from its example before anything is there", async () => {
+  const r = await call("GET", "/api/settings/tts-voices/clara-en/example");
+  assert.equal(Buffer.from(r.data.audio, "base64").toString("latin1", 0, 4), "fLaC");
+  assert.equal((await call("GET", "/api/settings/tts-voices/nobody/example")).status, 404);
 });
 
 test("words read another way: whole words in any case, the longest first; a wrong entry is refused", async () => {
