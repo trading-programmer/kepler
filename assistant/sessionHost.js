@@ -1029,8 +1029,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const seen = ide ? ideBlock(ide) : null;
     // Its voice on: the answer is written to be heard (assistant/heardAnswer.js). One sent into a
     // running turn without it takes nothing from the rest of that turn.
-    const heard = !!s.voice && !s.driver;
-    s.heard = heard || (s.busy && !!s.heard);
+    const heard = !!s.voice;
+    if (!s.driver) s.heard = heard || (s.busy && !!s.heard); // an ACP agent's turn begins later (sessionAcp.js drain)
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [
       ...(heard ? [{ type: "text", text: heardNote() }] : []),
@@ -1046,7 +1046,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       ...(seen ? { ide: { path: ide.path, startLine: ide.selection?.startLine ?? null, endLine: ide.selection?.endLine ?? null } } : {}), ...(from ? { from } : {}),
     });
     if (ide && !seen) note(s, `${path.basename(ide.path)} is not there any more: the message went without what the editor showed.`);
-    if (s.driver) { s.driver.send(prompt, images, { promptId: id, prompt: t }); return id; } // it says when it works: one prompt at a time
+    if (s.driver) { s.driver.send(prompt, images, { promptId: id, prompt: t }, { heard }); return id; } // it says when it works: one prompt at a time
     // uuid: the CLI keeps it as the transcript entry's (measured), so the prompt read back after a resume is
     // this item again — a pin on it holds.
     // A prompt into an idle session starts a round (one sent while it works is part of the one running); a task's notice

@@ -172,6 +172,28 @@ test("a Copilot session loaded again: its history replayed without times (ACP ca
   assert.ok(fresh.every((i) => Date.now() - Date.parse(i.at) < 5000));
 });
 
+test("with the voice on a Copilot answer is written to be heard too: the rule comes with the message, and never shows in the chat", async (t) => {
+  const { host, agents } = fakeHost(async (a) => { a.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Green." } }); return { stopReason: "end_turn" }; });
+  const meta = await host.start({ cwd: process.cwd(), provider: "copilot" });
+  const tab = watch(t, host, meta.key), texts = () => tab.items().filter((i) => i.kind === "text");
+  host.send(meta.key, "Quiet one");
+  host.setVoice(meta.key, "talk", "pc");
+  host.send(meta.key, "How is the build?", { client: "pc" }); // waits for the quiet one's turn, which stays quiet
+  await settle();
+  assert.deepEqual(agents[0].sent.map((p) => p.length), [1, 2]);
+  assert.match(agents[0].sent[1][0].text, /^<heard>[^]*a line with nothing but ---[^]*<\/heard>$/);
+  assert.equal(agents[0].sent[1][1].text, "How is the build?");
+  assert.deepEqual(texts().map((i) => !!i.heard), [false, true]);
+  assert.deepEqual(await Array.fromAsync(host.writtenOf(meta.key, texts()[1].id)), [{ text: "Green.", ended: true }]);
+  assert.deepEqual(tab.items().filter((i) => i.kind === "user").map((i) => i.text), ["Quiet one", "How is the build?"]);
+  // Its history handed back, the note in a piece of its own or before their words.
+  for (const pieces of [[agents[0].sent[1][0].text, "How is it?"], [`${agents[0].sent[1][0].text}\nHow is it?`]]) {
+    agents[0].update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Hm" } });
+    for (const text of pieces) agents[0].update({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+    assert.equal(tab.items().at(-1).text, "How is it?");
+  }
+});
+
 test("a Copilot reply streaming when a tab attaches: the text so far in its snapshot, then the rest as deltas", async (t) => {
   let more;
   const { host } = fakeHost(async (a) => {

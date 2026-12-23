@@ -5,6 +5,8 @@
 
 import { randomUUID } from "node:crypto";
 import { AcpAgent } from "./agents/acp.js";
+import { heardNoteWithRule, withoutHeardNote } from "./heardAnswer.js";
+import { ownerFirstName } from "../core/identity.js";
 
 // the owner's mode, as the agent gets it: Bypass and Autopilot are answered by Kepler without asking, Edits allows edits,
 // reads and searches; Plan and Autopilot are also the agent's own session modes.
@@ -49,15 +51,17 @@ export async function startAcp(s, h, def, { model, effort, resume, Agent = AcpAg
   let open = null;         // the text or thinking that is streaming in
   let agent = null, closing = false;
 
-  const closeOpen = () => { if (open) { h.upsert(s, { id: open.id, kind: open.kind, text: open.text }); open = null; } };
+  // An answer the owner hears is written for it (assistant/heardAnswer.js), and marked so; their own words come back without that note.
+  const itemOf = (o) => ({ id: o.id, kind: o.kind, text: o.kind === "user" ? withoutHeardNote(o.text) : o.text, ...(s.heard && o.kind === "text" && { heard: true }) });
+  const closeOpen = () => { if (open) { h.upsert(s, itemOf(open)); open = null; } };
   function stream(kind, text) {
     if (!text) return;
     if (!open || open.kind !== kind) {
       closeOpen();
       open = { id: randomUUID(), kind, text: "" };
-      if (kind === "user") { open.text = text; h.upsert(s, { id: open.id, kind, text }); return; }
-      h.upsert(s, { id: open.id, kind, text: "", streaming: true });
-    } else if (kind === "user") { open.text += text; h.upsert(s, { id: open.id, kind, text: open.text }); return; }
+      if (kind === "user") { open.text = text; h.upsert(s, itemOf(open)); return; }
+      h.upsert(s, { ...itemOf(open), streaming: true });
+    } else if (kind === "user") { open.text += text; h.upsert(s, itemOf(open)); return; }
     open.text += text;
     h.emit(s, "delta", { id: open.id, text });
   }
@@ -154,7 +158,8 @@ export async function startAcp(s, h, def, { model, effort, resume, Agent = AcpAg
   // the start state of the session's repo.
   async function drain() {
     if (s.busy || s.ended || !pending.length) return;
-    const { blocks: prompt, round } = pending.shift();
+    const { blocks: prompt, round, heard } = pending.shift();
+    s.heard = heard;
     s.busy = true;
     s.turns += 1;
     h.refresh(s);
@@ -177,7 +182,7 @@ export async function startAcp(s, h, def, { model, effort, resume, Agent = AcpAg
       drain();
     }
   }
-  function queue(blocks, round) { pending.push({ blocks, round }); drain(); }
+  function queue(blocks, round, heard = !!s.heard) { pending.push({ blocks, round, heard }); drain(); }
 
   async function setModel(m) {
     await agent.setModel(s.sessionId, m);
@@ -208,8 +213,10 @@ export async function startAcp(s, h, def, { model, effort, resume, Agent = AcpAg
 
   return {
     // Their message as ACP content: the screenshots as image blocks, the text with the attached paths.
-    // round: { promptId, prompt } — the round this prompt starts (sessionHost send).
-    send(text, images, round) { queue([...images.map((img) => ({ type: "image", mimeType: img.mediaType, data: img.data })), ...(text ? [{ type: "text", text }] : [])], round); },
+    // round: { promptId, prompt } — the round this prompt starts (sessionHost send). heard: the owner hears the answer.
+    send(text, images, round, { heard = false } = {}) {
+      queue([...(heard ? [{ type: "text", text: heardNoteWithRule(ownerFirstName()) }] : []), ...images.map((img) => ({ type: "image", mimeType: img.mediaType, data: img.data })), ...(text ? [{ type: "text", text }] : [])], round, heard);
+    },
     busy: () => s.busy || pending.length > 0,
     async interrupt() {
       pending.length = 0;
