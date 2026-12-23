@@ -10,6 +10,8 @@ import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
 import { talking } from '../assistant/talkMode.js';
+import { floor } from '../assistant/floor.js';
+import { playMs } from '../assistant/audioFile.js';
 import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
@@ -95,6 +97,8 @@ const voiceTurns = new Map();
 
 // ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
+const THINKS_MS = 20_000; // how long the others wait for the first sound of an answer
+
 export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, picturesDir = PICTURES_DIR }) {
   const router = express.Router();
 
@@ -383,7 +387,11 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
+    let spoke = false;
     const sendEvent = (obj) => {
+      if (obj.type === 'audio') floor.sounds(who, playMs(Buffer.from(obj.base64, 'base64')));
+      else if (obj.type === 'done' && !spoke) floor.leave(who);
+      spoke ||= obj.type === 'audio';
       try {
         res.write(JSON.stringify(obj) + '\n');
         res.flush?.();
@@ -393,6 +401,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A phone that hung up hears nothing more either: what is left goes unspoken.
     const turnId = randomUUID(), turn = { muted: quiet };
     voiceTurns.set(turnId, turn);
+    // The owner asked aloud and waits for the answer: whoever else wanted to speak waits for it (assistant/floor.js).
+    const who = `answer:${turnId}`;
+    if (!quiet) floor.take(who, { direct: true, holdMs: THINKS_MS });
     // A long turn (a test run, a helper at work) may say nothing for minutes: the phone's read timeout (180 s) took that
     // for a dead stream and lost the answer (live 2026-12-05). A line now and then keeps it open.
     const keepAlive = setInterval(() => sendEvent({ type: 'ping' }), 20_000);
@@ -642,10 +653,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     const dropAudio = (audioPath) => fs.rm(audioPath, { force: true }, (e) => {
       if (e) console.warn('[proactive] audio file cleanup failed:', e.message);
     });
+    let held = false;
     const claimAndSend = () => {
       for (const stale of retireStaleVoiceMessages()) {
         if (stale.audioPath) dropAudio(stale.audioPath);
       }
+      held = !floor.free('pc'); // somebody speaks: tried again as soon as it is quiet
+      if (held) return false;
       const row = nextPendingVoiceMessage();
       if (!row) return false;
       let buf;
@@ -658,6 +672,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         return false;
       }
       markProactiveDispatched(row.id);
+      floor.sounds('pc', playMs(buf));
       res.json({
         id: row.id,
         message: row.message,
@@ -690,8 +705,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       cleanup();
       res.status(204).end();
     }, 25_000);
+    const quiet = setInterval(() => { if (held && floor.free('pc')) onReady(); }, 500);
     const cleanup = () => {
       clearTimeout(timer);
+      clearInterval(quiet);
       proactiveBus.off('voice-ready', onReady);
     };
     req.on('close', () => {

@@ -1,0 +1,119 @@
+// Sessions on two Keplers that talk to each other: the line and its rights are the real ones, the session hosts made up.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import Database from "better-sqlite3";
+import { KEPLERS_TABLE, KEPLER_ASKS_TABLE, KEPLER_NOTES_TABLE } from "../../core/db/schema.js";
+import { askStore, keplerStore, noteStore } from "../../core/db/keplers.js";
+import { createKeplers, takeUpgrades } from "../../assistant/keplers/net.js";
+import { createSessionLine } from "../../assistant/keplers/sessions.js";
+import { pack, unpack } from "../../assistant/keplers/parcel.js";
+
+const quiet = { info() {}, warn() {}, error() {} };
+const until = async (what, fn, ms = 4000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) assert.fail(`never: ${what}`); await new Promise((r) => setTimeout(r, 10)); } };
+
+// A host with sessions by title; reply(text) → what the session says to a prompt.
+function fakeHost(awake, asleep = [], reply = (t) => `done: ${t}`) {
+  const make = (title, status = "idle") => ({ key: `k-${title}`, sessionId: `id-${title}`, title, repo: "app", status, items: [] });
+  const all = awake.map((t) => make(t)), dorm = asleep.map((t) => make(t, "dormant")), watch = new Set();
+  const tell = (s) => { for (const f of watch) f(s.key, "item", {}); };
+  return {
+    all, sent: [],
+    list: () => all, dormant: () => dorm.filter((d) => !all.includes(d)), inBackground: () => false,
+    wake: async (id) => { const s = dorm.find((x) => x.sessionId === id); if (!s) throw new Error(`Kepler keeps no session ${id}`); s.status = "idle"; all.push(s); return s; },
+    onChange: (f) => { watch.add(f); return () => watch.delete(f); },
+    itemsAfter: (key, id) => { const { items } = all.find((s) => s.key === key); return items.slice(items.findIndex((i) => i.id === id) + 1); },
+    send(key, text, o) {
+      const s = all.find((x) => x.key === key), id = crypto.randomUUID();
+      this.sent.push({ to: s.title, text, ...o });
+      s.items.push({ id, kind: "user", text });
+      s.status = "working";
+      setTimeout(() => { s.items.push({ kind: "text", text: "on it" }, { kind: "text", text: reply(text) }, { kind: "result" }); s.status = "idle"; tell(s); }, 20);
+      return id;
+    },
+  };
+}
+async function kepler(t, name, host) {
+  const db = new Database(":memory:");
+  for (const sql of [KEPLERS_TABLE, KEPLER_ASKS_TABLE]) db.exec(sql);
+  const store = keplerStore(db), server = http.createServer(), id = crypto.randomUUID();
+  let net;
+  server.on("upgrade", takeUpgrades(() => net));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const line = createSessionLine({ call: (...a) => net.call(...a), host, asks: askStore(db), owner: () => "Alex", log: quiet, againMs: 20 });
+  net = createKeplers({ id, port: server.address().port, name: () => name, about: () => ({ name }), store, serve: line.serve, log: quiet, retryMs: 20, finder: { answerSearches: () => ({ close() {} }), search: async () => [] } });
+  net.start();
+  net.openForPairing();
+  t.after(() => { net.stop(); return new Promise((r) => server.close(r)); });
+  return { net, line, id, host, address: `127.0.0.1:${server.address().port}`, other: () => net.all()[0] };
+}
+async function two(t, hostA, hostB) {
+  const a = await kepler(t, "Home", hostA), b = await kepler(t, "Work", hostB);
+  await a.net.pair(b.address);
+  await until("seen", () => b.net.pairing());
+  a.net.confirm();
+  b.net.confirm();
+  await until("connected", () => a.net.connected(b.id) && b.net.connected(a.id));
+  return { a, b };
+}
+
+test("a session asks one on the other Kepler; its last words come back into the session that asked, and that is all", async (t) => {
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds", "Docs"])), me = { sessionId: "id-Lights", title: "Lights" };
+  await assert.rejects(a.line.message(a.other(), { to: "builds", text: "hi" }, me), /does not allow that/);
+  await assert.rejects(a.net.call(b.id, "sessions", {}), /does not allow that/);
+  b.net.setMay(a.id, { act: true });
+  assert.deepEqual((await a.net.call(b.id, "sessions", {})).sessions.map((s) => [s.title, s.status, s.repo]), [["Builds", "idle", "app"], ["Docs", "idle", "app"]]);
+  assert.deepEqual(await a.line.message(a.other(), { to: "builds", text: "is it green?" }, me), { title: "Builds", was: "idle" });
+  assert.deepEqual([b.host.sent[0].to, b.host.sent[0].text, b.host.sent[0].from], ["Builds", "is it green?", { kepler: "Home", session: "Lights" }]);
+  assert.match(b.host.sent[0].context, /Not typed by Alex/);
+  await until("the answer", () => a.host.sent.length);
+  assert.deepEqual([a.host.sent[0].to, a.host.sent[0].text, a.host.sent[0].from], ["Lights", "done: is it green?", { kepler: "Work", session: "Builds", answer: true }]);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual([a.host.sent.length, b.host.sent.length], [1, 1], "an answer is not answered");
+  await assert.rejects(b.net.call(a.id, "sessionAnswer", { ask: "made-up", text: "x" }), /nobody here asked that/);
+});
+
+test("a sleeping session is woken, on both ends; an unclear name is asked back", async (t) => {
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds one", "Builds two"], ["Old one"]));
+  b.net.setMay(a.id, { act: true });
+  const me = { sessionId: "id-Lights", title: "Lights" };
+  await assert.rejects(a.line.message(a.other(), { to: "builds", text: "x" }, me), /which one: "Builds one"/);
+  await assert.rejects(a.line.message(a.other(), { to: "nope", text: "x" }, me), /no session is called "nope"; there are: "Builds one"/);
+  assert.equal((await a.line.message(a.other(), { to: "Old one", text: "still there?" }, me)).was, "asleep");
+  // Meanwhile the one that asked went to sleep.
+  const asked = a.host.all.pop();
+  a.host.dormant = () => (a.host.all.includes(asked) ? [] : [asked]);
+  a.host.wake = async () => { a.host.all.push(asked); return asked; };
+  await until("the answer", () => a.host.sent.length);
+  assert.equal(a.host.sent[0].to, "Lights");
+});
+
+test("files go along into a folder of their own; a name that leads out of it is refused", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const src = path.join(dir, "lights"), inbox = path.join(dir, "in");
+  fs.mkdirSync(path.join(src, "lib"), { recursive: true });
+  fs.mkdirSync(path.join(src, "node_modules"));
+  for (const [f, text] of [["plugin.json", "{}"], ["lib/a.js", "1"], ["node_modules/x.js", "no"]]) fs.writeFileSync(path.join(src, f), text);
+  const files = await pack([src]);
+  assert.deepEqual(files.map((f) => f.path), ["lights/lib/a.js", "lights/plugin.json"]);
+  const got = await unpack(files, "My: Home/..", { inbox });
+  assert.equal(path.dirname(got.folder), inbox);
+  assert.equal(fs.readFileSync(path.join(got.folder, "lights", "lib", "a.js"), "utf8"), "1");
+  for (const bad of ["../x", "a/../../x", "/etc/x", "C:/x", "a\\..\\x", "a/", "a/. "]) await assert.rejects(unpack([{ path: bad, data: "" }], "x", { inbox }), /no usable name/, bad);
+  await assert.rejects(pack(["relative.txt"]), /not an absolute path/);
+  assert.equal(fs.readdirSync(inbox).length, 1);
+});
+
+test("notes beside the chat: the newest first", () => {
+  const db = new Database(":memory:");
+  db.exec(KEPLER_NOTES_TABLE);
+  const n = noteStore(db);
+  n.add({ kepler: "Home", about: "the build", text: "green" });
+  n.add({ kepler: "Home", text: "later" });
+  assert.deepEqual(n.last(5).map((x) => [x.about, x.text]), [[null, "later"], ["the build", "green"]]);
+});

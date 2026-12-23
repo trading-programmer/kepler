@@ -674,8 +674,10 @@ function mountChat(root, pane) {
         // What the editor showed as it went (a selection, or the file open): a click opens it there.
         const seen = it.ide ? `<a class="u-file u-ide" data-file="${esc(it.ide.path)}"${it.ide.startLine ? ` data-line="${it.ide.startLine}"` : ""} title="${esc(it.ide.path)}">${ideIcon(!!it.ide.startLine)}${esc(ideWhat(it.ide.path, it.ide.startLine, it.ide.endLine))}</a>` : "";
         // The assistant typed it, driving the session for the owner (assistant/operator.js).
-        const by = it.from === "kepler" ? `<div class="u-from">${esc(AName())}, for you</div>` : "";
-        return `<div class="e user${it.from === "kepler" ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${it.queued ? '<div class="u-wait">Waiting for the step it is in…</div>' : ""}${promptPic(it.id)}</div>`;
+        // A session on another Kepler of the owner's wrote it (assistant/keplers/sessions.js), or answers one of this one's.
+        const other = it.from?.kepler ? `${it.from.answer ? "Answer from " : ""}${it.from.kepler} · ${it.from.session}` : null;
+        const by = it.from ? `<div class="u-from">${esc(other ?? `${AName()}, for you`)}</div>` : "";
+        return `<div class="e user${it.from ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${it.queued ? '<div class="u-wait">Waiting for the step it is in…</div>' : ""}${promptPic(it.id)}</div>`;
       }
       case "text": {
         const shown = it.streaming ? "" : picsIn(it.text, read).map(picHTML).join(""); // the images it names, once it is whole

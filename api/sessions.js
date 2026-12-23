@@ -5,6 +5,8 @@ import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
 import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
 import { speakers, warmTts } from "../assistant/tts.js";
+import { floor } from "../assistant/floor.js";
+import { playMs } from "../assistant/audioFile.js";
 import { createHandsFree } from "../assistant/handsFree.js";
 import { ownerVoice } from "../assistant/ownerVoice.js";
 import { aside } from "../assistant/sessionAside.js";
@@ -19,6 +21,8 @@ import { getConfig } from "../core/config.js";
 
 // The sessions Kepler drives itself (assistant/sessionHost.js): the VS Code session tab starts and resumes them, follows
 // one over SSE, and sends the owner's messages, answers, interrupts and mode changes.
+const OWNER_TALKS_MS = 5_000;
+
 export default function createSessionsRouter() {
   const handsFree = createHandsFree({ send: (key, text, client) => send(key, text, { client }), interrupt, onTaken: (key) => { try { setVoice(key, "talk"); } catch (e) { if (e.status !== 404) throw e; } } }); // that session may have ended
   const router = express.Router();
@@ -294,21 +298,27 @@ export default function createSessionsRouter() {
     return { ok: true };
   }));
   router.post("/sessions/:key/talk", async (req, res) => {
-    let gone = false;
-    res.on("close", () => { gone = true; });
+    let gone = false, through = false;
+    const who = `session:${req.params.key}`, stop = new AbortController();
+    res.on("close", () => { gone = true; stop.abort(); if (!through) floor.leave(who); }); // cut off by the owner
     try {
       if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
       const { key } = req.params, { id, after = null } = req.body, opts = { onText: (t) => handsFree.saying(key, t), speaker: speakerOf(key) };
       const parts = saidAsWritten(key, id) ? asWritten(writtenOf(key, id), opts) : talk(spokenOf(key, id, after), opts);
       res.set("Content-Type", "application/x-ndjson");
+      // One voice at a time (assistant/floor.js): the chat says that it waits.
+      if (!floor.free(who)) res.write(`${JSON.stringify({ waits: true })}\n`);
+      await floor.take(who, { signal: stop.signal });
       for await (const part of parts) {
         if (gone) return;
+        if (part.audio) floor.sounds(who, playMs(Buffer.from(part.audio, "base64")));
         res.write(`${JSON.stringify(part)}\n`);
       }
     } catch (e) {
       if (!res.headersSent && e.status) { res.status(e.status).json({ error: e.message }); return; }
       res.write(`${JSON.stringify({ error: e.message })}\n`);
     }
+    through = true;
     res.end();
   });
   // Hands-free (assistant/handsFree.js): the page's microphone — opened with { id, client }, then its audio piece by piece,
@@ -319,7 +329,11 @@ export default function createSessionsRouter() {
   }));
   router.post("/sessions/:key/listen/:id", express.raw({ type: "application/octet-stream", limit: "2mb" }), handle((req) => {
     if (!Buffer.isBuffer(req.body)) throw Object.assign(new Error("listen: 16 kHz 16-bit mono audio as application/octet-stream"), { status: 400 });
-    return handsFree.push(req.params.key, req.params.id, req.body, { speaking: req.query.speaking === "1" });
+    const heard = handsFree.push(req.params.key, req.params.id, req.body, { speaking: req.query.speaking === "1" });
+    // The owner talks: nobody begins to speak over it.
+    const who = `owner:${req.params.key}`, last = heard.events?.findLast((e) => e.type !== "maybe" && e.type !== "echo")?.type;
+    if (last === "speech" || last === "text") floor.take(who, { direct: true, holdMs: OWNER_TALKS_MS }).then(() => floor.sounds(who, OWNER_TALKS_MS)); else if (last) floor.leave(who);
+    return heard;
   }));
   // Whose voice hands-free hears (assistant/ownerVoice.js): its state; the model's download; the owner talking for half a
   // minute, as audio like the microphone's; the filter on or off; their voice forgotten.

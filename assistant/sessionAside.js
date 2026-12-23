@@ -64,7 +64,7 @@ export function transcriptOf(items, { owner = ownerFirstName(), name = assistant
   items.forEach((it, n) => {
     let line = null;
     if (it.kind === "user") {
-      line = `${it.from === "kepler" ? `${name} (for ${owner})` : owner}: ${cut(it.text)}`;
+      line = `${it.from === "kepler" ? `${name} (for ${owner})` : it.from?.kepler ? `The session "${it.from.session}" on "${it.from.kepler}"` : owner}: ${cut(it.text)}`;
     } else if (it.kind === "text" && it.text?.trim()) line = `Session: ${cut(it.text)}`;
     else if (it.kind === "tool") { lines.push(toolLine(it)); return; }
     else if (it.kind === "ask") {

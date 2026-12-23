@@ -461,7 +461,7 @@ function keplersSection() {
     const knows = [k.about?.about, k.about?.version && `Version ${k.about.version}.`].filter(Boolean).join(" ");
     const state = k.connected ? "Connected." : `Not there${k.why ? `: ${k.why}` : ""}${k.seenAt ? `, last seen ${ago(k.seenAt)}` : ""}. It connects by itself.`;
     return line(k.connected ? "ok" : "off", k.name, `${state} ${knows}`, btn("unpair", armed.has(`kepUnpair:${k.id}`) ? "Click again to unpair" : "Unpair", { id: k.id }))
-      + `<div class="st-row"><div class="st-l"><div class="st-help st-in">What ${esc(k.name)} may use this Kepler for. Voice: it speaks through this one. Questions: answered here by reading only. Messages: for you, shown and spoken here. Tasks: done here as if you had asked for them on this computer.</div></div><div class="st-c"><span class="st-days" role="group" aria-label="What ${esc(k.name)} may use this Kepler for">${KEP_MAY.map(([right, label]) => `<button type="button" data-kep="may" data-id="${esc(k.id)}" data-right="${right}" aria-pressed="${!!k.may[right]}"${off}>${label}</button>`).join("")}</span></div></div>`;
+      + `<div class="st-row"><div class="st-l"><div class="st-help st-in">What ${esc(k.name)} may use this Kepler for. Voice: it speaks through this one. Questions: answered here by reading only. Messages: for you, shown in the chat here. Tasks: done here as if you had asked for them on this computer; its sessions may write to the ones here, send them files, and start this Kepler again.</div></div><div class="st-c"><span class="st-days" role="group" aria-label="What ${esc(k.name)} may use this Kepler for">${KEP_MAY.map(([right, label]) => `<button type="button" data-kep="may" data-id="${esc(k.id)}" data-right="${right}" aria-pressed="${!!k.may[right]}"${off}>${label}</button>`).join("")}</span></div></div>`;
   }).join("");
   let add;
   if (p && !p.over) {
@@ -477,7 +477,9 @@ function keplersSection() {
     add = `${found}<div class="st-pad"><p class="st-help">This one is "${esc(kep.me.name)}". Open these settings on the other computer too, then connect from one of them. Best from the one that is harder to reach, a work laptop: it opens the line from then on.</p>${none}${over}
       <div class="st-acts">${btn("search", kepBusy === "search" ? "Searching…" : "Search this network", { primary: !found })}<input type="text" class="st-text" data-kep-address value="${esc(kepAddress)}" placeholder="or its address: 192.168.1.20" aria-label="The other Kepler's address" autocomplete="off" spellcheck="false">${btn("address", "Connect")}</div></div>`;
   }
-  return sec("Paired Keplers", `${rows}${add}${kepNote ? `<div class="st-pad"><div class="st-err">${esc(kepNote)}</div></div>` : ""}`);
+  // What they left here beside the chat: late answers, work done.
+  const notes = kep.notes?.length ? `<details class="st-pad"><summary>What they told this one (${kep.notes.length})</summary>${kep.notes.map((n) => `<div class="st-help"><b>${esc(n.kepler)}</b> · ${esc(ago(n.at))}${n.about ? ` · ${esc(n.about.slice(0, 120))}` : ""}<br>${esc(n.text.slice(0, 600))}</div>`).join("")}</details>` : "";
+  return sec("Paired Keplers", `${rows}${notes}${add}${kepNote ? `<div class="st-pad"><div class="st-err">${esc(kepNote)}</div></div>` : ""}`);
 }
 function keplersAction(d) {
   if (d.kep === "unpair" && !armedTwice(`kepUnpair:${d.id}`)) return;

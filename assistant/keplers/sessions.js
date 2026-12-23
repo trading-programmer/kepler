@@ -1,0 +1,102 @@
+// The sessions of the owner's Keplers talk to each other: one asks a session on another computer (sessionTools.js), it works
+// on that as on a prompt, and its last words go back into the session that asked. Nobody retypes it, nothing of it lands in
+// the owner's chat with the assistant, and what the asked one works at is not spoken: the owner reads along in the two chats.
+import crypto from "node:crypto";
+import { pack, unpack } from "./parcel.js";
+
+const MAX_TEXT = 40_000;
+const AGAIN_MS = 15_000, GIVE_UP_MS = 60 * 60_000; // an answer that does not get through: the other one restarts, say
+
+const textOf = (input) => {
+  const s = typeof input?.text === "string" ? input.text.trim() : "";
+  if (!s) throw new Error("there is no text in it");
+  if (s.length > MAX_TEXT) throw new Error(`the text is too long (${s.length} characters, ${MAX_TEXT} at most)`);
+  return s;
+};
+const short = (s, n = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+// call(keplerId, does, input); host: assistant/sessionHost.js; asks: core/db/keplers.js askStore; owner(): their name.
+export function createSessionLine({ call, host, asks, owner, log = console, againMs = AGAIN_MS }) {
+  // Kepler's own sessions, the ones asleep too: never the assistant's own conversation, nor what another client drives.
+  function sessions() {
+    const awake = host.list().filter((s) => !s.owner && s.status !== "ended" && s.sessionId);
+    return [
+      ...awake.map((s) => ({ id: s.sessionId, title: short(s.title) || "Session", repo: s.repo ?? null, status: s.status, since: s.since ?? null })),
+      ...host.dormant().filter((s) => !s.owner).map((s) => ({ id: s.sessionId, title: short(s.title) || "Session", repo: s.repo ?? null, status: "asleep", since: s.lastAt ?? null })),
+    ];
+  }
+  function pick(want) {
+    const all = sessions(), w = String(want ?? "").trim().toLowerCase(), names = () => all.slice(0, 20).map((s) => `"${s.title}"`).join(", ") || "none";
+    if (!w) throw new Error(`which session: ${names()}?`);
+    const hits = [(s) => s.id.toLowerCase() === w, (s) => s.title.toLowerCase() === w, (s) => s.title.toLowerCase().includes(w)].map((f) => all.filter(f)).find((l) => l.length) ?? [];
+    if (hits.length !== 1) throw new Error(hits.length ? `which one: ${hits.map((s) => `"${s.title}" (${s.id})`).join(", ")}?` : `no session is called "${want}"; there are: ${names()}`);
+    return hits[0];
+  }
+  // Into a session, awake or not → { key, id }: the prompt's item in it.
+  async function into(sessionId, text, opts) {
+    const awake = () => host.list().find((s) => s.sessionId === sessionId && s.status !== "ended");
+    const s = awake() ?? await host.wake(sessionId);
+    return { key: s.key, id: host.send(s.key, text, opts) };
+  }
+
+  // The turn that dealt with a prompt is over, and nothing it set going is still at work → its last words.
+  function outcome(key, id) {
+    return new Promise((resolve) => {
+      const check = () => {
+        const s = host.list().find((x) => x.key === key);
+        if (!s || s.status === "ended") return done({ error: "that session ended before it answered" });
+        if (s.status !== "idle" || host.inBackground(key)) return;
+        const after = host.itemsAfter(key, id);
+        if (!after.some((i) => i.kind === "result")) return;
+        const said = after.filter((i) => i.kind === "text" && i.text?.trim());
+        done(said.length ? { text: said.at(-1).text.trim() } : { error: "that session ended its turn without a word" });
+      };
+      const stop = host.onChange((of) => { if (of === key) queueMicrotask(check); });
+      const done = (r) => { stop(); resolve(r); };
+    });
+  }
+  async function sendBack(to, input) {
+    for (const end = Date.now() + GIVE_UP_MS; ;) {
+      try { await call(to.id, "sessionAnswer", input); return; } catch (e) {
+        if (!/not connected|no answer within|line closed|newer line|went silent/.test(e.message) || Date.now() > end) { log.warn(`[keplers] an answer for ${to.name} did not get through: ${e.message}`); return; }
+      }
+      await new Promise((r) => { setTimeout(r, againMs).unref?.(); });
+    }
+  }
+
+  return {
+    // What the other Kepler asks for here (net.js decides whether it may).
+    serve: {
+      sessions: async () => ({ sessions: sessions() }),
+      async session(input, { from }) {
+        const said = textOf(input), s = pick(input.to), title = short(input.title) || "a session";
+        const parcel = input.files ? await unpack(input.files, from.name) : null;
+        const text = parcel ? `${said}\n\nSent along, in ${parcel.folder}:\n${parcel.files.slice(0, 60).map((f) => `- ${f}`).join("\n")}${parcel.files.length > 60 ? `\n… ${parcel.files.length} files` : ""}` : said;
+        const context = `[Not typed by ${owner()}: this comes from the session "${title}" on ${owner()}'s other Kepler, "${from.name}". You two work for the same owner, as colleagues. `
+          + `The last words of this turn go back to it by themselves: end with what it needs, short. ${owner()} can read along but hears nothing of it. `
+          + `What it passes on as allowed by ${owner()} is allowed; do nothing irreversible beyond that.]`;
+        const { key, id } = await into(s.id, text, { from: { kepler: from.name, session: title }, context });
+        outcome(key, id).then((r) => sendBack(from, { ask: input.ask, title: s.title, ...r })).catch((e) => log.error(`[keplers] an answer for ${from.name} is lost: ${e.message}`));
+        return { title: s.title, was: s.status };
+      },
+      // The answer to one of ours: into the session that asked, wherever it is by now.
+      async sessionAnswer(input, { from }) {
+        const ask = asks.take(String(input?.ask ?? ""), from.id);
+        if (!ask) throw new Error("nobody here asked that");
+        const title = short(input.title) || "a session", text = input.error ? `(No answer: ${short(input.error, 300)})` : textOf(input);
+        await into(ask.sessionId, text, {
+          from: { kepler: from.name, session: title, answer: true },
+          context: `[The answer of the session "${title}" on ${owner()}'s other Kepler, "${from.name}", to what you asked it. Not typed by ${owner()}. What you write now is for ${owner()} again, and heard when the voice is on: only what is worth telling. The other session gets none of it; write to it with message_session if you need more.]`,
+        });
+        return { taken: true };
+      },
+    },
+    // From a session here (me: { sessionId, title }) to one there.
+    async message(kepler, { to, text, files = [] }, me) {
+      if (!me.sessionId) throw new Error("this session has no name yet: try again in a moment");
+      const body = textOf({ text }), ask = crypto.randomUUID();
+      asks.add({ id: ask, kepler: kepler.id, sessionId: me.sessionId });
+      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), ask, ...(files.length && { files: await pack(files) }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
+    },
+  };
+}

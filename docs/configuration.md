@@ -283,14 +283,25 @@ pairing only while they are open —, search the network from one of them, or ty
 too), and confirm on both that they show the same number.
 
 - **Ask.** "Ask my work Kepler which builds are red": it looks there, reading only, and answers through the one you talk to.
-  You need not say which one when only one can know it. What takes longer than about a minute follows in the chat,
-  without a sound: ask for it when you want to know.
+  You need not say which one when only one can know it. What takes longer than about a minute is kept beside
+  your chat: ask for it when you want to know, or look into these settings (*What they told this one*).
 - **Tell.** "Tell the work laptop that …" leaves you a message in the chat there; it is not read out.
 - **Have something done.** "Have the work Kepler start the build" works as if you had asked there — off until you allow it
   under Tasks, on the Kepler that is to do the work.
+- **Sessions work together.** A Claude Code session can write to a session on the other computer as to a colleague: hand over
+  work, ask what it found, send files or a whole folder along (a plugin built here, to install and try there). The other one
+  is woken if it sleeps, and its last words come back by themselves. Just say so in the chat: "ask the session on my work
+  laptop …", "send the plugin to the other Kepler and have it tested". You can read along in both chats; nothing of it is
+  spoken or lands in your chat with the assistant. It belongs to Tasks, as does starting the other Kepler again. Files land
+  in `data/from-keplers/` for a month, 9 MB at a time. A session that already ran when the two were paired has this after it
+  was opened anew.
 - **Lend the voice.** *Voice comes from* (`voice.tts.kepler`) lets a computer with a graphics card for a live voice speak for
   one without. No Claude is involved. While the other one is not there, this one speaks itself, and changes back with the
   next answer.
+
+**One voice at a time.** You have one pair of ears: while something is spoken on one of them — a session, the assistant, a
+notice — whatever else wants to be said waits its turn, on the other computers too. An answer to what you just asked aloud
+does not wait.
 
 What each other Kepler may use this one for is set here, per Kepler, and *Unpair* ends it at once on both. Either may be off
 for a night or a month: the other knocks once a minute and is connected again when it is back.

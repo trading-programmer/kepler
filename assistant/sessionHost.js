@@ -27,6 +27,8 @@ import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
+import { othersOf } from "./keplers/index.js";
+import { OTHERS_FREE } from "./keplers/sessionTools.js";
 import { heardNote, heardRule } from "./heardAnswer.js";
 import { reviewOf } from "./roundReview.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
@@ -979,8 +981,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // and its readOnlyHint tells the CLI it changes nothing.
         // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either. So is a page's
         // picture (kepler-view, assistant/pageShot.js): read only, pages on this computer only.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...sayServer(), ...(extra.mcpServers ?? {}) },
-        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || (s.owner && toolName.startsWith("mcp__kepler__"))
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...sayServer(), ...othersOf(() => ({ sessionId: s.sessionId, title: s.title })), ...(extra.mcpServers ?? {}) },
+        canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || OTHERS_FREE.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
         // edit's repo or file, a command after the session's repo. No opinion on the call itself; a failure lets it run.
@@ -1019,7 +1021,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
 
   // A message: their text, the screenshots they pasted (image blocks; the tab shows their thumbnails) and the files they
   // attached (named by path; Claude reads them with Read, as an @-file — any type, and the transcript stays small).
-  // from: who typed it — "kepler" when Kepler drives the session for the owner (assistant/operator.js), shown so in the chat;
+  // from: who typed it — "kepler" when Kepler drives the session for the owner (assistant/operator.js), { kepler, session }
+  // when a session of another Kepler of theirs wrote it (assistant/keplers/sessions.js), shown so in the chat;
   // client: the chat it came from (assistant/orbitHost.js), which speaks the answers from then on (setVoice);
   // context: words for Claude the chat does not show (the operator's rules); ide: what their editor shows (ideBlock) —
   // the chat keeps its file and lines, not its text. Returns the message's item id.
@@ -1046,7 +1049,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const seen = ide ? ideBlock(ide) : null;
     // Its voice on: the answer is written to be heard (assistant/heardAnswer.js). One sent into a
     // running turn without it takes nothing from the rest of that turn.
-    const heard = !!s.voice;
+    // Another Kepler's session writes, and gets the answer: nothing the owner listens to. An answer to this one's is theirs.
+    const heard = !!s.voice && (!from?.kepler || !!from.answer);
     if (!s.driver) s.heard = heard || (s.busy && !!s.heard); // an ACP agent's turn begins later (sessionAcp.js drain)
     // As the panel sends it: the editor's block, the screenshots, the text.
     const content = [

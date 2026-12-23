@@ -5,9 +5,9 @@ import db, { nextPendingVoiceMessage } from "../../core/db.js";
 
 const from = { id: "home-id", name: "Home" }, signal = new AbortController().signal, log = { warn() {}, error() {} };
 const setup = (over = {}) => {
-  const seen = { asked: [], kept: [], told: [], sent: [] };
+  const seen = { asked: [], kept: [], told: [], sent: [], noted: [] };
   const s = createServices({
-    log, remember: (chatId, e) => seen.kept.push({ chatId, ...e }), notify: async (m) => { seen.told.push(m); },
+    log, remember: (chatId, e) => seen.kept.push({ chatId, ...e }), notify: async (m) => { seen.told.push(m); }, note: (n) => seen.noted.push(n),
     call: async (...a) => { seen.sent.push(a); }, answer: async (q, ctx) => { seen.asked.push({ q, ctx }); return { text: "42 builds", toolDetails: [] }; },
     work: async (q, ctx) => { seen.asked.push({ q, ctx }); return { text: "started", via: "session" }; }, ...over,
   });
@@ -25,14 +25,16 @@ test("a question is answered by reading only, in a chat of its own per Kepler", 
   await assert.rejects(s.ask({ text: "x".repeat(9000) }, { from }), /too long/);
 });
 
-test("work goes into the owner's own conversation here", async () => {
+test("work goes into the owner's own conversation here, but its report is no message in their chat", async () => {
   const { s, seen } = setup();
   assert.deepEqual(await s.act({ text: "start the build" }, { from, signal }), { text: "started" });
   assert.deepEqual(seen.asked[0].ctx, { chatId: "dashboard:owner", senderName: "Alex", direct: true });
-  assert.equal(seen.kept[0].question, "(through Home) start the build");
+  assert.deepEqual([seen.kept[0].chatId, seen.kept[0].question], ["dashboard:kepler:home-id", "start the build"]);
+  assert.deepEqual(seen.noted, [{ kepler: "Home", about: "start the build", text: "started" }]);
+  assert.deepEqual(seen.told, []);
 });
 
-test("what takes longer than the other waits for follows as a message, or stays in the chat here when it does not get through", async (t) => {
+test("what takes longer than the other waits for follows as a message, or is noted here when it does not get through", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const lost of [false, true]) {
     let finish;
@@ -42,7 +44,7 @@ test("what takes longer than the other waits for follows as a message, or stays 
     assert.deepEqual(await first, { running: true });
     finish({ text: "found it" });
     for (let i = 0; i < 20; i++) await Promise.resolve();
-    if (lost) assert.deepEqual(seen.told, ["found it"]);
+    if (lost) assert.deepEqual([seen.told, seen.noted], [[], [{ kepler: "Home", about: "a long one", text: "found it" }]]);
     else assert.deepEqual(sent, [["home-id", "tell", { text: "found it", asked: "a long one" }]]);
   }
 });
@@ -63,9 +65,9 @@ test("a message is passed on with who it is from", async () => {
   assert.deepEqual(seen.told, ["Home: lunch at one"]);
 });
 
-test("what comes from another Kepler is in the chat and never read out, however long or urgent", async () => {
+test("the owner's word from another Kepler is in the chat and never read out, however long or urgent", async () => {
   const s = createServices({ log, call: async () => {} }), long = "word ".repeat(400).trim();
-  await s.tell({ text: long, asked: "how many builds?" }, { from });
+  await s.tell({ text: long }, { from });
   const row = db.prepare("SELECT message, route, severity, triggerSource, audioPath, dispatchedAt FROM proactive_messages ORDER BY id DESC LIMIT 1").get();
   assert.ok(row.dispatchedAt);
   assert.deepEqual({ ...row, dispatchedAt: null }, { message: `Home: ${long}`, route: "chat", severity: "low", triggerSource: "kepler:Home", audioPath: null, dispatchedAt: null });

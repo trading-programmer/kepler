@@ -62,6 +62,8 @@
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
+    let silent = false; // another Kepler's session asked, and gets the answer (assistant/keplers/sessions.js): not for the owner's ears
+    let waits = false;  // another voice is heard right now: this one is next
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     const begun = new Set(); // the turn's texts asked for while they were written: not again once they are whole
     let mic = null, opening = false, hearing = false, heard = "";
@@ -80,8 +82,9 @@
     }
     function say(id, after = null, step = false) { queue.push({ id, after, step }); next(); }
     // A sentence of it, or its end.
-    function onTalk({ key: of, id, audio, error, end }) {
+    function onTalk({ key: of, id, audio, error, end, waits: w }) {
       if (of !== key() || asked?.id !== id) return;
+      waits = !!w;
       if (error) showError(`Voice: ${error}`);
       if (audio) clips.push(audio);
       if (end) asked = null;
@@ -120,7 +123,8 @@
 
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
     function onItem(it, before) {
-      if (!mode || !here) return;
+      if (it.kind === "user" && !before) silent = !!it.from?.kepler && !it.from.answer;
+      if (!mode || !here || (silent && it.kind !== "ask")) return;
       if (it.kind === "user" && !it.queued && (!before || before.queued)) answerDue = true;
       else if (it.kind === "text" && !begun.has(it.id) && (it.streaming ? it.heard || it.said : it.text?.trim() && (!before || before.streaming))) {
         if (it.streaming) begun.add(it.id);
@@ -355,7 +359,7 @@
         : opening ? ["busy", "Getting ready to listen…"]
         : hearing ? ["hear", heard || "Hearing you…"]
         : playing ? ["speak", held ? "Ready to speak" : "Speaking"]
-        : asked ? ["busy", "Summing up…"]
+        : asked ? ["busy", waits ? "Waits for another voice" : "Summing up…"]
         : !ready ? ["off", "The microphone is off"]
         : mode === "hands" ? ["hear", who?.on ? "Listening to you only" : "Listening"] : ["on", "Speaks the answers"];
       bar.dataset.state = cls;

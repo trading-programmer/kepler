@@ -11,6 +11,9 @@ import { answerSearches, cleanName, oneLine, search } from "./find.js";
 export const PATH = "/api/keplers/line";
 const V = 1, MAX_MESSAGE = 16 * 1024 * 1024;
 const HELLO_MS = 8_000, PAIR_MS = 5 * 60_000, FIRST_RETRY_MS = 2_000, MAX_RETRY_MS = 60_000, ABOUT_MS = 60_000;
+// What the other one asks for and the right it takes: its sessions work here, so talking to them is a task. Its answer to
+// one of ours needs none: only what was asked is taken (sessions.js).
+const NEEDS = { voice: "voice", ask: "ask", tell: "tell", act: "act", sessions: "act", session: "act", restart: "act", sessionAnswer: null };
 const LOOK_EVERY = 3; // tries: in between nobody else in the network is bothered
 const MAX_FIRST = 4096, MAX_UNPROVEN = 256 * 1024, MAX_STRANGERS = 40; // bytes and lines, for who has not shown yet who it is
 const OPEN_MS = 2 * 60_000, MAX_REST_MS = 60_000;
@@ -43,9 +46,9 @@ export const takeUpgrades = (net) => (req, socket, head) => {
   else socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n", () => socket.destroy());
 };
 
-// id: this Kepler's own; port: where it listens; name(), about(): what it says of itself; serve: { voice, ask, tell,
-// act }, each (input, { signal, part, from }) → its answer; finder, retryMs: a test's own.
-export function createKeplers({ id, port, name, about, store, serve, log = console, finder = { answerSearches, search }, retryMs = FIRST_RETRY_MS }) {
+// id: this Kepler's own; port: where it listens; name(), about(): what it says of itself; serve: one for each of
+// NEEDS, (input, { signal, part, from }) → its answer; floor: who speaks (assistant/floor.js); finder, retryMs: a test's own.
+export function createKeplers({ id, port, name, about, store, serve, floor = null, log = console, finder = { answerSearches, search }, retryMs = FIRST_RETRY_MS }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE, perMessageDeflate: false });
   const lines = new Map();   // id → its open line
   const dials = new Map();   // id → { tries, timer, why, said, found, at }: the next try to reach it, why the last one failed, whether the log has it, the address a search found, the one tried last
@@ -65,8 +68,8 @@ export function createKeplers({ id, port, name, about, store, serve, log = conso
       serve: (does, input, ctx) => {
         const from = store.get(k.id);
         if (!from) throw new Error("not paired any more");
-        if (!Object.hasOwn(RIGHTS, does)) throw new Error(`${me().name} does not know "${does}": it needs an update`);
-        if (!from.may[does]) throw new Error(`${me().name} does not allow that. The owner can: on ${me().name}, Settings › Phone & remote › Other Keplers`);
+        if (!Object.hasOwn(NEEDS, does) || !serve[does]) throw new Error(`${me().name} does not know "${does}": it needs an update`);
+        if (NEEDS[does] && !from.may[NEEDS[does]]) throw new Error(`${me().name} does not allow that. The owner can: on ${me().name}, Settings › Phone & remote › Other Keplers`);
         return serve[does](input, { ...ctx, from: { id: from.id, name: from.name } });
       },
       onUp: () => {
@@ -78,13 +81,16 @@ export function createKeplers({ id, port, name, about, store, serve, log = conso
         if (d) Object.assign(d, { tries: 0, why: null, said: false });
         store.seen(k.id);
         log.info(`[keplers] ${nameOf(k.id)} is connected`);
+        floor?.came();
       },
       onMessage: (m) => {
         if (m.t === "about" && m.about && typeof m.about === "object") store.setAbout(k.id, aboutOf(m.about));
+        else if (m.t === "floor") floor?.heard(k.id, m);
         else if (m.t === "unpair") { log.info(`[keplers] ${nameOf(k.id)} ended the pairing`); forget(k.id); }
       },
       onDown: (why, was) => {
         if (lines.get(k.id) === line) lines.delete(k.id);
+        if (!lines.has(k.id)) floor?.gone(k.id);
         if (stopped || lines.has(k.id) || !store.get(k.id)) return;
         if (was) { store.seen(k.id); log.info(`[keplers] ${nameOf(k.id)} is gone: ${why}`); Object.assign(dialOf(k.id), { tries: 0, said: true }); }
         // Who came in under its name without its key says nothing about it, and must not put off the next try.
@@ -316,6 +322,7 @@ export function createKeplers({ id, port, name, about, store, serve, log = conso
     unpair(kid) { lines.get(kid)?.send({ t: "unpair" }); forget(kid); },
     setMay(kid, may) { const k = store.get(kid); store.setMay(kid, { ...k.may, ...may }); tell(kid); },
     connected: (kid) => lines.has(kid),
+    tellAll(m) { for (const line of lines.values()) line.send(m); },
     // The paired ones, as anybody here may see them: without the key.
     all: () => store.all().map(({ key, ...k }) => ({ ...k, connected: lines.has(k.id), why: lines.has(k.id) ? null : dials.get(k.id)?.why ?? null })),
     pairing: () => pairing && { id: pairing.id, name: pairing.name, incoming: pairing.incoming, code: pairing.over ? null : pairing.code, mine: pairing.mine, theirs: pairing.theirs, over: pairing.over ?? null },

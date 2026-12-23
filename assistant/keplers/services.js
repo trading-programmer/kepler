@@ -2,7 +2,7 @@
 // by only reading, passes a message on to the owner, or does a piece of work as if the owner had asked for it here.
 import { DASHBOARD_CHAT, appendChatMemory } from "../memory.js";
 import { ownerFirstName } from "../../core/identity.js";
-import { insertProactiveMessage } from "../../core/db.js";
+import { insertProactiveMessage, noteStore } from "../../core/db.js";
 
 const MAX_TEXT = 8_000, MAX_SPOKEN = 4_000;
 const textOf = (input, max = MAX_TEXT) => {
@@ -13,12 +13,12 @@ const textOf = (input, max = MAX_TEXT) => {
 };
 
 // call(id, does, input): to the other Kepler (net.js); the rest are a test's stand-ins.
-export function createServices({ call, log = console, speak, answer, work, notify, remember = appendChatMemory }) {
+export function createServices({ call, log = console, speak, answer, work, notify, note = (n) => noteStore().add(n), remember = appendChatMemory }) {
   speak ??= async (what) => (await import("../tts.js")).synthesizeParts(what);
   answer ??= async (question, ctx) => (await import("../chatAgent.js")).askKepler(question, ctx);
   work ??= async (text, ctx) => (await import("../assistantConversation.js")).askAssistant(text, ctx);
-  // Into the chat without a sound, at the PC and on the phone: what the Keplers say to each other is there for when the
-  // owner asks, not read out over whoever is speaking.
+  // The owner's word from the other computer, into their chat without a sound. What the Keplers tell each other of their own
+  // accord — a late answer, work done — is no message of the owner's: a note beside the chat (note), there when they ask.
   notify ??= async (message, from) => insertProactiveMessage({ severity: "low", triggerSource: `kepler:${from.name}`, message, route: "chat", sources: [], dispatchedAt: new Date().toISOString() });
 
   // Who asked waits only so long (waitMs), and its line may break meanwhile (signal): what takes longer runs on, and its
@@ -29,8 +29,8 @@ export function createServices({ call, log = console, speak, answer, work, notif
     const after = text.catch((e) => `It did not work: ${e.message}`).then(async (outcome) => {
       if (!late && !signal.aborted) return;
       try { await call(from.id, "tell", { text: outcome, asked }); } catch (e) {
-        log.warn(`[keplers] ${from.name} did not take the late answer (${e.message}): kept in the chat here`);
-        await notify(outcome, from);
+        log.warn(`[keplers] ${from.name} did not take the late answer (${e.message}): noted here`);
+        note({ kepler: from.name, about: asked, text: outcome });
       }
     });
     after.catch((e) => log.error(`[keplers] a late answer is lost: ${e.message}`));
@@ -58,12 +58,15 @@ export function createServices({ call, log = console, speak, answer, work, notif
     async act(input, { from, signal }) {
       const task = textOf(input), senderName = ownerFirstName();
       const running = work(`[${senderName} says this through their other Kepler, "${from.name}".]\n${task}`, { chatId: DASHBOARD_CHAT, senderName, direct: true });
-      running.then((r) => remember(DASHBOARD_CHAT, { question: `(through ${from.name}) ${task}`, reply: r.text, sender: senderName, toolDetails: r.toolDetails, ...(r.via && { via: r.via }) }), () => {});
+      running.then((r) => {
+        remember(`dashboard:kepler:${from.id}`, { question: task, reply: r.text, sender: senderName, toolDetails: r.toolDetails, ...(r.via && { via: r.via }) });
+        note({ kepler: from.name, about: task, text: String(r.text ?? "").trim() || "(no answer)" });
+      }, () => {});
       return inTime(running, { waitMs: input.waitMs, from, asked: task, signal });
     },
     async tell(input, { from }) {
       const text = textOf(input);
-      await notify(`${from.name}: ${text}`, from);
+      if (input.asked) note({ kepler: from.name, about: String(input.asked), text }); else await notify(`${from.name}: ${text}`, from);
       return { told: true };
     },
   };

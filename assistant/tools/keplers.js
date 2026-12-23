@@ -19,7 +19,7 @@ const send = async (does, kepler, text) => {
   const k = pickKepler(kepler), r = await keplers().call(k.id, does, { text, waitMs: WAIT_MS }, { firstMs: WAIT_MS + 15_000 });
   return { k, r };
 };
-const answered = ({ k, r }) => (r.running ? `"${k.name}" is still working on it. What comes of it lands in the owner's chat here, without a sound: say that they can ask you for it later, and do not ask there again.` : `"${k.name}" answers:\n${r.text}`);
+const answered = ({ k, r }) => (r.running ? `"${k.name}" is still working on it. What comes of it is noted here and in your context then, not told by itself: say that they can ask you for it later, and do not ask there again.` : `"${k.name}" answers:\n${r.text}`);
 
 const which = z.string().optional().describe("the other Kepler's name; may be left out when there is only one");
 const common = { ownerOnly: true, dashboardOnly: false, fastLane: true, required: ["text"], condition: () => !!keplers() };

@@ -76,7 +76,7 @@ test("the routes: the state without a key, refusals with their reason", async (t
   await new Promise((r) => server.once("listening", r));
   t.after(() => server.close());
   const api = async (method, path, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/keplers${path}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
-  assert.deepEqual(await api("GET", ""), { status: 200, on: false, enabled: false, me: null, keplers: [], pairing: null });
+  assert.deepEqual(await api("GET", ""), { status: 200, on: false, enabled: false, me: null, keplers: [], pairing: null, notes: [] });
   assert.equal((await api("POST", "/pair", { address: "x" })).status, 409);
   let open = 0;
   net = { openForPairing: () => { open++; }, me: () => ({ id: "me", name: "Home", port: 1 }), all: () => [work], pairing: () => null, pair: async (a) => { calls.push(a); if (!a) throw new Error("not an address"); }, setMay: (...a) => calls.push(a), unpair: (id) => calls.push(id), search: async () => [{ id: "n" }] };

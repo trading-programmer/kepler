@@ -974,3 +974,23 @@ export const KEPLERS_TABLE = `CREATE TABLE IF NOT EXISTS keplers (
   seenAt TEXT
 )`;
 db.exec(KEPLERS_TABLE);
+
+// What a session here asked a session on another Kepler (assistant/keplers/sessions.js): where its answer goes.
+export const KEPLER_ASKS_TABLE = `CREATE TABLE IF NOT EXISTS kepler_asks (
+  id TEXT PRIMARY KEY,
+  kepler TEXT NOT NULL,
+  sessionId TEXT NOT NULL,
+  at TEXT NOT NULL
+)`;
+db.exec(KEPLER_ASKS_TABLE);
+
+// What the other Keplers left here that is no word of the owner's: late answers, work done for them. Kept out of the
+// owner's chat; Settings › Other Keplers shows it, and the assistant knows it when asked.
+export const KEPLER_NOTES_TABLE = `CREATE TABLE IF NOT EXISTS kepler_notes (
+  id INTEGER PRIMARY KEY,
+  kepler TEXT NOT NULL,
+  about TEXT,
+  text TEXT NOT NULL,
+  at TEXT NOT NULL
+)`;
+db.exec(KEPLER_NOTES_TABLE);

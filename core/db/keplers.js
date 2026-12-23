@@ -28,3 +28,25 @@ export function keplerStore(db = connection) {
     setAbout(id, about) { set(id, "about", JSON.stringify(about)); if (about.name) set(id, "name", about.name); },
   };
 }
+
+const DAY_MS = 86_400_000;
+// What sessions here asked on other Keplers; an answer is taken once, within two days.
+export const askStore = (db = connection) => ({
+  add({ id, kepler, sessionId }) {
+    db.prepare("DELETE FROM kepler_asks WHERE at < ?").run(new Date(Date.now() - 2 * DAY_MS).toISOString());
+    db.prepare("INSERT INTO kepler_asks (id, kepler, sessionId, at) VALUES (?, ?, ?, ?)").run(id, kepler, sessionId, new Date().toISOString());
+  },
+  take(id, kepler) {
+    const r = db.prepare("SELECT sessionId FROM kepler_asks WHERE id = ? AND kepler = ?").get(id, kepler);
+    if (r) db.prepare("DELETE FROM kepler_asks WHERE id = ?").run(id);
+    return r ?? null;
+  },
+});
+// What the other Keplers left here beside the owner's chat; the last fortnight's.
+export const noteStore = (db = connection) => ({
+  add({ kepler, about = null, text }) {
+    db.prepare("DELETE FROM kepler_notes WHERE at < ?").run(new Date(Date.now() - 14 * DAY_MS).toISOString());
+    db.prepare("INSERT INTO kepler_notes (kepler, about, text, at) VALUES (?, ?, ?, ?)").run(kepler, about, text, new Date().toISOString());
+  },
+  last: (n = 20) => db.prepare("SELECT kepler, about, text, at FROM kepler_notes ORDER BY id DESC LIMIT ?").all(n),
+});

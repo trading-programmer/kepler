@@ -81,7 +81,9 @@ the session miner, the memory notes) finds nothing and stays quiet.
 **Other Keplers** (`assistant/keplers/`): the owner's Keplers on several computers. `net.js` finds, pairs and connects them
 (one WebSocket per pair, `/api/keplers/line`, encrypted by `crypt.js`), and checks on every request what the other one may
 have done here; `services.js` is what one does for another (speak, answer, pass on a message, do a task); `voice.js` is
-another one's voice inside `assistant/tts.js`. The model reaches them with `keplerAsk`, `keplerTell` and `keplerDo`, from the
+another one's voice inside `assistant/tts.js`. `sessions.js` lets a Claude session write to one on the other computer, files
+included (`parcel.js`), with the tools of `sessionTools.js`: under the right to do tasks; the answer comes back into the
+session that asked. `assistant/floor.js` keeps the voices apart, here and between the Keplers. The model reaches them with `keplerAsk`, `keplerTell` and `keplerDo`, from the
 front desk too; a question that came from another Kepler is a read-only turn and is never passed on.
 
 **Plugins** (`core/plugins.js`, `core/pluginContext.js`) add everything optional. See [plugins.md](plugins.md).

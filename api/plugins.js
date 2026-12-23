@@ -2,6 +2,7 @@
 // are set (never their values); switching one on or off, its settings and secrets saved, its connection tested; the
 // marketplace's registry, an install and an uninstall; and a restart, which applies all of it.
 
+import { restartKepler } from "../core/restart.js";
 import express from "express";
 import { patchConfig } from "../core/config.js";
 import { pluginSummaries, getPlugin, pluginChoices, settingPatch, pluginMediaFile, pluginReadme } from "../core/plugins.js";
@@ -98,11 +99,10 @@ export default function createPluginsRouter() {
     try { res.json(uninstallPlugin(req.params.id)); } catch (e) { fail(res, e); }
   });
 
-  // A restart applies plugin changes: exit code 42 asks the runner or the supervisor to start Kepler again.
+  // A restart applies plugin changes.
   router.post("/system/restart", (req, res) => {
     res.json({ ok: true });
-    console.log("[kepler] restart requested");
-    setTimeout(() => process.exit(42), 300);
+    restartKepler();
   });
 
   return router;
