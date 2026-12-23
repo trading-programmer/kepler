@@ -582,6 +582,28 @@ test("each item says who hears it: another Kepler's session gets the words of a 
   assert.equal(hush("Halfway."), "all");
 });
 
+test("what was said while no page asked for its sound goes with the next snapshot, once, and not when it is old or for others", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const q = queries[0], said = (id, text) => ({ type: "assistant", message: { id: `m-${id}`, content: [{ type: "tool_use", id, name: SAY_TOOL, input: { text } }] } });
+  const missed = () => { const out = [], res = { write: (x) => out.push(x) }; host.attach(meta.key, res)(); return JSON.parse(out[0].split("data: ")[1]).unsaid; };
+  host.setVoice(meta.key, "talk", "phone");
+  host.send(meta.key, "Started again.", { from: "kepler" });
+  await tick();
+  q.emit(said("s1", "I am back."), said("s2", "All is well."));
+  await tick();
+  assert.deepEqual(missed(), ["s1", "s2"]);
+  host.speaking(meta.key, "s1");
+  assert.deepEqual(missed(), ["s2"]);
+  host.send(meta.key, "I heard you", { client: "phone" });
+  assert.equal(missed(), undefined, "they are here");
+  host.send(meta.key, "Quietly", { voice: "elsewhere" });
+  await tick();
+  q.emit(said("s3", "There."));
+  await tick();
+  assert.equal(missed(), undefined, "heard elsewhere");
+});
+
 test("a question waits for the owner: Always allow hands back the CLI's suggested rule, a deny carries his words, an interrupt drops it", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd() });

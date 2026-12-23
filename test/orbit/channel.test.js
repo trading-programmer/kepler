@@ -975,6 +975,28 @@ test("a pin in a session tab is the POST of { id, pinned }, and the list Kepler 
   c.close();
 });
 
+test("after a restart of Kepler the voice comes back by itself: a chat behind the orbit is told its session once it is awake, and hears it out of sight", async () => {
+  const c = await client("orbit");
+  onTheWay = ["s-mine"];
+  await c.post({ type: "host:visible", visible: true }, { type: "ready", pane: 0, client: "phone-0" }, { type: "ready", pane: 1, client: "phone-1" }, { type: "host:visible", visible: false });
+  await new Promise((r) => setTimeout(r, 200));
+  SESSIONS.push({ ...SESSIONS[1], key: "k-voice", sessionId: "s-mine", voice: "talk", voiceAt: "phone-0" });
+  onTheWay = [];
+  const heard = await c.next((g) => g.type === "orbit:hear");
+  SESSIONS.pop();
+  assert.equal(heard.meta.key, "k-voice");
+  // The page gives it to its first chat: its stream comes though nobody sees the page.
+  await c.post({ type: "orbit:focus", pane: 0, meta: { key: "k-voice", sessionId: "s-mine", voice: "talk", voiceAt: "phone-0" } });
+  await c.next((g) => g.type === "snapshot" && g.pane === 0);
+  // A chat nobody listens to rests as ever.
+  const at = streamAsks.length;
+  await c.post({ type: "orbit:focus", pane: 1, meta: { key: "k2", sessionId: "s2", voice: "talk", voiceAt: "pc-0" } });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(streamAsks.length, at);
+  await c.post({ type: "host:bye" });
+  c.close();
+});
+
 // Until a condition holds (3 s at most).
 async function until(cond, ms = 3000) {
   const end = Date.now() + ms;

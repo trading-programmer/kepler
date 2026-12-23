@@ -383,6 +383,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // divider), so a rev and the key it belongs to say exactly what a client has.
   function upsert(s, item) {
     const i = s.index.get(item.id);
+    const live = i === undefined && item.at == null; // not one read back from its transcript
     item.rev = ++s.rev;
     item.at ??= i === undefined ? new Date().toISOString() : s.items[i].at;
     // A round without a prompt of the owner's (one the session started on its own) begins at its first item: its id is
@@ -392,6 +393,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // Said here, on each item: a page that came back in between does not know who asked.
     const hush = i === undefined ? ["text", "ask", "result"].includes(item.kind) && s.hush : s.items[i].hush;
     if (hush) item.hush = hush;
+    if (live && s.voice && item.kind === "text" && (item.said || item.heard) && hush !== "all" && (!hush || item.said)) s.unsaid.add(item.id);
     if (i === undefined) { s.index.set(item.id, s.items.length); s.items.push(item); }
     else s.items[i] = item;
     if (!item.streaming) s.live.delete(item.id);
@@ -929,7 +931,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
       permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
       rounds: resume ? rounds.load(resume) : [], round: null,
-      message: null, busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
+      message: null, unsaid: new Set(), busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
     };
     if (def) {
@@ -1043,6 +1045,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (Buffer.byteLength(String(img.data ?? ""), "base64") > MAX_IMAGE_BYTES) throw fail(400, "an image is larger than the API's 5 MB");
     }
     for (const f of files) if (!fs.existsSync(f)) throw fail(400, `no such file: ${f}`);
+    if (!from) s.unsaid.clear(); // they are here, and further
     if (client && s.voice && s.voiceAt !== client) { s.voiceAt = client; emit(s, "meta", meta(s)); }
     // Words of the owner's while Claude asks them something are their answer: queued, they would wait for it.
     const open = from || images.length || files.length ? null : [...s.asks.keys()].map((k) => itemOf(s, k)).find((i) => i.tool === "AskUserQuestion" || i.tool === "ExitPlanMode");
@@ -1314,6 +1317,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // every text still streaming (its text so far); `since` in the snapshot says it is such a delta. A cursor this session
   // cannot answer — another key's rev (a resume, a wake: a new key), an item it has not — gets the whole snapshot.
   // whole: the ids of items the client holds cut (the phone's cache keeps long ones short) — they come again too.
+  // What it said to be heard and no page has asked the sound of (speaking): only what is not old yet. A page that comes back
+  // after a restart says it then.
+  const UNSAID_MS = 3 * 60_000;
+  const unsaidOf = (s) => [...s.unsaid].filter((id) => Date.now() - Date.parse(itemOf(s, id)?.at) < UNSAID_MS);
+  const speaking = (key, id) => { get(key).unsaid.delete(id); };
   function attach(key, res, { since = null, from = null, whole = [] } = {}) {
     const s = get(key);
     s.clients.add(res);
@@ -1324,7 +1332,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // An item still streaming carries the text streamed so far (its own says ""): exactly up to now, the next delta goes on.
     sse(res, "snapshot", {
       meta: meta(s), items: items.map((i) => (s.live.has(i.id) ? { ...i, text: s.live.get(i.id) } : i)), bookmarks: s.sessionId ? bookmarks.of(s.sessionId) : [],
-      rev: s.rev, ...(delta && { since }),
+      rev: s.rev, ...(delta && { since }), ...(unsaidOf(s).length && { unsaid: unsaidOf(s) }),
     });
     const ping = setInterval(() => res.write(": ping\n\n"), 25000);
     return () => { clearInterval(ping); s.clients.delete(res); };
@@ -1783,11 +1791,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

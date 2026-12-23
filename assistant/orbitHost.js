@@ -284,7 +284,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     }
 
     async function connect() {
-      if (disposed || over || !visible || !current || !current.key || ctrl) return;
+      if (disposed || over || (!visible && !speaks()) || !current || !current.key || ctrl) return;
       const mine = new AbortController();
       ctrl = mine;
       snapped = false;
@@ -344,14 +344,15 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
 
     // The chat follows this session from now on (the orbit's dock; a tab binds once). had: what the page has of it
     // already ({ key, rev, from } — the orbit's chat painted from its cache), only the rest comes.
-    function bind(meta, had = null) {
+    // waits: its stream only once connect() is called — the session is looked up first (restoreFocus).
+    function bind(meta, had = null, { waits = false } = {}) {
       stop();
       gen++;
       over = false;
       current = meta;
       have = had?.key === meta.key ? had : null;
       post({ type: "init", meta: current });
-      connect();
+      if (!waits) connect();
     }
 
     // Resume: the same session (its transcript; Copilot keeps its own) under a new key, in this chat.
@@ -374,6 +375,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     async function handle(msg) {
       // The chat's page loaded (again, after a reload of the view): it starts empty, so a fresh snapshot.
       if (msg.type === "ready") {
+        voice = msg.client ?? voice;
         if (!current) return;
         stop();
         over = false;
@@ -626,14 +628,17 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     }
 
     // The chat follows no session any more (the orbit undocked its second pane): its stream ends, a reload binds none.
-    function release() {
+    // client: the chat that let go, as the session's voice knows it. After a restart of Kepler nobody else says who speaks
+    // here, and with the page out of sight its stream would rest: the voice was gone until the owner opened the chat.
+    function release(client) {
+      voice = client ?? voice;
       stop();
       gen++;
       current = null;
       have = null;
     }
 
-    return { bind, handle, dispose, show, release, current: () => current, gen: () => gen };
+    return { bind, connect, handle, dispose, show, release, current: () => current, gen: () => gen };
   }
 
   // A dictation's live text (SSE), until its stop or a cancel aborts the stream; the stop's answer carries the settled text.
@@ -732,19 +737,32 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     // its way (a session that had Kepler started again is woken by it: the page was faster, lost the chat, and nothing of
     // it was heard any more) is waited for, a session Kepler has no more sends the page back to its list (orbit:unfocus). A focus or release of the pane since (a
     // tap on another session) wins over the look-up's answer; a look-up that fails (Kepler in a restart's busy minutes)
-    // leaves the key bound — its stream says whether it is there (its snapshot, or gone).
+    // leaves the key bound — its stream, asked only now, says whether it is there (its snapshot, or gone).
     function restoreFocus(msg) {
       const pane = msg.pane ?? 0, bridge = bridgeOf(msg), { key, sessionId } = msg.meta;
-      bridge.bind(msg.meta, msg.have ?? null);
+      bridge.bind(msg.meta, msg.have ?? null, { waits: true });
       const asked = bridge.gen();
       const look = () => api("/api/sessions").then(({ sessions, waking = [] }) => {
         if (bridge.gen() !== asked) return;
         const s = sessions.find((x) => x.key === key) ?? (sessionId ? sessions.find((x) => x.sessionId === sessionId && x.status !== "ended") : null);
         if (!s && waking.includes(sessionId)) { setTimeout(look, 500); return; }
         if (!s) { bridge.release(); post({ type: "orbit:unfocus", key, pane }); return; }
-        if (s.key === key) return;
+        if (s.key === key) { bridge.connect(); return; }
         post({ type: "orbit:rekey", from: key, to: s.key, pane });
         bridge.bind(s);
+      }, () => { if (bridge.gen() === asked) bridge.connect(); });
+      look();
+    }
+
+    // A page that loaded with no chat open, and a session's voice is on in it: the session is named to it (media/orbit.js
+    // voiceBack), once it is awake — out of sight the page gets no sessions' list to find it in.
+    function voiceBack(bridge, client) {
+      const asked = bridge.gen();
+      const look = () => api("/api/sessions").then(({ sessions, waking = [] }) => {
+        if (bridge.gen() !== asked || bridge.current()) return; // a chat is open by now
+        const s = sessions.find((x) => x.voice && x.voiceAt === client && x.status !== "ended");
+        if (s) post({ type: "orbit:hear", meta: s });
+        else if (waking.length) setTimeout(look, 500);
       }, () => {});
       look();
     }
@@ -1770,7 +1788,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // A chat pane that loaded (the page again, its client kept — the phone's — or VS Code's view
         // reloaded): it is empty and follows nothing until the orbit points it at a session again (orbit:focus — the
         // kept one from the page's cache in the same batch), not a whole snapshot of what it followed before.
-        case "ready": bridgeOf(msg).release(); break;
+        case "ready": bridgeOf(msg).release(msg.client); if (!msg.pane && msg.client) voiceBack(bridgeOf(msg), msg.client); break;
         // A permission or a handoff card answered on the card itself, without docking it.
         case "orbit:answer":
           api("/api/sessions/" + encodeURIComponent(msg.key) + "/asks/" + encodeURIComponent(msg.id), { method: "POST", body: msg.body })

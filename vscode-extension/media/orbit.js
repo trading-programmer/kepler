@@ -485,7 +485,7 @@
 
   // ── zooming in and out ──
   const rectOf = (el) => el.getBoundingClientRect();
-  const metaOf = (s) => ({ key: s.key, provider: s.provider, sessionId: s.sessionId, cwd: s.cwd, title: s.title, status: s.status });
+  const metaOf = (s) => ({ key: s.key, provider: s.provider, sessionId: s.sessionId, cwd: s.cwd, title: s.title, status: s.status, ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }) });
   // A card: Kepler's session zooms in, the panel's opens its sheet; a dormant one (a Kepler restart ended it) is woken
   // on its transcript as it ran, and its chat opens from its card once it runs (orbit:focus).
   let waking = null;
@@ -870,6 +870,17 @@
     else if (!restored && focused === "git") { restored = true; zoomGit(); }
     else if (!restored && focused === "marketplace" && !device) { restored = true; zoomMarket(); }
     else if (!restored && focused === "media" && mediaOn()) { restored = true; zoomMedia(); }
+    voiceBack();
+  }
+  // A session whose voice is on here is heard in the orbit too, its chat behind it. After a load — Kepler started again —
+  // no chat has it: it is given to the first one again, unseen, as soon as the session is there under its new key. The host
+  // says so too (orbit:hear): out of sight the page gets no list.
+  function voiceBack(from = sessions.filter((s) => s.kind === "kepler")) {
+    const chat = window.keplerChats?.[0];
+    if (docked() || !focusEl.hidden || !chat) return;
+    const here = from.filter((s) => s.voice && s.voiceAt === chat.voiceClient && s.status !== "ended");
+    if (!here.length || here.some((s) => s.key === chat.key())) return;
+    focusChat(metaOf(here.sort((a, b) => String(b.lastAt ?? "").localeCompare(String(a.lastAt ?? "")))[0]), 0);
   }
   // Getting to know the owner (media/intro.js): its replies, its speech and its dictation are its own while it runs.
   const intro = mountIntro({ post: (m) => vscode.postMessage(m), avatar: window.KeplerAvatar });
@@ -906,6 +917,7 @@
         break;
       case "orbit:focus": zoomIn({ ...m.meta }, slots.get(m.meta.key)?.card ?? (waking?.isConnected ? waking : null), m.pane); waking = null; break;
       // The session the load brought back is Kepler's no more (restoreAtLoad): back to the list, its chat out of the cache.
+      case "orbit:hear": voiceBack([m.meta]); break;
       case "orbit:unfocus": {
         const p = m.pane ?? 0;
         window.keplerChats?.[p]?.forget?.(m.key);

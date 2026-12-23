@@ -411,7 +411,9 @@
         if (!mic && !opening) hold();
         draw();
       },
-      switched() { cut(); deaf(); mode = null; hold(); answerDue = false; saidTo = null; },
+      switched(same = false) { cut(); deaf(); mode = null; if (!same) hold(); answerDue = false; saidTo = null; },
+      // What it said for these ears while no page was there (a restart, a load): said now.
+      missed(ids) { if (mode && here) for (const id of ids) if (asked?.id !== id && !queue.some((q) => q.id === id)) say(id); },
       onItem, onTalk, cut, listening: () => !!mic,
     };
   }

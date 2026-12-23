@@ -1311,7 +1311,8 @@ function mountChat(root, pane) {
     if (notLive && STREAMED.has(m.type)) { notLive = false; drawPill(); } // its stream speaks: live again
     switch (m.type) {
       case "init":
-        if (m.meta?.key !== meta?.key) { switchedTo(); talk.switched(); }
+        // The same session under another key (Kepler started again): its voice stays the app's, which could not take it up again unseen.
+        if (m.meta?.key !== meta?.key) { const same = !!meta?.sessionId && m.meta?.sessionId === meta.sessionId; switchedTo(); talk.switched(same); }
         meta = m.meta?.key === meta?.key ? { ...meta, ...m.meta } : m.meta; // the cache's model and cost stay until the snapshot
         offline = false;
         if (meta?.key) syncStart(); // its stream starts (again): its snapshot follows
@@ -1348,6 +1349,7 @@ function mountChat(root, pane) {
         foldSoon();
         askCommands();
         keepSoon();
+        if (m.data.unsaid) talk.missed(m.data.unsaid);
         break;
       }
       case "meta": meta = { ...meta, ...m.data }; drawMeta(); keepSoon(); if (m.data.rev > rev) lacks(); break;
@@ -2139,6 +2141,9 @@ function mountChat(root, pane) {
   const api = {
     takesEscape: () => aside.takesEscape() || diffs.takesEscape() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
     focus: () => msg.focus(),
+    // Whose voice this chat is on this device (media/voice.js), and the session it has.
+    voiceClient: talk.client,
+    key: () => meta?.key ?? null,
     showPicture: (src) => openPic({ src }), // the orbit's Teams pane: its pictures in the same lightbox
     pictureOpen: viewer.isOpen,
     closePicture: viewer.close,
@@ -2153,7 +2158,7 @@ function mountChat(root, pane) {
 
   drawMeta();
   drawView();
-  post({ type: "ready" });
+  post({ type: "ready", client: talk.client });
 }
 
 {
