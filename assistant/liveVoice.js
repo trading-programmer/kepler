@@ -40,6 +40,8 @@ export const NEEDED_GB = 13; // with everything unpacked
 const CARD_MB = 5_500;       // tried on one with 6 GB
 const MARKER = "installed.json";
 const SYNC_TRIES = 12;
+const RESTART_MS = 15 * 60_000; // kept ready, one that did not start is left alone for so long
+const POWER = "import psutil; b = psutil.sensors_battery(); print('battery' if b and not b.power_plugged else 'mains')";
 
 // The voices that come along, invented by the model from a description: nobody's. voices/<name>-<language>.flac, its
 // words beside it.
@@ -158,5 +160,19 @@ export function createLiveVoice({
   // The one process that speaks with every live voice (assistant/voiceProgram.js).
   const engine = () => (program ??= programImpl({ name: "live voice", command: [at("env", os.python), "-u", path.join(ENGINE, "engine.py"), model.folder, at("cache")], cwd: dir }));
 
-  return { support, status, ready, problem, install, remove, engine };
+  const onMains = () => new Promise((resolve, reject) => {
+    run(at("env", os.python), ["-c", POWER], { windowsHide: true, timeout: 15_000 }, (e, out) => (e ? reject(new Error(`the power was not read: ${e.message}`)) : resolve(!/battery/.test(out))));
+  });
+  // Kept ready (voice.tts.keepReady), asked every minute: one that runs stays past its quiet time, one that does not is
+  // started. On battery it leaves the card as ever, and comes back on mains.
+  let startAt = 0;
+  async function keep(now = Date.now()) {
+    if (engine().absent() !== "not running") { engine().stay(); return; }
+    if (now < startAt) return;
+    startAt = now + RESTART_MS;
+    if (await onMains()) await engine().warm();
+    startAt = 0;
+  }
+
+  return { support, status, ready, problem, install, remove, engine, keep };
 }

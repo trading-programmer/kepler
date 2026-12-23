@@ -40,3 +40,25 @@ test("the voices that come along: each an example here with its words, in Englis
   assert.equal(new Set(all.map((v) => v.id)).size, all.length);
   for (const v of all) { assert.ok(v.words && v.label); assert.equal(fs.readFileSync(v.sound).toString("latin1", 0, 4), "fLaC"); }
 });
+
+test("kept ready: started on mains alone, told to stay while it runs, and one that does not start is left alone for a while", async () => {
+  let power = "battery", state = "not running", fails = false;
+  const did = [];
+  const engine = { absent: () => state, stay: () => did.push("stay"), warm: async () => { did.push("warm"); if (fails) throw new Error("no memory"); state = null; } };
+  const l = createLiveVoice({ dir: path.join(root, "keep"), arch: "x64", platform: "linux", run: (cmd, args, opts, done) => done(null, `${power}\n`), programImpl: () => engine });
+  const min = 60_000;
+  await l.keep(0);
+  assert.deepEqual(did, []); // on battery
+  power = "mains";
+  await l.keep(min);
+  await l.keep(2 * min);
+  assert.deepEqual(did, ["warm", "stay"]);
+  state = "not running";
+  fails = true;
+  await assert.rejects(l.keep(3 * min), /no memory/);
+  await l.keep(4 * min);
+  assert.deepEqual(did, ["warm", "stay", "warm"]);
+  fails = false;
+  await l.keep(18 * min);
+  assert.deepEqual(did, ["warm", "stay", "warm", "warm"]);
+});

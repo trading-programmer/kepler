@@ -305,6 +305,9 @@ export function createLocalTts({
     return Promise.all([small && voiceOf(small), v && soon && live.engine().warm()]);
   }).then(() => {});
 
+  // The live voice stays ready (voice.tts.keepReady); any other voice is anyway.
+  const keep = async (id) => { if (liveOf(id) && !problem(id)) await live.keep(); };
+
   // Lets go of the voice: the binding frees it once nothing holds it, the live voices' engine ends.
   function release() { loaded = null; if (live.ready()) live.engine().stop(); }
 
@@ -346,7 +349,7 @@ export function createLocalTts({
   // The same as one WAV.
   async function synthesize(what) { return joinWavs(await Array.fromAsync(parts(what))); }
 
-  return { support, voices, choices, problem, state, download, remove, installLive, example, warm, release, parts, inPieces, synthesize, live };
+  return { support, voices, choices, problem, state, download, remove, installLive, example, warm, keep, release, parts, inPieces, synthesize, live };
 }
 
 // Pieces of one text as one WAV: all of the same rate, a header of 44 bytes each. A single one stays as it is.

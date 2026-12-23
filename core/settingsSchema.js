@@ -137,6 +137,7 @@ export const SETTINGS = [
       options: () => localTts().choices(getConfig().voice?.tts?.localVoice).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
       check: (value, next) => (value === null && next("voice.tts.provider") !== "local" ? null : localTts().problem(value)),
     },
+    { path: "voice.tts.keepReady", label: "Keep the live voice ready", help: "A live voice is loaded when Kepler starts and stays on the graphics card, so the first answer after a long quiet comes in it too. It takes 2.5 GB of the card all the time; on battery it leaves after 20 quiet minutes and comes back on mains. Off: it is loaded when it is needed.", type: "bool", default: false },
     {
       path: "voice.tts.pronunciations", label: "Pronunciation", help: "Names and foreign words the offline voice says wrong, each as written = as it should read it, in the spelling of the voice's language: Pipeline = Paiplein. OpenAI and ElevenLabs do without.", type: "list", default: [],
       check: (value) => { const bad = value?.find((e) => !pronunciation(e)); return bad === undefined ? null : `"${bad}" needs the form written = spoken`; },

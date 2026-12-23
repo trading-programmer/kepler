@@ -1,6 +1,7 @@
 // The process that speaks with the live voices (assistant/liveVoice.js, assistant/voiceEngine/engine.py): Kepler starts it
 // and tells it what to say. One JSON object per line on its stdin — { id, text, turn, voice } speaks, the same turn for the
-// texts of one answer (it goes on in the same tone), voice as the engine needs it; { stop: id } leaves the rest unsaid. Its
+// texts of one answer (it goes on in the same tone), voice as the engine needs it; { stop: id } leaves the rest unsaid; { stay: true } keeps it
+// from ending itself for a while, on mains. Its
 // stdin ends with Kepler, and it ends then too. On its stdout { ready: true } once it can speak; for a text its pieces as they
 // are spoken, each { id, bytes } and right after the line that many bytes of WAV, then { id, end: true }, or { id, error };
 // { away: "why" } while it would rather not (on battery), { away: null } after. It may end itself when nothing is said for
@@ -60,6 +61,7 @@ export function createVoiceProgram({ name, command, cwd, spawnImpl = spawn, firs
   const warm = () => (run ??= start()).ready;
   // Why it cannot speak at this moment, or null.
   const absent = () => (!run ? "not running" : !run.isReady ? "still loading" : run.away);
+  const stay = () => { if (run?.isReady) run.child.stdin.write(`${JSON.stringify({ stay: true })}\n`); };
   const stop = () => { const r = run; run = null; r?.child.stdin.end(); };
 
   // The pieces of a text, each a WAV, as they are spoken; a caller that leaves early stops the rest.
@@ -81,5 +83,5 @@ export function createVoiceProgram({ name, command, cwd, spawnImpl = spawn, firs
       if (!j.ended && !j.error) me.child.stdin.write(`${JSON.stringify({ stop: id })}\n`);
     }
   }
-  return { warm, absent, parts, stop };
+  return { warm, absent, parts, stay, stop };
 }

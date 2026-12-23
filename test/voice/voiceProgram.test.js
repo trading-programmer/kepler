@@ -18,6 +18,7 @@ process.stdin.on("data", (d) => { rest += d; const lines = rest.split("\\n"); re
 process.stdin.on("end", () => process.exit(0));
 function take(m) {
   if (m.stop) { process.stderr.write("stopped " + m.stop + "\\n"); return; }
+  if (m.stay) { process.stderr.write("stays\\n"); return; }
   if (m.text === "hang") return;
   if (m.text === "die") process.exit(3);
   if (m.text === "boom") return out({ id: m.id, error: "no memory" });
@@ -49,6 +50,15 @@ test("a caller that leaves early stops the rest; it goes on with the next text",
   for await (const piece of p.parts("slow")) { assert.equal(String(piece), "one\n{slow}"); break; }
   await until(() => logs.some((l) => l === "[tts] big: stopped 1"));
   assert.equal((await Array.fromAsync(p.parts("Weiter"))).length, 2);
+});
+
+test("asked to stay, one that runs hears it; one that does not is left alone", async (t) => {
+  const p = program(t);
+  p.stay();
+  assert.equal(p.absent(), "not running");
+  await p.warm();
+  p.stay();
+  await until(() => logs.some((l) => l === "[tts] big: stays"));
 });
 
 test("away, failed, hanging, ended: each is said, and after its end it is started again", async (t) => {

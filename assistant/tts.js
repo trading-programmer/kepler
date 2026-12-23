@@ -41,9 +41,17 @@ export function setTtsProvider(provider) {
   else localTts().release();
 }
 
-// At start (app.js): the offline voice warmed when it is the choice.
+// At start (app.js): the offline voice warmed when it is the choice; from then on a live one is kept ready, if wished.
 export function prewarmTts() {
   if (getConfig().voice?.tts?.provider === "local") warmOffline("start");
+  setInterval(keepReady, KEEP_MS).unref();
+}
+const KEEP_MS = 60_000;
+let notKept = null; // why not, said once
+function keepReady() {
+  const conf = ttsConfig();
+  if (conf.provider !== "local" || !getConfig().voice?.tts?.keepReady) return;
+  localTts().keep(conf.voice).then(() => { notKept = null; }, (e) => { if (e.message !== notKept) console.warn(`[tts] the live voice is not kept ready: ${e.message}`); notKept = e.message; });
 }
 
 // Whether what speaks now is heard while it still speaks (a program that is there). own: not another Kepler's voice.

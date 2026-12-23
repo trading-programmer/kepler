@@ -198,7 +198,8 @@ invented voices come along, in English and German: Clara, Mia and Ben belong to 
 
 It takes 2.5 GB on the card while it runs, needs half a second for a second of speech on a laptop's RTX 4050, and is heard
 after about a second. It starts when a session's voice is switched on, which takes half a minute; it leaves the card after
-20 quiet minutes. While it loads, or the laptop is on battery, an offline voice of the same language speaks: Thorsten or Joe
+20 quiet minutes. *Keep the live voice ready* (`voice.tts.keepReady`) loads it when Kepler starts and leaves it there, on
+mains. While it loads, or the laptop is on battery, an offline voice of the same language speaks: Thorsten or Joe
 is installed with it, for an owner whose language is German or English and who has none. Without one the live voice is
 waited for. One process speaks with all live voices, so each session can have its own: the panel at the model's name, Voice.
 

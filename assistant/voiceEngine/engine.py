@@ -179,10 +179,12 @@ def pause(x, rate, first=.5, quiet=.012, long=.07):
 
 def main():
     t = time.time(); c = config(); model = load(c); tape(model); rate = model.sample_rate; voices, speech, jobs, stopped = Voices(c), Speech(model), queue.Queue(), set()
+    wanted = [0]  # when Kepler last asked it to stay, though nobody speaks
     def listen():
         for line in sys.stdin.buffer:
             j = json.loads(line)
             if "stop" in j: stopped.add(j["stop"])
+            elif "stay" in j: wanted[0] = time.time()
             else: jobs.put(j)
         os._exit(0)
     def speak(j):
@@ -208,7 +210,7 @@ def main():
             if now != away: away = now; say({"away": away})
             try: j = jobs.get(timeout=5)
             except queue.Empty:
-                if time.time() - last > IDLE_S: log("nothing said for a while: leaving the card"); return
+                if time.time() - (last if away else max(last, wanted[0])) > IDLE_S: log("nothing said for a while: leaving the card"); return
                 continue
             try:
                 if j["id"] not in stopped: speak(j)
