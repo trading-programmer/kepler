@@ -24,17 +24,29 @@ export const writtenHint = () => phrase(PHRASES, "writtenHint");
 /**
  * Splits a text at its first written line: `spoken` is what comes before it,
  * `written` whether the text reached one — from then on nothing more of the
- * answer is spoken. A line ending in a colon right before the block
+ * answer is spoken. A sentence ending in a colon right before the block
  * ("Ingredients:", "Here are the steps:") only announces what is not read out and
  * is dropped with it.
  */
+const ANNOUNCES = /(?<=^|\n|[.!?…]["'”)]?\s+)[^\n.!?…]*:\s*$/;
 export function splitSpoken(text) {
   let offset = 0;
   for (const line of text.split("\n")) {
-    if (WRITTEN_LINE.test(line)) return { spoken: text.slice(0, offset).replace(/[^\n]*:\s*$/, ""), written: true };
+    if (WRITTEN_LINE.test(line)) return { spoken: text.slice(0, offset).replace(ANNOUNCES, ""), written: true };
     offset += line.length + 1;
   }
   return { spoken: text, written: false };
+}
+
+// The start of a line that may turn out to be a written one once more of it is there ("1" of "1. Boil", or of "1. October").
+const MAY_BE_WRITTEN = /^\s*(?:[-•*+#]|\d{1,3}(?:[.)]|$))/;
+
+/** splitSpoken of a text still being written: what may be a written line, or announce one, waits until that is clear. */
+export function spokenSoFar(text, ended) {
+  if (ended) return splitSpoken(text);
+  const line = text.lastIndexOf("\n") + 1, cut = splitSpoken(text.slice(0, line));
+  if (cut.written) return cut;
+  return { spoken: (MAY_BE_WRITTEN.test(text.slice(line)) ? text.slice(0, line) : text).replace(ANNOUNCES, ""), written: false };
 }
 
 /** The whole answer as it is spoken in one piece: the part before the first written block, and the hint when there is one. */

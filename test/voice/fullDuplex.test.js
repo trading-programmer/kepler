@@ -192,3 +192,22 @@ test("a stream the phone hung up on mid-answer still keeps the answer in the thr
     srv.close();
   }
 });
+
+test("a sentence that comes in pieces is heard until its last piece is over, not only its first", () => {
+  let t = 0;
+  const v = createConversation({ now: () => t });
+  v.press();
+  v.release("How long does it take?");
+  v.onChunk("It takes about ten minutes until all of it is done.");
+  v.onPlayStart(3000); // what the stream said of the whole; the pieces after the first tell nothing
+  t = 1500;
+  const { heard, unheard } = v.bargeIn();
+  assert.ok(heard.startsWith("It takes about") && unheard.endsWith("it is done."), `${heard} | ${unheard}`);
+  v.press();
+  v.release("And then?");
+  v.onChunk("The first one.");
+  v.onChunk("The second one.");
+  v.onPlayStart(1000);
+  v.onPlayStart(1000); // the next one starts: the one before is over
+  assert.equal(v.bargeIn().heard, "The first one.");
+});

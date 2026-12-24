@@ -9,7 +9,8 @@ import { ownerFirstName } from '../core/identity.js';
 import { requestOrigin } from '../core/access.js';
 import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
-import { splitSpoken, spokenText, writtenHint } from '../assistant/spokenPart.js';
+import { splitSpoken, spokenSoFar, spokenText, writtenHint } from '../assistant/spokenPart.js';
+import { createSpokenAnswer } from '../assistant/spokenAnswer.js';
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
 import { sessionTalk } from '../assistant/sessionTalk.js';
@@ -99,7 +100,7 @@ const speakWithConfig = (text, opts) => synthesize({ text, ...opts });
 // unspoken, so the speech it would still cost is not paid. Gone with the stream.
 const voiceTurns = new Map();
 
-// ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer — each a test's own (a
+// ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer, speakParts and inPieces: the voice of a spoken answer (assistant/spokenAnswer.js) — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
 const THINKS_MS = 20_000; // how long the others wait for the first sound of an answer
 // Called by its name, and its computer is off.
@@ -108,7 +109,7 @@ const AWAY = { en: { away: "{name} is not there right now." }, de: { away: "{nam
 // How long the phone app's waiting request is held open; the app gives up a minute later (Server.waiting).
 const PHONE_WAIT_MS = 4 * 60_000;
 
-export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, picturesDir = PICTURES_DIR, phoneWaitMs = PHONE_WAIT_MS }) {
+export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, speakParts, inPieces, picturesDir = PICTURES_DIR, phoneWaitMs = PHONE_WAIT_MS }) {
   const router = express.Router();
 
   // ######################## MANUAL TEACHING ########################
@@ -360,7 +361,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   // Events (one JSON per line, application/x-ndjson):
   //   {type:"turn", id:"..."}               // first: the answer's id, for POST /voice/mute
   //   {type:"transcript", text:"..."}
-  //   {type:"audio", seq:N, base64:"..."}   // one per TTS'd sentence, MP3 bytes
+  //   {type:"audio", seq:N, text:"...", base64:"...", ms?:N} // its sound, an MP3 or a WAV, to play one after the other: a sentence, or of a voice
+  //                                         // heard while it speaks a piece of it — the text with the first ("" after), ms: about how long all of it takes
   //   {type:"text", text:"..."}             // a sentence left unspoken: muted, or asked with quiet=1
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
@@ -440,6 +442,27 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A long turn (a test run, a helper at work) may say nothing for minutes: the phone's read timeout (180 s) took that
     // for a dead stream and lost the answer (live 2026-12-05). A line now and then keeps it open.
     const keepAlive = setInterval(() => sendEvent({ type: 'ping' }), 20_000);
+    // A list, steps or a heading stay on the screen (assistant/spokenPart.js): the voice stops at the first one, says where
+    // the rest is, and is quiet after. In a talk (assistant/talkMode.js) there is no screen: every sentence is spoken — asked
+    // each time, so a talk turned on in this turn counts at once. A session writes what is heard for the ear.
+    let written = false, seq = 0, said = false;
+    const answer = createSpokenAnswer({
+      turn: turnId, speaker: () => through?.speaker, unspoken: () => turn.muted, speak: speakParts, inPieces,
+      heard(text, ended) {
+        if (written) return { text: '', over: true };
+        if (through || (chatId === DASHBOARD_CHAT && talking())) return { text, over: false };
+        const cut = spokenSoFar(text, ended);
+        written = cut.written;
+        return { text: written && !turn.muted ? `${cut.spoken}\n${writtenHint()}` : cut.spoken, over: written };
+      },
+      onText(text) { said = true; sendEvent({ type: 'text', text }); },
+      onAudio({ audio, text, ms }) {
+        if (!said) { tlog(`>>> first audio: "${text.slice(0, 40)}"`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }
+        said = true;
+        sendEvent({ type: 'audio', seq: ++seq, text, base64: audio, ...(ms && { ms }) });
+      },
+      onError(e) { console.warn('[voice-stream] tts error:', e.message); },
+    });
     // Whether what was said waits for the owner's reply (assistant/followUp.js). Not on a call: it listens after each
     // answer anyway. A failed check opens no microphone and says why.
     const sendExpects = async (said) => {
@@ -476,12 +499,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         const turn = callTurn(callId, transcript);
         if (turn.reply) {
           appendChatMemory(chatId, { question: transcript, reply: turn.reply, sender: senderName });
-          const buf = await synthesize({
-            text: turn.reply,
-            markState: false,
-          });
           tlog(`call fast path: "${turn.reply.slice(0, 40)}"`);
-          sendEvent({ type: 'audio', seq: 0, text: turn.reply, base64: buf.toString('base64') });
+          answer.say(turn.reply);
+          await answer.done();
           sendEvent({ type: 'reply_text', text: turn.reply });
           sendEvent({ type: 'done' });
           return res.end();
@@ -493,14 +513,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const intent = callId || attached || other || (chatId === DASHBOARD_CHAT && sessionTalk.through(place, { fresh })) ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
-        if (intent.reply && turn.muted) sendEvent({ type: 'text', text: intent.reply });
-        else if (intent.reply) {
-          const buf = await synthesize({
-            text: intent.reply,
-            markState: false,
-          });
-          sendEvent({ type: 'audio', seq: 0, text: intent.reply, base64: buf.toString('base64') });
-        }
+        if (intent.reply) answer.say(intent.reply);
+        await answer.done();
         sendEvent({ type: 'reply_text', text: intent.reply });
         sendEvent({ type: 'tools', toolsUsed: intent.toolsUsed });
         await sendExpects(intent.reply);
@@ -509,123 +523,32 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         return;
       }
 
-      let textBuffer = '';
-      let seq = 0;
       let firstDeltaLogged = false;
-      let ttsChain = Promise.resolve();
-
-      let llmAudioEmitted = false;
-
-      // Models sometimes answer in markdown despite the voice rules; the TTS
-      // stumbles over the markup. Speak the words only (underscores stay —
-      // they are identifiers like sf_fabric_setting, not emphasis).
-      const toSpeech = (s) => s
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/^\s*(#+|[-•]|\*(?=\s))\s+/gm, "")
-        .replace(/[*`#]/g, "");
-
-      const say = async (sentence) => {
-        const trimmed = sentence.trim();
-        if (!trimmed) return;
-        const spoken = toSpeech(trimmed).trim();
-        if (!spoken) return;
-        if (turn.muted) {
-          sendEvent({ type: 'text', text: trimmed });
-          llmAudioEmitted = true;
-          return;
-        }
-        const ts = Date.now();
-        try {
-          const buf = await synthesize({ text: spoken, markState: false, turn: turnId, speaker: through?.speaker ?? undefined });
-          tlog(`tts chunk #${seq + 1} ready (${buf.length}B, ${Date.now() - ts}ms): "${trimmed.slice(0, 40)}"`);
-          sendEvent({ type: 'audio', seq: ++seq, text: trimmed, base64: buf.toString('base64') });
-          if (!llmAudioEmitted) { tlog(`>>> first LLM audio sent`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }
-          llmAudioEmitted = true;
-        } catch (e) {
-          console.warn('[voice-stream] tts error:', e.message);
-        }
-      };
-
-      // A list, steps or a heading stay on the screen (assistant/spokenPart.js): the
-      // voice stops at the first one, says where the rest is, and is quiet after.
-      // In a talk (assistant/talkMode.js) there is no screen: every sentence is
-      // spoken — asked per sentence, so a talk turned on in this turn counts at once.
-      let written = false;
-      const emitAudio = async (sentence) => {
-        if (written) return;
-        if (through || (chatId === DASHBOARD_CHAT && talking())) return say(sentence); // a session writes what is heard for the ear
-        const cut = splitSpoken(sentence);
-        await say(cut.spoken);
-        if (cut.written) {
-          written = true;
-          if (!turn.muted) await say(writtenHint());
-        }
-      };
-
-      // A dot right after a digit is an ordinal or date ("23. September",
-      // "1. October"), not a sentence end — splitting there made TTS pause
-      // mid-date. ! and ? always end a sentence.
-      const sentenceBoundary = /(?:[!?]+|(?<!\d)\.+)["'”)]?\s+/g;
-      const MIN_FIRST_LEN = 10;   // flush first LLM sentence early for low latency
-      const MIN_REST_LEN = 30;    // later sentences can be longer for smoother flow
-      const tryFlush = () => {
-        sentenceBoundary.lastIndex = 0;
-        let lastEnd = -1;
-        let m;
-        while ((m = sentenceBoundary.exec(textBuffer)) !== null) {
-          lastEnd = m.index + m[0].length;
-        }
-        const minLen = llmAudioEmitted ? MIN_REST_LEN : MIN_FIRST_LEN;
-        if (lastEnd >= minLen) {
-          const sentence = textBuffer.slice(0, lastEnd);
-          textBuffer = textBuffer.slice(lastEnd);
-          ttsChain = ttsChain.then(() => emitAudio(sentence));
-        }
-      };
-
       const onTextDelta = (delta) => {
         if (!firstDeltaLogged) { tlog(`first LLM delta`); sendEvent({ type: 'latency', stage: 'firstDelta', ms: Date.now() - t0 }); firstDeltaLogged = true; }
-        textBuffer += delta;
-        tryFlush();
+        answer.write(delta);
       };
-
-      // What is written so far is said now, whether a sentence ends there or not.
-      const onSaid = () => {
-        if (!textBuffer.trim()) return;
-        const pending = textBuffer;
-        textBuffer = '';
-        ttsChain = ttsChain.then(() => emitAudio(pending));
-      };
-      // A tool call ends a text block without trailing whitespace, so the
-      // boundary regex never fires — flush the "one moment, let me check"
-      // preamble now instead of after the tools return.
+      const onSaid = () => answer.pause();
+      // A step may take a while: the "one moment, let me check" before it is said now, not after it.
       const onToolCall = (name, input) => {
         sendEvent(stepEvent(name, input));
         onSaid();
       };
 
       // In a call the agent's 10-15 s must not be silence.
-      if (callId) {
-        ttsChain = ttsChain.then(async () => {
-          if (turn.muted) return;
-          const filler = callFiller();
-          const buf = await synthesize({ text: filler, markState: false });
-          sendEvent({ type: 'audio', seq: ++seq, text: filler, base64: buf.toString('base64') });
-        });
-      }
+      if (callId && !turn.muted) answer.say(callFiller());
 
       // Called by the other Kepler's name: it hears this as said in a room of its own, and what it says is spoken here.
       if (other && !attached) {
-        const say1 = (t) => { ttsChain = ttsChain.then(() => say(t)); };
         through = { session: null, kepler: other.name, speaker: sessionTalk.voiceOf({ kepler: other }) };
         let whole = '', reply = false;
-        if (!other.connected) { through = null; say1(whole = phrase(AWAY, 'away', { name: other.name })); }
+        if (!other.connected) { through = null; answer.say(whole = phrase(AWAY, 'away', { name: other.name })); }
         else {
           sendEvent({ type: 'through', ...through });
           const events = keplers().stream(other.id, 'spoken', { text: question, place, fresh }, { firstMs: 30_000, nextMs: 60_000 });
           gone.signal.addEventListener('abort', () => { events.return(); }, { once: true });
           for await (const e of events) {
-            if (e.type === 'text') say1(e.text);
+            if (e.type === 'text') answer.say(e.text);
             else if (e.type === 'through') sendEvent({ type: 'through', ...(through = { session: e.session, kepler: e.kepler ?? other.name, speaker: sessionTalk.voiceOf({ kepler: other }, e.speaker), lasting: !!e.lasting }) });
             else if (e.type === 'reply_text') whole = e.text;
             else if (e.type === 'expects_reply') reply = !!e.reply;
@@ -633,7 +556,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
             else if (e.type === 'error') throw new Error(`${other.name}: ${e.message}`);
           }
         }
-        await ttsChain;
+        await answer.done();
         sendEvent({ type: 'reply_text', text: whole });
         sendEvent({ type: 'expects_reply', reply });
         sendEvent({ type: 'done' });
@@ -648,19 +571,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
 
-      // Flush remaining buffered text as a final sentence
-      if (textBuffer.trim()) {
-        const rest = textBuffer;
-        textBuffer = '';
-        ttsChain = ttsChain.then(() => emitAudio(rest));
-      }
-      await ttsChain;
-
-      // Fallback: if no LLM-derived audio was streamed (e.g. reply built entirely
-      // via tool calls), synthesize the full final text in one shot.
-      if (!llmAudioEmitted && finalText) {
-        await emitAudio(finalText);
-      }
+      // Nothing of it was written as it went (a reply built by tool calls alone): said now.
+      if (!firstDeltaLogged && finalText) answer.say(finalText);
+      await answer.done();
 
       // What was said to a session stands in that session's chat.
       if (finalText && via !== 'through') {

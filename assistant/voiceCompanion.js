@@ -181,9 +181,10 @@ function spawnPlayerDaemon() {
 const playQueue = [];     // [{filePath, deleteAfter, text, proactive}]
 let playerBusy = false;
 
-function enqueuePlay(filePath, { deleteAfter = false, text = "", proactive = false } = {}) {
+// text: what is said, ms: how long all of it takes where this is only its first piece (assistant/spokenAnswer.js); a further one has no text.
+function enqueuePlay(filePath, { deleteAfter = false, text = "", ms = 0, proactive = false } = {}) {
   if (!playerProc) playerProc = spawnPlayerDaemon();
-  const item = { filePath, deleteAfter, text, proactive };
+  const item = { filePath, deleteAfter, text, ms, proactive };
   playQueue.push(item);
   playerBusy = true;
   try {
@@ -198,8 +199,10 @@ function enqueuePlay(filePath, { deleteAfter = false, text = "", proactive = fal
 
 function onPlayStart(ms) {
   const item = playQueue[0];
-  if (item?.text) reportPlayback({ text: item.text, ms });
-  if (fullDuplex() && item && !item.proactive) { try { conversation.onPlayStart(ms); } catch { /* proactive or stale */ } }
+  if (!item?.text) return;
+  ms = Math.max(ms, item.ms);
+  reportPlayback({ text: item.text, ms });
+  if (fullDuplex() && !item.proactive) { try { conversation.onPlayStart(ms); } catch { /* proactive or stale */ } }
 }
 
 function onPlayDone() {
@@ -209,7 +212,7 @@ function onPlayDone() {
   if (!playerBusy) reportPlayback({ done: true });
   if (fullDuplex() && item && !item.proactive) {
     try {
-      conversation.onPlayDone();
+      if (!playerBusy) conversation.onPlayDone();
       if (!playerBusy && !isProcessing) conversation.finish();
     } catch { /* already interrupted */ }
   }
@@ -354,8 +357,8 @@ async function streamVoiceTurn(audioBuffer, { transcript = null, interruption = 
           const audio = Buffer.from(event.base64, "base64"), file = path.join(os.tmpdir(), `kepler-stream-${turnStart}-${chunkCounter++}${extOf(audio)}`);
           try {
             fs.writeFileSync(file, audio);
-            if (fullDuplex()) { try { conversation.onChunk(event.text ?? ""); } catch { /* muted chunk */ } }
-            enqueuePlay(file, { deleteAfter: true, text: event.text });
+            if (fullDuplex() && event.text) { try { conversation.onChunk(event.text); } catch { /* muted chunk */ } }
+            enqueuePlay(file, { deleteAfter: true, text: event.text, ms: event.ms });
             tlog(`🔊  queued chunk seq=${event.seq} (${(event.base64.length * 0.75 / 1024).toFixed(0)}kb)`);
           } catch (e) {
             console.warn("[voice] write/queue failed:", e.message);

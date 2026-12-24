@@ -35,7 +35,7 @@ import kotlin.math.sqrt
  * nothing is currently playing.
  *
  * `onChunkStart(text, durationMs)` fires when a chunk becomes audible, with
- * the sentence it speaks. While a chunk plays, its output level is metered
+ * the sentence it speaks (none for a further piece of one) and how long that takes. While a chunk plays, its output level is metered
  * through [Visualizer] and published to [LevelMeter].
  */
 class AudioQueue(
@@ -52,7 +52,7 @@ class AudioQueue(
         private const val STALL_MS = 3000L
     }
 
-    private class Chunk(val bytes: ByteArray, val text: String)
+    private class Chunk(val bytes: ByteArray, val text: String, val ms: Int)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -106,12 +106,13 @@ class AudioQueue(
         audio.abandonAudioFocusRequest(focus)
     }
 
-    fun enqueue(bytes: ByteArray, text: String = "") {
+    /** [ms]: how long all of [text] takes, where these bytes are only the first piece of it. */
+    fun enqueue(bytes: ByteArray, text: String = "", ms: Int = 0) {
         if (muted) return
         adjust(+1)
         scope.launch {
             mutex.withLock {
-                queue.addLast(Chunk(bytes, text))
+                queue.addLast(Chunk(bytes, text, ms))
                 if (!draining) {
                     draining = true
                     workerJob = scope.launch { drainLoop() }
@@ -165,7 +166,7 @@ class AudioQueue(
             mp.prepare()
             val length = mp.duration
             meter = attachMeter(mp.audioSessionId)
-            onChunkStart?.invoke(chunk.text, length)
+            onChunkStart?.invoke(chunk.text, max(length, chunk.ms))
             holdFocus()
             mp.start()
             // A player that never says it is done (seen once: the answer stayed on "speaking" for good) is let go a

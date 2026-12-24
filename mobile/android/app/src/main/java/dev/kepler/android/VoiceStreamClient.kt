@@ -26,7 +26,8 @@ sealed class VoiceStreamEvent {
     // A sentence the server left unspoken: the answer was muted.
     data class Text(val text: String) : VoiceStreamEvent()
     // `text` is the sentence this MP3 speaks — drives the live subtitles.
-    data class Audio(val seq: Int, val base64: String, val text: String = "") : VoiceStreamEvent()
+    /** A piece of the voice; [text] comes with its first one, [ms]: how long all of it takes, where more pieces follow. */
+    data class Audio(val seq: Int, val base64: String, val text: String = "", val ms: Int = 0) : VoiceStreamEvent()
     // A step the assistant takes on the way (a tool and what it works on), as it takes it.
     data class Tool(val name: String, val detail: String) : VoiceStreamEvent()
     // A picture the assistant shows with this answer: [url] is the server's path, loaded with the bearer token.
@@ -137,6 +138,7 @@ class VoiceStreamClient(private val cfg: ServerConfig) {
                     obj["seq"]?.jsonPrimitive?.int ?: 0,
                     obj["base64"]?.jsonPrimitive?.content ?: "",
                     obj["text"]?.jsonPrimitive?.content ?: "",
+                    obj["ms"]?.jsonPrimitive?.int ?: 0,
                 )
                 "tool" -> VoiceStreamEvent.Tool(obj["name"]?.jsonPrimitive?.content ?: "", obj["detail"]?.jsonPrimitive?.content ?: "")
                 "picture" -> obj["url"]?.jsonPrimitive?.content?.let { VoiceStreamEvent.Picture(it, obj["caption"]?.jsonPrimitive?.content) }

@@ -525,7 +525,7 @@ object KeplerSession {
                     is VoiceStreamEvent.Picture -> live.set(showed(live.get(), ChatPicture(ev.url, ev.caption)))
                     is VoiceStreamEvent.Audio ->
                         if (muted) live.set(spoke(live.get(), ev.text))
-                        else queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text)
+                        else queue.enqueue(AndroidBase64.decode(ev.base64, AndroidBase64.DEFAULT), ev.text, ev.ms)
                     is VoiceStreamEvent.Text -> live.set(spoke(live.get(), ev.text))
                     is VoiceStreamEvent.ReplyText -> reply = ev.text
                     is VoiceStreamEvent.ExpectsReply -> replyAwaited = ev.reply && !muted

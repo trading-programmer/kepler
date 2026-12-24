@@ -87,17 +87,18 @@ export function createConversation({ now = Date.now } = {}) {
       return text;
     },
 
-    /** A sentence of the answer is synthesized and queued for playback. */
+    /** A sentence of the answer is synthesized and queued for playback (of one in pieces: the first of them). */
     onChunk(text) {
       if (state !== "thinking" && state !== "speaking") throw new Error(`full-duplex: an answer chunk while ${state}`);
       mark("firstAudio");
       chunks.push({ text: String(text ?? "").trim(), startedAt: null, ms: 0, done: false });
     },
 
-    /** Playback of the oldest queued chunk started, ms long. */
+    /** Playback of the oldest queued chunk started, ms long; the ones before it are over. */
     onPlayStart(ms) {
       move("speaking", "thinking", "speaking");
       mark("playbackStart");
+      for (const x of chunks) if (x.startedAt != null) x.done = true;
       const c = chunks.find((x) => !x.done && x.startedAt == null);
       if (c) { c.startedAt = now(); c.ms = Number(ms) || 0; }
     },

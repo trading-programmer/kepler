@@ -368,7 +368,8 @@ function pumpSpeech() {
     else vscode.postMessage({ type: "playing", done: true });
   };
   player.onloadedmetadata = () => {
-    if (id === chunkId) vscode.postMessage({ type: "playing", text: item.text, ms: Math.round((player.duration || 0) * 1000) });
+    // A further piece of a sentence has no text of its own; the first said how long all of it takes.
+    if (id === chunkId && item.text) vscode.postMessage({ type: "playing", text: item.text, ms: Math.max(item.ms, Math.round((player.duration || 0) * 1000)) });
   };
   player.onended = next;
   player.onerror = next;
@@ -387,7 +388,7 @@ function stopSpeech() {
 function onVoiceEvent(ev) {
   if (ev.type === "audio") {
     if (ev.text) showAnswer(ev.text, { append: true });
-    if (!dndOn && ev.base64) { speechQueue.push({ b64: ev.base64, text: ev.text || "" }); pumpSpeech(); }
+    if (!dndOn && ev.base64) { speechQueue.push({ b64: ev.base64, text: ev.text || "", ms: ev.ms || 0 }); pumpSpeech(); }
   } else if (ev.type === "reply_text") {
     // The full reply is authoritative for reading (it may hold more than was spoken).
     showAnswer(ev.text || (answerEl && !answerEl.classList.contains("pending") ? answerEl.textContent : "(no answer)"));

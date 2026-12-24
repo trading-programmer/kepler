@@ -25,8 +25,8 @@ const SHORT_CHARS = 200; // so short, and plain words only: said as it stands
 const isPlain = (t) => t.length <= SHORT_CHARS && !/[`|<>{}\\]|https?:|\n\s*([-*#]|\d+\.)/.test(t);
 const CONTEXT_CHARS = 24000; // a long turn: its end, where it sums up and asks
 
-// Markup the model wrote despite the rules: the voice would stumble over it (as api/chat.js's voice turns strip it).
-const plain = (s) => s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*(#+|[-•]|\*(?=\s))\s+/gm, "").replace(/[*`#]/g, "").trim();
+// Markup the model wrote despite the rules: the voice would stumble over it.
+export const plain = (s) => s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*(#+|[-•]|\*(?=\s))\s+/gm, "").replace(/[*`#]/g, "").trim();
 
 // llm: the brain's call (brain/llm.js callBrainLlm's arguments); speak: text → mp3 Buffer; model: which one, read
 // when asked.
@@ -93,8 +93,9 @@ export function createTalk({ ask, speak, inPieces = () => false }) {
   // written. written: { text, ended } — all so far — whenever there is more of it. A voice heard while it speaks gets the
   // first sentence at once and then, when that is nearly over, all that was written meanwhile as one paragraph: sentence by
   // sentence it began each anew, now and then far too high.
-  async function* asWritten(written, { onText, speaker } = {}) {
-    const texts = (written[Symbol.asyncIterator] ?? written[Symbol.iterator]).call(written), turn = ++turns;
+  // turn: that of an answer said in more than one text. heard(text, ended) → { text, over }: what of it is said; over: nothing after it.
+  async function* asWritten(written, { onText, speaker, turn = ++turns, heard = heardPart } = {}) {
+    const texts = (written[Symbol.asyncIterator] ?? written[Symbol.iterator]).call(written);
     let n = 0, said = "", all = [], done = false, heardTill = 0, coming = null;
     try {
       for (;;) {
@@ -106,7 +107,7 @@ export function createTalk({ ask, speak, inPieces = () => false }) {
           if (r) { // more of it: read before anything is said
             coming = null;
             if (r.done) { done = true; continue; }
-            const part = heardPart(r.value.text);
+            const part = heard(r.value.text, r.value.ended);
             said = plain(part.text);
             all = sentencesOf(said);
             done = r.value.ended || part.over;
