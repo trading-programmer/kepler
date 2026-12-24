@@ -55,19 +55,20 @@ test("a click is no segment; a longer pause setting waits longer", () => {
   assert.equal(segs.length, 1);
 });
 
-test("12 s of speech without a pause are cut at the last quiet frame, and the rest goes on as the next segment", () => {
+test("speech without a pause is cut in its longest breath of the last 10 s, not in a later short one, and the rest goes on as the next segment", () => {
   const { s, segs } = segmenter({ pauseMs: 500 });
-  // speech with one short breath (a single quiet frame) 1 s before the 12 s mark
-  s.push(audio([320, false], [10_976, true], [32, false], [2000, true], [640, false]));
+  // a breath of 320 ms some 6 s before the mark, a single quiet frame 1 s before it
+  s.push(audio([320, false], [13_984, true], [320, false], [4992, true], [32, false], [2016, true], [640, false]));
   assert.deepEqual(segs.map((x) => x.reason), ["max", "pause"]);
   const first = frames(segs[0]) * FRAME_MS;
-  assert.ok(first <= MAX_SEGMENT_MS && first >= MAX_SEGMENT_MS - 1500, `cut at ${first} ms`);
-  assert.equal(segs[0].samples.at(-1), 0, "the cut is on the quiet frame");
+  assert.ok(first > 320 + 13_984 && first < 320 + 13_984 + 320, `cut at ${first} ms`);
+  assert.equal(segs[0].samples.at(-1), 0, "the cut is in the quiet");
+  assert.equal(segs[1].samples[0], 0, "and so is the start of the next one");
 });
 
-test("without a quiet frame the cut comes at 12 s exactly; a short tail after it is still kept", () => {
+test("without a quiet frame the cut comes at the mark exactly; a short tail after it is still kept", () => {
   const { s, segs } = segmenter({ pauseMs: 500 });
-  s.push(audio([12_096, true], [640, false]));
+  s.push(audio([MAX_SEGMENT_MS + 96, true], [640, false]));
   assert.deepEqual(segs.map((x) => x.reason), ["max", "pause"]);
   assert.equal(frames(segs[0]) * FRAME_MS, Math.ceil(MAX_SEGMENT_MS / FRAME_MS) * FRAME_MS);
 });

@@ -246,7 +246,7 @@ Live dictation (a session tab, the bar, the intro, the full-duplex prototype; th
 "kepler"`) follows the choice too. With `openai` it
 streams to OpenAI's realtime transcription, the words about half a second behind. With `local` the server's recording
 goes through Silero VAD: at each pause of `voice.stt.segmentPauseMs` (default 500, at least 300; shorter pauses cut
-sentences into pieces the model guesses worse) and after 12 s of speech without one, that segment is decoded and its
+sentences into pieces the model guesses worse) and after 20 s of speech without one, in the longest breath of its last ten, that segment is decoded and its
 text appended — in our test 0.2–0.6 s after the pause for a short segment, about 1 s for a long one. The model writes
 each segment as a sentence; where a segment ends with a period and the next opens with a function word of your
 language ("und", "weil", "the", "because", …), the period goes and the word is lower-cased, nothing else is.

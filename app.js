@@ -64,7 +64,7 @@ const LONG_POLL_PATHS = new Set(['/voice/proactive/next', '/deck/stream', '/dict
 // Hook traffic (one POST per Claude tool call) is logged only when it fails; so is what an orbit page sends up its
 // channel, and a hands-free microphone's audio.
 const QUIET_PATHS = new Set(['/deck/events']);
-const QUIET_PATTERN = /^\/(orbit\/channel|sessions\/[^/]+\/listen)\/[^/]+$/;
+const QUIET_PATTERN = /^\/(orbit\/channel|sessions\/[^/]+\/listen|dictation\/page)\/[^/]+$/;
 
 app.use('/api', (req, res, next) => {
   if (LONG_POLL_PATHS.has(req.path) || /^\/deck\/(cards|inbox)\/[^/]+\/wait$/.test(req.path) || /^\/sessions\/[^/]+\/stream$/.test(req.path)) return next();

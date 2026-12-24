@@ -15,8 +15,8 @@ const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 const PRE_ROLL_FRAMES = 10;  // 320 ms before speech is detected: the VAD says so only after 100 ms, a soft onset later
 const TAIL_FRAMES = 6;       // 192 ms after the last speech frame: a word's fading end
 const MIN_SPEECH_MS = 250;   // a click or a cough is no segment
-export const MAX_SEGMENT_MS = 12_000;
-const CUT_SEARCH_MS = 1500;  // a forced cut goes to the last quiet frame of the last 1.5 s: most likely between words
+export const MAX_SEGMENT_MS = 20_000;
+const CUT_SEARCH_MS = 10_000; // a forced cut goes into the longest quiet of the last 10 s, a breath: in the middle of a sentence it made up words
 export const DEFAULT_PAUSE_MS = 500;
 export const MIN_PAUSE_MS = 300;
 
@@ -25,6 +25,16 @@ export function segmentPauseMs(cfg = getConfig()) {
   const ms = cfg.voice?.stt?.segmentPauseMs ?? DEFAULT_PAUSE_MS;
   if (!Number.isFinite(ms) || ms < MIN_PAUSE_MS) throw new Error(`voice.stt.segmentPauseMs must be a number of at least ${MIN_PAUSE_MS} (ms), not ${ms}`);
   return ms;
+}
+
+// The middle of the longest stretch without speech from there on, the later of two as long; null: there is none.
+function longestQuiet(speech, from) {
+  let best = null, most = 0;
+  for (let i = from, run = 0; i < speech.length; i++) {
+    run = speech[i] ? 0 : run + 1;
+    if (run && run >= most) { most = run; best = i - (run >> 1); }
+  }
+  return best;
 }
 
 /**
@@ -74,8 +84,7 @@ export function createSegmenter({ vad, onSegment, pauseMs = DEFAULT_PAUSE_MS, ma
       finish(Math.min(s.frames.length - 1, s.lastSpeech + TAIL_FRAMES), "pause");
     } else if (s.frames.length * FRAME_MS >= maxMs) {
       const from = Math.max(0, s.frames.length - Math.round(CUT_SEARCH_MS / FRAME_MS));
-      const quiet = s.speech.lastIndexOf(false);
-      finish(quiet >= from ? quiet : s.frames.length - 1, "max");
+      finish(longestQuiet(s.speech, from) ?? s.frames.length - 1, "max");
     }
   }
 
