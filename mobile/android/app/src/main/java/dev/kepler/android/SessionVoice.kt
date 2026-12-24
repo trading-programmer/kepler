@@ -144,6 +144,8 @@ internal class Turns<T : Any>(private val start: (T) -> Unit) {
 object SessionSound {
     private const val GAP_MS = 1200L
     private const val MORE_MS = 10_000L
+    /** A player says it is done while its last sound is still on the way out (Bluetooth: a quarter of a second): let go only then. */
+    internal const val DRAIN_MS = 500L
     private val main = Handler(Looper.getMainLooper())
     private val players = HashMap<SessionVoice.Seat, MediaPlayer>()
     private val turns = Turns(::begin)
@@ -208,7 +210,7 @@ object SessionSound {
 
     private fun load(seat: SessionVoice.Seat, data: ByteArray) {
         val bytes = if (SessionVoice.call) CallSound.clearer(data) else data
-        players.remove(seat)?.release()
+        players.remove(seat)?.let { p -> runCatching { if (p.isPlaying) p.pause() }; main.postDelayed({ p.release() }, DRAIN_MS) }
         players[seat] = MediaPlayer().apply {
             setAudioAttributes(attributes())
             setDataSource(object : MediaDataSource() {

@@ -6,6 +6,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.Visualizer
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -149,7 +151,8 @@ class AudioQueue(
             if (!completed.compareAndSet(false, true)) return
             watchdog?.cancel()
             meter?.release()
-            try { mp.release() } catch (_: Exception) {}
+            runCatching { if (mp.isPlaying) mp.pause() } // muted
+            Handler(Looper.getMainLooper()).postDelayed({ mp.release() }, SessionSound.DRAIN_MS) // its last sound is still on the way out
             tmp.delete()
             if (!cont.isCompleted) cont.resume(Unit)
         }

@@ -25,6 +25,7 @@ from safetensors import safe_open
 from transformers import LlamaTokenizerFast
 from voxcpm.model.voxcpm2 import AudioVAEV2, VoxCPM2Model, VoxCPMConfig
 from pace import slower
+from quiet import Quiet
 from spoken import spoken
 
 transformers.logging.set_verbosity_error(); warnings.filterwarnings("ignore")
@@ -34,6 +35,7 @@ STEPS, GUIDE = 10, 2.0
 LENGTH = 2048       # example, first sentence and paragraph together, in tokens (6 a second of sound)
 IDLE_S = 20 * 60    # nothing said for so long: it leaves the card
 AIR_S = .1          # a slower voice gets a little more of a long pause, too
+END_S = .2          # silence after a text: a phone or its headphones swallow the last of a sound that just stops
 
 log = lambda *a: print(*a, file=sys.stderr, flush=True)
 lock = threading.Lock()
@@ -188,8 +190,9 @@ def main():
             else: jobs.put(j)
         os._exit(0)
     def speak(j):
-        v = j["voice"]; pace = v.get("pace") or 1; have, sent = np.zeros(0, np.float32), 0
+        v = j["voice"]; pace = v.get("pace") or 1; have, sent, hush = np.zeros(0, np.float32), 0, Quiet(rate)
         def out(x, long):
+            x = hush(x)
             if pace != 1: x = slower(x, rate, pace); x = np.concatenate([x, np.zeros(int(rate * AIR_S), np.float32)]) if long and pace < 1 else x
             w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w)
         steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"))
@@ -197,7 +200,8 @@ def main():
             if j["id"] in stopped: steps.close(); return
             have = np.concatenate([have, piece])
             if cut := pause(have[sent:], rate): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
-        if len(have) > sent and (not sent or np.abs(have[sent:]).max() > .02): out(have[sent:], True)
+        if len(have) > sent and (not sent or np.abs(have[sent:]).max() > .004): out(have[sent:], True)
+        out(np.zeros(int(rate * END_S), np.float32), False)
     with torch.inference_mode():
         for text in ("Hello, this is a test.", "One more."):  # the tapes are recorded at the first sentences
             for _ in model.generate_with_prompt_cache_streaming(target_text=text, prompt_cache=None, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=30): pass
