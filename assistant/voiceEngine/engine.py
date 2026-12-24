@@ -7,7 +7,7 @@ A voice is not trained: it is an example, a few seconds of sound and the words s
 One engine speaks with all of them. The model's language parts are kept in 4 bit (2.7 GB on the card in all), packed once
 into the cache; an example is encoded once per file.
 """
-import ctypes, gc, hashlib, io, json, os, queue, sys, threading, time, types, warnings, wave
+import contextlib, ctypes, gc, hashlib, io, json, os, queue, sys, threading, time, types, warnings, wave
 from pathlib import Path
 
 os.environ.update(TQDM_DISABLE="1", HF_HUB_OFFLINE="1")
@@ -35,6 +35,10 @@ STEPS, GUIDE = 10, 2.0
 LENGTH = 2048       # example, first sentence and paragraph together, in tokens (6 a second of sound)
 IDLE_S = 20 * 60    # nothing said for so long: it leaves the card
 AIR_S = .1          # a slower voice gets a little more of a long pause, too
+SURE = .4           # an end the model still stands by a piece later: 0.65 and up; one in the middle of a word: 0.14 at most
+DOUBT = .1          # it broke off right after a piece it was not sure about (0.15 to 0.49): such a one does not go out yet
+TRIES = 6           # so often a text is taken up again where it broke off
+MORE = {"de": " Ja."}
 END_S = .2          # silence after a text: a phone or its headphones swallow the last of a sound that just stops
 
 log = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -150,15 +154,65 @@ class Voices:
 class Speech:
     """The texts of one answer go on from its first: begun anew, a paragraph sounded like a stranger joining in. Always
     from the first, never from the one before: a copy of a copy got tinnier each time."""
-    def __init__(self, model): self.model, self.turn, self.first = model, None, None
-    def speak(self, text, example, turn, language):
-        torch.manual_seed(7); said, feats = spoken(text, language), []; on = turn is not None and turn == self.turn and self.first
+    def __init__(self, model):
+        self.model, self.turn, self.first, self.end = model, None, None, 0.
+        # What the model thinks of a piece, being its last one, is known before the piece is made; when to stop is decided here.
+        head = model.stop_head; model.lm_to_dit_proj.register_forward_pre_hook(lambda _, x: setattr(self, "end", torch.softmax(head(model.stop_actn(model.stop_proj(x[0]))).float(), -1)[0, 1].item()))
+        model.stop_head = Never()
+    def speak(self, text, example, turn, language, out=lambda: 0):
+        """Its pieces of sound. A number instead: only so many samples count, what came after them is said again. out: how
+        many of them are on their way and cannot be taken back."""
+        said, feats = spoken(text, language), []; on = turn is not None and turn == self.turn and self.first
         cache = self.model.merge_prompt_cache(example, " " + self.first[0], self.first[1]) if on else example
-        steps = self.model.generate_with_prompt_cache_streaming(target_text=(" " if on else "") + said, prompt_cache=cache, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=500)
-        try:
-            for audio, _, seq in steps: feats.append(seq[-1].float().cpu()); yield audio.float().cpu().numpy().ravel()
-            if not on: self.turn, self.first = turn, (said, torch.cat(feats, dim=1).squeeze(0))
-        finally: steps.close()
+        for n in range(TRIES):
+            # Taken up again it gets one more little word to go on to, which is cut off: with that it says the word it stumbled over.
+            more, sound, last = (MORE.get(language, " Yes.") if n else ""), [], None; torch.manual_seed(7 + n)
+            steps = self.model.generate_with_prompt_cache_streaming(target_text=(" " if on else "") + said + more, prompt_cache={**cache, "audio_feat": torch.cat([cache["audio_feat"], *(f.squeeze(0) for f in feats)])}, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=500)
+            broken, start = False, len(feats)
+            try:
+                with primed(self.model.audio_vae, feats[-12:]):
+                    for audio, _, seq in steps:
+                        if last is not None: broken = self.end < SURE; break
+                        feats.append(seq[-1].float().cpu()); audio = audio.float().cpu().numpy().ravel(); size = len(audio); sound.append(audio)
+                        if self.end > .5 and len(feats) > 3: last = audio
+                        elif not n: yield audio
+            finally: steps.close()
+            if not n and not broken:
+                if last is not None: yield last
+                break
+            if n and not broken and (cut := before_last(np.concatenate(sound), self.model.sample_rate)): feats = feats[:start - (-cut // size)]; yield np.concatenate(sound)[:cut]; break
+            if n == TRIES - 1: log("broke off in the middle of a word, and stays so"); yield np.concatenate(sound); break
+            # It stumbled over a word, took it for the end, and would leave the rest out: again from the last pause.
+            if not n: log("broke off in the middle of a word: once more"); start = -(-out() // size); yield start * size
+            feats = feats[:start]
+        if not on: self.turn, self.first = turn, (said, torch.cat(feats, dim=1).squeeze(0))
+
+def before_last(x, rate, quiet=.012, gap=10):
+    """Where the last little word begins: in the middle of the pause before it. None when it was said without one."""
+    n = rate // 100; still = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)) < quiet; end = len(still)
+    while end and still[end - 1]: end -= 1
+    a = end
+    while a > gap and not still[a - gap:a].all(): a -= 1
+    if a <= gap: return None
+    b = a
+    while a and still[a - 1]: a -= 1
+    return (a + b) // 2 * n if 5 < end - b < 70 else None
+
+class Never(torch.nn.Module):
+    def forward(self, x): return x.new_tensor([[1, 0]])
+
+@contextlib.contextmanager
+def primed(vae, feats):
+    """What is said again goes on from the sound before it, without a seam: its decoder hears that first."""
+    plain = vae.streaming_decode
+    @contextlib.contextmanager
+    def decoding():
+        with plain() as d:
+            for f in feats: d.decode_chunk(f.flatten(1, 2).transpose(1, 2).to(next(vae.parameters()).device))
+            yield d
+    vae.streaming_decode = decoding
+    try: yield
+    finally: vae.streaming_decode = plain
 
 
 # ── the sound ──
@@ -195,16 +249,17 @@ def main():
             x = hush(x)
             if pace != 1: x = slower(x, rate, pace); x = np.concatenate([x, np.zeros(int(rate * AIR_S), np.float32)]) if long and pace < 1 else x
             w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w)
-        steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"))
+        steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent)
         for piece in steps:
             if j["id"] in stopped: steps.close(); return
+            if isinstance(piece, int): have = have[:piece]; continue
             have = np.concatenate([have, piece])
-            if cut := pause(have[sent:], rate): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
+            if speech.end < DOUBT and (cut := pause(have[sent:], rate)): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
         if len(have) > sent and (not sent or np.abs(have[sent:]).max() > .004): out(have[sent:], True)
         out(np.zeros(int(rate * END_S), np.float32), False)
     with torch.inference_mode():
         for text in ("Hello, this is a test.", "One more."):  # the tapes are recorded at the first sentences
-            for _ in model.generate_with_prompt_cache_streaming(target_text=text, prompt_cache=None, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=30): pass
+            for _ in model.generate_with_prompt_cache_streaming(target_text=text, prompt_cache=None, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=10): pass
         torch.cuda.empty_cache(); gc.collect()
         if sys.platform == "win32": kernel.SetProcessWorkingSetSize(me, ctypes.c_size_t(-1), ctypes.c_size_t(-1))  # what loading touched goes back to Windows
         log(f"ready after {time.time() - t:.0f} s, {torch.cuda.memory_reserved() / 1e9:.1f} GB on the card, {psutil.Process().memory_info().rss / 1e9:.1f} GB in RAM")
