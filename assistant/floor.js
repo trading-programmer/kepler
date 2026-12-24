@@ -50,9 +50,11 @@ export function createFloor({ now = Date.now, sleep = (ms) => new Promise((r) =>
   }
   // It is quiet: cut off, or nothing came of it.
   function leave(who) { held.delete(who); if (here.delete(who)) say(); }
+  // It has nothing to say after all; what it said before may still be heard.
+  function pass(who) { if (held.has(who)) leave(who); }
 
   return {
-    take, sounds, leave,
+    take, sounds, leave, pass,
     // Whether nobody else speaks, and has not for tailMs (a phone is a little behind).
     free: (who, tailMs = 0) => till(who) + tailMs <= now(),
     // The line to the other Keplers (assistant/keplers/index.js): id, this one's own; send({ ms, want }).

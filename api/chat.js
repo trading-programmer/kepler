@@ -425,7 +425,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     let spoke = false;
     const sendEvent = (obj) => {
       if (obj.type === 'audio') floor.sounds(who, playMs(Buffer.from(obj.base64, 'base64')));
-      else if (obj.type === 'done' && !spoke) floor.leave(who);
+      else if ((obj.type === 'done' || obj.type === 'error') && !spoke) floor.leave(who);
       spoke ||= obj.type === 'audio';
       try {
         res.write(JSON.stringify(obj) + '\n');

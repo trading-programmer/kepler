@@ -300,7 +300,7 @@ export default function createSessionsRouter() {
   router.post("/sessions/:key/talk", async (req, res) => {
     let gone = false, through = false;
     const who = `session:${req.params.key}`, stop = new AbortController();
-    res.on("close", () => { gone = true; stop.abort(); if (!through) floor.leave(who); }); // cut off by the owner
+    res.on("close", () => { gone = true; stop.abort(); if (through) floor.pass(who); else floor.leave(who); }); // cut off by the owner, or through
     try {
       if (typeof req.body?.id !== "string") throw Object.assign(new Error("talk: { id } of an item"), { status: 400 });
       const { key } = req.params, { id, after = null } = req.body, opts = { onText: (t) => handsFree.saying(key, t), speaker: speakerOf(key) };

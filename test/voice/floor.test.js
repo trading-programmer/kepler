@@ -80,3 +80,18 @@ test("quiet for a while: a voice is over a little later than reckoned", async ()
   await c.run(2000);
   assert.equal(f.free("room", 3000), true);
 });
+
+test("who took the floor and has nothing to say gives it back, but keeps it while its last words sound", async () => {
+  const c = clock(), f = createFloor(c);
+  await f.take("a");
+  assert.equal(f.free("b"), false, "its first sound is still being made");
+  f.pass("a");
+  assert.equal(f.free("b"), true);
+  await f.take("a");
+  f.sounds("a", 5000);
+  await f.take("a"); // the turn's next item: nothing in it is said
+  f.pass("a");
+  assert.equal(f.free("b"), false, "what it said before is still heard");
+  await c.run(5000);
+  assert.equal(f.free("b"), true);
+});
