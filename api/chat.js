@@ -13,6 +13,7 @@ import { splitSpoken, spokenSoFar, spokenText, writtenHint } from '../assistant/
 import { createSpokenAnswer } from '../assistant/spokenAnswer.js';
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
+import { onToolDone } from '../assistant/tools/index.js';
 import { sessionTalk } from '../assistant/sessionTalk.js';
 import { keplers } from '../assistant/keplers/current.js';
 import { phrase } from '../core/i18n.js';
@@ -446,8 +447,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // the rest is, and is quiet after. In a talk (assistant/talkMode.js) there is no screen: every sentence is spoken — asked
     // each time, so a talk turned on in this turn counts at once. A session writes what is heard for the ear.
     let written = false, seq = 0, said = false;
+    // In a room, what the owner sees happen (a tool's `seen`: the light is on) needs no word: the answer stays in the chat.
+    // It is said as ever when any of it failed, or another tool had a part in it.
+    const called = new Set(), ran = [], inRoom = /(^|:)room:/.test(place ?? '');
+    const stopListening = onToolDone((d) => ran.push(d));
+    const seen = () => { const mine = ran.filter((d) => called.has(d.name)); return inRoom && mine.length > 0 && mine.every((d) => d.seen); };
     const answer = createSpokenAnswer({
-      turn: turnId, speaker: () => through?.speaker, unspoken: () => turn.muted, speak: speakParts, inPieces,
+      turn: turnId, speaker: () => through?.speaker, unspoken: () => turn.muted || seen(), speak: speakParts, inPieces,
       heard(text, ended) {
         if (written) return { text: '', over: true };
         if (through || (chatId === DASHBOARD_CHAT && talking())) return { text, over: false };
@@ -455,7 +461,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         written = cut.written;
         return { text: written && !turn.muted ? `${cut.spoken}\n${writtenHint()}` : cut.spoken, over: written };
       },
-      onText(text) { said = true; sendEvent({ type: 'text', text }); },
+      onText(text) { if (seen()) return; said = true; sendEvent({ type: 'text', text }); },
       onAudio({ audio, text, ms }) {
         if (!said) { tlog(`>>> first audio: "${text.slice(0, 40)}"`); sendEvent({ type: 'latency', stage: 'firstAudio', ms: Date.now() - t0 }); }
         said = true;
@@ -467,6 +473,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // answer anyway. A failed check opens no microphone and says why.
     const sendExpects = async (said) => {
       if (callCardId(chatId)) return;
+      if (seen()) { sendEvent({ type: 'expects_reply', reply: false }); return; }
       try {
         sendEvent({ type: 'expects_reply', reply: await expectsReply(said) });
       } catch (e) {
@@ -477,7 +484,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A client that hung up (barge-in aborts the stream, a dropped connection) hears nothing more: nothing more is
     // synthesized. The answer is still kept in the thread — what of it the owner did not hear comes with their next
     // turn (heard / unheard).
-    res.on('close', () => { clearInterval(keepAlive); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) { floor.leave(who); gone.abort(); } });
+    res.on('close', () => { clearInterval(keepAlive); stopListening(); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) { floor.leave(who); gone.abort(); } });
     sendEvent({ type: 'turn', id: turnId });
 
     try {
@@ -531,6 +538,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const onSaid = () => answer.pause();
       // A step may take a while: the "one moment, let me check" before it is said now, not after it.
       const onToolCall = (name, input) => {
+        called.add(String(name).split('__').at(-1));
         sendEvent(stepEvent(name, input));
         onSaid();
       };

@@ -574,14 +574,15 @@ export function frontDeskSetup(prompt, config = getConfig()) {
   };
 }
 function frontDeskAddendum() {
-  const owner = ownerFirstName();
+  const owner = ownerFirstName(), seen = frontDeskTools().filter((t) => t.seen).map((t) => t.name);
   return `=== FRONT DESK ===
 You answer ${owner} first, fast — the same ${assistantName()} as your deep session, which has the strongest model, every tool (files, shell, the web, sub-agents, ${owner}'s repos) and the whole conversation of the last days; the conversation in this turn's context is the one you share.
 Answer yourself ONLY these, when what you were told here or one quick tool call is enough:
 - the time or the date, the weather
 - a timer or a reminder to set, the music to play, pause or skip
 - a look into the calendar or the mail
-- a story to note, read, move or tick off on the backlog${keplers()?.all().length ? `
+- a story to note, read, move or tick off on the backlog${seen.length ? `
+- what ${seen.join(", ")} can do: call it at once, without a word before it` : ""}${keplers()?.all().length ? `
 - what another Kepler of ${owner}'s knows, a message or a task for it: first one short bridge sentence, then keplerAsk, keplerTell or keplerDo, then what came of it` : ""}
 - what one of ${owner}'s sessions listed in the context works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or "put me through" (sessionConnect)
 - a fact you can read here or recall with one quick look into memory

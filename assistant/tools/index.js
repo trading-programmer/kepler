@@ -63,6 +63,15 @@ export function toolRegistry() {
 let _toolCallHook = null;
 export function setToolCallHook(fn) { _toolCallHook = fn; }
 
+// Told of every tool that has run: fn({ name, seen }), seen: it worked, and the owner sees for themselves what it did
+// (core/pluginContext.js tool()). → stop listening.
+const _doneListeners = new Set();
+export function onToolDone(fn) { _doneListeners.add(fn); return () => _doneListeners.delete(fn); }
+const toolDone = (name, args, worked) => {
+  const seen = worked && !!toolRegistry().find((t) => t.name === name)?.seen?.(args ?? {});
+  for (const fn of _doneListeners) fn({ name, seen });
+};
+
 let _toolDetails = [];
 export function resetToolDetails() { _toolDetails = []; }
 export function getToolDetails() { return _toolDetails; }
@@ -81,11 +90,13 @@ export async function executeAgentTool(call, opts) {
     const result = await handler(args, opts);
     const durationMs = Date.now() - t0;
     insertToolCall({ toolName: name, durationMs, success: true });
+    toolDone(name, args, true);
     if (opts?.record !== false) _toolDetails.push({ name, input: args, output: typeof result === 'string' ? result.slice(0, 300) : JSON.stringify(result).slice(0, 300), durationMs });
     return result;
   } catch (e) {
     const durationMs = Date.now() - t0;
     insertToolCall({ toolName: name, durationMs, success: false, error: e.message });
+    toolDone(name, args, false);
     if (opts?.record !== false) _toolDetails.push({ name, input: args, output: 'Error: ' + e.message, durationMs, error: true });
     return 'Error: ' + e.message;
   }

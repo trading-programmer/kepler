@@ -3965,8 +3965,8 @@
     akMsg.value = t;
     akSend();
   }
-  // What a plugin widget's or bar line's user does (its events: click, input, keydown — each (target, event)).
-  for (const type of ["click", "input", "keydown"]) {
+  // What a plugin widget's or bar line's user does (its events: click, input, change, keydown — each (target, event)).
+  for (const type of ["click", "input", "change", "keydown"]) {
     document.addEventListener(type, (e) => {
       const wb = e.target.closest?.("[data-pw]"), pb = !wb && e.target.closest?.("[data-pb]");
       const it = wb ? pluginWidgets.get(wb.dataset.pw) : pb ? pluginBars.get(pb.dataset.pb) : null, fn = it?.events?.[type];

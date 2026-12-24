@@ -101,6 +101,7 @@ export default async function activate(ctx) {
     handler: async ({ query }) => "…a short text answer…",
     outward: false,                    // true for tools that do something: send, create, trigger, set a timer
     ownerOnly: false,                  // true for tools only the owner's own channels may use
+    seen: undefined,                   // (args) => true where the owner sees what it did (a light): a room says nothing then
   });
 
   ctx.chatContext(async ({ chatId, question }) => null);    // a few lines for the assistant's turn, or null

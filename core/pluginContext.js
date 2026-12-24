@@ -87,7 +87,8 @@ export function createContext(plugin) {
     // A chat tool: { name, description, schema (a zod raw shape), handler: async (args, opts) => string, outward?: true
     // for tools that do something (send, create, trigger, or set something here: a timer) — a read-only turn, such as a
     // question from another Kepler, has none of them —, ownerOnly?: true for the owner's own channels only,
-    // condition?: () => bool }.
+    // seen?: (args) => bool: once it worked, the owner sees for themselves what it did (a light is on) — asked for in a room,
+    // nothing is said about it; a failure still is (api/chat.js) —, condition?: () => bool }.
     tool: (t) => {
       needFn(t?.handler, "tool()");
       if (!/^[a-zA-Z][\w]{1,63}$/.test(t.name ?? "")) throw new Error(`${tag} tool() needs a name (letters, digits, _)`);
