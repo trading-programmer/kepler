@@ -105,6 +105,25 @@ test("put through to a session: the stream names it and its voice, says all it s
   } finally { own.close(); sessionTalk.through = through; }
 });
 
+test("the other Kepler's whole answer is passed on at once, not with whether it waits for a reply: a room listens from then on", async (t) => {
+  const { useKeplers } = await import("../../assistant/keplers/current.js");
+  let judged = false;
+  t.after(() => useKeplers(null));
+  useKeplers({ all: () => [{ id: "w", name: "Work", connected: true }], async* stream() {
+    yield { type: "text", text: "Two builds are red." };
+    yield { type: "reply_text", text: "Two builds are red." };
+    await new Promise((r) => setTimeout(r, 300)); // its own check (assistant/followUp.js)
+    judged = true;
+    yield { type: "expects_reply", reply: true };
+  } });
+  const res = await fetch(`${base()}/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Which builds are red?", chatId: "dashboard:owner", quiet: "1", to: "work" }) });
+  let text = "", before = null;
+  for await (const c of res.body) { text += Buffer.from(c); if (before === null && text.includes('"reply_text"')) before = !judged; }
+  const types = text.trim().split("\n").map((l) => JSON.parse(l)).map((e) => [e.type, e.reply]);
+  assert.equal(before, true, "while that one still thinks about it");
+  assert.deepEqual(types.filter(([x]) => x === "reply_text" || x === "expects_reply" || x === "done"), [["reply_text", undefined], ["expects_reply", true], ["done", undefined]]);
+});
+
 test("called by the other Kepler's name, that one answers, in its voice; away, it is said; any other name is this one's", async (t) => {
   const { useKeplers } = await import("../../assistant/keplers/current.js"), asked = [], here = [];
   let connected = true;

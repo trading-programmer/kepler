@@ -549,7 +549,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       // Called by the other Kepler's name: it hears this as said in a room of its own, and what it says is spoken here.
       if (other && !attached) {
         through = { session: null, kepler: other.name, speaker: sessionTalk.voiceOf({ kepler: other }) };
-        let whole = '', reply = false;
+        let whole = '', reply = false, told = false;
+        const tell = async () => { told = true; await answer.done(); sendEvent({ type: 'reply_text', text: whole }); };
         if (!other.connected) { through = null; answer.say(whole = phrase(AWAY, 'away', { name: other.name })); }
         else {
           sendEvent({ type: 'through', ...through });
@@ -558,14 +559,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           for await (const e of events) {
             if (e.type === 'text') answer.say(e.text);
             else if (e.type === 'through') sendEvent({ type: 'through', ...(through = { session: e.session, kepler: e.kepler ?? other.name, speaker: sessionTalk.voiceOf({ kepler: other }, e.speaker), lasting: !!e.lasting }) });
-            else if (e.type === 'reply_text') whole = e.text;
+            else if (e.type === 'reply_text') { whole = e.text; await tell(); } // at once: whether it waits for a reply, that one still finds out
             else if (e.type === 'expects_reply') reply = !!e.reply;
             else if (e.type === 'connected') sendEvent({ ...e, kepler: e.kepler ?? other.name });
             else if (e.type === 'error') throw new Error(`${other.name}: ${e.message}`);
           }
         }
-        await answer.done();
-        sendEvent({ type: 'reply_text', text: whole });
+        if (!told) await tell();
         sendEvent({ type: 'expects_reply', reply });
         sendEvent({ type: 'done' });
         return res.end();
