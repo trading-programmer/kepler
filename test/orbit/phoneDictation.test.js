@@ -10,9 +10,9 @@ const CLIENT = fs.readFileSync(new URL("../../vscode-extension/media/host-client
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 // The page in the app, its server the real page dictation on a made-up recognizer: each byte it gets is a word.
-function phone({ by = "kepler", slow = 0, fails = false } = {}) {
+function phone({ by = "kepler", slow = 0, fails = false, goneMs = 5000 } = {}) {
   const asked = [], app = [], got = [], lives = [];
-  const d = createPageDictation({ by: () => by, goneMs: 60, offline: async ({ onText, onError }) => {
+  const d = createPageDictation({ by: () => by, goneMs, offline: async ({ onText, onError }) => {
     const l = { words: [], closed: false }; lives.push(l);
     return { audio(b) { l.words.push(...Buffer.from(b).toString().split("").filter((c) => c.trim())); if (fails) onError("a stretch of it was lost"); onText(l.words.join(" ")); }, settle: async () => `${l.words.join(" ")}.`, close() { l.closed = true; } };
   } });
@@ -84,7 +84,7 @@ test("thrown away, even before the server answered: nothing is left listening; a
 });
 
 test("a page that is gone keeps no dictation open; a stretch that fails is said once, the rest goes on", async () => {
-  const p = phone({ fails: true }), { id } = await p.d.start();
+  const p = phone({ fails: true, goneMs: 60 }), { id } = await p.d.start();
   assert.deepEqual(p.d.audio(id, Buffer.from("a")), { text: "a", error: "a stretch of it was lost" });
   assert.deepEqual(p.d.audio(id, Buffer.from("b")), { text: "a b", error: "a stretch of it was lost" });
   await tick(100);
