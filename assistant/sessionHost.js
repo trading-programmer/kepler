@@ -611,7 +611,12 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   function taken(s, m) {
     if (!s.queued.size || m.parent_tool_use_id || !m.user_message_uuids) return;
     const now = m.user_message_uuids.filter((id) => s.queued.delete(id)).map((id) => itemOf(s, id));
-    for (const item of now) upsert(s, { ...item, queued: false });
+    for (const item of now) {
+      // What stands there now belongs to what was asked before it (itemsAfter). One only the turn's result names was
+      // taken in unseen: all since it was sent may be its answer.
+      if (m.type !== "result") s.takenAt.set(item.id, s.items.at(-1).id);
+      upsert(s, { ...item, queued: false });
+    }
     if (!now.length || s.busy || m.type === "result") return;
     s.notice = null;
     beginRound(s, { promptId: now[0].id, prompt: now[0].text });
@@ -929,7 +934,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const settings = def ? {} : userSettings();
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
-      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(),
+      permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(), takenAt: new Map(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, unsaid: new Set(), busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
@@ -1686,9 +1691,12 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
 
   // A session's open questions as asked (the operator answers them), and its latest words after an item.
   const asksOf = (key) => [...get(key).asks.keys()].map((id) => itemOf(get(key), id)).filter(Boolean);
+  // After a message sent while it worked: since a request took it in. Until then nothing is — the words that end the turn
+  // before it went out as its answer, to another Kepler too (2026-12-24).
   function itemsAfter(key, id) {
-    const items = get(key).items, i = id ? items.findIndex((x) => x.id === id) : -1;
-    return items.slice(i + 1);
+    const s = get(key), from = s.takenAt.get(id) ?? id;
+    if (s.queued.has(id)) return [];
+    return s.items.slice(from ? s.items.findIndex((x) => x.id === from) + 1 : 0);
   }
 
   // What a turn wrote (the chat's read-aloud on its Done line, assistant/sessionReadout.js): its replies since the turn

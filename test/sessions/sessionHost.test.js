@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { createSessionHost, countRepos, compactionIn, commandOutputsIn, createShots, sinceCompaction, partialInput } from "../../assistant/sessionHost.js";
 import { SAY_TOOL } from "../../assistant/sayTool.js";
+import { createSessionLine } from "../../assistant/keplers/sessions.js";
 import { createBookmarks } from "../../assistant/sessionBookmarks.js";
 import { getConfig } from "../../core/config.js";
 
@@ -2131,4 +2132,40 @@ test("what other modules call on the running host is exported", async () => {
     const called = [...source.matchAll(new RegExp(`(?<![\\w.])(?:host|${name})\\.(\\w+)\\(`, "g"))].map((m) => m[1]);
     assert.deepEqual([...new Set(called)].filter((f) => typeof running[f] !== "function"), [], file);
   }
+});
+
+test("a message sent into a turn's last words: what comes after it is its own answer, not the end of that turn", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const words = (id, text) => ({ type: "assistant", uuid: `u-${id}`, parent_tool_use_id: null, message: { id, content: [{ type: "text", text }] } });
+  const result = (uuid, ...ids) => ({ type: "result", subtype: "success", uuid, is_error: false, user_message_uuids: ids });
+  const after = (id) => host.itemsAfter(meta.key, id).map((i) => i.text ?? i.kind);
+  const first = host.send(meta.key, "Refactor the login");
+  await tick();
+  const q = queries[0];
+  q.emit({ type: "system", subtype: "init", session_id: "s-1", model: "claude-fable-5-1", permissionMode: "default", mcp_servers: [] }, requesting(first));
+  await tick();
+  // Another Kepler's session asks while the owner's turn writes its end.
+  const sent = [], line = createSessionLine({ call: async (...a) => { sent.push(a); }, host, asks: { add() {}, take() {} }, owner: () => "Alex" });
+  await line.serve.session({ to: "s-1", text: "Which database do we use?", session: "s-9", title: "Docs", ask: "a1" }, { from: { id: "k2", name: "Home" } });
+  const second = host.itemsAfter(meta.key, null).at(-1).id;
+  q.emit(words("m1", "The login is refactored, and what I think of it is private."), result("r1", first));
+  await tick();
+  assert.deepEqual(after(second), [], "nothing yet: it still waits");
+  assert.deepEqual(sent, []);
+  q.emit(requesting(second), words("m2", "SQLite."), result("r2", second));
+  await tick();
+  await tick();
+  assert.deepEqual(after(second), ["SQLite.", "result"]);
+  assert.deepEqual(sent.map(([to, does, input]) => [to, does, input.text]), [["k2", "sessionAnswer", "SQLite."]]);
+  // Taken in between two steps of a turn: what the turn says from there on answers it too.
+  const third = host.send(meta.key, "Write the docs");
+  await tick();
+  q.emit(requesting(third), words("m3", "I start with the overview."));
+  await tick();
+  const fourth = host.send(meta.key, "And the index");
+  q.emit(requesting(third, fourth), words("m4", "Overview and index are written."), result("r3", third, fourth));
+  await tick();
+  assert.deepEqual(after(fourth), ["Overview and index are written.", "result"]);
+  assert.deepEqual(after(third), ["I start with the overview.", "And the index", "Overview and index are written.", "result"]);
 });
