@@ -211,7 +211,9 @@ waited for. One process speaks with all live voices, so each session can have it
 **More voices.** There is no training: a few seconds of speech are the example a voice goes on from. A folder in
 `data/voices/` with the sound and a `live.json` is one: `label`, `language`, `sound` (the file), `words` (what is said in
 it, word for word), and if you like `pace` (0.9 is a little slower), `backup` (the offline voice that stands in, no longer
-offered on its own), `says` (names it reads wrong, each `"Jarvis = Djarvis"`) and `whose` (another recording, for whose voice it is, while `sound` stays the way of speaking). All of
+offered on its own), `says` (names it reads wrong, each `"Jarvis = Djarvis"`) and `whose` (another recording, for whose voice it is, while `sound` stays the way of speaking).
+If it trembles, a lower `guide` (2 is how strictly it keeps to its example) can help, and `clean` takes out the hiss under it: a
+denoiser's file in the same folder, `dpdfnet8.onnx` from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speech-enhancement-models). All of
 the example is copied: hiss, a hall, a sentence cut short, and how it ends is how the voice ends its sentences. Only a
 voice whose owner agreed.
 

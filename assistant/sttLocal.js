@@ -138,7 +138,7 @@ const recognizerConfig = (paths) => ({
 // processor time (i7-13700H, 2026-12-24). So Kepler's own process runs at full speed from the first load on. At the
 // computer's start PowerShell may need a while.
 const FULL_SPEED_MS = 120_000;
-async function ownFullSpeed() {
+export async function ownFullSpeed() {
   if (process.platform !== "win32") return;
   const speed = createFullSpeed({ timeoutMs: FULL_SPEED_MS });
   try { await speed.off(process.pid); } finally { speed.close(); }

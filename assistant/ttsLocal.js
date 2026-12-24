@@ -12,6 +12,7 @@ import { createPhonemizer } from "./phonemizer.js";
 import { loadSherpa, wavFromPcm } from "./sttLocal.js";
 import { createSttModel } from "./sttModel.js";
 import { createLiveVoice, invented } from "./liveVoice.js";
+import { createVoiceCleaner } from "./voiceClean.js";
 
 const THREADS = Math.min(4, os.availableParallelism());
 const EXAMPLES = fileURLToPath(new URL("./voiceEngine/voices/", import.meta.url));
@@ -129,7 +130,7 @@ function readConfig(file) {
 // dir: the voices; cache: where a voice's copy with metadata goes; phonemizer, starters, sherpa, fetchImpl: a test's own.
 export function createLocalTts({
   dir = path.resolve("data", "voices"), cache = path.resolve("data", "models", "voices"),
-  phonemizer = createPhonemizer(), starters = STARTERS, sherpa = () => loadSherpa("Offline speech"), fetchImpl, live = createLiveVoice(), comeAlong = invented,
+  phonemizer = createPhonemizer(), starters = STARTERS, sherpa = () => loadSherpa("Offline speech"), fetchImpl, live = createLiveVoice(), comeAlong = invented, cleaner = createVoiceCleaner(),
 } = {}) {
   const downloads = starters.map((s) => ({ ...s, model: createSttModel({ dir, model: s.model, ...(fetchImpl && { fetchImpl }) }) }));
   let binding = null, bindingError = null;
@@ -171,7 +172,8 @@ export function createLocalTts({
 
   // A live voice, or null for any other: one that comes along, or a folder with a live.json — { label, language, sound: the
   // example's file, words: what is said in it, whose?: another file for whose voice it is, pace?: 1 as it is, less is
-  // slower, backup?: the offline voice that speaks while it cannot, says?: names it reads wrong, each "written = spoken" }.
+  // slower, backup?: the offline voice that speaks while it cannot, says?: names it reads wrong, each "written = spoken",
+  // guide?: how strictly it keeps to its example (2, less is looser), clean?: a denoiser's file, for the hiss under it }.
   function liveOf(id) {
     const along = comeAlong().find((v) => v.id === id);
     if (along) return along;
@@ -181,7 +183,7 @@ export function createLocalTts({
     try { v = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { throw new Error(`live.json is not readable: ${e.message}`); }
     if (!v.words?.trim() || !v.language || !v.sound) throw new Error('live.json needs "sound", the example\'s file, "words", what is said in it, and "language"');
     const there = (name) => { const f = path.join(folder, path.basename(name)); if (!fs.existsSync(f)) throw new Error(`${name} is missing next to live.json`); return f; };
-    return { id, label: v.label ?? id, language: v.language, words: v.words.trim(), pace: v.pace ?? 1, backup: v.backup ?? null, says: v.says ?? [], sound: there(v.sound), ...(v.whose && { whose: there(v.whose) }) };
+    return { id, label: v.label ?? id, language: v.language, words: v.words.trim(), pace: v.pace ?? 1, backup: v.backup ?? null, says: v.says ?? [], sound: there(v.sound), ...(v.whose && { whose: there(v.whose) }), ...(v.guide && { guide: v.guide }), ...(v.clean && { clean: there(v.clean) }) };
   }
   // Who speaks while a live voice cannot (it loads, the laptop is on battery): its own backup, else an offline voice of its
   // language. null: none, the live voice is waited for.
@@ -302,6 +304,7 @@ export function createLocalTts({
     const why = problem(id);
     if (why) throw new Error(why);
     const v = liveOf(id), small = v ? backupOf(v) : id;
+    if (soon && v?.clean) cleaner.warm(v.clean);
     return Promise.all([small && voiceOf(small), v && soon && live.engine().warm()]);
   }).then(() => {});
 
@@ -309,7 +312,7 @@ export function createLocalTts({
   const keep = async (id) => { if (liveOf(id) && !problem(id)) await live.keep(); };
 
   // Lets go of the voice: the binding frees it once nothing holds it, the live voices' engine ends.
-  function release() { loaded = null; if (live.ready()) live.engine().stop(); }
+  function release() { loaded = null; cleaner.release(); if (live.ready()) live.engine().stop(); }
 
   async function speak(text, id) {
     const { tts, table, language, sid } = await voiceOf(id);
@@ -332,8 +335,8 @@ export function createLocalTts({
       let absent = engine.absent(), said = false;
       if (absent && !small) { await engine.warm(); absent = null; }
       if (!absent) {
-        const { sound, whose, words, pace, language, says = [] } = v;
-        try { for await (const p of engine.parts(pronounced(text, says), turn, { sound, whose, words, pace, language })) { said = true; yield p; } return; } catch (e) {
+        const { sound, whose, words, pace, language, guide, clean, says = [] } = v;
+        try { for await (const p of engine.parts(pronounced(text, says), turn, { sound, whose, words, pace, language, ...(guide && { guide }) })) { const heard = clean ? await cleaner.clean(p, clean) : p; said = true; yield heard; } return; } catch (e) {
           if (said || !small) throw e; // half a sentence from one voice and the whole of it from another would be worse
           absent = e.message;
         }

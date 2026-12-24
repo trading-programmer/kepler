@@ -130,8 +130,8 @@ class Taped:
 
 def tape(model):
     decoder = model.feat_decoder; solve = decoder.solve_euler
-    one = Taped(lambda x, ts, mu, cond: solve(x=x, t_span=ts, mu=mu, cond=cond, cfg_value=GUIDE, use_cfg_zero_star=True))
-    decoder.solve_euler = lambda x, t_span, mu, cond, **_: one(x, t_span, mu, cond).clone()
+    one = Taped(lambda x, ts, mu, cond, guide: solve(x=x, t_span=ts, mu=mu, cond=cond, cfg_value=guide, use_cfg_zero_star=True))
+    decoder.solve_euler = lambda x, t_span, mu, cond, cfg_value=GUIDE, **_: one(x, t_span, mu, cond, torch.tensor(cfg_value, device=x.device, dtype=x.dtype)).clone()
     for lm in (model.base_lm, model.residual_lm): lm.forward_step = Taped(lm.forward_step)
     enc = model.feat_encoder; plain, step = enc.forward, Taped(enc.forward)
     enc.forward = lambda x: step(x).clone() if x.shape[1] == 1 else plain(x)
@@ -162,7 +162,7 @@ class Speech:
         # What the model thinks of a piece, being its last one, is known before the piece is made; when to stop is decided here.
         head = model.stop_head; model.lm_to_dit_proj.register_forward_pre_hook(lambda _, x: setattr(self, "end", torch.softmax(head(model.stop_actn(model.stop_proj(x[0]))).float(), -1)[0, 1].item()))
         model.stop_head = Never()
-    def speak(self, text, example, turn, language, out=lambda: 0):
+    def speak(self, text, example, turn, language, out=lambda: 0, guide=GUIDE):
         """Its pieces of sound. A number instead: only so many samples count, what came after them is said again. out: how
         many of them are on their way and cannot be taken back."""
         said, feats = spoken(text, language), []; on = turn is not None and turn == self.turn and self.first
@@ -170,7 +170,7 @@ class Speech:
         for n in range(TRIES):
             # Taken up again it gets one more little word to go on to, which is cut off: with that it says the word it stumbled over.
             more, sound, last = (MORE.get(language, " Yes.") if n else ""), [], None; torch.manual_seed(7 + n)
-            steps = self.model.generate_with_prompt_cache_streaming(target_text=(" " if on else "") + said + more, prompt_cache={**cache, "audio_feat": torch.cat([cache["audio_feat"], *(f.squeeze(0) for f in feats)])}, inference_timesteps=STEPS, cfg_value=GUIDE, max_len=500)
+            steps = self.model.generate_with_prompt_cache_streaming(target_text=(" " if on else "") + said + more, prompt_cache={**cache, "audio_feat": torch.cat([cache["audio_feat"], *(f.squeeze(0) for f in feats)])}, inference_timesteps=STEPS, cfg_value=guide, max_len=500)
             broken, start = False, len(feats)
             try:
                 with primed(self.model.audio_vae, feats[-12:]):
@@ -261,7 +261,7 @@ def main():
             x = brisk(hush(x), rate, not sent)
             if pace != 1: x = slower(x, rate, pace); x = np.concatenate([x, np.zeros(int(rate * AIR_S), np.float32)]) if long and pace < 1 else x
             w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w)
-        steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent)
+        steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent, guide=v.get("guide") or GUIDE)
         for piece in steps:
             if j["id"] in stopped: steps.close(); return
             again = isinstance(piece, int); have = have[:piece] if again else np.concatenate([have, piece])

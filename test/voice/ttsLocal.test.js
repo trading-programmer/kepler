@@ -166,8 +166,9 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   const big = { why: "not running", there: false, warmed: 0, asked: [] }, folder = path.join(dir, "hers");
   const engine = { absent: () => big.why, warm: async () => { big.warmed++; }, stop() {}, async *parts(text, turn, voice) { big.asked.push([text, turn, voice]); if (text === "fails") throw new Error("no memory"); yield wav(2); yield wav(4); } };
   const live = { ready: () => big.there, problem: () => (big.there ? null : "not installed yet"), status: () => ({ state: "ready" }), engine: () => engine };
+  const cleaner = { warm() {}, release() {}, clean: async (p, model) => { if (model !== path.join(folder, "quiet.onnx")) throw new Error(`${model}?`); return p.subarray(0, 45); } };
   const comeAlong = () => [{ id: "clara-fr", label: "Clara", language: "fr", sound: "clara.flac", words: "Bonjour." }];
-  const tts = createLocalTts({ dir, cache, phonemizer, starters: [], sherpa: () => binding, live, comeAlong }), of = (id) => tts.voices().find((v) => v.id === id);
+  const tts = createLocalTts({ dir, cache, phonemizer, starters: [], sherpa: () => binding, live, comeAlong, cleaner }), of = (id) => tts.voices().find((v) => v.id === id);
   fs.mkdirSync(folder);
   const write = (o) => fs.writeFileSync(path.join(folder, "live.json"), JSON.stringify(o));
   write({ sound: "me.wav", language: "de" });
@@ -206,6 +207,11 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   write({ sound: "me.wav", language: "de", words: "Hallo.", says: ["Jarvis = Djarvis"] });
   await Array.fromAsync(tts.parts({ text: "Jarvis hier, die Pipeline läuft.", as: "Jarvis hier, die Paiplein läuft.", voice: "hers" }));
   assert.equal(big.asked.pop()[0], "Djarvis hier, die Pipeline läuft."); // but for the names its own folder spells
+  fs.writeFileSync(path.join(folder, "quiet.onnx"), "x");
+  write({ sound: "me.wav", language: "de", words: "Hallo.", guide: 1.5, clean: "quiet.onnx" });
+  assert.deepEqual((await Array.fromAsync(tts.parts({ text: "an", voice: "hers" }))).map((w) => w.length), [45, 45]); // each piece cleaned before it is heard
+  assert.equal(big.asked.pop()[2].guide, 1.5);
+  write({ sound: "me.wav", language: "de", words: "Hallo." });
   const whole = await tts.synthesize({ text: "an", voice: "hers" });
   assert.deepEqual([whole.length, whole.readUInt32LE(4), whole.readUInt32LE(40)], [50, 42, 6]);
   assert.equal((await Array.fromAsync(tts.parts({ text: "fails", as: "an", voice: "hers" }))).length, 1);
