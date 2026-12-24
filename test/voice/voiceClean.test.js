@@ -15,10 +15,16 @@ test("a denoiser that takes nothing away leaves the voice as it was, the highs t
 });
 
 test("the highs go as far as the hiss below them went", () => {
-  const x = add(tone(5500), tone(10_000));
-  assert.ok(loud(cleaned(x, RATE, (s) => new Float32Array(s.length))) < 0.001);
-  const half = loud(cleaned(x, RATE, (s) => s.map((v) => v / 2)));
-  assert.ok(half > loud(x) * 0.3 && half < loud(x) * 0.5, `${half} of ${loud(x)}`);
+  const x = add(tone(5500), tone(10_000)), half = loud(cleaned(x, RATE, (s) => s.map((v) => v * 0.6)));
+  assert.ok(half > loud(x) * 0.4 && half < loud(x) * 0.6, `${half} of ${loud(x)}`);
+});
+
+test("a word the denoiser swallows is kept, a hiss is not", () => {
+  const x = add(tone(700), tone(10_000)), cold = (s) => s.map((v, i) => (i < 3200 ? 0 : v)); // it needs a moment to come in
+  const y = cleaned(x, RATE, cold), start = (s) => loud(s.subarray(0, 9600 + 4800));
+  assert.ok(start(y) > start(x) * 0.8, `${start(y)} of ${start(x)}`);
+  const hiss = tone(5500).map((v) => v / 100);
+  assert.ok(loud(cleaned(hiss, RATE, (s) => new Float32Array(s.length))) < loud(hiss) / 10);
 });
 
 test("a rate the denoiser cannot take is said", () => {

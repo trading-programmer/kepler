@@ -10,6 +10,7 @@ import { ownFullSpeed } from "./sttLocal.js";
 const RATE = 16000, HEARD_HZ = 7800; // as much as the model can hear
 const EDGE_HZ = 7200;               // where its part ends and the highs begin
 const HISS_HZ = 4500;               // from here to the edge the highs are measured by
+const FAINT_DB = -48;               // softer than this it is no voice
 const TAPS = 255, HOP_S = 0.0075, LOOK_S = 0.03;
 
 // A low-pass whose delay is taken off again: windowed sinc, hz of rate.
@@ -44,11 +45,23 @@ function risen(x, h, times, length) {
 }
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 
+const loudness = (x, mid, look) => { let sum = 0; for (let i = Math.max(0, mid - look); i < Math.min(x.length, mid + look); i++) sum += x[i] * x[i]; return sum / (2 * look); };
+
+// It needs a moment to come in and swallows a word's first tenth, and now and then a hard t at the end: where it takes more
+// than half of what is loud enough to be the voice, the sound stays as it was.
+function unswallowed(before, after) {
+  const hop = RATE * 0.005, k = Array.from({ length: Math.ceil(before.length / hop) + 1 }, (_, i) => {
+    const was = loudness(before, i * hop, hop), voice = Math.max(0, Math.min(1, (10 * Math.log10(was + 1e-12) - FAINT_DB) / 6));
+    return voice && voice * Math.max(0, 1 - Math.sqrt(loudness(after, i * hop, hop) / was) / 0.5);
+  });
+  return after.map((v, i) => { const j = Math.floor(i / hop), t = i / hop - j; return v + (before[i] - v) * (k[j] * (1 - t) + k[j + 1] * t); });
+}
+
 // How far the denoiser let the hiss down, from 0 (all of it) to 1, every HOP_S.
 function letDown(before, after) {
   const band = lowPass(EDGE_HZ, RATE, 85), low = lowPass(HISS_HZ, RATE, 85), hiss = (x) => minus(through(x, band), through(x, low)), a = hiss(before), b = hiss(after);
-  const hop = RATE * HOP_S, look = (RATE * LOOK_S) / 2, power = (x, mid) => { let sum = 0; for (let i = Math.max(0, mid - look); i < Math.min(x.length, mid + look); i++) sum += x[i] * x[i]; return sum; };
-  const g = Array.from({ length: Math.ceil(before.length / hop) + 1 }, (_, k) => { const was = power(a, k * hop); return was > 1e-9 ? Math.min(1, Math.sqrt(power(b, k * hop) / was)) : 0; });
+  const hop = RATE * HOP_S, look = (RATE * LOOK_S) / 2;
+  const g = Array.from({ length: Math.ceil(before.length / hop) + 1 }, (_, k) => { const was = loudness(a, k * hop, look); return was > 1e-12 ? Math.min(1, Math.sqrt(loudness(b, k * hop, look) / was)) : 1; });
   return g.map((v, k) => ((v + (g[k - 1] ?? v) + (g[k + 1] ?? v)) / 3) ** 1.5);
 }
 
@@ -57,7 +70,7 @@ export function cleaned(samples, sampleRate, denoise) {
   const times = sampleRate / RATE;
   if (!Number.isInteger(times)) throw new Error(`A voice of ${sampleRate} Hz cannot be cleaned: the denoiser needs a multiple of ${RATE}`);
   if (times === 1) return denoise(samples);
-  const h = lowPass(EDGE_HZ, sampleRate), before = through(samples, lowPass(HEARD_HZ, sampleRate), times), after = denoise(before);
+  const h = lowPass(EDGE_HZ, sampleRate), before = through(samples, lowPass(HEARD_HZ, sampleRate), times), after = unswallowed(before, denoise(before));
   const voice = risen(after, h, times, samples.length), highs = minus(samples, through(samples, h)), g = letDown(before, after), hop = sampleRate * HOP_S;
   return voice.map((v, i) => { const k = Math.floor(i / hop), t = i / hop - k; return v + highs[i] * (g[k] * (1 - t) + g[k + 1] * t); });
 }

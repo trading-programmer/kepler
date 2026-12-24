@@ -6,8 +6,8 @@ import { cleaned } from "./voiceClean.js";
 const { OfflineSpeechDenoiser } = loadSherpa("A cleaned voice");
 const denoiser = new OfflineSpeechDenoiser({ model: { dpdfnet: { model: workerData.model }, numThreads: 1, provider: "cpu", debug: false } });
 if (denoiser.sampleRate !== 16000) throw new Error(`the denoiser works at ${denoiser.sampleRate} Hz instead of 16000`);
-// It gives back a few samples less than it got.
-const denoise = (samples) => { const out = new Float32Array(samples.length); out.set(denoiser.run({ samples, sampleRate: 16000, enableExternalBuffer: false }).samples.subarray(0, samples.length)); return out; };
+
+const denoise = (samples) => denoiser.run({ samples, sampleRate: 16000, enableExternalBuffer: false }).samples;
 
 parentPort.on("message", ({ id, wav }) => {
   try {
