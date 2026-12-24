@@ -53,7 +53,8 @@ export function createFloor({ now = Date.now, sleep = (ms) => new Promise((r) =>
 
   return {
     take, sounds, leave,
-    free: (who) => till(who) <= now(),
+    // Whether nobody else speaks, and has not for tailMs (a phone is a little behind).
+    free: (who, tailMs = 0) => till(who) + tailMs <= now(),
     // The line to the other Keplers (assistant/keplers/index.js): id, this one's own; send({ ms, want }).
     join(id, send) { me = id; tell = send; },
     heard(id, m) { there.set(id, { till: now() + Math.min(MOST_MS, Math.max(0, Number(m?.ms) || 0)), want: m?.want === true ? now() + WANT_MS : 0 }); },

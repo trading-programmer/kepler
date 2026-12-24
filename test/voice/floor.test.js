@@ -70,3 +70,13 @@ test("two Keplers: one waits for the other, and when both begin at once only one
   b.gone("aaa");
   assert.equal(b.free("pc"), true, "nobody waits for one that is gone");
 });
+
+test("quiet for a while: a voice is over a little later than reckoned", async () => {
+  const c = clock(), f = createFloor(c);
+  assert.equal(f.free("room", 3000), true, "nobody ever spoke");
+  f.sounds("session", 1000);
+  await c.run(2000);
+  assert.deepEqual([f.free("room"), f.free("room", 3000), f.free("session", 3000)], [true, false, true]);
+  await c.run(2000);
+  assert.equal(f.free("room", 3000), true);
+});
