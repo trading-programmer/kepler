@@ -1754,7 +1754,7 @@ function mountChat(root, pane) {
     dictation = "idle";
     clearInterval(recTimer);
     drawMic();
-    if (m.error) { if (spot) writeSpot(""); endSpot(); showError(m.error); return; }
+    if (m.error) { endSpot(); showError(m.error); return; } // the words that came stay
     if (spot && m.text != null) { writeSpot(m.text); if (!m.text.trim()) showError("Nothing was understood."); }
     endSpot();
     msg.focus();

@@ -1,15 +1,17 @@
 // assistant/orbitChannel.js — the channels of the orbit's pages: one per client, its host (assistant/orbitHost.js) behind
 // it. A client is reached through a sink — the SSE stream of a browser, the phone app or a VS Code webview
-// (api/orbit.js): sink.send(event, data) for `hello` and every `m`, sink.end() when the channel goes. A sink that drops leaves its host for a grace period, hidden: the client comes back
+// (api/orbit.js): sink.send(event, data, id) for `hello` and every `m`, sink.end() when the channel goes. A sink that drops leaves its host for a grace period, hidden: the client comes back
 // to it (hello { fresh: false }) or, after a Kepler restart, to a new one (fresh: true).
+// What is said aloud (`talk`) has a number: a network that changes leaves a dead stream nobody notices at once, and what
+// went into it comes again when the client is back and says the last it got. All else the page catches up on by itself.
 
 export function createChannels({ createHost, graceMs = 120_000 }) {
-  const clients = new Map(); // client id → { page, host, sink, queue, pending, rid, gone }
+  const clients = new Map(); // client id → { page, host, sink, queue, pending, rid, gone, nth, said: speech sent of the item being said, asked: the last request for speech }
 
   function open(id, page, origin) {
-    const c = { page, sink: null, queue: [], pending: new Map(), rid: 0, gone: null };
+    const c = { page, sink: null, queue: [], pending: new Map(), rid: 0, gone: null, nth: 0, said: [], asked: null };
     // Away (between a sink's drop and its return), what goes to the page waits.
-    const emit = (m) => { if (c.sink) c.sink.send("m", m); else c.queue.push(m); };
+    const emit = (m) => { if (c.sink) deliver(c, m); else c.queue.push(m); };
     // timeoutMs (the diagnostics assistant/ide.js asks a VS Code window for): a question not answered by then fails, and
     // its late answer is dropped. Without it a question waits for its client (a modal waits for the owner).
     const ui = {
@@ -39,9 +41,16 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
     return c;
   }
 
+  function deliver(c, m) {
+    if (m.type !== "talk") { c.sink.send("m", m); return; }
+    c.said.push({ nth: ++c.nth, m });
+    c.sink.send("m", m, c.nth);
+  }
+
   // A client's sink comes (first, or back): hello, then what waited. Throws { status, message } for a client id that
   // holds another page, or a page there is none of. origin: where the client is, "pc" or "phone" (core/access.js).
-  function attach(id, page, sink, { origin = "pc" } = {}) {
+  // since: the number of the last speech it got; null: it does not say, and gets none again.
+  function attach(id, page, sink, { origin = "pc", since = null } = {}) {
     let c = clients.get(id);
     const fresh = !c;
     if (c && c.page !== page) throw Object.assign(new Error(`client ${id} holds a ${c.page} page`), { status: 409 });
@@ -52,9 +61,11 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
     const was = c.sink;
     c.sink = null;
     was?.end(); // a second sink for one client: the newer wins
-    sink.send("hello", { fresh });
+    const again = fresh || since === null ? [] : c.said.filter((x) => x.nth > since);
+    sink.send("hello", { fresh }, again.length ? since : c.nth);
     c.sink = sink;
-    for (const m of c.queue.splice(0)) sink.send("m", m);
+    for (const { m, nth } of again) sink.send("m", m, nth);
+    for (const m of c.queue.splice(0)) deliver(c, m);
     return { fresh };
   }
 
@@ -81,6 +92,11 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
       if (m?.type === "host:visible") { c.host.visible(!!m.visible); continue; }
       if (m?.type === "host:seed") { onSeed?.(m); continue; }
       if (m?.type === "host:bye") { c.dispose(); return true; }
+      if (m?.type === "talk" && m.ask != null) {
+        if (m.ask === c.asked) continue; // made again by a client that did not hear it got through
+        c.asked = m.ask;
+      }
+      if (m?.type === "talk" || m?.type === "talkStop") c.said = []; // it has the item before, or wants no more of it
       // Each started before the next (an action that asks its client waits for the answer, not the rest).
       Promise.resolve(c.host.handle(m)).catch((e) => console.error(`[orbit] ${m?.type}: ${e.stack ?? e.message}`));
     }

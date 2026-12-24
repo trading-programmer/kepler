@@ -46,13 +46,15 @@ export default function createOrbitRouter({ base, retryMs, active = isPluginActi
     // The stream starts with the channel's hello: a refusal before it is an HTTP status.
     let started = false;
     const sink = {
-      send: (event, data) => {
+      send: (event, data, nth) => {
         if (!started) { started = true; res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" }); }
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        res.write(`${nth === undefined ? "" : `id: ${nth}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       },
       end: () => res.end(),
     };
-    try { channels.attach(id, page, sink, { origin: requestOrigin(req) }); } catch (e) { return res.status(e.status ?? 500).json({ error: e.message }); }
+    // An EventSource that comes back says the last number it got by itself.
+    const last = req.get("Last-Event-ID") ?? "", since = /^\d+$/.test(last) ? Number(last) : null;
+    try { channels.attach(id, page, sink, { origin: requestOrigin(req), since }); } catch (e) { return res.status(e.status ?? 500).json({ error: e.message }); }
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => { clearInterval(ping); channels.detach(id, sink); });
   });

@@ -60,6 +60,7 @@
 
   // ── to the host: the page's messages and the client's own, in order ──
   let queue = [], connected = false, wasConnected = false, sending = false;
+  let asks = 0; // the requests for speech: one that did not get through is made again, under its number
   // The app's dictation: the chat's pane that asked, or the field whose mic listens ({ el, before, after }).
   let dictatingPane = null, field = null;
   // A page that only looks (?look=1: the assistant's own pictures of the orbit, plugins/own-time) leaves no trace: the
@@ -69,19 +70,26 @@
     : m.type === "orbit:teamsOpen" ? { ...m, ts: undefined } : m);
   const post = (m) => {
     if (looking && !(m = traceless(m))) return;
-    queue.push(m);
+    queue.push(m.type === "talk" ? { ...m, ask: ++asks } : m);
     flush();
   };
   async function flush() {
     if (sending || !connected || !queue.length) return;
     sending = true;
     const messages = queue;
+    let wait = 0;
     queue = [];
     try {
       const res = await fetch(`/api/orbit/channel/${client}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages }) });
       if (res.status === 410) reload(); // its host is gone (the server restarted)
-    } catch { /* the server is down: the channel comes back, the page asks again for what it shows */ }
-    finally { sending = false; flush(); }
+    } catch {
+      // The server is down, or the network changes: the channel comes back, the page asks again for what it shows. Not for
+      // speech, for that it would wait for good: made again, unless it asked for another or stopped it meanwhile.
+      const last = [...messages, ...queue].findLast((m) => m.type === "talk" || m.type === "talkStop");
+      if (last?.type === "talk" && messages.includes(last)) { queue.unshift(last); wait = 1000; }
+    }
+    const on = () => { sending = false; flush(); };
+    if (wait) setTimeout(on, wait); else on(); // no timer else: a page in the background gets its timers late
   }
   window.acquireVsCodeApi = () => ({
     postMessage: (m) => (app && m.type === "dictate" ? dictate(m) : app && m.type === "attach" ? pickPhotos(m.pane) : post(m)),
