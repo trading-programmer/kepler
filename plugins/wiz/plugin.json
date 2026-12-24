@@ -1,0 +1,26 @@
+{
+  "id": "wiz",
+  "name": "WiZ lights",
+  "version": "0.1.0",
+  "description": "Switches the WiZ lamps in your home by voice, in the chat or with a tap: on and off, brightness, warmth, colour and scenes, room by room. Over your home network only, without WiZ's cloud.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.7.0",
+  "category": "system",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/wiz.js"], "styles": ["ui/wiz.css"] },
+  "setup": {
+    "summary": "Finds the WiZ lamps in your home network and switches them directly. No account, no key; the WiZ app, Alexa and the others go on as before.",
+    "cost": "Free",
+    "docsUrl": "https://www.wizconnected.com",
+    "steps": [
+      "In the WiZ app, allow **local communication** (Settings › Security). Without it the lamps answer nobody but WiZ's own app and cloud.",
+      "This computer and the lamps have to be in the **same home network**, and each lamp needs power: one that is off at its wall switch cannot be found.",
+      "Switch the plugin on, restart Kepler and press **Test connection**: it says how many lamps answer.",
+      "In the **Lights** widget, name the rooms: the lamps only know a number for theirs."
+    ]
+  }
+}
