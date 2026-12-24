@@ -604,12 +604,19 @@ export async function askKepler(question, ctx = {}) {
   }
 }
 
+// A spoken turn's own: the repo it is about, for the working setup (see buildContext), and whether it belongs to a talk in
+// the owner's conversation (assistant/talkMode.js). Not the front desk's: it uses neither, and the lookup loads the whole
+// atlas when it was not read for a while (5 s before the first word, 2026-12-24).
+export function spokenCtx(question, ctx, repoOf = workRepoFor) {
+  if (!ctx.voice || ctx.frontDesk) return ctx;
+  if (ctx.workRepo === undefined) ctx = { ...ctx, workRepo: repoOf(question, ctx) };
+  if (ctx.chatId === DASHBOARD_CHAT && ctx.talk === undefined) ctx = { ...ctx, talk: talkTurn() };
+  return ctx;
+}
+
 async function askKeplerInner(question, ctx = {}) {
   const config = getConfig();
-  // Voice turns about the owner's code get the working setup (see buildContext).
-  if (ctx.voice && ctx.workRepo === undefined) ctx = { ...ctx, workRepo: workRepoFor(question, ctx) };
-  // A spoken turn in the owner's conversation while they talk a topic through (assistant/talkMode.js).
-  if (ctx.voice && !ctx.frontDesk && ctx.chatId === DASHBOARD_CHAT && ctx.talk === undefined) ctx = { ...ctx, talk: talkTurn() };
+  ctx = spokenCtx(question, ctx);
   const { model, fullPrompt: systemInstruction, staticPrompt, dynamicContext, toolNames, _templates: templates } = await buildContext(question, ctx);
 
   const isDashboard = typeof ctx.chatId === "string" && ctx.chatId.startsWith("dashboard:");

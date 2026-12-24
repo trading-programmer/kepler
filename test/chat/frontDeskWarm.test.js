@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { getConfig } from "../../core/config.js";
 import { fastModel } from "../../core/llm.js";
 import { appendChatMemory, DASHBOARD_CHAT } from "../../assistant/memory.js";
-import { buildContext, frontDeskSetup, warmKeyOf } from "../../assistant/chatAgent.js";
+import { buildContext, frontDeskSetup, spokenCtx, warmKeyOf } from "../../assistant/chatAgent.js";
 import { MCP_FACTORIES, frontDeskTools } from "../../assistant/tools/index.js";
 
 const setup = async (question, ctx) => {
@@ -39,4 +39,14 @@ test("spoken and typed each have their own, and neither is the voice's or the da
   assert.equal(warmKeyOf(owner), "dashboard");
   assert.equal(warmKeyOf({ chatId: "19:abc@unq.gbl.spaces" }), null);
   for (const key of ["frontVoice", "front"]) assert.equal(typeof MCP_FACTORIES[key], "function", key);
+});
+
+test("the front desk does not look up which repo a spoken question is about: it has no use for it, and that may take seconds", () => {
+  const asked = [], repoOf = (q) => { asked.push(q); return "web-app"; }, owner = { chatId: DASHBOARD_CHAT, voice: true };
+  const desk = { ...owner, frontDesk: true };
+  assert.equal(spokenCtx("How is the web-app?", desk, repoOf), desk);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(spokenCtx("How is the web-app?", owner, repoOf), { ...owner, workRepo: "web-app", talk: false });
+  assert.deepEqual(spokenCtx("How is the web-app?", { chatId: DASHBOARD_CHAT }, repoOf), { chatId: DASHBOARD_CHAT }, "typed");
+  assert.equal(asked.length, 1);
 });
