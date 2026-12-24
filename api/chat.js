@@ -368,7 +368,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
   //   {type:"through", session:"...", kepler:"..."|null, speaker:"..."|null, lasting:bool} // the owner is put through to a session: it answers, in its voice; lasting: until they say "back"
-  //   {type:"connected", session:"...", kepler:"..."|null, lasting:bool} // at the end: the next sentence at this place goes to that session
+  //   {type:"connected", session:"...", kepler:"..."|null, lasting:bool} // before reply_text: the next sentence at this place goes to that session
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"expects_reply", reply:bool}    // the answer waits for the owner's reply now: the phone listens again (assistant/followUp.js)
   //   {type:"latency", stage:"...", ms:N}   // stage marks since the request: transcript, firstDelta, firstAudio
@@ -592,15 +592,14 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         }
       }
 
+      // Put through, just now too: the talk goes on, with the session. Said before the answer's end, from which on a room listens.
+      const line = chatId === DASHBOARD_CHAT ? sessionTalk.through(place) : null;
+      if (line) sendEvent({ type: 'connected', session: line.title, kepler: line.kepler?.name ?? null, lasting: !!line.lasting });
       sendEvent({ type: 'reply_text', text: finalText || '' });
       sendEvent({ type: 'tools', toolsUsed: toolsUsed || [], toolDetails: toolDetails || [] });
       // What was spoken: a written part (code, a table) is not where the answer asks.
-      // Put through, just now too: the talk goes on, with the session.
-      const line = chatId === DASHBOARD_CHAT ? sessionTalk.through(place) : null;
-      if (line) {
-        sendEvent({ type: 'connected', session: line.title, kepler: line.kepler?.name ?? null, lasting: !!line.lasting });
-        sendEvent({ type: 'expects_reply', reply: true });
-      } else await sendExpects(splitSpoken(finalText || '').spoken);
+      if (line) sendEvent({ type: 'expects_reply', reply: true });
+      else await sendExpects(splitSpoken(finalText || '').spoken);
       sendEvent({ type: 'done' });
       res.end();
     } catch (e) {

@@ -101,6 +101,7 @@ test("put through to a session: the stream names it and its voice, says all it s
     const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)), of = (type) => events.filter((e) => e.type === type);
     assert.deepEqual(of("through"), [{ type: "through", session: "Lights", kepler: null, speaker: "clara" }]);
     assert.deepEqual(of("connected"), [{ type: "connected", session: "Lights", kepler: null, lasting: false }]);
+    assert.deepEqual(events.map((e) => e.type).filter((x) => ["connected", "reply_text", "expects_reply", "done"].includes(x)), ["connected", "reply_text", "expects_reply", "done"], "whose turn it is next is known with the answer's end");
     assert.deepEqual([of("text")[0].text, of("expects_reply")[0].reply, kept], ["At room:1, called true.", true, []]);
   } finally { own.close(); sessionTalk.through = through; }
 });
