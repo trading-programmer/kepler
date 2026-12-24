@@ -656,6 +656,20 @@ test("Kepler driving a session for the owner: his message and his answer are mar
   assert.deepEqual(host.itemsAfter(meta.key, id).map((i) => [i.id, i.state, i.from]), [["q1", "allowed", "kepler"]]);
 });
 
+test("the assistant's own session stays its own under its own name, however it is woken; one of the owner's keeps theirs", async () => {
+  const kept = [{ sessionId: "s-own", provider: "claude", cwd: process.cwd(), title: "Is the build green?", owner: true, lastAt: new Date().toISOString() }];
+  const { host } = fakeSdk([{ type: "user", uuid: "h1", parent_tool_use_id: null, message: { role: "user", content: "Is the build green?" } }], { load: () => kept, save() {} });
+  const woken = await host.wake("s-own");
+  assert.deepEqual([woken.title, woken.owner], ["Kepler", true], "not its first prompt");
+  await assert.rejects(host.rename(woken.key, "Login work"), /keeps its name/);
+  host.close(woken.key, { keep: true });
+  const { host: after } = fakeSdk([], { load: () => kept, save() {} });
+  const picked = await after.start({ cwd: process.cwd(), resume: "s-own" }); // Open Session… knows nothing of whose it is
+  assert.deepEqual([picked.title, picked.owner], ["Kepler", true]);
+  const theirs = await after.start({ cwd: process.cwd(), title: "Login work" });
+  assert.deepEqual([theirs.title, theirs.owner], ["Login work", false]);
+});
+
 test("a resumed session shows its transcript: the owner's typed prompts, every block of a split message, a tool call cut off", async (t) => {
   const { host, queries } = fakeSdk([
     { type: "user", uuid: "h1", parent_tool_use_id: null, message: { role: "user", content: "Fix the login" } },

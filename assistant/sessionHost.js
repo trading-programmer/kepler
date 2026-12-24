@@ -22,7 +22,7 @@ import { refusalOf, noteRefusal } from "./claudeReserve.js";
 import { claudeEnv, claudeAuthProblem } from "../core/llm.js";
 import { chatProvider } from "../core/providers.js";
 import { copilotLogin } from "./agents/quota.js";
-import { ownerFirstName } from "../core/identity.js";
+import { assistantName, ownerFirstName } from "../core/identity.js";
 import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
@@ -322,7 +322,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   for (const k of kept.values()) {
     if (k.provider !== "claude") continue;
     getSessionInfo(k.sessionId).then((i) => {
-      const title = i?.customTitle || k.title, cwd = i?.cwd && fs.existsSync(i.cwd) ? i.cwd : k.cwd;
+      const title = k.owner ? assistantName() : i?.customTitle || k.title, cwd = i?.cwd && fs.existsSync(i.cwd) ? i.cwd : k.cwd;
       if (title !== k.title || cwd !== k.cwd) { Object.assign(k, { title, cwd }); store.save([...kept.values()]); }
     }, (e) => console.warn(`[sessions] the name of ${k.sessionId} was not read: ${e.message}`));
   }
@@ -925,6 +925,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // owner: the owner's assistant session (setOwnerExtras): its tools and prompt added, kept for good, Claude only.
   async function start({ cwd, provider = defaultProvider(), model, permissionMode, effort, resume, title, chrome = false, owner = false } = {}) {
     if (!cwd || !fs.existsSync(cwd)) throw fail(400, `no such folder: ${cwd}`);
+    // The assistant's own session stays its own whoever picks it up (Open Session…), and always bears its name: woken without
+    // one it was called after its first prompt and looked like any of the owner's.
+    if (kept.get(resume)?.owner) owner = true;
+    if (owner) title = assistantName();
     const def = provider === "claude" ? null : agentDef(provider);
     if (def && !isAcp(def)) throw fail(400, `${provider} is not an ACP agent`);
     if (def && chrome) throw fail(400, "only a Claude session drives Chrome");
@@ -937,7 +941,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(), takenAt: new Map(),
       rounds: resume ? rounds.load(resume) : [], round: null,
       message: null, unsaid: new Set(), busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
-      commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner,
+      commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner, renamed: !!owner,
     };
     if (def) {
       try { s.driver = await startAcp(s, hands, def, { model, effort, resume, Agent }); }
@@ -1252,6 +1256,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const s = get(key), t = String(title ?? "").replace(/\s+/g, " ").trim();
     if (!t) throw fail(400, "a name needs a word");
     if (t.length > 120) throw fail(400, "a name has at most 120 characters");
+    if (s.owner) throw fail(400, `${assistantName()}'s own session keeps its name`);
     s.title = t;
     s.renamed = true;
     if (!s.driver && s.sessionId) await renameSession(s.sessionId, t, { dir: s.cwd });

@@ -147,7 +147,8 @@
   function cardHTML(s, n) {
     const st = stateOf(s);
     // kepler: Kepler drives it for the owner (a task he gave by voice or chat, assistant/operator.js).
-    const flags = [s.kind === "panel" ? "panel" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
+    // assistant: the assistant's own session, not one of the owner's (assistant/ownerSession.js).
+    const flags = [s.kind === "panel" ? "panel" : null, s.owner ? "assistant" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
     let mid = "";
     if (s.ask) {
       mid = `<div class="o-q">${esc(s.ask.question)}</div><div class="o-opts">${s.ask.options

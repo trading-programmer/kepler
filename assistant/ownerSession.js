@@ -84,12 +84,14 @@ function writeState(file, patch) {
 }
 export const lastSessionTurnAt = (file = STATE_FILE) => readState(file).lastTurnAt ?? null;
 
-// The running owner session's key: the one hosted now, else its transcript woken, else a new one. One start at a time:
+// The running owner session's key: the one hosted now, else its transcript woken, else a new one. An earlier one of its own
+// that runs again (clicked awake) does not stand in for the one it talked in last. One start at a time:
 // a start is listed only once it has read its history, so a second message meanwhile waits for it instead of resuming
 // the same transcript in a second process.
 let starting = null;
 export async function ensureOwnerSession({ host = sessions, stateFile = STATE_FILE } = {}) {
-  const running = host.list().find((m) => m.owner && m.status !== "ended");
+  const { sessionId } = readState(stateFile), own = host.list().filter((m) => m.owner && m.status !== "ended");
+  const running = own.find((m) => m.sessionId === sessionId) ?? (host.dormant().some((k) => k.sessionId === sessionId) ? null : own[0]);
   if (running) return running.key;
   starting ??= startOwnerSession(host, stateFile).finally(() => { starting = null; });
   return starting;

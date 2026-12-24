@@ -237,3 +237,13 @@ test("a turn the session takes on its own while no message is under way is follo
   stop();
 });
 
+test("an earlier session of the assistant's own, clicked awake, does not take the place of the one it talked in last", async () => {
+  const stateFile = tmpState();
+  fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-now" }));
+  const old = { key: "k-old", owner: true, status: "idle", sessionId: "s-before" }, now = { ...old, key: "k-now", sessionId: "s-now" };
+  const started = [];
+  const host = { list: () => [old], dormant: () => [{ sessionId: "s-now" }], start: async (o) => { started.push(o.resume); return now; } };
+  assert.equal(await ensureOwnerSession({ host, stateFile }), "k-now");
+  assert.deepEqual(started, ["s-now"]);
+  assert.equal(await ensureOwnerSession({ host: { ...host, list: () => [old, now], dormant: () => [] }, stateFile }), "k-now");
+});
