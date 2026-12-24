@@ -1392,12 +1392,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // effort and mode, its browser, on its own transcript.
   const dormant = () => [...kept.values()].filter((k) => ![...sessions.values()].some((s) => s.sessionId === k.sessionId));
   // waking(): those on their way — a page that shows one waits for it instead of taking it for gone.
-  const onTheWay = new Set(), waking = () => [...onTheWay];
+  const onTheWay = new Map(), waking = () => [...onTheWay.keys()]; // session id → its start
   async function wake(sessionId) {
     const k = kept.get(sessionId);
     if (!k) throw fail(404, `Kepler keeps no session ${sessionId}`);
-    onTheWay.add(sessionId);
-    try { return await startAgain(sessionId, k); } finally { onTheWay.delete(sessionId); }
+    // Woken from two sides at once (a tap, another session's answer): one start for both, not two processes on one transcript.
+    if (!onTheWay.has(sessionId)) onTheWay.set(sessionId, startAgain(sessionId, k).finally(() => onTheWay.delete(sessionId)));
+    return onTheWay.get(sessionId);
   }
   function startAgain(sessionId, k) {
     // A Claude session takes its name from Claude Code again (start); an ACP agent keeps none, Kepler does.

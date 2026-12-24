@@ -2169,3 +2169,20 @@ test("a message sent into a turn's last words: what comes after it is its own an
   assert.deepEqual(after(fourth), ["Overview and index are written.", "result"]);
   assert.deepEqual(after(third), ["I start with the overview.", "And the index", "Overview and index are written.", "result"]);
 });
+
+test("a dormant session woken from two sides at once runs once", async () => {
+  let saved = [];
+  const store = { load: () => saved, save: (list) => { saved = JSON.parse(JSON.stringify(list)); } };
+  const before = fakeSdk([], store), meta = await before.host.start({ cwd: process.cwd() });
+  before.host.send(meta.key, "Switch the lights");
+  await tick();
+  before.queries[0].emit({ type: "system", subtype: "init", session_id: "s-l", model: "claude-fable-5-1", permissionMode: "default", mcp_servers: [] });
+  await tick();
+  // After a restart: an answer of another Kepler's wakes it, and the owner taps its card (two processes on one transcript).
+  const { host, queries } = fakeSdk([], store, { sessionId: "s-l", lastModified: 0 });
+  const [a, b] = await Promise.all([host.wake("s-l"), host.wake("s-l")]);
+  assert.equal(a.key, b.key);
+  assert.equal(queries.length, 1);
+  assert.deepEqual(host.waking(), []);
+  await assert.rejects(host.wake("s-0"), { status: 404 });
+});
