@@ -23,7 +23,7 @@ export function readServerReply(json) {
 }
 
 // language: "auto" or a code; prompt: names and words to spell right; onSpawn(pid): the server just started
-// (lib/fullSpeed.js). start() loads the model — again after close() or a crash; transcribe(files, { timeoutMs }) →
+// (core/fullSpeed.js). start() loads the model — again after close() or a crash; transcribe(files, { timeoutMs }) →
 // { [file]: { language, segments } }, one file after the other, starting the server when it is not up.
 export function createWhisperServer({ root, model, language = "auto", prompt = "", threads = defaultThreads(), onSpawn = () => {},
   readyTimeoutMs = READY_TIMEOUT_MS, spawnImpl = spawn, fetchImpl = fetch, port = null }) {

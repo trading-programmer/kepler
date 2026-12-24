@@ -119,6 +119,22 @@ test("the recognizer is made on first use from the model's files, greedy, and ke
   assert.equal(seen.created, 2, "let go, then warmed again");
 });
 
+test("Windows' throttling is taken off once, as the recognizer loads; without that it listens all the same, and says so", async () => {
+  let asked = 0;
+  const o = createOfflineStt({ model: fakeModel(), sherpa: fakeSherpa(["eins", "zwei"]).load, fullSpeed: async () => { asked++; } });
+  o.support();
+  assert.equal(asked, 0, "not before it listens");
+  await o.transcribe(wav([0]), { language: "de" });
+  await o.transcribe(wav([0]), { language: "de" });
+  o.release();
+  await o.warm();
+  assert.equal(asked, 1);
+  logs.length = 0;
+  const slow = createOfflineStt({ model: fakeModel(), sherpa: fakeSherpa(["trotzdem"]).load, fullSpeed: async () => { throw new Error("OpenProcess failed (5)"); } });
+  assert.equal(await slow.transcribe(wav([0]), { language: "de" }), "trotzdem");
+  assert.ok(logs.some((l) => /throttles offline listening: OpenProcess failed \(5\)/.test(l)), logs.join("\n"));
+});
+
 test("one decode at a time", async () => {
   const { load, seen } = fakeSherpa(["eins", "zwei", "drei"]);
   const o = createOfflineStt({ model: fakeModel(), sherpa: load });

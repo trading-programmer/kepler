@@ -9,7 +9,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { RATE, readPcm, samplesIn, writeWav, findCut, dropOverlap } from "../../plugins/meeting-notes/lib/cutter.js";
 import { createLiveTranscriber } from "../../plugins/meeting-notes/lib/liveTranscriber.js";
-import { createFullSpeed } from "../../plugins/meeting-notes/lib/fullSpeed.js";
+import { createFullSpeed } from "../../core/fullSpeed.js";
 import { createWhisperServer, readServerReply } from "../../plugins/meeting-notes/lib/whisperServer.js";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
@@ -393,7 +393,7 @@ test("pinned cards are kept with the meeting and go into the notes' prompt", () 
   assert.match(md, /## Pinned during the meeting\n- SCA-Ausnahme gilt bis 50 €: Nicht 30 €\.\n- Story fürs Provider-Testing → PAY-415 angelegt\./);
 });
 
-// The throttling helper (lib/fullSpeed.js) as a fake child: each line it is sent goes to onLine(line, child).
+// The throttling helper (core/fullSpeed.js) as a fake child: each line it is sent goes to onLine(line, child).
 function fakeHelper(onLine) {
   const child = new EventEmitter();
   child.stdout = new PassThrough();

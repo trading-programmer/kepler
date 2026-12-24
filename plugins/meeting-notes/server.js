@@ -16,7 +16,7 @@ import { timeline, transcriptText, glossary, systemPrompt, question, parseNotes,
 import { agentOptions } from "./lib/live.js";
 import { createLiveSession } from "./lib/liveSession.js";
 import { createLiveTranscriber } from "./lib/liveTranscriber.js";
-import { createFullSpeed } from "./lib/fullSpeed.js";
+import { createFullSpeed } from "../../core/fullSpeed.js";
 import { createWhisperServer } from "./lib/whisperServer.js";
 
 const DAY_MS = 86_400_000;
@@ -243,7 +243,7 @@ export default async function activate(ctx) {
       savePins: (pins) => store.update(id, { pins }),
       log: ctx.log,
     });
-    // The model stays loaded while live is on (lib/whisperServer.js), out of Windows' throttling (lib/fullSpeed.js).
+    // The model stays loaded while live is on (lib/whisperServer.js), out of Windows' throttling (core/fullSpeed.js).
     const whisper = createWhisperServer({
       root, model: liveSpeechModel(), language: settings().language || "auto",
       prompt: glossary({ title: m.title, attendees: m.attendees, owner: ctx.identity.ownerName(), assistant: assistantName(), words: settings().words ?? [] }),

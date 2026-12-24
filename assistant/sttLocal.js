@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { createSttModel } from "./sttModel.js";
 import { correct, commonWordsOf, guardForeignScript, inForeignScript } from "./sttCorrect.js";
+import { createFullSpeed } from "../core/fullSpeed.js";
 
 const RATE = 16000;
 // Silero's window at 16 kHz (32 ms): the VAD judges one at a time.
@@ -133,13 +134,24 @@ const recognizerConfig = (paths) => ({
   decodingMethod: "greedy_search",
 });
 
+// Windows throttles a process without a window: 20 s of speech took 4.8 s to read, 0.9 s without, for a third of the
+// processor time (i7-13700H, 2026-12-24). So Kepler's own process runs at full speed from the first load on. At the
+// computer's start PowerShell may need a while.
+const FULL_SPEED_MS = 120_000;
+async function ownFullSpeed() {
+  if (process.platform !== "win32") return;
+  const speed = createFullSpeed({ timeoutMs: FULL_SPEED_MS });
+  try { await speed.off(process.pid); } finally { speed.close(); }
+}
+
 // model: assistant/sttModel.js's (a test's own in a temp folder); sherpa: loads the binding (a test's fake); ffmpeg:
-// the program that reads what is no WAV.
-export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa, ffmpeg = "ffmpeg" } = {}) {
+// the program that reads what is no WAV; fullSpeed(): takes this process out of Windows' throttling.
+export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa, ffmpeg = "ffmpeg", fullSpeed = async () => {} } = {}) {
   let binding = null, bindingError = null;
   let loaded = null;  // { key, recognizer: Promise } — the warm recognizer and the encoder file it was made of
   let common = null;  // { file, words }: the model's common words
   let queue = Promise.resolve();
+  let fast = null;    // the throttling taken off, once; null again when that failed
 
   // Whether the binding loads here: { ok } or { ok: false, detail }. Tried once; a failure holds until a restart.
   function support() {
@@ -167,6 +179,7 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
     const s = support();
     if (!s.ok) throw new Error(s.detail);
     const entry = { key: paths.encoder }, t0 = Date.now();
+    fast ??= fullSpeed().catch((e) => { fast = null; console.warn(`[stt] Windows throttles offline listening: ${e.message}`); });
     entry.recognizer = binding.OfflineRecognizer.createAsync(recognizerConfig(paths)).then(
       (r) => { console.log(`[stt] the offline recognizer is loaded (${((Date.now() - t0) / 1000).toFixed(1)} s)`); return r; },
       (e) => { if (loaded === entry) loaded = null; throw new Error(`The offline speech model did not load: ${e.message}`); });
@@ -259,6 +272,6 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
 }
 
 let live = null;
-export const offlineStt = () => (live ??= createOfflineStt());
+export const offlineStt = () => (live ??= createOfflineStt({ fullSpeed: ownFullSpeed }));
 // A test's own engine (a fake binding, a model in a temp folder) in place of this computer's; null brings that back.
 export function _useOfflineSttForTests(engine) { live = engine; }

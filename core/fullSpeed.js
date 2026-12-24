@@ -1,7 +1,8 @@
 // Windows puts a hidden background process under power throttling (EcoQoS): on a hybrid CPU its threads run on the
 // efficiency cores at a low clock. A live piece took 55–71 s that way, 13–17 s without (i7-13700H, 2026-12-17). Node
 // has no call for it, so one PowerShell compiles SetProcessInformation once and switches throttling off for each
-// process id it reads — the live pieces only; the transcription after the meeting stays in the background.
+// process id it reads — a meeting's live pieces (its transcription afterwards stays in the background), and Kepler
+// itself where it listens offline (assistant/sttLocal.js).
 import { spawn } from "node:child_process";
 import os from "node:os";
 
