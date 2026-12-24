@@ -171,7 +171,7 @@ export function createLocalTts({
 
   // A live voice, or null for any other: one that comes along, or a folder with a live.json — { label, language, sound: the
   // example's file, words: what is said in it, whose?: another file for whose voice it is, pace?: 1 as it is, less is
-  // slower, backup?: the offline voice that speaks while it cannot }.
+  // slower, backup?: the offline voice that speaks while it cannot, says?: names it reads wrong, each "written = spoken" }.
   function liveOf(id) {
     const along = comeAlong().find((v) => v.id === id);
     if (along) return along;
@@ -181,7 +181,7 @@ export function createLocalTts({
     try { v = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { throw new Error(`live.json is not readable: ${e.message}`); }
     if (!v.words?.trim() || !v.language || !v.sound) throw new Error('live.json needs "sound", the example\'s file, "words", what is said in it, and "language"');
     const there = (name) => { const f = path.join(folder, path.basename(name)); if (!fs.existsSync(f)) throw new Error(`${name} is missing next to live.json`); return f; };
-    return { id, label: v.label ?? id, language: v.language, words: v.words.trim(), pace: v.pace ?? 1, backup: v.backup ?? null, sound: there(v.sound), ...(v.whose && { whose: there(v.whose) }) };
+    return { id, label: v.label ?? id, language: v.language, words: v.words.trim(), pace: v.pace ?? 1, backup: v.backup ?? null, says: v.says ?? [], sound: there(v.sound), ...(v.whose && { whose: there(v.whose) }) };
   }
   // Who speaks while a live voice cannot (it loads, the laptop is on battery): its own backup, else an offline voice of its
   // language. null: none, the live voice is waited for.
@@ -332,8 +332,8 @@ export function createLocalTts({
       let absent = engine.absent(), said = false;
       if (absent && !small) { await engine.warm(); absent = null; }
       if (!absent) {
-        const { sound, whose, words, pace, language } = v;
-        try { for await (const p of engine.parts(text, turn, { sound, whose, words, pace, language })) { said = true; yield p; } return; } catch (e) {
+        const { sound, whose, words, pace, language, says = [] } = v;
+        try { for await (const p of engine.parts(pronounced(text, says), turn, { sound, whose, words, pace, language })) { said = true; yield p; } return; } catch (e) {
           if (said || !small) throw e; // half a sentence from one voice and the whole of it from another would be worse
           absent = e.message;
         }

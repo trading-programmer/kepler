@@ -203,6 +203,9 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   assert.deepEqual([tts.inPieces("hers"), tts.inPieces("mine")], [true, false]);
   assert.deepEqual((await Array.fromAsync(tts.parts({ text: "Pipeline", as: "an", voice: "hers", turn: 7 }))).map((w) => w.length), [46, 48]);
   assert.deepEqual(big.asked.pop(), ["Pipeline", 7, { sound: path.join(folder, "me.wav"), whose: undefined, words: "Hallo.", pace: 0.9, language: "de" }]); // the word as it is written: only a voice of phonemes needs it spelled
+  write({ sound: "me.wav", language: "de", words: "Hallo.", says: ["Jarvis = Djarvis"] });
+  await Array.fromAsync(tts.parts({ text: "Jarvis hier, die Pipeline läuft.", as: "Jarvis hier, die Paiplein läuft.", voice: "hers" }));
+  assert.equal(big.asked.pop()[0], "Djarvis hier, die Pipeline läuft."); // but for the names its own folder spells
   const whole = await tts.synthesize({ text: "an", voice: "hers" });
   assert.deepEqual([whole.length, whole.readUInt32LE(4), whole.readUInt32LE(40)], [50, 42, 6]);
   assert.equal((await Array.fromAsync(tts.parts({ text: "fails", as: "an", voice: "hers" }))).length, 1);
