@@ -170,4 +170,6 @@ export const MCP_FACTORIES = {
   voice: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
   talk: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
   dashboard: () => createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: dashTools() }),
+  front: () => frontDeskMcpServer(),
+  frontVoice: () => frontDeskMcpServer(),
 };

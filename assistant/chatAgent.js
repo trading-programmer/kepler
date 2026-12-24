@@ -159,16 +159,19 @@ Each user turn starts with a <context> block (conversation memory, current date/
 
 ${pacingRule()}`;
 
-// Boot-time warm-up of the pooled voice + dashboard subprocesses, so even the first question after a restart skips the
-// spawn — unless cfg.llm.warmPool.atBoot is false (core/llm.js): then a key is warm only after its first turn.
+// Boot-time warm-up of the pooled voice + dashboard subprocesses (the front desk's, where the assistant session is on: it
+// answers there first), so even the first question after a restart skips the spawn — unless cfg.llm.warmPool.atBoot is
+// false (core/llm.js): then a key is warm only after its first turn.
 
 export async function prewarmChat() {
   const config = getConfig();
   if (!warmPoolConfig(config).atBoot) return;
   // On Copilot one process serves every chat turn (core/acpLlm.js): up before the first question.
   if (chatProvider(config) === "copilot") return warmCopilotChat();
-  for (const [warmKey, ctx] of [["voice", { chatId: "dashboard:owner", voice: true }], ["dashboard", { chatId: "dashboard:owner" }]]) {
-    await prewarmKey(warmKey, ctx, config);
+  const { sessionEnabled } = await import("./ownerSession.js");
+  for (const voice of [true, false]) {
+    const ctx = { chatId: DASHBOARD_CHAT, voice, frontDesk: sessionEnabled(config) };
+    await prewarmKey(warmKeyOf(ctx), ctx, config);
   }
 }
 
@@ -181,7 +184,18 @@ async function prewarmKey(warmKey, ctx, config) {
     maxTurns: config.maxTurns,
     disableThinking: warmKey === "voice",
     userMcp: true,   // every warm key is the owner's own channel
+    ...(ctx.frontDesk && frontDeskSetup(staticPrompt, config)),
   });
+}
+
+// The warm process a turn on the owner's channels or a colleague's (null: none, it starts cold) is taken from. Voice turns
+// about work skip the voice's (its model and prompt don't match); a talk has its own, whatever it is about, and so has the
+// front desk, spoken and typed: neither its model nor its prompt depends on that.
+export function warmKeyOf(ctx) {
+  if (ctx.frontDesk) return ctx.voice ? "frontVoice" : "front";
+  if (ctx.talk) return "talk";
+  if (ctx.workRepo) return null;
+  return ctx.voice ? "voice" : ctx.chatId?.startsWith?.("dashboard:") ? "dashboard" : null;
 }
 
 // The talk's warm process, spawned the moment the owner turns talk mode on: its next spoken turn skips the spawn. Not at
@@ -550,18 +564,27 @@ function buildDeepAddendum(task, ctx = {}) {
 // The front desk's rules (assistant/assistantConversation.js): the fast model answers first and hands over what it
 // should not answer itself, saying a bridge the owner hears while the deep session works.
 const FRONT_DESK_TURNS = 6;
+// What its turn runs with: one place for the turn and for the process warmed for it, which is taken only when all of it is
+// the same.
+export function frontDeskSetup(prompt, config = getConfig()) {
+  return {
+    model: fastModel(config), systemInstruction: `${prompt}\n\n${frontDeskAddendum()}`,
+    allowedTools: frontDeskTools().map((t) => `mcp__kepler__${t.name}`), maxTurns: FRONT_DESK_TURNS,
+    disableThinking: true, userMcp: false,
+  };
+}
 function frontDeskAddendum() {
   const owner = ownerFirstName();
   return `=== FRONT DESK ===
-You answer ${owner} first, fast — the same ${assistantName()} as your deep session, which has the strongest model, every tool (files, shell, the web, sub-agents, ${owner}'s repos) and the whole conversation of the last days; the conversation above is the one you share.
-Answer yourself ONLY these, when what is above or one quick tool call is enough:
+You answer ${owner} first, fast — the same ${assistantName()} as your deep session, which has the strongest model, every tool (files, shell, the web, sub-agents, ${owner}'s repos) and the whole conversation of the last days; the conversation in this turn's context is the one you share.
+Answer yourself ONLY these, when what you were told here or one quick tool call is enough:
 - the time or the date, the weather
 - a timer or a reminder to set, the music to play, pause or skip
 - a look into the calendar or the mail
 - a story to note, read, move or tick off on the backlog${keplers()?.all().length ? `
 - what another Kepler of ${owner}'s knows, a message or a task for it: first one short bridge sentence, then keplerAsk, keplerTell or keplerDo, then what came of it` : ""}
-- what one of ${owner}'s sessions listed above works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or "put me through" (sessionConnect)
-- a fact you can read above or recall with one quick look into memory
+- what one of ${owner}'s sessions listed in the context works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or "put me through" (sessionConnect)
+- a fact you can read here or recall with one quick look into memory
 - a greeting or thanks
 Everything else you hand over: call handOver at once, before any other tool, then confirm the request briefly in ${owner}'s language, as a person who knows them well would, and write nothing else. Not how you go about it. No answer, no promise you cannot keep. That is: code or the repos, building or changing anything, a plan or list to write up, documents, research or the web, planning, a judgement or advice, anything with several steps, a follow-up to what your deep session did, and whatever you are unsure about.
 - Never ask ${owner} a question back: a message that is unclear goes to your deep session.
@@ -608,17 +631,13 @@ async function askKeplerInner(question, ctx = {}) {
   );
   let deepInstruction = systemInstruction;
   if (deep) deepInstruction += "\n\n" + buildDeepAddendum(safeQuestion, ctx);
-  if (ctx.frontDesk) deepInstruction += "\n\n" + frontDeskAddendum();
 
   // Voice and plain dashboard turns run on a pre-warmed CLI subprocess
   // (saves the ~4-5s spawn). Deep mode, images and overrides stay cold.
-  // Voice turns about work skip the voice warm process (its model and prompt
-  // don't match); a talk has its own, whatever it is about.
   // Read-only turns stay cold too, and turns without some tools: a warm process has the full tool set.
-  const warmKey = !deep && !ctx.frontDesk && staticPrompt && !ctx.model && !ctx.maxTurns && (!ctx.workRepo || ctx.talk) && !ctx.readOnly && !ctx.withoutTools?.length
-    ? (ctx.talk ? "talk" : ctx.voice ? "voice" : (isDashboard ? "dashboard" : null))
-    : null;
+  const warmKey = !deep && staticPrompt && !ctx.model && !ctx.maxTurns && !ctx.readOnly && !ctx.withoutTools?.length ? warmKeyOf(ctx) : null;
   if (warmKey) deepInstruction = staticPrompt;
+  const desk = ctx.frontDesk ? frontDeskSetup(deepInstruction, config) : null;
   const dispatchQuestion = warmKey ? `<context>\n${dynamicContext}\n</context>\n\n${safeQuestion}` : safeQuestion;
 
   // Outward tools only on the owner's own channels, never a read-only turn's (the core server has none either).
@@ -668,7 +687,7 @@ async function askKeplerInner(question, ctx = {}) {
     const result = await (his ? forOwner : (fn) => fn())(() => dispatchChat({
       useCase: 'chat',
       question: dispatchQuestion,
-      systemInstruction: deepInstruction,
+      systemInstruction: desk?.systemInstruction ?? deepInstruction,
       isDashboard,
       interactive: his,
       toolScope: turn.scope,
@@ -677,27 +696,28 @@ async function askKeplerInner(question, ctx = {}) {
       toolExecutor: call => executeAgentTool(call, { workReposOnly: !isDashboard && !ctx.voice }),
       images: Array.isArray(ctx.images) && ctx.images.length > 0 ? ctx.images : undefined,
       claudeContext: {
-        model: deep ? deepModel(config) : ctx.frontDesk ? fastModel(config) : model,
-        mcpServer: ctx.frontDesk ? frontDeskMcpServer() : ctx.readOnly
+        model: deep ? deepModel(config) : model,
+        mcpServer: desk ? frontDeskMcpServer() : ctx.readOnly
           ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !OUTWARD_TOOLS.has(t.name) && !withheld.has(t.name)) })
           : withheld.size ? createSdkMcpServer({ name: "kepler", version: "1.0.0", tools: channelTools.filter(t => !withheld.has(t.name)) })
           : isDashboard || ctx.voice ? dashMcpServer() : coreMcpServer(),
         mcpServerFactory: warmKey ? MCP_FACTORIES[warmKey] : undefined,
         // Spoken answers are short; thinking only delays the first word (~1-3s). A talk is about understanding: it thinks.
-        disableThinking: !!ctx.frontDesk || (!!ctx.voice && !ctx.workRepo && !ctx.talk),
+        disableThinking: !!ctx.voice && !ctx.workRepo && !ctx.talk,
         warmKey,
         // The owner's own channels keep their user MCP servers; a colleague's chat never does.
-        userMcp: (isDashboard || !!ctx.voice) && !ctx.readOnly && !ctx.frontDesk,
+        userMcp: (isDashboard || !!ctx.voice) && !ctx.readOnly,
         // The rest — a colleague, an eval — reach the shared MCP servers through the hub's read-only endpoint
         // (mcp/hub): no tool there writes.
         hubServers: (isDashboard || !!ctx.voice) && !ctx.readOnly ? undefined : hubMcpServers({ read: true }),
         allowedTools: claudeTools,
         readOnly: !!ctx.readOnly,
-        maxTurns: deep ? (ctx.maxTurns ?? config.deep?.maxTurns ?? 60) : ctx.frontDesk ? FRONT_DESK_TURNS : (ctx.maxTurns ?? config.maxTurns),
+        maxTurns: deep ? (ctx.maxTurns ?? config.deep?.maxTurns ?? 60) : (ctx.maxTurns ?? config.maxTurns),
         // _toolCallHook already fires inside executeAgentTool.
         onToolCall: ctx.onToolCall ?? undefined,
         onTextDelta: ctx.onTextDelta,
         deepWork: deep,
+        ...desk,
       }
     }));
     result.templates = templates;
