@@ -95,3 +95,13 @@ test("who took the floor and has nothing to say gives it back, but keeps it whil
   await c.run(5000);
   assert.equal(f.free("b"), true);
 });
+
+test("the owner talks: the floor is theirs as long as they do and a moment after, and the others are told now and then", async () => {
+  const c = clock(), f = createFloor(c), told = [];
+  f.join("k1", (m) => told.push(m.ms));
+  for (let i = 0; i < 80; i++) { f.owner("o", 5000); await c.run(128); } // ten seconds, a piece of sound at a time
+  assert.equal(f.free("a"), false);
+  assert.ok(told.length > 2 && told.length < 8, `told ${told.length} times`);
+  await c.run(5000);
+  assert.equal(f.free("a"), true, "the microphone went away in the middle of it");
+});

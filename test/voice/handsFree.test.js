@@ -186,3 +186,14 @@ test("the command words, and an echo by its words", () => {
   assert.equal(isEcho("Die Spressemaschine ist intern ein Hochdruckpulanlader.", said), true);
   for (const own of ["Nein.", "Moment mal, das reicht mir.", "Und was kostet so eine Maschine?", "Wie heiß ist das Wasser?", "Nimm bitte die zweite Variante."]) assert.equal(isEcho(own, said), false, own);
 });
+
+test("whether the owner is talking is known all the while, also without a pause that would give a text", async () => {
+  const { hands, hear } = await setup(["Also pass auf"]);
+  assert.equal(hands.talking("k1"), false);
+  await hear(960, true);
+  assert.deepEqual(types(await hear(6000, true)), [], "nothing new happens");
+  assert.equal(hands.talking("k1"), true);
+  assert.equal(hands.talking("k2"), false);
+  await hear(1920, false);
+  assert.equal(hands.talking("k1"), false, "said and sent");
+});

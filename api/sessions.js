@@ -333,7 +333,7 @@ export default function createSessionsRouter() {
     const heard = handsFree.push(req.params.key, req.params.id, req.body, { speaking: req.query.speaking === "1" });
     // The owner talks: nobody begins to speak over it.
     const who = `owner:${req.params.key}`, last = heard.events?.findLast((e) => e.type !== "maybe" && e.type !== "echo")?.type;
-    if (last === "speech" || last === "text") floor.take(who, { direct: true, holdMs: OWNER_TALKS_MS }).then(() => floor.sounds(who, OWNER_TALKS_MS)); else if (last) floor.leave(who);
+    if (handsFree.talking(req.params.key)) floor.owner(who, OWNER_TALKS_MS); else if (last) floor.leave(who);
     return heard;
   }));
   // Whose voice hands-free hears (assistant/ownerVoice.js): its state; the model's download; the owner talking for half a

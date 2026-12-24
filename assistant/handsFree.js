@@ -239,5 +239,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       spoken.set(key, all);
     },
     listening: () => (mic && now() - mic.at < GONE_MS ? mic.key : null),
+    // Whether the owner is saying something there: from the first word until it is sent.
+    talking: (key) => mic?.key === key && mic.sure,
   };
 }

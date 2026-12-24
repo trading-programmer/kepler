@@ -48,13 +48,15 @@ export function createFloor({ now = Date.now, sleep = (ms) => new Promise((r) =>
     here.set(who, Math.min(now() + MOST_MS, Math.max(now(), held.delete(who) ? 0 : here.get(who) ?? 0) + ms));
     say();
   }
+  // The owner talks, said with each piece of their sound: theirs for ms from then on.
+  function owner(who, ms) { if ((here.get(who) ?? 0) - now() > ms / 2) return; here.set(who, now() + ms); say(); }
   // It is quiet: cut off, or nothing came of it.
   function leave(who) { held.delete(who); if (here.delete(who)) say(); }
   // It has nothing to say after all; what it said before may still be heard.
   function pass(who) { if (held.has(who)) leave(who); }
 
   return {
-    take, sounds, leave, pass,
+    take, sounds, owner, leave, pass,
     // Whether nobody else speaks, and has not for tailMs (a phone is a little behind).
     free: (who, tailMs = 0) => till(who) + tailMs <= now(),
     // The line to the other Keplers (assistant/keplers/index.js): id, this one's own; send({ ms, want }).
