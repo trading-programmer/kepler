@@ -1795,7 +1795,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

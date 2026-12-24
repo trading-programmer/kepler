@@ -2120,3 +2120,15 @@ test("a running command's output shows as it comes while a tab follows, its last
   await sleep(50);
   assert.equal(asked.length, n, "no more asks once nothing runs");
 });
+
+// Its modules take the running host as the module's exports, their tests a stand-in: a function nobody exported showed at
+// the first start with a job under way only, as a crash (2026-12-23, transcriptLastWords).
+test("what other modules call on the running host is exported", async () => {
+  const running = await import("../../assistant/sessionHost.js"), dirs = ["assistant", "assistant/keplers", "assistant/tools"];
+  for (const file of dirs.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`))) {
+    const source = fs.readFileSync(file, "utf8"), name = /^import \* as (\w+) from "\.{1,2}\/sessionHost\.js";/m.exec(source)?.[1];
+    if (!name) continue;
+    const called = [...source.matchAll(new RegExp(`(?<![\\w.])(?:host|${name})\\.(\\w+)\\(`, "g"))].map((m) => m[1]);
+    assert.deepEqual([...new Set(called)].filter((f) => typeof running[f] !== "function"), [], file);
+  }
+});
