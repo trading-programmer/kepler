@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { askAssistant, sideAnswers } from "../../assistant/assistantConversation.js";
+import { createSpokenAnswer } from "../../assistant/spokenAnswer.js";
 import { turn, withTurn } from "../../assistant/tools/turn.js";
 
 const OWNER = "dashboard:owner";
@@ -134,6 +135,27 @@ test("what the session says while it works reaches the one who asked at once", a
   };
   await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onTextDelta: (t) => out.push(t), onSaid: () => out.push("<said>") }, deps);
   assert.deepEqual(out.slice(-2), ["I'll look it up.", "<said>"]);
+});
+
+test("the bridge is heard while the session still thinks, whether it comes before or after the hand-over", async () => {
+  for (const before of [true, false]) {
+    const { deps } = stubs({ handOver: true }), out = [];
+    const answer = createSpokenAnswer({ turn: "t", heard: (text) => ({ text, over: false }), inPieces: () => true, onText: assert.fail, onError: assert.fail, onAudio: (a) => out.push(a.text), speak: async function* () { yield Buffer.from("a"); } });
+    if (!before) deps.ask = async (q, ctx) => {
+      ctx.onToolCall("mcp__kepler__handOver", { brief: "b" });
+      ctx.onTextDelta("Moment, I'll look.");
+      return { text: "Moment, I'll look.", toolsUsed: ["handOver"], toolDetails: [{ name: "handOver", input: { brief: "b" } }] };
+    };
+    deps.ownerTurn = async (args) => {
+      await new Promise((r) => setTimeout(r, 30));
+      assert.deepEqual(out, ["Moment, I'll look."], "nothing of the session's is there yet");
+      args.onDelta("The build is green.");
+      return { text: "The build is green.", tools: [] };
+    };
+    await askAssistant("Is the nightly build green?", { chatId: OWNER, voice: true, onTextDelta: (t) => answer.write(t), onSaid: () => answer.pause() }, deps);
+    await answer.done();
+    assert.deepEqual(out, ["Moment, I'll look.", "The build is green."]);
+  }
 });
 
 test("side answers: only the front desk's, only since the session's last turn", () => {

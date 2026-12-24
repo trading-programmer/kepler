@@ -72,7 +72,7 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
   if (!DIRECT.test(asked) && !images.length && !files.length && !ctx.direct && !sticky) {
     // One bridge: the fast model may speak before it hands over (live 2026-12-05: "Einen Augenblick, ich prüfe das." and
     // after the call "Moment, ich schau mir die Git-Historie an."). What it said before the call is the bridge, out at
-    // once (a paragraph's end lets the voice say it); only when it said nothing, what it says after. The hand-over itself
+    // once (onSaid: the voice does not wait for what comes after it); only when it said nothing, what it says after. The hand-over itself
     // is no tool for the owner's eyes.
     let shown = "", handed = false, broke = false;
     const front = await ask(text, {
@@ -82,14 +82,14 @@ export async function askAssistant(question, ctx = {}, deps = {}) {
         if (!String(name).endsWith("handOver")) return ctx.onToolCall?.(name, input);
         if (handed) return;
         handed = true;
-        if (shown.trim()) { broke = true; ctx.onTextDelta?.("\n\n"); }
+        if (shown.trim()) { broke = true; ctx.onTextDelta?.("\n\n"); ctx.onSaid?.(); }
       },
     });
     const hand = (front.toolDetails ?? []).find((d) => d.name === "handOver");
     if (!hand) return { ...front, via: "front" };
     bridge = shown.trim();
     brief = String(hand.input?.brief ?? "").trim();
-    if (bridge && !broke) ctx.onTextDelta?.("\n\n");
+    if (bridge && !broke) { ctx.onTextDelta?.("\n\n"); ctx.onSaid?.(); }
   }
 
   const turnBlocks = deps.turnBlocks ? await deps.turnBlocks(text) : (await buildContext(text, { chatId: DASHBOARD_CHAT, senderName: ctx.senderName })).turnBlocks;

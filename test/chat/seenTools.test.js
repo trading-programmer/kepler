@@ -33,9 +33,10 @@ before(async () => {
 after(() => { server.close(); _resetPluginsForTests(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 // A turn that calls these tools, [name, args], and says its words; → what of it is sound.
-async function heard(tools, { place = "room:1", before: first = "", words = "The lamp is on. It has 70 percent.", prefix = "mcp__kepler__" } = {}) {
+async function heard(tools, { place = "room:1", before: first = "", words = "The lamp is on. It has 70 percent.", prefix = "mcp__kepler__", handedOver = false } = {}) {
   turn = async (ctx) => {
     if (first) ctx.onTextDelta(first);
+    if (handedOver) { ctx.onSaid(); await new Promise((r) => setTimeout(r, 100)); } // the session thinks
     for (const [name, args = {}] of tools) { ctx.onToolCall(prefix + name, args); await executeAgentTool({ name, args }); }
     ctx.onTextDelta(words);
     return { text: first + words, toolsUsed: tools.map(([n]) => n), toolDetails: [] };
@@ -51,6 +52,11 @@ test("switched in a room: not a word, no bridge either, and nobody waits for a r
   assert.deepEqual(r, { sound: "", reply: "One moment.The lamp is on. It has 70 percent.", expects: false });
   assert.equal((await heard([["switchLamp"], ["switchLamp"]])).sound, "", "two lamps");
   assert.equal((await heard([["switchLamp"]], { place: "k1:room:1", prefix: "" })).sound, "", "in a room of the other Kepler's");
+});
+
+test("handed over first, the bridge is out before the light is on; the rest stays quiet", async () => {
+  const words = "The lamp is on.";
+  assert.equal((await heard([["switchLamp"]], { before: "One moment.", words, handedOver: true })).sound, "One moment.");
 });
 
 test("it did not work, they asked for more, they asked how it is, or they are not in a room: said as ever", async () => {
