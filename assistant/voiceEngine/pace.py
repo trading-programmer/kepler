@@ -6,7 +6,7 @@ def slower(x, rate, pace):
     if len(x) < 4 * n: return x
     x = np.concatenate([np.zeros(seek, np.float32), x, np.zeros(n + 2 * seek, np.float32)]); out = np.zeros(int(len(x) / pace) + 2 * n, np.float32)
     at, k = seek, 1; out[:n] = x[at:at + n]; out[hop:n] *= window[hop:]
-    while (want := seek + int(k * hop * pace)) + n + seek < len(x):
+    while max((want := seek + int(k * hop * pace)) + seek, at + hop) + n < len(x):
         follows = x[at + hop:at + hop + n]; area = x[want - seek:want + seek + n]
         fit = np.correlate(area, follows, "valid") / np.sqrt(np.convolve(area ** 2, np.ones(n), "valid") + 1e-6)
         at = want - seek + int(np.argmax(fit)); out[k * hop:k * hop + n] += x[at:at + n] * window; k += 1
