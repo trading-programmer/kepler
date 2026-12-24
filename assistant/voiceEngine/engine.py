@@ -40,6 +40,8 @@ DOUBT = .1          # it broke off right after a piece it was not sure about (0.
 TRIES = 6           # so often a text is taken up again where it broke off
 BACK = 6            # so many pieces before the break, a second: what is older goes out at once, nobody waits for the rest
 MORE = {"de": " Ja."}
+WAIT_S = .1         # so much silence stays before the first word: the model likes to begin with nearly a second
+PAUSE_S = .55       # and so much of a pause: an example from a book makes them more than twice as long
 END_S = .2          # silence after a text: a phone or its headphones swallow the last of a sound that just stops
 
 log = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -234,6 +236,15 @@ def pause(x, rate, first=.5, quiet=.012, long=.07):
     return None
 
 
+def brisk(x, rate, first, quiet=.005):
+    """Without the wait before the first word, and no pause longer than PAUSE_S; a piece begins and ends in the middle of one."""
+    n = rate // 100; still = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)) < quiet; keep = np.ones(len(x), bool); edge = np.flatnonzero(np.diff(np.concatenate([[0], still, [0]])))
+    for a, b in edge.reshape(-1, 2):
+        begins, ends = a == 0, b == len(still); most = int((WAIT_S if begins and first else PAUSE_S / 2 if begins or ends else PAUSE_S) * 100)
+        if b - a > most: head = 0 if begins else most if ends else most // 2; keep[(a + head) * n:(b - most + head) * n] = False
+    return x[keep]
+
+
 def main():
     t = time.time(); c = config(); model = load(c); tape(model); rate = model.sample_rate; voices, speech, jobs, stopped = Voices(c), Speech(model), queue.Queue(), set()
     wanted = [0]  # when Kepler last asked it to stay, though nobody speaks
@@ -247,7 +258,7 @@ def main():
     def speak(j):
         v = j["voice"]; pace = v.get("pace") or 1; have, sent, hush = np.zeros(0, np.float32), 0, Quiet(rate)
         def out(x, long):
-            x = hush(x)
+            x = brisk(hush(x), rate, not sent)
             if pace != 1: x = slower(x, rate, pace); x = np.concatenate([x, np.zeros(int(rate * AIR_S), np.float32)]) if long and pace < 1 else x
             w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w)
         steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent)
