@@ -44,6 +44,7 @@ export function setTtsProvider(provider) {
 // At start (app.js): the offline voice warmed when it is the choice; from then on a live one is kept ready, if wished.
 export function prewarmTts() {
   if (getConfig().voice?.tts?.provider === "local") warmOffline("start");
+  keepReady();
   setInterval(keepReady, KEEP_MS).unref();
 }
 const KEEP_MS = 60_000;
