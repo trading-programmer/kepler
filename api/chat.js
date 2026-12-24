@@ -605,6 +605,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       res.end();
     } catch (e) {
       console.error('[voice/ask-stream] error:', e.message);
+      // What was written before it is said first: its sound, come after the stream had ended, ended the process.
+      await answer.done().catch((err) => console.warn('[voice-stream] the rest was not said:', err.message));
       sendEvent({ type: 'error', message: e.response?.data?.error?.message || e.message || 'unknown' });
       try { res.end(); } catch (_) {}
     }
