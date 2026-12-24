@@ -57,20 +57,27 @@ export function createLine({ ws, me, other, dialer, key, nonces, serve, onUp, on
 
   // Its parts as they come, what it ends with as the generator's own result. firstMs, nextMs: how long the first part and
   // each further one may take. Left early, the other side is told to stop.
-  async function* stream(does, input, { firstMs = 15_000, nextMs = firstMs } = {}) {
+  // A generator's return() waits for the part it is awaiting, which may be long in coming: this one's does not.
+  function stream(does, input, opts) {
+    const left = { yes: false, wake: null }, s = parts(does, input, opts, left), back = s.return.bind(s);
+    s.return = (v) => { left.yes = true; left.wake?.(); return back(v); };
+    return s;
+  }
+  async function* parts(does, input, { firstMs = 15_000, nextMs = firstMs } = {}, left = {}) {
     if (down) throw new Error(down);
     const id = ++last, box = [];
-    let wake = null, over = false;
-    waiting.set(id, (m) => { box.push(m); wake?.(); });
+    let over = false;
+    waiting.set(id, (m) => { box.push(m); left.wake?.(); });
     send({ t: "ask", id, does, input });
     try {
       for (let ms = firstMs; ; ms = nextMs) {
         if (!box.length) {
           await new Promise((resolve, reject) => {
             const t = setTimeout(() => reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)), ms);
-            wake = () => { clearTimeout(t); wake = null; resolve(); };
+            left.wake = () => { clearTimeout(t); left.wake = null; resolve(); };
           });
         }
+        if (left.yes) return undefined;
         const m = box.shift();
         if (m.t === "part") { yield m.data; continue; }
         over = true;
