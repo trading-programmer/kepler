@@ -152,8 +152,13 @@ export const SETTINGS = [
       // Offline only where the binding loads and the model is whole: picked before, every utterance would fail.
       check: (value) => (value === "local" ? offlineStt().problem() : null),
     },
+    {
+      path: "voice.stt.phone", label: "The phone's microphone button", help: "Who writes down what you dictate in the phone app: the phone's own recognition (most phones: Google's), every word at once; or Kepler, offline on this computer with your words below, at each pause.", type: "select", default: "device",
+      options: [{ value: "device", label: "The phone" }, { value: "kepler", label: "Kepler, on this computer" }],
+      check: (value) => (value === "kepler" ? offlineStt().problem() : null),
+    },
     { path: "voice.stt.segmentPauseMs", label: "Dictation pause (ms)", help: "Offline live dictation writes what you said at each pause this long. Shorter comes sooner but cuts sentences into pieces the recognizer guesses worse.", type: "number", min: 300, max: 3000, step: 50, default: 500, advanced: true },
-    { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them.", type: "list", default: [] },
+    { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them. What it keeps getting wrong goes after the word: Wakeword = Wakeboard, weight word.", type: "list", default: [] },
   ]),
 
   // ── Brain ──

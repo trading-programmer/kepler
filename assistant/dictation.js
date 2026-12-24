@@ -7,7 +7,9 @@
 // next start no longer.
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { getConfig } from "../core/config.js";
 import { vocabularyPrompt, openaiKey, sttProvider } from "./stt.js";
 import { openOfflineLive } from "./sttLive.js";
 import { language } from "../core/identity.js";
@@ -215,6 +217,43 @@ export function createDictation({ record = ({ rate }) => soxRecord(undefined, { 
 
   return { start, stop, cancel, attach, recording: () => !!current };
 }
+
+// Dictation in the phone app: the page sends its microphone's sound piece by piece (media/host-client.js) and takes the text
+// so far from each answer; the stop returns all of it. Offline only — or { device: true }: the phone recognizes by itself, as
+// the settings say (voice.stt.phone). A page that sends nothing more is gone.
+// by, offline, goneMs: a test's own.
+export function createPageDictation({ by = () => getConfig().voice?.stt?.phone ?? "device", offline = openOffline, goneMs = 10_000 } = {}) {
+  const open = new Map(); // id → { live, text, error, timer }
+  const get = (id) => { const d = open.get(id); if (!d) throw fail(410, "This dictation is over"); return d; };
+  const end = (id) => { const d = get(id); clearTimeout(d.timer); open.delete(id); return d; };
+  const alive = (id, d) => { clearTimeout(d.timer); d.timer = setTimeout(() => end(id).live.close(), goneMs); d.timer.unref?.(); };
+  return {
+    async start() {
+      if (by() === "device") return { device: true };
+      const id = randomUUID(), d = { text: "", error: null };
+      d.live = await offline({ onText: (text) => { d.text = text; }, onError: (error) => { d.error = error; } });
+      open.set(id, d);
+      alive(id, d);
+      return { id };
+    },
+    // 16 kHz 16-bit mono.
+    audio(id, pcm) {
+      const d = get(id);
+      alive(id, d);
+      d.live.audio(pcm);
+      const { text, error } = d;
+      d.error = null; // said once: the next piece may do
+      return { text, ...(error && { error }) };
+    },
+    async stop(id) {
+      const d = end(id), text = await d.live.settle();
+      if (!text && d.error) throw fail(502, d.error);
+      return { text };
+    },
+    cancel(id) { end(id).live.close(); return { ok: true }; },
+  };
+}
+export const pageDictation = createPageDictation();
 
 const dictation = createDictation();
 export const { start: startDictation, stop: stopDictation, cancel: cancelDictation, attach: attachDictation } = dictation;

@@ -11,7 +11,7 @@ import { createHandsFree } from "../assistant/handsFree.js";
 import { ownerVoice } from "../assistant/ownerVoice.js";
 import { aside } from "../assistant/sessionAside.js";
 import { sessionMap } from "../assistant/sessionMap.js";
-import { startDictation, stopDictation, cancelDictation, attachDictation } from "../assistant/dictation.js";
+import { startDictation, stopDictation, cancelDictation, attachDictation, pageDictation } from "../assistant/dictation.js";
 import { deckState, onDeckChange } from "../assistant/deck.js";
 import { agentQuota } from "../assistant/agents/quota.js";
 import { hide, unhidden, unhideAll } from "../assistant/orbitHidden.js";
@@ -383,6 +383,14 @@ export default function createSessionsRouter() {
   });
   router.post("/dictation/stop", handle(() => stopDictation()));
   router.delete("/dictation", handle(() => cancelDictation()));
+  // The same in the phone app, whose microphone is its own: the sound as it comes, each piece answered with the text so far.
+  router.post("/dictation/page", handle(() => pageDictation.start()));
+  router.post("/dictation/page/:id", express.raw({ type: "application/octet-stream", limit: "2mb" }), handle((req) => {
+    if (!Buffer.isBuffer(req.body)) throw Object.assign(new Error("dictation: 16 kHz 16-bit mono audio as application/octet-stream"), { status: 400 });
+    return pageDictation.audio(req.params.id, req.body);
+  }));
+  router.post("/dictation/page/:id/stop", handle((req) => pageDictation.stop(req.params.id)));
+  router.delete("/dictation/page/:id", handle((req) => pageDictation.cancel(req.params.id)));
   router.delete("/sessions/:key", handle((req) => { close(req.params.key); return { ok: true }; }));
 
   return router;

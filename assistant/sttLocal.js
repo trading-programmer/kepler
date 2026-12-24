@@ -205,8 +205,7 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
 
   /**
    * A recording's text. terms: the vocabulary (assistant/stt.js vocabularyTerms); language: the owner's, for the
-   * phonetic code and the command words; fallback: Whisper for this recording, null without an OpenAI key — asked only
-   * when the transcript is in another script the guard cannot read as a command, and said in the log.
+   * phonetic code and the command words. A transcript in another script the guard cannot read as a command is transliterated.
    */
   async function transcribe(audio, { filename = "audio.wav", contentType = "audio/wav", ...opts } = {}) {
     model.paths(); // first: a model not there is said as that, before any decoding
@@ -215,7 +214,7 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
   }
 
   // The same for samples already read ({ samples, sampleRate }): a live dictation's segment.
-  async function transcribePcm(pcm, { language = "en", terms = [], fallback = null } = {}) {
+  async function transcribePcm(pcm, { language = "en", terms = [] } = {}) {
     const { tokens } = model.paths();
     const raw = await serially(() => recognize(pcm));
     const opts = { language, commonWords: commonWords(tokens) };
@@ -225,11 +224,7 @@ export function createOfflineStt({ model = createSttModel(), sherpa = loadSherpa
         console.log(`[stt] offline transcript "${raw}" is in another script: read as "${g.text}"`);
         return g.text;
       }
-      if (fallback) {
-        console.warn(`[stt] offline transcript "${raw}" is in another script and no command or vocabulary word: OpenAI transcribes this recording`);
-        return fallback();
-      }
-      console.warn(`[stt] offline transcript "${raw}" is in another script and no command or vocabulary word; no OpenAI key to ask, so it stays transliterated: "${g.text}"`);
+      console.warn(`[stt] offline transcript "${raw}" is in another script and no command or vocabulary word: transliterated, "${g.text}"`);
       return g.text;
     }
     const fixed = correct(raw, terms, opts);

@@ -1,6 +1,6 @@
 // Offline speech recognition's engine (assistant/sttLocal.js) on a fake binding and a model of the test's own: WAV read
 // here, the recognizer made once (greedy, from the model's files) and kept warm, let go and made again, one decode at a
-// time, the correction and the script guard with its explicit OpenAI fallback, and why it cannot run. No real model.
+// time, the correction and the script guard, and why it cannot run. No real model.
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -135,20 +135,13 @@ test("near misses of the vocabulary are corrected; the model's common words are 
   assert.equal(await o.transcribe(wav([0]), { language: "de", terms }), "Stop the music", "Stop is one of the model's whole words");
 });
 
-test("the script guard: a command read, else OpenAI when there is a key — said in the log —, else the transliteration", async () => {
-  const { load } = fakeSherpa(["Стоп", "Привет как дела", "Привет как дела"]);
+test("the script guard: a command read, else the transliteration, said in the log", async () => {
+  const { load } = fakeSherpa(["Стоп", "Привет как дела"]);
   const o = createOfflineStt({ model: fakeModel(), sherpa: load });
-  let asked = 0;
-  const fallback = async () => { asked++; return "Hallo, wie geht's?"; };
-  assert.equal(await o.transcribe(wav([0]), { language: "de", terms: [], fallback }), "Stopp");
-  assert.equal(asked, 0);
+  assert.equal(await o.transcribe(wav([0]), { language: "de", terms: [] }), "Stopp");
   logs.length = 0;
-  assert.equal(await o.transcribe(wav([0]), { language: "de", terms: [], fallback }), "Hallo, wie geht's?");
-  assert.equal(asked, 1);
-  assert.ok(logs.some((l) => /another script.*OpenAI transcribes this recording/.test(l)), logs.join("\n"));
-  logs.length = 0;
-  assert.equal(await o.transcribe(wav([0]), { language: "de", terms: [], fallback: null }), "Priwet kak dela");
-  assert.ok(logs.some((l) => /no OpenAI key to ask, so it stays transliterated/.test(l)), logs.join("\n"));
+  assert.equal(await o.transcribe(wav([0]), { language: "de", terms: [] }), "Priwet kak dela");
+  assert.ok(logs.some((l) => /another script.*transliterated/.test(l)), logs.join("\n"));
 });
 
 test("what it cannot do is said: no model, a model that does not load, no ffmpeg for what is no WAV", async () => {

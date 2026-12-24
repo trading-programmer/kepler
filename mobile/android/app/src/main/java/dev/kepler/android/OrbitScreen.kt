@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -559,6 +560,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     // Dictation answers into this page.
     internal val dictation = Dictation(ctx) { d -> view.post { view.evaluateJavascript("window.keplerOrbit && keplerOrbit.dictation($d)", null) } }
     private val script = { js: String -> view.post { if (!destroyed) view.evaluateJavascript(js, null) }; Unit }
+    internal val mic = PageMicrophone(ctx) { pcm, error -> script("window.keplerOrbit && keplerOrbit.micAudio && keplerOrbit.micAudio(${pcm?.let { "'${Base64.encodeToString(it, Base64.NO_WRAP)}'" }}, ${JsonPrimitive(error)})") }
     /** Its session's voice among the app's. */
     internal val seat = SessionVoice.Seat(script)
     // Seen or not, as the page was told last (null: not yet).
@@ -632,7 +634,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
         if (live == on) return
         live = on
         if (on) { view.onResume(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(true)", null) }
-        else { dictation.cancel(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); if (seat.mode == SessionVoice.Mode.Off) view.onPause() }
+        else { dictation.cancel(); mic.close(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); if (seat.mode == SessionVoice.Mode.Off) view.onPause() }
     }
 
     /** The page's word on a session's voice; switched off while nobody sees the page, it rests now. */
@@ -645,6 +647,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     internal fun destroy() {
         if (destroyed) return
         destroyed = true
+        mic.close()
         SessionVoice.set(view.context.applicationContext, seat, "", "")
         SessionSound.drop(seat)
         (view.parent as? ViewGroup)?.removeView(view)
@@ -702,6 +705,9 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
     @JavascriptInterface fun toGuest(id: String, act: String) = main.post { if (orbit.kepler == null) orbit.orbits.act(id, act) }
 
     @JavascriptInterface fun renameKepler(id: String, name: String) = main.post { if (orbit.kepler == null && name.isNotBlank()) orbit.orbits.rename(id, name) }
+
+    /** The microphone for Kepler's own dictation: its sound to keplerOrbit.micAudio(). */
+    @JavascriptInterface fun mic(on: Boolean) = main.post { if (on) web.mic.open() else web.mic.close() }
 
     @JavascriptInterface fun dictate(action: String) = main.post {
         when (action) {

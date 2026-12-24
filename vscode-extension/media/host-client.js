@@ -8,7 +8,7 @@
 // and the transport (data-transport):
 //   browser — the channel: GET /api/orbit/channel (SSE) and POST /api/orbit/channel/:client
 //   app     — the same channel, plus the app's bridge (window.KeplerHost) for what a page cannot do: dictate(action)
-//             with the device's own speech recognition (the app calls window.keplerOrbit.dictation({ state, text?,
+//             with the device's own speech recognition, mic(on) for Kepler's (below; the app calls window.keplerOrbit.dictation({ state, text?,
 //             error? })), openUrl(url), copy(text), chrome(json) and settings() for the app's own bar, painted() once the
 //             first real screen is drawn, reload(); the app calls window.keplerOrbit.visible(on) when it comes to the
 //             front or goes. The touch views (media/touch.css) and a mic on every text field (fieldMic).
@@ -136,15 +136,15 @@
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };
     window.keplerOrbit = {
-      visible: (on) => { appShown = !!on; seen(appShown); },
+      visible: (on) => { appShown = !!on; if (!on && listening) speech("stop"); seen(appShown); },
+      micAudio: (b64, error) => micHeard(b64, error), // the microphone lent for Kepler's dictation
       audio: (b64, error) => window.keplerApp.onAudio?.(b64 ? new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer) : null, error),
       voiceEnded: (error) => window.keplerApp.onVoiceEnded?.(error),
       voiceOff: () => window.keplerApp.onVoiceOff?.(),
       voiceOver: (on) => { window.keplerApp.over = on; }, // another page's voice sounds now
       guests: (d) => window.keplerTouch?.guests(d),
       act: (a) => window.keplerTouch?.act(a),
-      // What the recognizer heard: into the field its mic belongs to, else to the chat that asked (its pane).
-      dictation: (d) => (field ? fieldHeard(d) : toPage({ type: "dictation", ...d, ...(dictatingPane != null ? { pane: dictatingPane } : {}) })),
+      dictation: heard,
     };
     // At rest nothing moves in the app: in a WebView any running animation composites the whole view at 60 fps (the
     // bust's breath alone kept a tablet's CPU busy). Each runs once and stays where it ended.
@@ -152,10 +152,81 @@
     document.addEventListener("DOMContentLoaded", fieldMic); // this script runs in the head: no body yet
   }
 
-  // The app's dictation: the device's own recognizer, not the PC's microphone; what it hears goes to the pane asking.
+  // The app's dictation, not the PC's microphone; what it hears goes to the pane asking.
   function dictate(m) {
     dictatingPane = m.pane ?? null;
-    app.dictate(m.action);
+    speech(m.action);
+  }
+  // What was heard: into the field its mic belongs to, else to the chat that asked (its pane).
+  function heard(d) { if (field) fieldHeard(d); else toPage({ type: "dictation", ...d, ...(dictatingPane != null ? { pane: dictatingPane } : {}) }); }
+
+  // Who recognizes it, the server says at each start (voice.stt.phone): the device by itself, or Kepler — then the app lends
+  // the page its microphone, and its sound goes there piece by piece (assistant/dictation.js createPageDictation).
+  const QUIET_MS = 30_000, LONGEST_MS = 5 * 60_000; // no new words for so long, or dictated for so long: it ends by itself
+  let listening = null; // { url: null until the server answered, sound: [bytes], sending: Promise | null, text, since, words, ending, over }
+  async function dictation(url, o = {}) {
+    const res = await fetch(url, { method: "POST", ...o }), d = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(d?.error ?? `the server answered ${res.status}`);
+    return d;
+  }
+  async function speech(action) {
+    const l = listening;
+    if (action === "start" && app.mic) {
+      const now = Date.now(), mine = listening = { url: null, sound: [], sending: null, text: "", since: now, words: now };
+      app.mic(true); // at once: the first words are not lost while the server answers
+      try {
+        const { id, device } = await dictation("/api/dictation/page");
+        if (id) mine.url = `/api/dictation/page/${id}`;
+        if (listening !== mine) { if (id) fetch(mine.url, { method: "DELETE" }).catch(() => {}); return; } // ended meanwhile
+        if (device) { listening = null; app.mic(false); app.dictate("start"); return; }
+        heard({ state: "recording" });
+        await send(mine);
+      } catch (e) { broke(mine, e); }
+    } else if (!l) app.dictate(action);
+    else {
+      if (action === "stop" && l.ending) return;
+      app.mic(false);
+      if (action === "stop" && l.url) {
+        l.ending = true;
+        try {
+          while (l.sending || l.sound.length) await send(l);
+          l.over = true; // sound that comes now is too late
+          const { text } = await dictation(`${l.url}/stop`);
+          if (listening !== l) return;
+          listening = null;
+          heard({ state: "idle", text });
+        } catch (e) { broke(l, e); }
+        return;
+      }
+      listening = null;
+      if (l.url) fetch(l.url, { method: "DELETE" }).catch(() => {});
+      heard({ state: "idle" });
+    }
+  }
+  function broke(l, e) {
+    if (listening !== l) return;
+    listening = null;
+    app.mic(false);
+    heard({ state: "idle", error: e.message });
+  }
+  function micHeard(b64, error) {
+    if (!listening || listening.over) return;
+    if (error) { broke(listening, new Error(error)); return; }
+    listening.sound.push(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    send(listening).catch((e) => broke(listening, e));
+  }
+  // One piece at a time, what gathered meanwhile in one.
+  function send(l) {
+    if (l.sending || !l.url || !l.sound.length) return l.sending ?? Promise.resolve();
+    const body = new Blob(l.sound.splice(0));
+    l.sending = dictation(l.url, { headers: { "Content-Type": "application/octet-stream" }, body }).then(({ text, error }) => {
+      l.sending = null;
+      if (listening !== l) return;
+      if (error) toast(error, "error"); // one stretch of it is lost, the rest goes on
+      if (text !== l.text) { l.text = text; l.words = Date.now(); heard({ state: "live", text }); }
+      if (!l.ending && (Date.now() - l.words > QUIET_MS || Date.now() - l.since > LONGEST_MS)) speech("stop"); else return send(l);
+    }, (e) => { l.sending = null; throw e; });
+    return l.sending;
   }
 
   // The chat's paper clip in the app: no paths to send (the PC's files are not here) — the device's photos, picked in
@@ -194,11 +265,11 @@
   }
   // Dictation into a field: the words where its caret was, as they come; while one runs, the next tap ends it.
   function dictateInto(el) {
-    if (field) { app.dictate("stop"); return; }
+    if (field) { speech("stop"); return; }
     const at = el.selectionStart ?? el.value.length, to = el.selectionEnd ?? at;
     field = { el, before: el.value.slice(0, at), after: el.value.slice(to) };
     fieldMic.show?.();
-    app.dictate("start");
+    speech("start");
   }
   function fieldHeard(d) {
     const { el, before, after } = field;

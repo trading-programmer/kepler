@@ -148,7 +148,9 @@ names the model. Changing the provider later means re-embedding what is stored: 
 `voice.stt.provider`: `openai`, `local` (offline, below) or `none`. `voice.stt.vocabulary`: names and terms speech
 recognition should spell right, beside your name, the assistant's and your repositories (`workspace.whisperVocabulary`,
 a sentence of your own, replaces that list): OpenAI gets them as a hint, offline recognition corrects near misses to
-them. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on your PATH; push-to-talk on the PC
+them. An entry can name what is heard instead of its word, and that is put right whoever recognized it: `Wakeword =
+Wakeboard, weight word`. `voice.stt.phone`: who writes down what you dictate with the phone app's microphone button —
+`device` (default), the phone's own recognition, or `kepler`, this computer's offline one. Dictation into a chat needs [SoX](https://sourceforge.net/projects/sox/) on your PATH; push-to-talk on the PC
 (F8) needs it too and runs on Windows only.
 
 ### Talking with a session
@@ -234,13 +236,14 @@ In our test with German phone recordings it was about as accurate as OpenAI's wh
 vocabulary word (Kölner Phonetik in German, Soundex in English, spelling alone in other languages; at most one edit per
 four letters), is capitalised and is no common word becomes that word; of a pair, one word must be right already. A
 transcript in Cyrillic or Greek (the model can take a lone "Stop" for Russian) is transliterated and read as a command
-word (stop, yes, next, back, … in the owner's language) or a vocabulary word; when that does not work, OpenAI
-transcribes that recording if `OPENAI_API_KEY` is set (the log says so), else the transliteration goes on.
+word (stop, yes, next, back, … in the owner's language) or a vocabulary word; when that does not work, the
+transliteration goes on. Nothing of what is said leaves the computer.
 
 WAV (push-to-talk on the PC, the phone app's hands-free turns) is read directly; anything else — the phone app's
 tap-to-talk sends AAC — goes through [ffmpeg](https://ffmpeg.org/download.html), which must be on your PATH.
 
-Live dictation (a session tab, the bar, the intro, the full-duplex prototype) follows the choice too. With `openai` it
+Live dictation (a session tab, the bar, the intro, the full-duplex prototype; the phone app with `voice.stt.phone:
+"kepler"`) follows the choice too. With `openai` it
 streams to OpenAI's realtime transcription, the words about half a second behind. With `local` the server's recording
 goes through Silero VAD: at each pause of `voice.stt.segmentPauseMs` (default 500, at least 300; shorter pauses cut
 sentences into pieces the model guesses worse) and after 12 s of speech without one, that segment is decoded and its

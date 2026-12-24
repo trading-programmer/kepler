@@ -32,6 +32,18 @@ export function vocabularyTerms(hint, extra = []) {
   return [...new Set([...terms, ...extra].map((t) => t.trim()).filter((t) => letters(t).length >= 2))];
 }
 
+// An entry of the owner's word list (voice.stt.vocabulary): a word, or one with what is heard instead of it where that is too
+// far off for correct() — "Wakeword = Wakeboard, weight word". → { word, heard: [...] }
+export function wordEntry(entry) {
+  const [word, ...rest] = String(entry ?? "").split("=");
+  return { word: word.trim(), heard: rest.join("=").split(",").map((h) => h.trim()).filter(Boolean) };
+}
+// The text with each of those put right, whole words only, whatever their case and however they are joined.
+export function misheard(text, entries) {
+  const known = entries.flatMap((e) => e.heard.map((h) => ({ from: h, to: e.word }))).sort((a, b) => b.from.length - a.from.length);
+  return known.reduce((t, { from, to }) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${wordsOf(from).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), () => to), text);
+}
+
 // ── phonetic codes: words that sound alike share one ────────────────────────────────────────────────────────────────
 
 // Kölner Phonetik, the German one: vowels and h fall away, similar consonants share a digit.

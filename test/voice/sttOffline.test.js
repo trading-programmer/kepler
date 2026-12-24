@@ -122,21 +122,25 @@ test("transcribe() on this computer: the vocabulary from the config, corrected",
   assert.equal(created, 1, "warm: the same recognizer");
 });
 
-test("the guard: a command read offline; else Whisper with a key, the transliteration without", async () => {
+test("offline is offline: what it cannot read is transliterated, an OpenAI key or not", async () => {
   cfg.voice = { stt: { provider: "local" } };
   texts.push("Стоп");
   assert.equal(await transcribe(wav()), "Stop");
   texts.push("Привет как дела");
-  assert.equal(await transcribe(wav()), "Privet kak dela", "no key: transliterated");
+  assert.equal(await transcribe(wav()), "Privet kak dela");
   process.env.OPENAI_API_KEY = "sk-openai-test-0123456789";
   texts.push("Привет как дела");
-  logs.length = 0;
-  assert.equal(await transcribe(wav(), { filename: "audio.wav", contentType: "audio/wav" }), "Hello from Whisper.");
-  assert.deepEqual(whisper, [{ url: "https://api.openai.com/v1/audio/transcriptions", auth: "Bearer sk-openai-test-0123456789" }]);
-  assert.ok(logs.some((l) => /OpenAI transcribes this recording/.test(l)));
-  assert.ok(!logs.some((l) => l.includes("sk-openai-test")), "the key is never logged");
+  assert.equal(await transcribe(wav(), { filename: "audio.wav", contentType: "audio/wav" }), "Privet kak dela");
+  assert.equal(whisper.length, 0);
   delete process.env.OPENAI_API_KEY;
-  whisper.length = 0;
+});
+
+test("what is always misheard is put right, by the owner's own list, and is no word to correct others to", async () => {
+  cfg.voice = { stt: { provider: "local", vocabulary: ["Wakeword = Wakeboard, weight word", "Grafana"] } };
+  assert.deepEqual(vocabularyTerms().slice(-2), ["Wakeword", "Grafana"]);
+  assert.match(vocabularyPrompt(), /Git\. Wakeword, Grafana\.$/);
+  texts.push("The wakeboard and the Weight-Word, but no Wakeboarder.");
+  assert.equal(await transcribe(wav()), "The Wakeword and the Wakeword, but no Wakeboarder.");
 });
 
 test("a switch holds from the next utterance on; the recognizer is let go and comes back", async () => {

@@ -9,8 +9,8 @@ import { getConfig, patchConfig } from "../core/config.js";
 import { workspaceSetting } from "../core/workspace.js";
 import { assistantName, ownerName, language } from "../core/identity.js";
 import { listRepos } from "../git/repoRegistry.js";
-import { offlineStt, wavFromPcm } from "./sttLocal.js";
-import { vocabularyTerms as termsOf } from "./sttCorrect.js";
+import { offlineStt } from "./sttLocal.js";
+import { misheard, vocabularyTerms as termsOf, wordEntry } from "./sttCorrect.js";
 
 export const STT_PROVIDERS = ["openai", "local", "none"];
 
@@ -47,8 +47,10 @@ export function openaiKey() {
   return key;
 }
 
-// The owner's own words to spell right (Settings › Voice), for either provider.
-const ownWords = () => (getConfig().voice?.stt?.vocabulary ?? []).map((w) => String(w).trim()).filter(Boolean);
+// The owner's own words to spell right (Settings › Voice), for either provider, and what is heard instead of them.
+const ownEntries = () => (getConfig().voice?.stt?.vocabulary ?? []).map(wordEntry).filter((e) => e.word);
+const ownWords = () => ownEntries().map((e) => e.word);
+const putRight = (text) => misheard(text, ownEntries());
 
 // A spelling hint for the names speech recognition otherwise mangles: the assistant's and the owner's, and the owner's
 // repos. The workspace's `whisperVocabulary` setting replaces it.
@@ -82,28 +84,18 @@ export const vocabularyTerms = () => termsOf(spellingHint(), ownWords());
  * @returns {Promise<string>} transcript text (may be empty).
  */
 export async function transcribe(audioBuffer, opts = {}) {
-  if (sttProvider() === "local") return transcribeOffline(audioBuffer, opts);
-  return transcribeWhisper(audioBuffer, opts, openaiKey());
+  return putRight(await (sttProvider() === "local" ? transcribeOffline(audioBuffer, opts) : transcribeWhisper(audioBuffer, opts, openaiKey())));
 }
 
-// On this computer. A transcript in another script the guard cannot read as a command goes to Whisper after all when an
-// OpenAI key is there (assistant/sttLocal.js says so in the log); without one it stays transliterated.
+// On this computer, and nowhere else.
 function transcribeOffline(audioBuffer, opts) {
   const { filename = "audio.wav", contentType = "audio/wav", language: lang = language() } = opts;
-  const key = process.env.OPENAI_API_KEY?.trim();
-  return offlineStt().transcribe(audioBuffer, {
-    filename, contentType, language: lang, terms: vocabularyTerms(),
-    fallback: key ? () => transcribeWhisper(audioBuffer, opts, key) : null,
-  });
+  return offlineStt().transcribe(audioBuffer, { filename, contentType, language: lang, terms: vocabularyTerms() });
 }
 
-// A live dictation's segment (assistant/sttLive.js): 16 kHz samples, offline, with transcribeOffline's fallback.
-export function transcribeSegment(samples) {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  return offlineStt().transcribePcm({ samples, sampleRate: 16000 }, {
-    language: language(), terms: vocabularyTerms(),
-    fallback: key ? () => transcribeWhisper(wavFromPcm(samples, 16000), {}, key) : null,
-  });
+// A live dictation's segment (assistant/sttLive.js): 16 kHz samples, offline.
+export async function transcribeSegment(samples) {
+  return putRight(await offlineStt().transcribePcm({ samples, sampleRate: 16000 }, { language: language(), terms: vocabularyTerms() }));
 }
 
 // Settings' switch (api/settings.js, via "/stt"): saved, then the offline recognizer loaded at once when it is the
