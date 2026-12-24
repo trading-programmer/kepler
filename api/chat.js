@@ -574,7 +574,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
 
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
+        chatId, senderName, said: transcript, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);

@@ -126,17 +126,17 @@ test("put through: what is said goes to it as typed, its spoken words come as it
 });
 
 test("put through: it says something and works on, or nothing at all; a question of its own ends the round", async () => {
-  const host = fakeHost(["Lights"]), followed = [], talk = talkOf(host, { follow: (j) => followed.push(j.task) });
+  const host = fakeHost(["Lights"]), followed = [], talk = talkOf(host, { follow: (j) => followed.push([j.task, j.origin]) });
   talk.spokenAt(null);
   await talk.connect("lights");
-  const on = talk.say(talk.through(null), "build it");
+  const on = talk.say(talk.through(null), "build it", { origin: "phone" });
   await tick();
   host.say("Lights", "item", { id: "s", kind: "text", said: true, text: "I start." });
   assert.deepEqual(await on, { text: "I start.", more: true });
   const mute = await talk.say(talk.through(null), "still there?");
   assert.equal(mute.more, true);
   assert.match(mute.text, /\p{L}/u);
-  assert.deepEqual(followed, ["build it", "still there?"]);
+  assert.deepEqual(followed, [["build it", "phone"], ["still there?", undefined]], "its end is told where it was ordered");
   const asks = talk.say(talk.through(null), "which one?");
   await tick();
   host.all[0].asks.push({ title: "Which hub?" });

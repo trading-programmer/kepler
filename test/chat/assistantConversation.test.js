@@ -215,6 +215,8 @@ test("put through to a session: what is said aloud goes to it, not to the assist
   assert.equal((await ask("What time is it?", { voice: false })).via, "front");
   assert.deepEqual(await ask("back").then((r) => [r.text, r.via]), ["You have me again.", "through"]);
   line = { title: "Lights" };
+  assert.equal((await ask('[The owner interrupted your previous answer. Heard: "Two of"]\nback', { said: "back" })).text, "You have me again.", "said into an answer: the words count, not the note before them");
+  line = { title: "Lights" };
   assert.equal((await ask("Kepler, what time is it?")).via, "front");
   assert.equal(calls.ask.at(-1).q, "what time is it?");
   line = { title: "Lights" };

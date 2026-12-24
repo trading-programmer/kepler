@@ -38,9 +38,9 @@ export function sideAnswers(memory, since) {
 export async function askAssistant(question, ctx = {}, deps = {}) {
   const talks = deps.talks ?? sessionTalk;
   if (ctx.voice && ctx.chatId === DASHBOARD_CHAT) {
-    const line = talks.through(ctx.place, { fresh: ctx.fresh }), rest = line && !ctx.images?.length && !ctx.files?.length ? talks.leaves(question) : "";
+    const line = talks.through(ctx.place, { fresh: ctx.fresh }), rest = line && !ctx.images?.length && !ctx.files?.length ? talks.leaves(ctx.said ?? question) : "";
     if (line && rest === null) {
-      const said = await talks.say(line, question, { onLine: ctx.onLine, onText: ctx.onTextDelta, onSaid: ctx.onSaid, signal: ctx.signal }).catch((e) => ({ text: talks.failed(e), more: false }));
+      const said = await talks.say(line, question, { origin: ctx.origin, onLine: ctx.onLine, onText: ctx.onTextDelta, onSaid: ctx.onSaid, signal: ctx.signal }).catch((e) => ({ text: talks.failed(e), more: false }));
       return { ...said, toolsUsed: [], toolDetails: [], via: "through" };
     }
     if (line) {

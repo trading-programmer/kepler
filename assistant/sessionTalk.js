@@ -113,7 +113,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
   // ── put through ──
   // One thing the owner says to it, as if typed there, and what it says to that: part({ speaker }), part({ text }) as it
   // comes, part({ said }) where a sentence ends, part({ alive }) meanwhile. → { more }: it works on; { silent }: without a word.
-  async function talkHere({ id, text, lasting = false }, { part, signal }) {
+  async function talkHere({ id, text, lasting = false, origin }, { part, signal }) {
     const s = await awake(id), key = s.key;
     part({ speaker: s.speaker });
     const before = new Set(host.itemsAfter(key, null).map((i) => i.id)), texts = new Map();
@@ -129,7 +129,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
       };
       const done = (r) => {
         stop(); clearInterval(tick); signal?.removeEventListener("abort", left);
-        if (r.more && !signal?.aborted && !lasting) follow({ key, title: s.title, task: text, sentId });
+        if (r.more && !signal?.aborted && !lasting) follow({ key, title: s.title, task: text, sentId, origin });
         resolve(r);
       };
       const left = () => done({ more: true });
@@ -244,7 +244,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     if (isBorrowed(speaker)) { const [id, ...voice] = speaker.split(":").slice(1); return id === me() && voice.length ? voice.join(":") : `kepler:${l.kepler.id}`; }
     return `kepler:${l.kepler.id}${speaker ? `:${speaker}` : ""}`;
   };
-  async function say(l, text, { onLine, onText, onSaid, signal } = {}) {
+  async function say(l, text, { origin, onLine, onText, onSaid, signal } = {}) {
     let whole = "";
     const part = (p) => {
       if ("speaker" in p) onLine?.({ session: l.title, kepler: l.kepler?.name ?? null, speaker: voiceOf(l, p.speaker), lasting: !!l.lasting });
@@ -255,11 +255,11 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     let r;
     l.round = (l.round ?? 0) + 1;
     try { if (l.kepler) {
-      const s = net().stream(l.kepler.id, "sessionTalk", { id: l.id, text, lasting: !!l.lasting }, { firstMs: 60_000, nextMs: ALIVE_MS * 3 });
+      const s = net().stream(l.kepler.id, "sessionTalk", { id: l.id, text, lasting: !!l.lasting, origin }, { firstMs: 60_000, nextMs: ALIVE_MS * 3 });
       const stop = () => { s.return(); };
       signal?.addEventListener("abort", stop);
       try { for (;;) { const { done, value } = await s.next(); if (done) { r = value ?? {}; break; } part(value); } } finally { signal?.removeEventListener("abort", stop); }
-    } else r = await talkHere({ id: l.id, text, lasting: !!l.lasting }, { part, signal }); } finally { l.round--; }
+    } else r = await talkHere({ id: l.id, text, lasting: !!l.lasting, origin }, { part, signal }); } finally { l.round--; }
     l.down = null;
     if (l.lasting && line === l) deliver(l);
     if (line === l) l.at = now();
