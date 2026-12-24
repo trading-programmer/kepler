@@ -38,6 +38,7 @@ AIR_S = .1          # a slower voice gets a little more of a long pause, too
 SURE = .4           # an end the model still stands by a piece later: 0.65 and up; one in the middle of a word: 0.14 at most
 DOUBT = .1          # it broke off right after a piece it was not sure about (0.15 to 0.49): such a one does not go out yet
 TRIES = 6           # so often a text is taken up again where it broke off
+BACK = 6            # so many pieces before the break, a second: what is older goes out at once, nobody waits for the rest
 MORE = {"de": " Ja."}
 END_S = .2          # silence after a text: a phone or its headphones swallow the last of a sound that just stops
 
@@ -182,8 +183,8 @@ class Speech:
                 break
             if n and not broken and (cut := before_last(np.concatenate(sound), self.model.sample_rate)): feats = feats[:start - (-cut // size)]; yield np.concatenate(sound)[:cut]; break
             if n == TRIES - 1: log("broke off in the middle of a word, and stays so"); yield np.concatenate(sound); break
-            # It stumbled over a word, took it for the end, and would leave the rest out: again from the last pause.
-            if not n: log("broke off in the middle of a word: once more"); start = -(-out() // size); yield start * size
+            # It stumbled over a word, took it for the end, and would leave the rest out: again from a little before.
+            if not n: log("broke off in the middle of a word: once more"); start = max(-(-out() // size), len(feats) - BACK); yield start * size
             feats = feats[:start]
         if not on: self.turn, self.first = turn, (said, torch.cat(feats, dim=1).squeeze(0))
 
@@ -252,9 +253,9 @@ def main():
         steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent)
         for piece in steps:
             if j["id"] in stopped: steps.close(); return
-            if isinstance(piece, int): have = have[:piece]; continue
-            have = np.concatenate([have, piece])
-            if speech.end < DOUBT and (cut := pause(have[sent:], rate)): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
+            again = isinstance(piece, int); have = have[:piece] if again else np.concatenate([have, piece])
+            # Before the word is said again, what stands goes out: long enough to be heard until then, cut in the shortest pause.
+            if (again or speech.end < DOUBT) and (cut := pause(have[sent:], rate, *((1.2, .012, .03) if again else ()))): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
         if len(have) > sent and (not sent or np.abs(have[sent:]).max() > .004): out(have[sent:], True)
         out(np.zeros(int(rate * END_S), np.float32), False)
     with torch.inference_mode():
