@@ -112,8 +112,9 @@ async function startOwnerSession(host, stateFile) {
 // it writes after the message until the turn's result — while onDelta hears the reply as it streams, onSaid that a sentence
 // said while it works (assistant/sayTool.js) stands whole in it, onTool each tool it calls and onPicture each picture it
 // shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
-// over: from its message on, what the session writes is this message's, and the turn that was running ends with what it
-// had (live 2026-12-05: the message waited for a second result that never came, its stream showed nothing).
+// over: the turn that was running ends with what it had (live 2026-12-05: the message waited for a second result that never
+// came, its stream showed nothing), and from when the session takes the message in, what it writes is this message's. Until
+// then it is the end of the one before: sent into an answer's last words, it got those as its own.
 // Work that runs on past the reply — helpers, background commands, a turn let go after TURN_MS — becomes a helper job
 // (assistant/operator.js): its end is reported, not lost.
 // origin: where the owner gave it, "pc" or "phone": that end is reported there.
@@ -126,6 +127,7 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
     let mine = null;                          // our message's item id
     const replies = new Map();                // text item id → its text, in order
     const streaming = new Set();              // text item ids of this turn, for their deltas
+    const queued = new Set();                 // the messages that wait, ours among them: until it is taken in
     let lastText = null;                      // the text item the last delta belonged to: a new one starts a paragraph
     const tools = [];
     const pictures = [];
@@ -154,13 +156,27 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
       onDelta(piece);
     };
     const off = host.onChange((k, event, data) => {
-      if (k !== key || mine === null || settled) return;
+      if (k !== key || settled) return;
+      if (event === "item" && data?.queued) queued.add(data.id);
+      if (mine === null) return;
       if (event === "meta" && data?.status === "ended") { finish(() => reject(new Error(data.error || "the assistant session ended"))); return; }
-      if (event === "delta") {
-        if (streaming.has(data?.id)) write(data.id, data.text);
+      if (queued.has(mine)) {
+        if (event !== "item" || data?.id !== mine || data.queued) return;
+        queued.delete(mine);
+        // Taken in unseen, what was written since is its answer; else there is nothing yet (sessionHost itemsAfter).
+        for (const item of host.itemsAfter(key, mine)) take(item);
         return;
       }
-      if (event !== "item" || !data) return;
+      if (event === "delta") {
+        if (!streaming.has(data?.id)) return;
+        replies.set(data.id, (replies.get(data.id) ?? "") + data.text);
+        write(data.id, data.text);
+        return;
+      }
+      if (event === "item" && data) take(data);
+    });
+    function take(data) {
+      if (settled) return;
       if (data.kind === "result") {
         // Helpers or background commands it set going run on past this reply: their end wakes the session for a turn of
         // its own, which nobody here waits for.
@@ -177,7 +193,7 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
         tools.push({ id: data.id, name: data.name, input: data.input });
         try { onTool(data.name, data.input); } catch { /* display only */ }
       }
-    });
+    }
     try {
       mine = host.send(key, text, {
         images: images.map((img) => ({ mediaType: img.contentType ?? img.mediaType, data: img.base64 ?? img.data })),

@@ -81,6 +81,47 @@ test("a message sent while a turn runs takes it over: the running one ends with 
   await next;
 });
 
+// As assistant/sessionHost.js does it: a message sent into a running turn waits, and is said to be taken in.
+function waitingHost(host) {
+  host.send = (key, text, opts) => { host.sent.push({ key, text, opts }); host.emit("item", { id: "u2", kind: "user", text, queued: true }); return "u2"; };
+  return () => host.emit("item", { id: "u2", kind: "user", queued: false });
+}
+
+test("asked into the last words of an answer: those and their result are not this question's; cut in half, the first keeps what was heard", async () => {
+  const host = fakeHost(), stateFile = tmpState(), deltas = [];
+  const first = ownerTurn({ text: "Is the build green?" }, { host, stateFile });
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "a:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "a:0", text: "The build is " });
+  const takenIn = waitingHost(host), second = ownerTurn({ text: "And the tests?", onDelta: (d) => deltas.push(d) }, { host, stateFile });
+  assert.equal((await first).text, "The build is");
+  await new Promise((r) => setImmediate(r));
+  host.emit("delta", { id: "a:0", text: "green." });
+  host.emit("item", { id: "a:0", kind: "text", text: "The build is green." });
+  host.emit("item", { id: "r1", kind: "result", ok: true });
+  takenIn();
+  host.emit("item", { id: "b:0", kind: "text", text: "", streaming: true });
+  host.emit("delta", { id: "b:0", text: "All pass." });
+  host.emit("item", { id: "b:0", kind: "text", text: "All pass." });
+  host.emit("item", { id: "r2", kind: "result", ok: true });
+  assert.equal((await second).text, "All pass.");
+  assert.deepEqual(deltas, ["All pass."]);
+});
+
+test("taken in unseen, named only by the turn's result: what was written since it was sent is its answer", async () => {
+  const host = fakeHost(), stateFile = tmpState();
+  const first = ownerTurn({ text: "Write the docs" }, { host, stateFile });
+  await new Promise((r) => setImmediate(r));
+  const takenIn = waitingHost(host), second = ownerTurn({ text: "And the index" }, { host, stateFile });
+  await first;
+  await new Promise((r) => setImmediate(r));
+  host.emit("item", { id: "b:0", kind: "text", text: "Both are written." });
+  host.items = [{ id: "b:0", kind: "text", text: "Both are written." }];
+  takenIn();
+  host.emit("item", { id: "r", kind: "result", ok: true });
+  assert.equal((await second).text, "Both are written.");
+});
+
 test("a message into a turn a timer started is answered by that turn's result; a kept session is woken", async () => {
   const stateFile = tmpState();
   fs.writeFileSync(stateFile, JSON.stringify({ sessionId: "s-old" }));
