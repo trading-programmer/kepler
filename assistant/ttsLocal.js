@@ -332,11 +332,11 @@ export function createLocalTts({
     const v = liveOf(voice), small = v ? backupOf(v) : voice;
     if (v) {
       const engine = live.engine();
-      let absent = engine.absent(), said = false;
+      let absent = engine.absent(), said = false, last;
       if (absent && !small) { await engine.warm(); absent = null; }
       if (!absent) {
         const { sound, whose, words, pace, language, guide, clean, says = [] } = v;
-        try { for await (const p of engine.parts(pronounced(text, says), turn, { sound, whose, words, pace, language, ...(guide && { guide }) })) { const heard = clean ? await cleaner.clean(p, clean) : p; said = true; yield heard; } return; } catch (e) {
+        try { for await (const p of engine.parts(pronounced(text, says), turn, { sound, whose, words, pace, language, ...(guide && { guide }) })) { const heard = clean ? await cleaner.clean(p, clean, last) : p; last = p; said = true; yield heard; } return; } catch (e) {
           if (said || !small) throw e; // half a sentence from one voice and the whole of it from another would be worse
           absent = e.message;
         }

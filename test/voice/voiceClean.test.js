@@ -14,6 +14,13 @@ test("a denoiser that takes nothing away leaves the voice as it was, the highs t
   assert.ok(loud(add(x, y.map((v) => -v))) < loud(x) / 50, "the same sound at the same time");
 });
 
+test("a piece goes on from the one before it: the denoiser does not begin anew in the middle of a word", () => {
+  const x = add(tone(200), tone(3000)).map((v) => v / 200), before = x.slice(0, 12_000), piece = x.slice(12_000), cold = (s) => s.map((v, i) => (i < 1600 ? 0 : v)); // too soft for a word: a cold start is heard
+  const start = (s) => Math.sqrt(s.subarray(0, 480).reduce((q, v) => q + v * v, 0) / 480), y = cleaned(piece, RATE, cold, before);
+  assert.equal(y.length, piece.length);
+  assert.ok(start(cleaned(piece, RATE, cold)) < start(piece) / 10 && start(y) > start(piece) * 0.95, `${start(y)} of ${start(piece)}`);
+});
+
 test("the highs go as far as the hiss below them went", () => {
   const x = add(tone(5500), tone(10_000)), half = loud(cleaned(x, RATE, (s) => s.map((v) => v * 0.6)));
   assert.ok(half > loud(x) * 0.4 && half < loud(x) * 0.6, `${half} of ${loud(x)}`);

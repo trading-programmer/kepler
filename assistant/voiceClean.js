@@ -11,6 +11,7 @@ const RATE = 16000, HEARD_HZ = 7800; // as much as the model can hear
 const EDGE_HZ = 7200;               // where its part ends and the highs begin
 const HISS_HZ = 4500;               // from here to the edge the highs are measured by
 const FAINT_DB = -48;               // softer than this it is no voice
+const BEFORE_S = 0.3, AFTER_S = 0.03; // how much is heard around a piece
 const TAPS = 255, HOP_S = 0.0075, LOOK_S = 0.03;
 
 // A low-pass whose delay is taken off again: windowed sinc, hz of rate.
@@ -65,18 +66,29 @@ function letDown(before, after) {
   return g.map((v, k) => ((v + (g[k - 1] ?? v) + (g[k + 1] ?? v)) / 3) ** 1.5);
 }
 
-/** samples (a multiple of 16 kHz) without their hiss; denoise: 16 kHz samples → the same number of them, clean. */
-export function cleaned(samples, sampleRate, denoise) {
+/**
+ * samples (a multiple of 16 kHz) without their hiss; denoise: 16 kHz samples → the same number of them, clean. last: the
+ * piece they go on from. A piece may begin and end in the middle of a word: it is heard with the end of the one before and,
+ * turned round, a little of its own end, or it would be softer there.
+ */
+export function cleaned(samples, sampleRate, denoise, last = new Float32Array(0)) {
   const times = sampleRate / RATE;
   if (!Number.isInteger(times)) throw new Error(`A voice of ${sampleRate} Hz cannot be cleaned: the denoiser needs a multiple of ${RATE}`);
+  const lead = last.slice(-BEFORE_S * sampleRate), tail = samples.slice(-AFTER_S * sampleRate).reverse(), whole = new Float32Array(lead.length + samples.length + tail.length);
+  whole.set(lead);
+  whole.set(samples, lead.length);
+  whole.set(tail, lead.length + samples.length);
+  return cleanedWhole(whole, sampleRate, denoise, times).slice(lead.length, lead.length + samples.length);
+}
+function cleanedWhole(samples, sampleRate, denoise, times) {
   if (times === 1) return denoise(samples);
   const h = lowPass(EDGE_HZ, sampleRate), before = through(samples, lowPass(HEARD_HZ, sampleRate), times), after = unswallowed(before, denoise(before));
   const voice = risen(after, h, times, samples.length), highs = minus(samples, through(samples, h)), g = letDown(before, after), hop = sampleRate * HOP_S;
   return voice.map((v, i) => { const k = Math.floor(i / hop), t = i / hop - k; return v + highs[i] * (g[k] * (1 - t) + g[k + 1] * t); });
 }
 
-// clean(wav, model): a piece of a voice, a WAV in and out. One worker for each denoiser, started when first asked and again
-// after it died. fullSpeed(): takes this process out of Windows' throttling, or a piece takes longer than it lasts.
+// clean(wav, model, last): a piece of a voice, a WAV in and out; last: the one it goes on from, not cleaned. One worker for
+// each denoiser, started when first asked and again after it died. fullSpeed(): takes this process out of Windows' throttling, or a piece takes longer than it lasts.
 export function createVoiceCleaner({ fullSpeed = ownFullSpeed, start = (model) => new Worker(new URL("./voiceCleanWorker.js", import.meta.url), { workerData: { model }, execArgv: [] }) } = {}) {
   const running = new Map(); // model → { worker, waiting }
   let n = 0, fast = null;
@@ -101,10 +113,10 @@ export function createVoiceCleaner({ fullSpeed = ownFullSpeed, start = (model) =
     return me;
   }
   return {
-    clean: (wav, model) => new Promise((resolve, reject) => {
+    clean: (wav, model, last) => new Promise((resolve, reject) => {
       const { worker, waiting } = of(model);
       waiting.set(++n, { resolve, reject });
-      worker.postMessage({ id: n, wav });
+      worker.postMessage({ id: n, wav, last });
     }),
     // Loaded before the first piece needs it.
     warm: (model) => { of(model); },

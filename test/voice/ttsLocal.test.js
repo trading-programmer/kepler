@@ -166,7 +166,7 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   const big = { why: "not running", there: false, warmed: 0, asked: [] }, folder = path.join(dir, "hers");
   const engine = { absent: () => big.why, warm: async () => { big.warmed++; }, stop() {}, async *parts(text, turn, voice) { big.asked.push([text, turn, voice]); if (text === "fails") throw new Error("no memory"); yield wav(2); yield wav(4); } };
   const live = { ready: () => big.there, problem: () => (big.there ? null : "not installed yet"), status: () => ({ state: "ready" }), engine: () => engine };
-  const cleaner = { warm() {}, release() {}, clean: async (p, model) => { if (model !== path.join(folder, "quiet.onnx")) throw new Error(`${model}?`); return p.subarray(0, 45); } };
+  const cleaner = { warm() {}, release() {}, after: [], clean: async (p, model, before) => { if (model !== path.join(folder, "quiet.onnx")) throw new Error(`${model}?`); cleaner.after.push(before?.length); return p.subarray(0, 45); } };
   const comeAlong = () => [{ id: "clara-fr", label: "Clara", language: "fr", sound: "clara.flac", words: "Bonjour." }];
   const tts = createLocalTts({ dir, cache, phonemizer, starters: [], sherpa: () => binding, live, comeAlong, cleaner }), of = (id) => tts.voices().find((v) => v.id === id);
   fs.mkdirSync(folder);
@@ -210,6 +210,7 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   fs.writeFileSync(path.join(folder, "quiet.onnx"), "x");
   write({ sound: "me.wav", language: "de", words: "Hallo.", guide: 1.5, clean: "quiet.onnx" });
   assert.deepEqual((await Array.fromAsync(tts.parts({ text: "an", voice: "hers" }))).map((w) => w.length), [45, 45]); // each piece cleaned before it is heard
+  assert.deepEqual(cleaner.after, [undefined, 46]); // with the one before it, as it came
   assert.equal(big.asked.pop()[2].guide, 1.5);
   write({ sound: "me.wav", language: "de", words: "Hallo." });
   const whole = await tts.synthesize({ text: "an", voice: "hers" });

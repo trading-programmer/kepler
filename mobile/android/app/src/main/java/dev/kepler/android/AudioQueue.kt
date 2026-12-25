@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,19 +22,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
  * Sequential MP3 playback queue. Enqueue byte arrays (complete MP3s),
- * they play back-to-back. `awaitIdle()` suspends until queue is empty AND
+ * they play back-to-back, without a gap: the next one is with its player before
+ * the one that plays is over. `awaitIdle()` suspends until queue is empty AND
  * nothing is currently playing.
  *
  * `onChunkStart(text, durationMs)` fires when a chunk becomes audible, with
@@ -56,9 +56,42 @@ class AudioQueue(
 
     private class Chunk(val bytes: ByteArray, val text: String, val ms: Int)
 
+    /** A chunk with its player, prepared; [over]: it was heard to its end, or could not be. */
+    private inner class Ready(val chunk: Chunk) {
+        val over = CompletableDeferred<Unit>()
+        val mp = MediaPlayer()
+        private val tmp = File(context.cacheDir, "q_${System.nanoTime()}.mp3")
+
+        init {
+            try {
+                tmp.writeBytes(chunk.bytes)
+                mp.setAudioAttributes(speech)
+                mp.setDataSource(tmp.absolutePath)
+                mp.setOnCompletionListener { over.complete(Unit) }
+                mp.setOnErrorListener { _, what, extra ->
+                    Log.w(TAG, "MediaPlayer error $what/$extra")
+                    over.complete(Unit)
+                    true
+                }
+                mp.prepare()
+            } catch (e: Exception) {
+                letGo()
+                throw e
+            }
+        }
+
+        fun letGo() {
+            runCatching { if (mp.isPlaying) mp.pause() } // muted
+            Handler(Looper.getMainLooper()).postDelayed({ mp.release() }, SessionSound.DRAIN_MS) // its last sound is still on the way out
+            tmp.delete()
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val queue = ArrayDeque<Chunk>()
+    private var playing: Ready? = null
+    private var following: Ready? = null // begins the moment [playing] is over; no longer in the queue
     private var workerJob: Job? = null
     // Whether a worker drains the queue: decided with the queue under the mutex, so a sentence that arrives while the
     // worker finds the queue empty is never left without one (it was: the answer hung on "speaking", 2026-12-06).
@@ -118,15 +151,33 @@ class AudioQueue(
                 if (!draining) {
                     draining = true
                     workerJob = scope.launch { drainLoop() }
-                }
+                } else follow()
             }
+        }
+    }
+
+    /** The next chunk's player joined to the one that plays (under the mutex). */
+    private fun follow() {
+        val now = playing ?: return
+        if (following == null && !muted) following = take()?.also { next -> runCatching { now.mp.setNextMediaPlayer(next.mp) } }
+    }
+
+    /** The next chunk that has a player: one that cannot be played is left out (under the mutex). */
+    private fun take(): Ready? {
+        while (true) {
+            val chunk = queue.removeFirstOrNull() ?: return null
+            try { return Ready(chunk) } catch (e: Exception) { Log.e(TAG, "setup error", e); adjust(-1) }
         }
     }
 
     private suspend fun drainLoop() {
         while (true) {
             val next = mutex.withLock {
-                (if (muted) null else queue.removeFirstOrNull()).also { if (it == null) draining = false }
+                val r = if (muted) null else following ?: take()
+                following = null
+                playing = r
+                if (r == null) draining = false else follow()
+                r
             } ?: return
             try {
                 playOne(next)
@@ -140,56 +191,33 @@ class AudioQueue(
         }
     }
 
-    private suspend fun playOne(chunk: Chunk) = suspendCancellableCoroutine<Unit> { cont ->
-        val tmp = File(context.cacheDir, "q_${System.currentTimeMillis()}_${chunk.bytes.size}.mp3")
-        val mp = MediaPlayer()
+    private suspend fun playOne(r: Ready) {
         var meter: Meter? = null
-        var watchdog: Job? = null
-        // Completion comes on the player's looper, the watchdog on an IO thread: whichever is first ends the sentence.
-        val completed = AtomicBoolean(false)
-        fun finish() {
-            if (!completed.compareAndSet(false, true)) return
-            watchdog?.cancel()
-            meter?.release()
-            runCatching { if (mp.isPlaying) mp.pause() } // muted
-            Handler(Looper.getMainLooper()).postDelayed({ mp.release() }, SessionSound.DRAIN_MS) // its last sound is still on the way out
-            tmp.delete()
-            if (!cont.isCompleted) cont.resume(Unit)
-        }
         try {
-            tmp.writeBytes(chunk.bytes)
-            mp.setAudioAttributes(speech)
-            mp.setDataSource(tmp.absolutePath)
-            mp.setOnCompletionListener { finish() }
-            mp.setOnErrorListener { _, what, extra ->
-                Log.w(TAG, "MediaPlayer error $what/$extra")
-                finish()
-                true
-            }
-            mp.prepare()
-            val length = mp.duration
-            meter = attachMeter(mp.audioSessionId)
-            onChunkStart?.invoke(chunk.text, max(length, chunk.ms))
+            val length = r.mp.duration
+            meter = attachMeter(r.mp.audioSessionId)
+            onChunkStart?.invoke(r.chunk.text, max(length, r.chunk.ms))
             holdFocus()
-            mp.start()
+            r.mp.start() // it plays already when it followed one
             // A player that never says it is done (seen once: the answer stayed on "speaking" for good) is let go a
             // little after the sentence's length, and the next one plays.
-            watchdog = scope.launch {
-                delay(length.coerceAtLeast(0) + STALL_MS)
-                Log.w(TAG, "no completion ${STALL_MS} ms after the sentence's end: let go")
-                finish()
-            }
-            cont.invokeOnCancellation { finish() }
-        } catch (e: Exception) {
-            Log.e(TAG, "setup error", e)
-            finish()
+            withTimeoutOrNull(length.coerceAtLeast(0) + STALL_MS) { r.over.await() }
+                ?: Log.w(TAG, "no completion ${STALL_MS} ms after the sentence's end: let go")
+        } finally {
+            meter?.release()
+            r.letGo()
         }
     }
 
     /** Quiet for good: the chunk playing stops, the waiting ones are dropped (their sentences returned), later ones refused. */
     suspend fun mute(): List<String> {
         muted = true
-        val dropped = mutex.withLock { queue.map { it.text }.also { queue.clear(); draining = false } }
+        val dropped = mutex.withLock {
+            val next = following
+            following = null
+            next?.let { runCatching { playing?.mp?.setNextMediaPlayer(null) }; it.letGo() }
+            (listOfNotNull(next?.chunk) + queue).map { it.text }.also { queue.clear(); draining = false }
+        }
         workerJob?.cancel()
         settled()
         dropFocus()
