@@ -1293,8 +1293,8 @@ test("a session Kepler ran is kept over a restart: dormant in the next host, wok
   const third = fakeSdk([], store);
   third.host.forget("s-7");
   assert.deepEqual([saved, third.host.dormant()], [[], []]);
-  // One resting longer than 3 days is let go.
-  saved = [{ sessionId: "s-old", provider: "claude", cwd: process.cwd(), lastAt: new Date(Date.now() - 4 * 86_400_000).toISOString() }];
+  // One resting longer than 30 days is let go.
+  saved = [{ sessionId: "s-old", provider: "claude", cwd: process.cwd(), lastAt: new Date(Date.now() - 31 * 86_400_000).toISOString() }];
   assert.deepEqual(fakeSdk([], store).host.dormant(), []);
 });
 

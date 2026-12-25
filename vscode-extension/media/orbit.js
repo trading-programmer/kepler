@@ -91,6 +91,9 @@
   // `all` is what Kepler sends, `sessions` what the orbit shows of it. What this page hid itself before
   // goes to the owner once.
   let hiddenHere = vscode.getState()?.orbit?.hidden ?? null, hiddenN = 0, all = [], everything = [];
+  // The archive (assistant/orbitArchive.js): `known` is every session, `sessions` those of the side shown — the active ones or
+  // the archived.
+  let known = [], archiveOn = false, archiveFind = "";
   // The repo the owner says a session belongs to (a click on its repo: a session may run in one repo and work for
   // another): session id → repo name, over the one Kepler read off.
   let labels = vscode.getState()?.orbit?.labels ?? {};
@@ -169,7 +172,8 @@
       ${mid}${foot ? `<div class="o-foot">${esc(foot)}</div>` : ""}${st === "working" ? '<i class="o-scan" aria-hidden="true"></i>' : ""}`;
   }
   // Of several Keplers (the phone's list, media/keplers.js) a card has its Kepler's name and colour.
-  const placeOf = (s) => [s.of?.name, s.repo].filter(Boolean).join(" · ");
+  // Not in the list: there each Kepler has its area.
+  const placeOf = (s) => [stage.classList.contains("list") ? null : s.of?.name, s.repo].filter(Boolean).join(" · ");
   const tintOf = (s) => s.of?.color ?? colorOf(s.repo);
   function ensureSlot(s) {
     let o = slots.get(s.key);
@@ -241,11 +245,12 @@
     needN = n[0];
     setHTML($("oSum"), `<span class="o-chip need${n[0] ? "" : " zero"}" id="oNeed"><i></i>${n[0]} ${n[0] === 1 ? "needs" : "need"} you</span><span class="o-chip work"><i></i>${n[1]} working</span><span class="o-chip idle"><i></i>${n[2]} idle</span>`
       + (off ? `<span class="o-chip hid" id="oHid" role="button" tabindex="0" title="Show the hidden sessions again">${off} hidden</span>` : "")
+      + (archivedN() || archiveOn ? `<span class="o-chip hid" id="oArc" role="button" tabindex="0" title="${archiveOn ? "Back to the active sessions" : "Show the archived sessions"}">${archiveOn ? "Archive · back" : `${archivedN()} archived`}</span>` : "")
       + (reserve ? `<span class="o-chip reserve" title="${esc(reserveTitle(reserve))}"><i></i>${esc(reserveLabel(reserve))}${reserve.reset ? ` · until ${hm(Date.parse(reserve.reset))}` : ""}</span>` : ""));
     const wait = n[0] ? `${n[0]} waiting` : "nothing waiting";
     if ($("oWait").textContent !== wait) { $("oWait").textContent = wait; $("oWait").className = n[0] ? "" : "none"; }
     $("oEmpty").hidden = order.length > 0;
-    const empty = "No sessions yet. Start one with New session; sessions open in other Claude clients show up here too.";
+    const empty = archiveOn ? archiveFind.trim() ? "Nothing found." : "Nothing here. A session goes into the archive with a swipe to the left, or by itself after a week untouched." : "No sessions yet. Start one with New session; sessions open in other Claude clients show up here too.";
     if ($("oEmpty").textContent !== empty) $("oEmpty").textContent = empty;
     times();
     if (device) { drawTouch(); reportChrome(); }
@@ -257,7 +262,7 @@
     const now = Date.now();
     document.querySelectorAll(".o-el[data-since]").forEach((el) => {
       const t = Date.parse(el.dataset.since), k = el.dataset.kind;
-      const text = !t ? "" : k === "waiting" ? `waiting ${dur(now - t)}` : k === "working" ? dur(now - t) : ago(now - t);
+      const text = !t ? "" : k === "waiting" ? `${secs.size ? "" : "waiting "}${dur(now - t)}` : k === "working" ? dur(now - t) : secs.size ? ago(now - t).replace(/ ago$/, "") : ago(now - t); // short in the Keplers' areas
       if (el.textContent !== text) el.textContent = text;
     });
   }
@@ -331,13 +336,55 @@
   const heads = ["Needs you", "Working", "Idle", ...(device ? ["Asleep"] : [])].map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
   // The list's groups: on touch the asleep apart from the idle, each group one block of rows (its first and last round).
   const groupOf = (s) => (device && stateOf(s) === "dormant" ? 3 : ringOf(s));
+  // Several Keplers on the phone: an area each, the one where something waits for the owner first; in it what needs him, what
+  // works, then the rest by when it was last at work.
+  const secs = new Map(); // Kepler's id → { el, head, none }
+  function areaOf(k) {
+    let sec = secs.get(k.id);
+    if (!sec) {
+      const make = (cls) => Object.assign(document.createElement("div"), { className: cls });
+      sec = { el: make("t-sec"), head: make("t-sech"), none: make("t-none") };
+      sec.el.append(sec.head, sec.none);
+      secs.set(k.id, sec);
+    }
+    return sec;
+  }
+  function layoutAreas(order) {
+    const last = (s) => Date.parse(s.lastAt) || 0;
+    const areas = many.keplers().map((k) => ({ k, own: order.filter((s) => s.of?.id === k.id).sort((a, b) => ringOf(a) - ringOf(b) || (ringOf(a) === 2 ? last(b) - last(a) : 0)) }));
+    areas.sort((a, b) => b.own.some((s) => ringOf(s) === 0) - a.own.some((s) => ringOf(s) === 0));
+    for (const { k, own } of areas) {
+      const sec = areaOf(k);
+      sec.el.style.setProperty("--k", k.color);
+      setHTML(sec.head, many.head(k, own.length));
+      sec.none.textContent = archiveOn ? (archiveFind ? "Nothing found" : "Nothing archived") : "No sessions";
+      sec.none.hidden = own.length > 0;
+    }
+    const sig = `areas|${areas.map(({ k, own }) => `${k.id}:${own.map((s) => s.key).join(",")}`).join("|")}`;
+    if (sig === placed) return;
+    placed = sig;
+    if (orbit.firstChild !== touchTop) orbit.prepend(touchTop); // moved, the archive's search would lose the keyboard
+    for (const h of heads) h.hidden = true;
+    for (const [id, sec] of secs) if (!areas.some(({ k }) => k.id === id)) { sec.el.remove(); secs.delete(id); }
+    for (const { k, own } of areas) {
+      const { el } = areaOf(k);
+      for (const s of own) {
+        const { slot } = slots.get(s.key);
+        slot.className = "o-slot";
+        slot.style.left = slot.style.top = "";
+        el.append(slot);
+      }
+      orbit.append(el);
+    }
+    rings.innerHTML = ringsWas = "";
+  }
   let placed = ""; // the stage's size and each card's seat at the last placing: a change of state alone moves nothing
   let coreWas = 0; // the Earth's box as last set (--core)
   let earthMap = null; // the whole Earth's map the globe turns on, its pixels read once a map: { px, w, h, at, from } (drawGlobe)
   let nightMap = null; // the Earth at night for its night side (orbit:nightMap), read once a page: { px, w, h }
   let sysView = null; // the system's load as last read (orbit:system, systemWidget)
   function layout(instant = false) {
-    const list = narrowQ.matches, order = ordered(), was = deskMode();
+    const list = narrowQ.matches, order = ordered(), was = deskMode(), turned = list !== stage.classList.contains("list");
     stage.classList.toggle("list", list);
     orbit.classList.toggle("list", list);
     stage.classList.toggle("cockpit", cockpitQ.matches && !list);
@@ -359,9 +406,17 @@
       drawAside();
       drawRail();
     }
+    if (turned && many.on()) drawCards(); // a card names its Kepler only off the list
     // Under a chat only the form above follows (the chat's own layout depends on it): the orbit there is blurred, and
     // its cards wait for zoomOut (drawCards draws none meanwhile).
     if (under()) return;
+    if (secs.size && !(list && many.on())) { // back to one list, or the orbit: the cards out of the Keplers' areas
+      for (const { slot } of slots.values()) orbit.append(slot);
+      for (const sec of secs.values()) sec.el.remove();
+      secs.clear();
+      placed = "";
+    }
+    if (list && many.on()) { layoutAreas(order); return; }
     if (list) {
       // grouped again only when a card came, went or changed its group
       const sig = `list|${order.map((s) => `${s.key}@${groupOf(s)}`).join(",")}`;
@@ -491,6 +546,7 @@
   // on its transcript as it ran, and its chat opens from its card once it runs (orbit:focus).
   let waking = null;
   function open(s, from) {
+    if (s.archived) { archiveOn = false; setArchived(s, false); } // opened, it is active again
     if (many.away(s)) { many.send(s, { do: "open", key: s.ownKey }); return; } // its Kepler's page comes to the front
     if (s.kind === "panel") { openSheet(s); return; }
     if (s.kind === "ask") { openKeplerSheet(); return; } // with its context, Help me, Later, his own words
@@ -712,12 +768,25 @@
     slots.get(s.key)?.card.classList.add("leaving");
     vscode.postMessage({ type: "orbit:hide", hidden: { [s.key]: Date.parse(s.lastAt) || Date.now() } });
   }
+  function setArchived(s, on) {
+    if (many.away(s)) { many.send(s, { do: "archive", key: s.ownKey, on }); return; }
+    vscode.postMessage({ type: "orbit:archive", sessionId: s.sessionId, on });
+  }
+  const archivedN = () => known.filter((s) => s.archived).length;
+  function showArchive(on) {
+    archiveOn = on;
+    archiveFind = "";
+    if (touchFind) touchFind.value = "";
+    show();
+  }
   const labelled = (s) => (labels[idOf(s)] ? { ...s, repo: labels[idOf(s)] } : s);
   function show() {
     // A waiting Teams chat is no card (Andre, 2026-12-01: "not every message should pop up in the orbit"): the Teams
     // station's badge counts them, its head names them. On touch what Kepler asks is in the owner's chips.
     everything = device ? [...all] : [...all, ...askCards()];
-    sessions = many.merge(everything.map(labelled));
+    known = many.merge(everything.map(labelled));
+    const find = archiveOn ? archiveFind.trim().toLowerCase() : "";
+    sessions = known.filter((s) => !!s.archived === archiveOn && (!find || `${titleOf(s)} ${s.repo ?? ""}`.toLowerCase().includes(find)));
     if (seatAll(sessions)) save();
     drawCards();
     relayout();
@@ -744,6 +813,7 @@
   $("oSum").addEventListener("click", (e) => {
     if (e.target.closest("#oNeed")) openNext();
     if (e.target.closest("#oHid")) vscode.postMessage({ type: "orbit:unhide" });
+    if (e.target.closest("#oArc")) showArchive(!archiveOn);
   });
   $("oNew").addEventListener("click", () => { if (many.on()) many.openNew(); else vscode.postMessage({ type: "orbit:new" }); });
   // A session with the owner's Chrome as its browser (a colleague's questionnaire gone through for the owner).
@@ -3207,7 +3277,7 @@
   // (the sun, small), Kepler's chips — red pipelines, what he asks, the knowledge questions; New session floats over the list. ──
   const TITLES = { sessions: "Sessions", oncall: "On-call", teams: "Teams", backlog: "Backlog" };
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
-  let touchHead = null, touchChips = null, touchKeplers = null, chromeWas = "";
+  let touchHead = null, touchChips = null, touchFind = null, chromeWas = "";
   const destOf = () => (focusEl.hidden || !isStation(focused) ? "sessions" : focused);
   function detailOf() {
     if (!sheet.hidden) return true;
@@ -3231,8 +3301,9 @@
   }
   function drawTouchHead() {
     if (!touchHead) return;
-    const upd = stale && destOf() === "sessions" ? '<span class="t-upd">updating…</span>' : ""; // the cache's list (drawStale)
-    setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}${upd}</h1><button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`);
+    // The sessions: the active ones or the archive, instead of a title the app's bar says already.
+    const n = archivedN(), side = (on, name, count) => `<button type="button" data-tarc="${on}" aria-pressed="${archiveOn === on}">${name}<small>${stale ? "…" : count}</small></button>`;
+    setHTML(touchHead, `${destOf() === "sessions" ? `<div class="t-sw">${side(false, "Active", known.length - n)}${side(true, "Archive", n)}</div>` : `<h1 class="t-title">${TITLES[destOf()]}</h1>`}<button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`);
   }
   // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, the pipelines, the knowledge); on-call has its tab.
   function drawTouch() {
@@ -3251,7 +3322,8 @@
     // Several Keplers: a line each in the list's head instead, on the tablet's orbit a chip each.
     const listed = stage.classList.contains("list");
     touchTop.classList.toggle("many", many.on() && listed);
-    setHTML(touchKeplers, many.on() && listed ? many.rows() : "");
+    document.documentElement.classList.toggle("t-many", many.on() && listed); // each area has its own New session
+    touchFind.hidden = !archiveOn;
     setHTML(touchChips, many.on() ? (listed ? "" : many.rows()) : chips.join(""));
     touchChips.hidden = many.on() ? listed : !chips.length;
     if (sheetKind === "box") many.drawBox(sheet);
@@ -3266,11 +3338,12 @@
     reportChrome();
   }
   function act(a) {
-    const s = a.key ? byKey(a.key) : null;
+    const s = a.key ? known.find((x) => x.key === a.key) : null;
     if (a.key && !s) return; // gone meanwhile: the next list says so
     if (a.do === "open") { want(); open(s, null); }
     else if (a.do === "new") { want(); vscode.postMessage({ type: "orbit:new" }); }
     else if (a.do === "remove") remove(s);
+    else if (a.do === "archive") setArchived(s, a.on === true);
     else if (a.do === "answer") vscode.postMessage({ type: "orbit:answer", key: s.key, id: a.id, body: { allow: a.allow === true } });
     else if (a.do === "card" && s.card) vscode.postMessage(s.offer ? { type: "orbit:offer", accept: a.text === "Yes" } : { type: "orbit:card", id: s.card.id, text: a.text, oncall: s.askKind === "oncall" });
     else if (a.do === "sheet") { openKeplerSheet(); reportChrome(); }
@@ -3301,6 +3374,7 @@
       // A touch anywhere but on the open row and its actions closes them (another tab, the bar, another row).
       document.addEventListener("pointerdown", (e) => { if (open && !open.row.contains(e.target) && !open.acts.contains(e.target)) close(); }, true);
       root.addEventListener("pointerdown", (e) => {
+        eat = false; // a new touch: the swipe before it brought no click (its first tap on an action was lost)
         if (e.pointerType === "mouse" || e.target.closest(".t-swipe")) return;
         const row = e.target.closest(rowSel);
         if (row) drag = { row, id: e.pointerId, x: e.clientX, y: e.clientY, base: open ? -open.w : 0, on: false, dx: 0 };
@@ -3348,7 +3422,10 @@
       const s = byKey([...slots].find(([, o]) => o.card === row)?.[0]);
       if (!s) return null;
       const label = s.kind === "kepler" ? "End" : s.kind === "dormant" ? "Forget" : s.kind === "panel" ? "Hide" : null;
-      return label ? [{ label, tone: s.kind === "kepler" ? "red" : "dim", run: () => remove(s) }] : null;
+      if (!label) return null;
+      const rests = (s.kind === "kepler" || s.kind === "dormant") && ringOf(s) === 2 && s.sessionId && !s.owner; // what works or asks stays
+      return [...(rests ? [{ label: s.archived ? "Restore" : "Archive", tone: "ice", run: () => setArchived(s, !s.archived) }] : []),
+        { label, tone: s.kind === "kepler" ? "red" : "dim", run: () => remove(s) }];
     });
     // A Teams chat: read (seen up to its last message) while it waits; hidden in Teams (asked first).
     swipeRows($("oTList"), ".tl-item", (row) => {
@@ -3376,15 +3453,21 @@
     document.querySelector(".obar").prepend(touchHead);
     touchHead.addEventListener("click", (e) => {
       if (e.target.closest("[data-tsettings]")) window.keplerApp?.settings();
+      const side = e.target.closest("[data-tarc]");
+      if (side) showArchive(side.dataset.tarc === "true");
     });
     // The list's head (where the list shows: the phone, the tablet upright): the sun moves in, the chips below it.
     touchTop = document.createElement("div");
     touchTop.className = "t-top";
     touchChips = document.createElement("div");
     touchChips.className = "t-chips";
-    touchKeplers = document.createElement("div");
-    touchKeplers.className = "t-keplers";
-    touchKeplers.addEventListener("click", (e) => { const b = e.target.closest("[data-tk]"); if (b) many.openBox(b.dataset.tk); });
+    touchFind = Object.assign(document.createElement("input"), { className: "t-find", type: "search", placeholder: "Search the archive", hidden: true });
+    touchFind.setAttribute("aria-label", "Search the archive");
+    touchFind.addEventListener("input", () => { archiveFind = touchFind.value; show(); });
+    orbit.addEventListener("click", (e) => {
+      const plus = e.target.closest("[data-tn]"), b = e.target.closest(".t-sech [data-tk]");
+      if (plus) { const own = many.start(plus.dataset.tn); if (own) act(own); } else if (b) many.openBox(b.dataset.tk);
+    });
     touchChips.addEventListener("click", (e) => {
       if (e.target.closest("[data-tk]")) { many.openBox(e.target.closest("[data-tk]").dataset.tk); return; }
       if (e.target.closest("[data-tvpn]")) { vpnLogin(); return; }
@@ -3392,7 +3475,7 @@
       if (e.target.closest("[data-tchip]")) openKeplerSheet();
       reportChrome();
     });
-    touchTop.append(touchKeplers, touchChips);
+    touchTop.append(touchFind, touchChips);
     orbit.prepend(touchTop);
     // Until the first sessions' list (the laptop's answer through the relay takes a moment): rows that wait in the list,
     // a line under the sun in the orbit.
@@ -3442,7 +3525,7 @@
         if (closedPicture()) return true;
         if (wanted) { wanted = false; reportChrome(); return true; }
         if (!sheet.hidden) { closeSheet(); return true; }
-        if (focusEl.hidden) return false;
+        if (focusEl.hidden) { if (!archiveOn) return false; showArchive(false); return true; }
         if (focused === "oncall") return false;
         if (focused === "teams") {
           if (sess) { closeSession(); return true; } // the session popover first

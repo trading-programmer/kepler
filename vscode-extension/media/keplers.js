@@ -32,6 +32,19 @@
       ].filter(Boolean);
     }
     const there = (k) => !data(k)?.offline && (!k.i || k.state === "on");
+    // The phone's list (orbit.js layout): an area per Kepler, this its head — what it has left, what is wrong there (a tap:
+    // its sheet), and a new session on it.
+    const head = (k, n) => `<button type="button" class="t-kr" data-tk="${esc(k.id)}"><b>${esc(k.name)}<small>${n}</small></b>`
+      + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
+      + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`
+      + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}>+</button>`;
+    // Where the owner starts one: here ({ do }), or on that Kepler's page (null).
+    const start = (id) => {
+      const k = list.find((x) => x.id === id);
+      if (!k.i) return { do: "new" };
+      app.toGuest(k.id, { do: "new" });
+      return null;
+    };
     const rows = () => list.map((k) => `<button type="button" class="t-kr${only === k.id ? " on" : ""}" data-tk="${esc(k.id)}" style="--k: ${k.color}"><i></i><b>${esc(k.name)}${k.main ? "<small>main</small>" : ""}</b>`
       + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
       + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`).join("");
@@ -71,7 +84,8 @@
       },
       away: (s) => !!s.of?.i,
       send: (s, act) => app.toGuest(s.of.id, act),
-      rows, openNew: () => show("new"),
+      rows, head, start, keplers: () => list,
+      openNew: () => show("new"),
       openBox: show,
       // The sheet follows what it shows, but not under the owner's fingers.
       drawBox(el) { if (box && box !== "new" && list.some((k) => k.id === box) && !el.contains(document.activeElement?.closest("input"))) { const html = boxHTML(); if (html !== el.dataset.kbox) { el.dataset.kbox = html; el.innerHTML = html; } } },

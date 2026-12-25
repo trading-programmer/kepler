@@ -15,6 +15,7 @@ import { startDictation, stopDictation, cancelDictation, attachDictation, pageDi
 import { deckState, onDeckChange } from "../assistant/deck.js";
 import { agentQuota } from "../assistant/agents/quota.js";
 import { hide, unhidden, unhideAll } from "../assistant/orbitHidden.js";
+import { archive, withArchive } from "../assistant/orbitArchive.js";
 import { jobOf } from "../assistant/operator.js";
 import { claudeReserve } from "../assistant/claudeReserve.js";
 import { getConfig } from "../core/config.js";
@@ -88,6 +89,7 @@ export default function createSessionsRouter() {
 
   router.delete("/sessions/dormant/:sessionId", handle((req) => { forget(req.params.sessionId); return { ok: true }; }));
   // A card laid aside in an orbit ({ hidden: { key: its lastAt in ms } }): away on every device until it moves on.
+  router.post("/sessions/archive", handle((req) => { archive(req.body?.sessionId, req.body?.on); pushOrbits(); return { ok: true }; }));
   router.post("/sessions/hide", handle((req) => { hide(req.body?.hidden); pushOrbits(); return { ok: true }; }));
   router.delete("/sessions/hide", handle(() => { unhideAll(); pushOrbits(); return { ok: true }; }));
 
@@ -168,7 +170,7 @@ export default function createSessionsRouter() {
       // the sun — and whether background work is held (assistant/claudeReserve.js). And what Kepler asks on itself (keplerAsks). Less the cards the owner laid aside
       // (assistant/orbitHidden.js — on every device), how many for the orbit's "N hidden" chip.
       const deck = deckState();
-      const every = orbitSessions(deck), sessions = unhidden(every);
+      const every = orbitSessions(deck), sessions = withArchive(unhidden(every));
       const json = JSON.stringify({ sessions, hidden: every.length - sessions.length, asks: keplerAsks(deck), quotas: readyQuotas(), reserve: claudeReserve() });
       if (json !== last) { last = json; res.write(`event: sessions\ndata: ${json}\n\n`); }
     };

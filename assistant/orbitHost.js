@@ -1830,6 +1830,10 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           api("/api/sessions/hide", { method: "POST", body: { hidden: msg.hidden } })
             .catch((e) => { post({ type: "orbit:kept" }); post({ type: "orbit:error", error: e.message }); });
           break;
+        case "orbit:archive":
+          api("/api/sessions/archive", { method: "POST", body: { sessionId: msg.sessionId, on: msg.on } })
+            .catch((e) => { post({ type: "orbit:kept" }); post({ type: "orbit:error", error: e.message }); });
+          break;
         case "orbit:unhide":
           api("/api/sessions/hide", { method: "DELETE" }).catch((e) => post({ type: "orbit:error", error: e.message }));
           break;

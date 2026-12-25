@@ -251,10 +251,10 @@ function summaryOf(text) {
 }
 
 // Kepler's sessions over a restart of Kepler (the orbit lost the session they had started there): what
-// each needs to be woken again, until End forgets it or it rests 3 days. Not under node --test (the live file): a test
+// each needs to be woken again, until End forgets it or it rests 30 days. Not under node --test (the live file): a test
 // hands in its own store.
 const KEPT_FILE = path.resolve("data", "hosted-sessions.json");
-const KEEP_MS = 3 * 86_400_000;
+const KEEP_MS = 30 * 86_400_000; // as long as Claude Code keeps a transcript; the untouched wait in the archive (orbitArchive.js)
 // The owner's assistant session (assistant/ownerSession.js) is a hosted session like the others, with what it adds at
 // every start and wake: Kepler's own tools as an MCP server and its persona appended to the prompt. It is kept for good.
 let ownerExtras = () => ({});
