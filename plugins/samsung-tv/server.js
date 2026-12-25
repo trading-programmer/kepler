@@ -142,8 +142,9 @@ export default async function activate(ctx, deps = {}) {
   ctx.orbit.on("favourites", ({ favourites }) => { films.setFavourites(String(favourites ?? "").split(/\r?\n/).map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 200)); return view(); });
   ctx.orbit.on("service", ({ name, have }) => { if (!filmsView().offered.includes(name)) throw new Error("no such service"); films.setService(name, !!have); return view(); });
 
-  // ── the Films page: the well-known ones to tick ──
-  const known = JSON.parse(fs.readFileSync(new URL("./lib/known-films.json", import.meta.url), "utf8")), byId = new Map(known.map((f) => [f.id, f]));
+  // ── the Films page: the well-known films and series to tick ──
+  const listed = (what) => JSON.parse(fs.readFileSync(new URL(`./lib/known-${what}.json`, import.meta.url), "utf8"));
+  const known = [...listed("films"), ...listed("series").map((f) => ({ ...f, tv: true }))], byId = new Map(known.map((f) => [f.id, f]));
   const lang = () => ctx.identity.language();
   ctx.orbit.on("library", () => { posters.fill(known, () => stopped); return films.library(known, lang()); });
   ctx.orbit.on("mark", ({ ids, seen, loved }) => {

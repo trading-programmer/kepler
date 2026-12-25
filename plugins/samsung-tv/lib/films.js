@@ -29,7 +29,7 @@ export function createFilms(db, now = () => new Date().toISOString()) {
     else db.prepare("INSERT INTO samsung_tv_films (title, year, seen, verdict, note, at) VALUES (@title, @year, @seen, @verdict, @note, @at)").run(f);
   }
 
-  // The well-known films (known-films.json) with what is kept of each: one may be kept under any of its titles.
+  // The well-known films and series (known-films.json, known-series.json) with what is kept of each: one may be kept under any of its titles.
   const near = (f, k) => !f.year || !k.year || Math.abs(f.year - k.year) <= 1;
   const called = (f, lang) => f.titles[lang] ?? f.title;
   function library(known, lang) {
@@ -37,7 +37,7 @@ export function createFilms(db, now = () => new Date().toISOString()) {
     return known.map((f) => {
       const k = [f.title, ...Object.values(f.titles)].flatMap((t) => kept.get(plain(t)) ?? []).find((x) => near(f, x));
       const title = called(f, lang);
-      return { id: f.id, title, also: title === f.title ? null : f.title, year: f.year, genres: f.genres, series: f.series, poster: !!f.poster, seen: !!k?.seen, loved: k?.verdict === "loved" };
+      return { id: f.id, tv: !!f.tv, title, also: title === f.title ? null : f.title, year: f.year, genres: f.genres, series: f.series, poster: !!f.poster, seen: !!k?.seen, loved: k?.verdict === "loved" };
     });
   }
   // Ticked there: seen, or a favourite (which is seen); unticked, it goes, unless they said something about it.

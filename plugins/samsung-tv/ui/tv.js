@@ -21,7 +21,7 @@
   const likes = (f) => `<div class="stv-f"><button type="button" class="stv-l" data-stv="likes" aria-expanded="${liking}">What you like to watch</button>${liking ? `
       <label class="stv-w">What you like in general<textarea rows="3" maxlength="600" data-stv-taste placeholder="Science fiction like The Matrix, spy films, nothing too sad">${esc(f.taste)}</textarea></label>
       <label class="stv-w">Your favourites, one a line<textarea rows="4" data-stv-favourites placeholder="The Matrix">${esc(f.favourites.join("\n"))}</textarea></label>
-      <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><button type="button" data-stv="films">Tick the films you have seen</button><p>Suggestions go by it. What you already know is not suggested again: tick it, or just say so.</p>` : ""}</div>`;
+      <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><button type="button" data-stv="films">Tick the films and series you have seen</button><p>Suggestions go by it. What you already know is not suggested again: tick it, or just say so.</p>` : ""}</div>`;
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "tv", title: "TV",
     render: () => {

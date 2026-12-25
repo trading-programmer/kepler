@@ -19,7 +19,7 @@ use the **TV** widget. Kepler is one more remote control in your home network; y
 
 - **What to watch.** "Find us a good film": it goes by what you like, your favourites and your streaming services, which you
   enter in the **TV** widget (**What you like to watch**) or just say, and looks up on the web where it runs. The **Films**
-  page has the best-known films to tick off, so it knows from the start what you have seen; "I know that one" or
+  page has the best-known films and series to tick off, so it knows from the start what you have seen; "I know that one" or
   "that was great" is remembered, so it learns your taste and suggests nothing twice.
 - **"Pause"** alone pauses whatever runs, the music or the TV; when both do, it asks.
 
@@ -45,3 +45,6 @@ to be on, and Kepler not be denied in the Device List.
 Everything stays in your home network (ports 8001, 8002, 8080 and 9197 of the TV, SSDP to find it, Wake-on-LAN to wake it). No
 request goes to Samsung. The TV's certificate is signed by nobody, so it cannot be checked. Its address, its apps and the
 token it gave for the keys are kept in Kepler's own database.
+
+The pictures on the Films page are the one exception: they are fetched once from Wikimedia and TVmaze (CC BY-SA), without a
+word on what you ticked.

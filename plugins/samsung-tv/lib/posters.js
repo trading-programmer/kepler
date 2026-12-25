@@ -1,4 +1,4 @@
-// The posters on the Films page: fetched from Wikipedia when one is first shown, then kept on this computer. A few at a
+// The posters on the Films page: fetched from Wikipedia (films) and TVmaze (series) when one is first shown, then kept on this computer. A few at a
 // time, and slower when it says so.
 import fs from "node:fs";
 import path from "node:path";

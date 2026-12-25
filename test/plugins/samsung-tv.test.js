@@ -192,6 +192,7 @@ test("the Films page: ticked ones are kept once, under the title of the owner's 
   await k.remember({ films: [{ title: "The Godfather", verdict: "loved", note: "the music" }] });
   const list = await k.do("library"), one = (title) => list.find((f) => f.title === title || f.also === title);
   assert.ok(list.length > 500 && new Set(list.map((f) => f.id)).size === list.length);
+  assert.ok(list.some((f) => f.tv) && list.some((f) => !f.tv), "films and series");
   const father = one("The Godfather"), other = list.find((f) => f.also && f.also !== "The Godfather" && !f.seen);
   assert.deepEqual([father.title, father.seen, father.loved], ["Der Pate", true, true], "found under its other title");
   await k.do("mark", { ids: [other.id, father.id], seen: true });

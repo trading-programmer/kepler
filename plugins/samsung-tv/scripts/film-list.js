@@ -1,13 +1,18 @@
-// Builds lib/known-films.json, the well-known films the Films page offers to tick: node plugins/samsung-tv/scripts/film-list.js
-// Films with an article in many Wikipedias or a large box office (Wikidata, CC0), ranked by both; per film its titles, year,
-// genres, series and where its poster is found. No picture is kept in the repository. Takes a minute or two.
+// Builds lib/known-films.json or lib/known-series.json, what the Films page offers to tick:
+// node plugins/samsung-tv/scripts/film-list.js films (or series)
+// Those with an article in many Wikipedias or a large box office (Wikidata, CC0), ranked by both; per film its titles, year,
+// genres, series and where its poster is found. No picture is kept in the repository. Films take a minute or two, series ten.
 import fs from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const OUT = new URL("../lib/known-films.json", import.meta.url), KEEP = 1500;
+const WHAT = process.argv[2];
+if (!["films", "series"].includes(WHAT)) throw new Error("say which: films or series");
+const SERIES = WHAT === "series", OUT = new URL(`../lib/known-${WHAT}.json`, import.meta.url), KEEP = SERIES ? 600 : 1500;
 const HEADERS = { "User-Agent": "film-list/1.0 (builds a list of well-known films)" };
-const KINDS = { Q11424: 38, Q202866: 30, Q29168811: 30, Q20650540: 30 };
-const BIG = 100_000_000; // a box office that counts as well known, with 20 articles // film, animated film, animated feature film, anime film: articles it needs
+// The kinds in Wikidata and the articles each needs: film, animated film, animated feature film, anime film; television
+// series, miniseries, animated series, animated television series, anime television series.
+const KINDS = SERIES ? { Q5398426: 25, Q1259759: 22, Q581714: 25, Q117467246: 25, Q63952888: 30 } : { Q11424: 38, Q202866: 30, Q29168811: 30, Q20650540: 30 };
+const BIG = 100_000_000; // a box office that counts as well known, with 20 articles
 const LANGS = ["en", "de"]; // those the assistant speaks (core/identity.js)
 // What a film is called in the filter, by words in its genres' names; the first few that fit.
 const GENRES = [["Superhero", /superhero/], ["Science fiction", /science fiction|cyberpunk|dystopia|time travel|alien/], ["Fantasy", /fantasy|fairy/], ["Animation", /animat|anime/], ["Spy", /spy|espionage/],
@@ -34,13 +39,13 @@ const links = new Map((await each([
   ...Object.entries(KINDS).map(([kind, least]) => `SELECT ?f ?n WHERE { hint:Query hint:optimizer "None". ?f wdt:P31 wd:${kind} . ?f wikibase:sitelinks ?n . FILTER(?n >= ${least}) }`),
   `SELECT DISTINCT ?f ?n WHERE { hint:Query hint:optimizer "None". ?f wdt:P2142 ?b . FILTER(?b >= ${BIG}) ?f wdt:P31 ?k . VALUES ?k { ${Object.keys(KINDS).map((k) => `wd:${k}`).join(" ")} } ?f wikibase:sitelinks ?n . FILTER(?n >= 20) }`,
 ], ask)).map((r) => [r.f, Number(r.n)]));
-console.log(`${links.size} films`);
+console.log(`${links.size} ${WHAT}`);
 
 const parts = chunks([...links.keys()], 400), these = (c) => `VALUES ?f { ${c.map((id) => `wd:${id}`).join(" ")} }`;
 // One thing per query: together they multiply and run out of time.
 const facts = new Map([...links.keys()].map((f) => [f, { f, genres: "" }]));
 for (const what of [
-  "(MIN(YEAR(?d)) AS ?year) WHERE { # ?f wdt:P577 ?d }", "(MAX(?b) AS ?box) WHERE { # ?f wdt:P2142 ?b }",
+  `(MIN(YEAR(?d)) AS ?year) WHERE { # ?f ${SERIES ? "wdt:P580|wdt:P577|wdt:P1191" : "wdt:P577"} ?d }`, "(MAX(?b) AS ?box) WHERE { # ?f wdt:P2142 ?b }", "(MIN(?i) AS ?imdb) WHERE { # ?f wdt:P345 ?i }",
   '(GROUP_CONCAT(DISTINCT ?g; separator="|") AS ?genres) WHERE { # ?f wdt:P136/rdfs:label ?g FILTER(LANG(?g) = "en") }',
   '(GROUP_CONCAT(DISTINCT ?s; separator="|") AS ?series) WHERE { # ?f wdt:P179/rdfs:label ?s FILTER(LANG(?s) = "en") }',
   "(SAMPLE(?a) AS ?page) WHERE { # ?art schema:about ?f ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?a }",
@@ -51,12 +56,22 @@ for (const r of await each(parts, (c) => ask(`SELECT ?f (LANG(?l) AS ?lang) ?l W
 
 // "mul" is the title where it is the same in every language.
 const label = (id, lang) => labels.get(id)?.[lang] ?? labels.get(id)?.mul ?? "";
-const plainTitle = (t) => t.replace(/\s*\((\d{4} )?film( series)?\)$/i, "");
-const score = (r) => links.get(r.f) + 25 * Math.max(0, Math.log10(Number(r.box ?? 0) / 5e7));
-const best = [...facts.values()].filter((r) => r.year && r.page && label(r.f, "en")).sort((a, b) => score(b) - score(a)).slice(0, KEEP);
-console.log(`${best.length} picked, now their posters`);
-const posters = new Map();
-for (const c of chunks(best, 50)) {
+const plainTitle = (t) => t.replace(/\s*\((\d{4} )?(film|tv|television)( series)?\)$/i, "");
+const whole = [...facts.values()].filter((r) => r.year && r.page && label(r.f, "en"));
+const posters = new Map(), weight = new Map();
+const score = (r) => links.get(r.f) + 25 * Math.max(0, Math.log10(Number(r.box ?? 0) / 5e7)) + (weight.get(r.f) ?? 0) / 2;
+// Wikipedia has the title card of a series, not its poster: TVmaze has that, and how much it is looked at (0 to 100).
+if (SERIES) {
+  console.log(`${whole.length} to look up at TVmaze`);
+  for (const r of whole) {
+    const show = r.imdb ? await json(`https://api.tvmaze.com/lookup/shows?imdb=${r.imdb}`).catch((e) => { if (!e.message.startsWith("404")) throw e; }) : null;
+    if (show) { weight.set(r.f, show.weight); posters.set(r.page, show.image?.medium ?? null); }
+    await sleep(500);
+  }
+}
+const best = whole.sort((a, b) => score(b) - score(a)).slice(0, KEEP);
+console.log(`${best.length} picked`);
+if (!SERIES) for (const c of chunks(best, 50)) {
   const r = await json(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ format: "json", formatversion: "2", action: "query", prop: "pageimages", piprop: "thumbnail", pithumbsize: "250", pilimit: "50", pilicense: "any", titles: c.map((x) => x.page).join("|") })}`);
   for (const p of r.query.pages) posters.set(p.title, p.thumbnail?.source.split("?")[0] ?? null);
   await sleep(2000);

@@ -19,7 +19,7 @@
 .svf .svf-p { display: grid; grid-template-rows: auto auto auto; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .svf-p > :is(.svf-w, img) { grid-area: 1 / 1; width: 100%; aspect-ratio: 2 / 3; border-radius: 9px; }
 .svf-w { display: grid; place-items: center; padding: 10px; overflow: hidden; text-align: center; border: 1px solid var(--line); background: var(--card); color: var(--soft); font-weight: 600; }
-.svf-p img { display: block; object-fit: cover; position: relative; }
+.svf-p img { display: block; background: var(--card); object-fit: cover; position: relative; }
 .svf-p b { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px var(--sans); color: var(--ink); }
 .svf-p small { font-size: 11.5px; color: var(--mute); }
 .svf-p i { grid-area: 1 / 1; place-self: center; z-index: 1; display: none; width: 44px; height: 44px; border-radius: 50%; background: var(--green, #5BD69A); color: #062014; font: 700 24px/44px var(--sans); text-align: center; }
@@ -30,3 +30,5 @@
 .svf .svf-h { position: absolute; top: 5px; right: 5px; z-index: 2; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: rgba(6, 10, 18, .72); color: #fff; font-size: 18px; line-height: 34px; }
 .svf-f.loved .svf-h { color: #FF7A90; }
 .svf-m { margin-top: 18px; text-align: center; }
+.svf .svf-c { margin-top: 18px; font-size: 11.5px; color: var(--mute); }
+.svf .svf-l { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; }
