@@ -221,14 +221,14 @@ test("not one version spoken: it failed, and says so; a person that does not wor
 
 test("the phone locked just before it is ready: the owner is called a moment later; who still looks is not", async (t) => {
   for (const looks of [false, true]) {
-    const calls = [], { make } = setup(t, { looksMs: 60, tell: (s, call) => call && calls.push(s.step) }), studio = make(), { id } = studio.open({ name: "me", consent: true, from: "phone" });
+    let clock = 0; // its own time: a slow computer takes longer to get there than a look counts
+    const calls = [], { make } = setup(t, { looksMs: 400, now: () => ++clock, tell: (s, call) => call && calls.push(s.step) }), studio = make(), { id } = studio.open({ name: "me", consent: true, from: "phone" });
     studio.look(id);
     await studio.listen(id);
     await settled(studio, id);
     assert.deepEqual(calls, [], "it was looked at a moment ago");
-    await new Promise((done) => setTimeout(done, 5));
     if (looks) studio.look(id);
-    await new Promise((done) => setTimeout(done, 90));
+    await new Promise((done) => setTimeout(done, 500));
     assert.deepEqual([calls, studio.making()[0].unseen], looks ? [[], false] : [["pick"], true]);
   }
 });
