@@ -29,9 +29,10 @@ const silent = (message) => Object.assign(new Error(message), { silent: true });
 // ports, secure: a test's own TV.
 export function createTv({ ports = PORTS, secure = true, idleMs = IDLE_MS } = {}) {
   async function http(address, port, path, init = {}) {
-    let r;
-    try { r = await fetch(`http://${address}:${port}${path}`, { ...init, signal: AbortSignal.timeout(ASK_MS) }); } catch { throw silent("the TV does not answer"); }
-    return r;
+    try {
+      const r = await fetch(`http://${address}:${port}${path}`, { ...init, signal: AbortSignal.timeout(ASK_MS) }), body = await r.text(); // just woken, it may begin an answer and not end it
+      return { ok: r.ok, status: r.status, text: () => body, json: () => JSON.parse(body) };
+    } catch { throw silent("the TV does not answer"); }
   }
 
   // → { id, name, model, mac, on }; throws (silent) when it does not answer.

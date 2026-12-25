@@ -91,7 +91,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
     let on = await isOn(t), pressed = false;
     if (on) return;
     if (!t.mac && on === null) throw new Error("it does not answer, and did not tell its network address: it cannot be woken from here");
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 40; i++) {
       if (t.mac) await net.wake(t.mac);
       await wait(1000);
       on = await isOn(t);
