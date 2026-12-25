@@ -321,7 +321,7 @@ export function setProactiveRoute(id, route, dispatchedAt = new Date().toISOStri
 const _recentProactiveMessages = db.prepare(`
   SELECT id, createdAt, severity, message, route, triggerSource, dispatchedAt, picturesJson, origin, place
   FROM proactive_messages
-  ORDER BY createdAt DESC
+  ORDER BY createdAt DESC, rowid DESC
   LIMIT @limit
 `);
 
