@@ -22,8 +22,8 @@ export const TOOLS = {
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // A voice begun on the phone: what the owner is told there when it is their turn.
 const PHRASES = {
-  en: { ready: "{name} is ready to hear. Pick the version you like.", who: "I hear several people in your recording. Pick whose voice it should be.", failed: "I could not make a voice out of your recording. Have a look.", named: "{name}'s voice", unnamed: "Your new voice" },
-  de: { ready: "{name} ist fertig zum Anhören. Such dir die Version aus, die dir gefällt.", who: "In deiner Aufnahme höre ich mehrere Leute. Such dir aus, wessen Stimme es werden soll.", failed: "Aus deiner Aufnahme konnte ich keine Stimme machen. Schau mal rein.", named: "Die Stimme {name}", unnamed: "Deine neue Stimme" },
+  en: { ready: "{name} is ready to hear. Pick the version you like.", who: "I hear several people in your recording. Pick whose voice it should be.", whoElse: "It did not work out with the person you picked. Have a look, or pick somebody else.", failed: "I could not make a voice out of your recording. Have a look.", named: "{name}'s voice", unnamed: "Your new voice" },
+  de: { ready: "{name} ist fertig zum Anhören. Such dir die Version aus, die dir gefällt.", who: "In deiner Aufnahme höre ich mehrere Leute. Such dir aus, wessen Stimme es werden soll.", whoElse: "Mit der Person, die du ausgesucht hast, hat es nicht geklappt. Schau mal rein oder nimm jemand anderen.", failed: "Aus deiner Aufnahme konnte ich keine Stimme machen. Schau mal rein.", named: "Die Stimme {name}", unnamed: "Deine neue Stimme" },
 };
 const HELLO = { en: (n) => `Hello, I am ${n}. This is how I sound.`, de: (n) => `Hallo, ich bin ${n}. So klinge ich.` };
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -68,7 +68,7 @@ export default async function activate(ctx) {
       ctx.orbit.broadcast("making", studio.making()).catch((e) => ctx.log.warn(e.message));
       if (!call || s.from !== "phone") return;
       const name = phrase(PHRASES, s.called ? "named" : "unnamed", { name: s.called });
-      ctx.notify({ text: phrase(PHRASES, s.step === "pick" ? "ready" : s.step, { name }), severity: "med", origin: "phone", place: "studio" }).catch((e) => ctx.log.warn(`the phone was not told: ${e.message}`));
+      ctx.notify({ text: phrase(PHRASES, s.step === "pick" ? "ready" : s.step === "who" && s.note ? "whoElse" : s.step, { name }), severity: "med", origin: "phone", place: "studio" }).catch((e) => ctx.log.warn(`the phone was not told: ${e.message}`));
     }
     const listener = createEar({
       vad: () => offlineStt().vad(),
@@ -160,6 +160,7 @@ export default async function activate(ctx) {
     r.patch("/projects/:id", answer(({ studio }, req) => studio.call(req.params.id, req.body?.called)));
     r.delete("/projects/:id", answer(({ studio }, req) => studio.drop(req.params.id)));
     r.post("/projects/:id/who", answer(({ studio }, req) => { studio.shown(req.params.id); studio.pick(req.params.id, req.body?.who).catch((e) => ctx.log.warn(e.message)); }));
+    r.post("/projects/:id/retry", answer(({ studio }, req) => studio.retry(req.params.id)));
     r.post("/projects/:id/takes", answer(({ studio }, req) => studio.again(req.params.id, req.body ?? {})));
     r.post("/projects/:id/voice", answer(({ studio }, req) => studio.keep(req.params.id, req.body ?? {})));
     r.delete("/projects/:id/voice", answer(({ studio }, req) => studio.undo(req.params.id)));

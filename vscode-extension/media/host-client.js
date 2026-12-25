@@ -148,6 +148,7 @@
       // The device's microphone in full quality (48 kHz) for a recording: record(true) → onRecorded(Int16Array | null, error),
       // error "no-mic" where the app may not, "away" when it left the front; null: an app too old for it. phoneSettings(): the
       // device's own page for the app, its permissions.
+      seen: () => appShown, // the app in front, on this page's tab: a WebView runs a page's timers on behind a locked screen
       record: app.record ? (on) => app.record(on) : null, onRecorded: null, phoneSettings: () => app.phoneSettings(),
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };

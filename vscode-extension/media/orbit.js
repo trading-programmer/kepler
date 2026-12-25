@@ -4064,6 +4064,7 @@
         st.root.innerHTML = `<p class="j-hint">This station failed to start: ${esc(e.message)}</p>`;
       }
     }
+    restored = true; // opened before the sessions' first list: what the page kept from before no longer counts
     zoomIn({ key: k, station: k }, from);
     st.inst.render?.(at);
   }

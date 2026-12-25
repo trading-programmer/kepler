@@ -317,9 +317,10 @@ class Orbits internal constructor(
             var o: Orbit?
             do { delay(300); o = if (self?.id == place.server) main else guests.firstOrNull { it.kepler?.id == place.server } } while (o?.loaded != true)
             o
-        }?.web ?: return
+        } ?: return
+        if (page === main) toMain() // another Kepler's page may lie over it
         val act = buildJsonObject { put("do", "station"); put("id", place.station); put("at", "busy") }.toString()
-        page.view.evaluateJavascript("window.keplerOrbit && keplerOrbit.act && keplerOrbit.act(JSON.parse(${JsonPrimitive(act)}))", null)
+        page.web?.view?.evaluateJavascript("window.keplerOrbit && keplerOrbit.act && keplerOrbit.act(JSON.parse(${JsonPrimitive(act)}))", null)
     }
 
     internal fun rename(id: String, name: String) {

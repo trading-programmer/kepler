@@ -60,7 +60,7 @@
     let id = null, s = null, called = "", written = "", without = true, person = null; // the voice in the making; written: its name as the page came up; without: the music
     let tick = false, instead = null; // instead: the one a new recording takes the place of
     let tune = null; // the polish: { list: [take ids], at, text, making: a word | null, error }
-    let job = null, sending = null; // a recording on its way: { blob, name, seconds, called }
+    let job = null, sending = null, saving = false; // a recording on its way: { blob, name, seconds, called }
     let rec = null; // { pieces, samples, bars, last: how loud lately }
     let sheetBack = null; // what a tap beside the sheet does
 
@@ -222,7 +222,7 @@
         `${button(`Let ${esc(who())} speak with it`, "speakmade", "go")}${button("Not now", "leave", "bare")}`);
       },
       // ── when something is wrong: one sentence and one way on ──
-      failed: () => trouble("New voice", `<div class="vsp-wave dim" style="--h:76px" aria-hidden="true"><div>${bars(Array(80).fill(0.05))}</div></div>`, "That did not work out", esc(s.note), `${app.record ? button("Speak again", "again", "go", I.mic) : ""}${others()}`),
+      failed: () => trouble("New voice", `<div class="vsp-wave dim" style="--h:76px" aria-hidden="true"><div>${bars(Array(80).fill(0.05))}</div></div>`, "That did not work out", esc(s.note), s.unspoken ? button("Try again", "retry", "go") + button("Throw it away", "scrap", "bare") : `${app.record ? button("Speak again", "again", "go", I.mic) : ""}${others()}`),
       nomic: () => trouble("New voice", sign(I.nomic, true), "I may not use the microphone", "This phone has not allowed it. Switch it on under Permissions, Microphone, then come back here.", button("Open the phone's settings", "phone", "go") + others()),
       unsent: () => trouble("New voice", sign(I.moon, true), job.why ? "It was not taken" : `${esc(who())} does not answer`, job.why ? esc(job.why) : "Your recording is still here. It goes out as soon as your computer answers and this page is open.", button("Try now", "send", "go") + button("Throw it away", "unkeep", "bare"),
         `<button type="button" class="vsp-clip" data-act="clip"><span class="vsp-round" data-round="job"></span><span><b>${esc(job.name)}</b><small>${job.seconds ? `${clockOf(job.seconds)}, ` : ""}waiting to be sent</small></span></button>`),
@@ -250,6 +250,7 @@
     async function look() {
       clearTimeout(timer);
       if (!shown) return;
+      if (!app.seen()) { timer = setTimeout(look, 1500); return; } // nobody looks: the computer is not to think so, or it keeps its word that it is ready to itself
       if (screen === "fetching") { try { needs = await ask("/needs"); } catch { /* asked again */ } if (needs.ready) go("start"); else if (!needs.fetching) go("needs"); else { draw(); timer = setTimeout(look, 2500); } return; }
       if (screen === "unsent" && !job.why) { timer = setTimeout(async () => { try { await ask("/projects"); if (screen === "unsent") send(); } catch { look(); } }, 8000); return; }
       if (!id) return;
@@ -325,16 +326,17 @@
       if (!rec) return;
       mic(false);
       const s = rec.samples / RATE;
-      open(`<h2>${why}Paused at ${clockOf(s)}</h2>${button("Go on talking", "goon", "go", I.mic)}${s >= LEAST_S ? button("Use what I have", "stop") : ""}${button("Throw it away", "throw", "bare")}`, () => acts.goon());
+      open(`<h2>${why}Paused at ${clockOf(s)}</h2>${button("Go on talking", "goon", "go", I.mic)}${s >= LEAST_S ? button("Use what I have", "stop") : ""}${button("Throw it away", "throw", "bare")}`, () => {}); // Back does not switch the microphone on again: one of the three does
     }
     function finish() {
       const r = rec;
       rec = null;
-      job = { blob: wavOf(r.pieces, r.samples), name: "Your recording", seconds: r.samples / RATE, called: "" };
+      newJob({ blob: wavOf(r.pieces, r.samples), name: "Your recording", seconds: r.samples / RATE, called: "" });
       send({ keep: true });
     }
 
     // ── a recording to the computer ──
+    const newJob = (j) => { sounds.delete("job"); job = j; };
     async function send({ keep = false } = {}) {
       called = job.called ?? "";
       job.why = null;
@@ -387,7 +389,9 @@
     const near = (list, v, by) => list[Math.min(list.length - 1, Math.max(0, list.indexOf(v) + by))];
     const wishes = { slower: (t) => ["Slower", { pace: near(PACES, t.pace, -1) }], quicker: (t) => ["Quicker", { pace: near(PACES, t.pace, 1) }], livelier: (t) => ["Livelier", { guide: near(GUIDES, t.guide, -1) }], closer: (t) => ["Closer", { guide: near(GUIDES, t.guide, 1) }], clean: (t) => [t.clean ? "Clearer" : "Cleaner", { clean: !t.clean }] };
     async function save() {
-      try { s = await ask(`/projects/${id}/voice`, "POST", { take: tune.list[tune.at], name: called }); } catch (e) { nameSheet(e.message); return; }
+      if (saving) return;
+      saving = true;
+      try { s = await ask(`/projects/${id}/voice`, "POST", { take: tune.list[tune.at], name: called }); } catch (e) { nameSheet(e.message); return; } finally { saving = false; }
       go("done");
       hello();
       read();
@@ -433,6 +437,7 @@
       music(b) { const n = versions().find(({ t }) => t.id === heard)?.n; without = !!b.dataset.of; const t = versions().find((v) => v.n === n)?.t; chosen(null, t?.state === "ready" ? t.id : null); },
       none: () => open(`<h2>None of these?</h2>${button("Try another recording", "again", "go", I.mic)}${s.people.length > 1 ? button("Someone else from this one", "whoagain") : ""}${button("Throw it away", "scrap", "bare")}`),
       again() { instead = id; id = s = null; tick = false; go("start"); }, whoagain() { person = null; go("who"); clearTimeout(timer); },
+      async retry() { try { await ask(`/projects/${id}/retry`, "POST"); } catch (e) { note(e.message); return; } go("wait"); look(); },
       async scrap() { const was = id; id = s = null; try { await ask(`/projects/${was}`, "DELETE"); } catch (e) { note(e.message); } await read(); go("voices"); },
       person(b) { person = b.dataset.of; draw(); hear(project(person)); }, nextperson() { person = after(s.people.map((p) => p.id), person); draw(); hear(project(person), { again: true }); },
       async takeperson() { if (!person) return; try { await ask(`/projects/${id}/who`, "POST", { who: person }); s = { ...s, step: "listening", note: "Finding the best places", clips: [], takes: [] }; go("wait"); look(); } catch (e) { note(e.message); } },
@@ -451,7 +456,7 @@
     });
     top.addEventListener("input", (e) => { if (e.target.dataset.in === "called") { called = e.target.value.trim(); clearTimeout(naming); naming = setTimeout(named, 700); } });
     top.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.in === "late") acts.named(); else if (e.key === "Enter" && e.target.dataset.in === "called") e.target.blur(); });
-    picker.addEventListener("change", () => { const f = picker.files[0]; picker.value = ""; if (f) { job = { blob: f, name: f.name, called: "" }; send(); } });
+    picker.addEventListener("change", () => { const f = picker.files[0]; picker.value = ""; if (f) { newJob({ blob: f, name: f.name, called: "" }); send(); } });
 
     // Back: true when it stayed here.
     function escape() {

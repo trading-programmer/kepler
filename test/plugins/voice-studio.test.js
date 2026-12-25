@@ -80,14 +80,14 @@ test("two people: each heard on their own; the picked one's places with their wo
 });
 
 // ── a project ──
-function setup(t, { people = 1, engine = {}, tell, now } = {}) {
+function setup(t, { people = 1, engine = {}, tell, now, looksMs } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-studio-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const said = [], denoiser = path.join(root, "denoiser.onnx"), sample = new Float32Array(4800).fill(0.2), log = { error() {} };
   fs.writeFileSync(denoiser, "model");
   const clip = (id, more) => ({ id, from: 0, to: 6, words: `Worte ${id}.`, is: null, ...more, sound: sample });
   const make = () => createStudio({
-    dir: path.join(root, "projects"), voices: path.join(root, "voices"), denoiser: () => denoiser, log, tell, now,
+    dir: path.join(root, "projects"), voices: path.join(root, "voices"), denoiser: () => denoiser, log, tell, now, looksMs,
     cleaner: { clean: async (wav) => wav }, decode: async (_, to) => fs.writeFileSync(to, wavFromPcm(sample, HIGH)),
     ear: {
       scan: async () => ({ said: 30, stretches: [{ who: "p1" }], people: Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, seconds: 20 - i, sound: sample })) }),
@@ -202,6 +202,35 @@ test("a restart while it listens: it listens again; while the one picked is prep
   third.restore();
   assert.equal(await until(third, "pick"), "pick");
   assert.equal((await settled(third, id)).clips[0].is, "p2");
+});
+
+test("not one version spoken: it failed, and says so; a person that does not work out is asked for again", async (t) => {
+  let short = true;
+  const calls = [], { make } = setup(t, { people: 2, tell: (s, call) => call && calls.push([s.step, !!s.note]), engine: { async* parts() { if (short) throw new Error("no memory"); yield wavFromPcm(new Float32Array(480).fill(0.2), HIGH); } } }), studio = make(), { id } = studio.open({ name: "me", consent: true, from: "phone" });
+  await studio.listen(id);
+  await studio.pick(id, "p1");
+  await settled(studio, id);
+  assert.equal(studio.shown(id).step, "failed");
+  assert.match(studio.shown(id).note, /not speak a single version/);
+  assert.deepEqual(calls, [["who", false], ["failed", true]]);
+  short = false;
+  studio.retry(id);
+  assert.deepEqual([(await settled(studio, id)).step, studio.shown(id).takes.every((x) => x.state === "ready"), calls.length], ["pick", true, 3]);
+  assert.throws(() => studio.retry(id), (e) => e.status === 400);
+});
+
+test("the phone locked just before it is ready: the owner is called a moment later; who still looks is not", async (t) => {
+  for (const looks of [false, true]) {
+    const calls = [], { make } = setup(t, { looksMs: 60, tell: (s, call) => call && calls.push(s.step) }), studio = make(), { id } = studio.open({ name: "me", consent: true, from: "phone" });
+    studio.look(id);
+    await studio.listen(id);
+    await settled(studio, id);
+    assert.deepEqual(calls, [], "it was looked at a moment ago");
+    await new Promise((done) => setTimeout(done, 5));
+    if (looks) studio.look(id);
+    await new Promise((done) => setTimeout(done, 90));
+    assert.deepEqual([calls, studio.making()[0].unseen], looks ? [[], false] : [["pick"], true]);
+  }
 });
 
 test("one page each: without the phone's app its pages register nothing, in it the computer's do not", () => {

@@ -9,7 +9,7 @@ import { pcmFromWav, wavFromPcm } from "../../../assistant/sttLocal.js";
 import { renameOver } from "../../../core/renameOver.js";
 import { HIGH, concat, decode as decodeFile, peaks } from "./sound.js";
 
-const KEEP_MS = 3 * 86_400_000, LOOKS_MS = 5_000; // a page that shows a project asks for it about once a second
+const KEEP_MS = 3 * 86_400_000;
 const SAMPLE = {
   de: "Also, ich hab mir das mal angeschaut. Da fehlt nur eine Kleinigkeit, das ist gleich erledigt. Soll ich das eben machen?",
   en: "So, I had a look at it. There is only one small thing missing, that's quickly done. Shall I take care of it?",
@@ -22,9 +22,10 @@ const slugOf = (name) => name.toLowerCase().replaceAll("ä", "ae").replaceAll("�
  * dir: the projects; voices: Kepler's voices; ear: lib/listen.js createEar; engine(): the live voices' program
  * (assistant/voiceProgram.js); cleaner: assistant/voiceClean.js createVoiceCleaner; denoiser(): its model's file.
  * tell(shown, call): every step of a project; call: it is the owner's turn, and nobody looks at it.
+ * looksMs: a page that shows a project asks for it about once a second; silent for so long, nobody looks.
  * decode, now, log: a test's own.
  */
-export function createStudio({ dir, voices, ear, engine, cleaner, denoiser, tell = () => {}, decode = decodeFile, now = Date.now, log = console }) {
+export function createStudio({ dir, voices, ear, engine, cleaner, denoiser, tell = () => {}, looksMs = 5_000, decode = decodeFile, now = Date.now, log = console }) {
   const projects = new Map(); // id → { id, dir, shown: what the page gets, warming }
   const file = (p, name) => path.join(p.dir, name);
   const save = (p) => { if (projects.has(p.id)) fs.writeFileSync(file(p, "project.json"), JSON.stringify(p.shown)); };
@@ -37,11 +38,18 @@ export function createStudio({ dir, voices, ear, engine, cleaner, denoiser, tell
   const turnOf = (s) => ["who", "failed"].includes(s.step) || (s.step === "pick" && !s.takes.some((t) => !t.round && ["waiting", "speaking"].includes(t.state)));
   function moved(p) {
     if (!projects.has(p.id)) return;
-    const s = p.shown, turn = turnOf(s), came = turn && !p.turn;
+    const s = p.shown, first = s.takes.filter((t) => !t.round);
+    if (s.step === "pick" && first.length && first.every((t) => t.state === "failed")) Object.assign(s, { step: "failed", unspoken: true, note: "Your computer could not speak a single version. It may be short of memory: close something big there, then try again." });
+    const turn = turnOf(s), came = turn && !p.turn;
     p.turn = turn;
-    if (came) s.unseen = now() - (p.lookedAt ?? 0) > LOOKS_MS;
+    if (came) s.unseen = now() - (p.lookedAt ?? 0) > looksMs;
     save(p);
     tell(s, came && s.unseen);
+    // Somebody looked a moment ago: whether they still do shows only now.
+    if (came && !s.unseen) {
+      const at = now();
+      setTimeout(() => { if (projects.get(p.id) !== p || !p.turn || p.lookedAt >= at) return; s.unseen = true; save(p); tell(s, true); }, looksMs).unref();
+    }
   }
   function look(id) {
     const p = get(id);
@@ -156,6 +164,14 @@ export function createStudio({ dir, voices, ear, engine, cleaner, denoiser, tell
       moved(p);
     });
   }
+  // Not one of the first versions was spoken: all of them once more, the recording is fine.
+  function retry(id) {
+    const p = get(id), s = p.shown;
+    if (s.step !== "failed" || !s.unspoken) throw fail(400, "There is nothing to try again here.");
+    Object.assign(s, { step: "pick", note: "", unspoken: false });
+    for (const t of s.takes) speak(p, t);
+    moved(p);
+  }
   function again(id, { clip, pace, guide, clean, text }) {
     const p = get(id);
     if (!p.shown.clips.some((c) => c.id === clip)) throw fail(400, "Pick a voice first.");
@@ -210,5 +226,5 @@ export function createStudio({ dir, voices, ear, engine, cleaner, denoiser, tell
     const first = s.takes.filter((t) => !t.round);
     return { id: s.id, called: s.called, step: s.step, ready: first.filter((t) => t.state === "ready").length, of: first.length, turn: turnOf(s), unseen: s.unseen };
   });
-  return { restore, open, listen, pick, again, keep, undo, drop, call, look, making, shown: (id) => get(id).shown, folder: (id) => get(id).dir };
+  return { restore, open, listen, pick, again, retry, keep, undo, drop, call, look, making, shown: (id) => get(id).shown, folder: (id) => get(id).dir };
 }
