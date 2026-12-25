@@ -16,7 +16,8 @@ no cloud relay, no push service, no account.
   answers; hands-free you just talk with it, the screen off or not (a notification says so and switches it off).
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer
   them straight from the notification; urgent ones ring like a call and turn into a hands-free conversation). A link the assistant sends to the phone opens right from its notification.
-  *Messages at once* in the settings brings them within seconds while the app is closed.
+  *Messages at once* in the settings brings them within seconds while the app is closed. With it on, "play Spotify" also
+  starts Spotify on this phone, closed or not.
   Work you
   ordered from the phone is reported here alone, the PC stays silent; while the app is open it reads the report aloud.
 - **Knowledge training** — swipe through the server's open fact checks (Settings → Knowledge training); answers wait

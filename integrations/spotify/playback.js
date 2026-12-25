@@ -4,7 +4,19 @@
 // Common failure: 404 NO_ACTIVE_DEVICE → caller should surface
 // "Open Spotify on a device first".
 
+import { getMeta, setMeta } from "../../core/db.js";
 import { spotifyFetch } from "./client.js";
+import { playOnPhone } from "./phone.js";
+
+const LAST_PLAYER = "spotify:lastPlayer"; // { id, name, type }: where the owner's music played last
+const WOKEN_MS = 20_000; // a phone's Spotify that was just started takes a while until Spotify lists it
+const LOOK_MS = 1_000;
+
+export const lastPlayer = () => JSON.parse(getMeta(LAST_PLAYER) ?? "null");
+function rememberPlayer({ id, name, type }) {
+  const last = lastPlayer();
+  if (last?.id !== id || last.name !== name || last.type !== type) setMeta(LAST_PLAYER, JSON.stringify({ id, name, type }));
+}
 
 export async function getDevices() {
   const data = await spotifyFetch("/me/player/devices");
@@ -24,6 +36,7 @@ export async function getCurrentPlayback() {
   // 204 = nothing playing
   const data = await spotifyFetch("/me/player?additional_types=episode");
   if (!data) return null;
+  if (data.is_playing && data.device?.name) rememberPlayer(data.device);
   const it = data.item, episode = it?.type === "episode";
   return {
     isPlaying: data.is_playing,
@@ -52,24 +65,48 @@ export async function seek({ deltaMs = null, positionMs = null } = {}) {
   return { positionMs: to };
 }
 
-async function pickActiveDeviceId(preferredDeviceId) {
+// A device's id is not kept for good: its name and type say it too.
+const listedAs = (devices, player) => devices.find((d) => d.id === player.id) ?? devices.find((d) => d.name === player.name && d.type === player.type) ?? null;
+
+// The active device, else the one that played last, else the only one there is. Never a guess among several: a home's
+// speakers stay listed while the phone is gone, and the music would start in another room. A phone that is gone is
+// started first (integrations/spotify/phone.js).
+async function pickActiveDeviceId(preferredDeviceId, { wokenMs = WOKEN_MS, lookMs = LOOK_MS } = {}) {
   if (preferredDeviceId) return preferredDeviceId;
-  const devices = await getDevices();
-  if (!devices.length) return null;
-  // Prefer the currently-active one, then the first non-restricted.
-  const active = devices.find((d) => d.isActive && !d.isRestricted);
+  const usable = (await getDevices()).filter((d) => !d.isRestricted);
+  const active = usable.find((d) => d.isActive);
   if (active) return active.id;
-  const usable = devices.find((d) => !d.isRestricted);
-  return usable?.id ?? null;
+  const last = lastPlayer();
+  if (!last) return usable.length === 1 ? usable[0].id : null;
+  const listed = listedAs(usable, last);
+  if (listed) return listed.id;
+  if (last.type !== "Smartphone") return null;
+  await playOnPhone({ device: last.name });
+  for (const until = Date.now() + wokenMs; Date.now() < until;) {
+    const woken = listedAs(await getDevices(), last);
+    if (woken) return woken.id;
+    await new Promise((r) => setTimeout(r, lookMs));
+  }
+  return null;
 }
 
 function playUrl(deviceId) {
   return deviceId ? `/me/player/play?device_id=${encodeURIComponent(deviceId)}` : "/me/player/play";
 }
 
-// Resume whatever was last playing. If no device is active, pick one and
-// transfer playback first.
+// Resume whatever was last playing, where it played. A phone that is not active presses its own play key: listed or not,
+// that starts it, while Spotify may take the command for one that sleeps and play nothing. Without Kepler's app on it
+// (NO_PHONE) it is asked like any other device.
 export async function resume(deviceId) {
+  const last = deviceId ? null : lastPlayer();
+  if (last?.type === "Smartphone" && !(await getDevices()).some((d) => d.isActive)) {
+    try {
+      await playOnPhone({ device: last.name });
+      return { deviceId: last.id };
+    } catch (e) {
+      if (e.code !== "NO_PHONE" || !listedAs(await getDevices(), last)) throw e;
+    }
+  }
   const target = await pickActiveDeviceId(deviceId);
   if (!target) {
     const err = new Error("NO_ACTIVE_DEVICE");

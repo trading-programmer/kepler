@@ -19,7 +19,8 @@ import { hereView, playHere } from "../integrations/spotify/here.js";
 
 // A playback call without a device to play on says so; anything else is a 500.
 function fail(res, e) {
-  if (e.code === "NO_ACTIVE_DEVICE") return res.status(409).json({ error: "NO_ACTIVE_DEVICE", message: "Open Spotify on a device first." });
+  if (e.code === "NO_ACTIVE_DEVICE") return res.status(409).json({ error: "NO_ACTIVE_DEVICE", message: "No player is active: pick a device, or open Spotify on one." });
+  if (/^(NO_PHONE|PHONE_)/.test(e.code ?? "")) return res.status(409).json({ error: e.message });
   // Spotify lets only a Premium account steer the player: said as that, not as a 500 "Spotify 403".
   if (/^Spotify 403\b/.test(e.message) && /PREMIUM_REQUIRED/.test(e.message)) return res.status(403).json({ error: "PREMIUM_REQUIRED", message: "Spotify Premium is needed to control playback." });
   res.status(500).json({ error: e.message });
@@ -164,12 +165,7 @@ export default function createSpotifyRouter({ cfg }) {
           return res.status(400).json({ error: `unknown action: ${action}` });
       }
       res.json({ status: "ok", action });
-    } catch (e) {
-      if (e.code === "NO_ACTIVE_DEVICE") {
-        return res.status(409).json({ error: "NO_ACTIVE_DEVICE", message: "Open Spotify on a device first." });
-      }
-      res.status(500).json({ error: e.message });
-    }
+    } catch (e) { fail(res, e); }
   });
 
   // The orbit's Music widget: the volume, shuffle, the device it plays on, a liked track, the

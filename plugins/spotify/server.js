@@ -7,7 +7,7 @@ export default async function activate(ctx) {
   ctx.apiRouter((router) => router.use(createSpotifyRouter({ cfg: getConfig() })));
 
   const { default: spotifyTools } = await import("../../assistant/tools/spotify.js");
-  const OUTWARD = new Set(["spotifyControl", "playSpotify", "createSpotifyPlaylist", "updateSpotifyPlaylist"]);
+  const OUTWARD = new Set(["startSpotifyOnPhone", "spotifyControl", "playSpotify", "createSpotifyPlaylist", "updateSpotifyPlaylist"]);
   for (const t of spotifyTools) ctx.tool({ ...t, outward: OUTWARD.has(t.name) });
 
   const oauth = await import("../../integrations/spotify/oauth.js");
@@ -39,6 +39,13 @@ export default async function activate(ctx) {
       // What became of the assistant's picks since: plays, saves, verdicts.
       await (await import("../../integrations/spotify/discover.js")).settleRecs();
     },
+  });
+  // Where the music plays, looked at also while no page shows it: the player Kepler goes on with later.
+  ctx.task({
+    name: "spotify-player",
+    every: 120,
+    delay: 20,
+    run: async () => { if (await connected()) await (await import("../../integrations/spotify/playback.js")).getCurrentPlayback(); },
   });
   // The curators run on spotify.model (empty: the fast model): they wait on that model's provider's hold.
   const curatorModel = () => getConfig().spotify?.model || null;

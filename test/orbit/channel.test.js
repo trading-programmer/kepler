@@ -387,7 +387,7 @@ test("the Music widget hears the player with its like; a button is the call it n
   await c.post({ type: "orbit:spotifyCtl", action: "text", q: "harbour lights" });
   assert.equal((await c.next((g) => g.type === "orbit:spotifyNote" && !g.bad)).text, "Playing Harbour Lights — The Tides");
   await c.post({ type: "orbit:spotifyCtl", action: "previous" });
-  assert.equal((await c.next((g) => g.type === "orbit:spotifyNote" && g.bad)).text, "Open Spotify on a device first.");
+  assert.equal((await c.next((g) => g.type === "orbit:spotifyNote" && g.bad)).text, "No player is active: pick a device, or open Spotify on one.");
   await c.post({ type: "orbit:spotifyCtl", action: "volume", percent: 55 });
   await c.next(() => spotifyPosts.some(([path, body]) => path === "volume" && body.percent === 55));
   assert.deepEqual(spotifyPosts.map(([path]) => path), ["playText", "playback/previous", "volume"]);

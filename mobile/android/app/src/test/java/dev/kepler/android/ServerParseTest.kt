@@ -75,4 +75,14 @@ class ServerParseTest {
             ChatPicture.fromJson(list),
         )
     }
+
+    @Test
+    fun theWaitEndsWithMessagesNothingOrATask() {
+        assertEquals(Waited(fresh = true), ServerParse.waited("""{"fresh":true}"""))
+        assertEquals(Waited(fresh = false), ServerParse.waited("""{"fresh":false}"""))
+        assertEquals(
+            Waited(fresh = false, task = PhoneTask("t1", "play", "com.example.music")),
+            ServerParse.waited("""{"fresh":false,"task":{"id":"t1","kind":"play","app":"com.example.music"}}"""),
+        )
+    }
 }

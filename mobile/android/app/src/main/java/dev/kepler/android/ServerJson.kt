@@ -4,7 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -110,6 +109,14 @@ data class ProactiveItem(
     val origin: String? = null,
 )
 
+/** What the server has this phone do at once (PhoneTasks): [app] is the package it is about. */
+@Serializable
+data class PhoneTask(val id: String, val kind: String, val app: String = "")
+
+/** The answer to the waiting request: new messages to read, or a task. */
+@Serializable
+data class Waited(val fresh: Boolean, val task: PhoneTask? = null)
+
 object ServerParse {
     /** The deck snapshot; a body that wraps it as `{ deck: … }` (the shape the old relay stored) is read too. */
     fun deckSnapshot(text: String): DeckSnapshot {
@@ -121,8 +128,8 @@ object ServerParse {
     fun proactive(text: String): List<ProactiveItem> =
         serverJson.decodeFromString(ListSerializer(ProactiveItem.serializer()), text)
 
-    /** GET /api/chat/proactive-wait: whether there is something new. */
-    fun fresh(text: String): Boolean = serverJson.parseToJsonElement(text).jsonObject.getValue("fresh").jsonPrimitive.boolean
+    /** GET /api/chat/proactive-wait: whether there is something new, or something to do. */
+    fun waited(text: String): Waited = serverJson.decodeFromString(Waited.serializer(), text)
 
     /** The watermark after [items]: the newest timestamp among them and [since] (ISO-8601 strings compare in order). */
     fun proactiveWatermark(since: String?, items: List<ProactiveItem>): String? =

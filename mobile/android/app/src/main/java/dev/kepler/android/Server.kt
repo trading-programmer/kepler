@@ -63,9 +63,9 @@ object Server {
     suspend fun post(cfg: ServerConfig, path: String, body: JsonObject): String =
         call(request(cfg, url(cfg, path)).post(body.toString().toRequestBody(jsonType)).build())
 
-    /** Waits until the server has a message for the phone after [since] (true) or the wait is over; cancelling ends the request. */
-    suspend fun awaitMessage(cfg: ServerConfig, since: String): Boolean = suspendCancellableCoroutine { cont ->
-        val call = waiting.newCall(request(cfg, url(cfg, "/api/chat/proactive-wait", mapOf("since" to since))).get().build())
+    /** Waits until the server has a message for the phone after [since], a task for it ([about]: PhoneTasks.about), or the wait is over; cancelling ends the request. */
+    suspend fun awaitMessage(cfg: ServerConfig, since: String, about: Map<String, String>): Waited = suspendCancellableCoroutine { cont ->
+        val call = waiting.newCall(request(cfg, url(cfg, "/api/chat/proactive-wait", mapOf("since" to since) + about)).get().build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -77,7 +77,7 @@ object Server {
                     response.use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) throw ServerHttpException(resp.code, text)
-                        ServerParse.fresh(text)
+                        ServerParse.waited(text)
                     }
                 })
             }

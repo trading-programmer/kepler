@@ -20,10 +20,14 @@
     <!-- Urgent session questions ring like a call (KeplerCall). Android 14+ may need the user's grant. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
-    <!-- Dictation looks for a speech recognizer other than Kepler's placeholder while Kepler is the assistant. -->
+    <!-- Dictation looks for a speech recognizer other than Kepler's placeholder while Kepler is the assistant; the play
+         key goes to a music app by name when another one played last (PhoneTasks). -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MEDIA_BUTTON" />
         </intent>
     </queries>
 

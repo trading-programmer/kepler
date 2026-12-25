@@ -82,7 +82,7 @@ object Feeds {
         }
     }
 
-    /** Reads [server]'s messages, then waits for the next one, over and over (InstantService). */
+    /** Reads [server]'s messages, then waits for the next one or for something to do (PhoneTasks), over and over (InstantService). */
     suspend fun instant(ctx: Context, server: SavedServer) {
         var pause = RETRY_MS
         var fresh = true
@@ -98,7 +98,9 @@ object Feeds {
                 }
                 // Still none: the read failed (it is logged there).
                 val since = Settings.proactiveSince(ctx, server.id).first() ?: throw IOException("no messages read yet")
-                fresh = Server.awaitMessage(server.config, since)
+                val waited = Server.awaitMessage(server.config, since, PhoneTasks.about(ctx))
+                waited.task?.let { PhoneTasks.run(ctx, server, it) }
+                fresh = waited.fresh
                 pause = RETRY_MS
                 if (fresh) delay(1_000) // a read that fails must not spin
             } catch (e: CancellationException) {

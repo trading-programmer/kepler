@@ -21,6 +21,7 @@ import { playMs } from '../assistant/audioFile.js';
 import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
+import { phoneWaits } from '../assistant/phoneTasks.js';
 import { PICTURES_DIR, keptPicture } from '../assistant/chatPictures.js';
 import {
   nextPendingVoiceMessage,
@@ -274,16 +275,21 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   });
 
   // The phone app's "messages at once": held open until there is a message for the phone after `since` → { fresh: true },
-  // or the wait is over → { fresh: false }. The app then reads proactive-since and asks again.
+  // or the wait is over → { fresh: false }. The app then reads proactive-since and asks again. An app that names itself
+  // (`device`, `tablet`) and what it can do (`can`, comma-separated) may get a task instead → { fresh: false, task }
+  // (assistant/phoneTasks.js): it does it and reports to POST /api/mobile/task.
   router.get('/chat/proactive-wait', (req, res) => {
     const since = req.query.since;
     if (!since) return res.status(400).json({ error: "'since' is missing" });
     const fresh = () => shownProactive().some((m) => m.route === 'phone' && m.createdAt > since);
     if (fresh()) return res.json({ fresh: true });
-    const end = () => { clearTimeout(timer); proactiveBus.off('phone-ready', look); };
+    let leave = () => {};
+    const end = () => { clearTimeout(timer); proactiveBus.off('phone-ready', look); leave(); };
     const look = () => { if (fresh()) { end(); res.json({ fresh: true }); } };
     const timer = setTimeout(() => { end(); res.json({ fresh: false }); }, phoneWaitMs);
     proactiveBus.on('phone-ready', look);
+    const { device, tablet, can } = req.query;
+    if (device && can) leave = phoneWaits({ device: String(device), tablet: tablet === '1', can: String(can).split(','), give: (task) => { end(); res.json({ fresh: false, task }); } });
     res.on('close', end);
   });
 
@@ -322,7 +328,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
         let audioBase64 = null;
-        if (speak && intent.reply) {
+        if (speak && intent.reply && !intent.silent) {
           const buf = await synthesize({
             text: intent.reply,
           });
@@ -520,11 +526,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       const intent = callId || attached || other || (chatId === DASHBOARD_CHAT && sessionTalk.through(place, { fresh })) ? { matched: false } : await matchIntent(transcript);
       if (intent.matched) {
         appendChatMemory(chatId, { question: transcript, reply: intent.reply, sender: senderName });
-        if (intent.reply) answer.say(intent.reply);
+        // What the owner hears for themselves (the music starts) is written only: a voice would pause it again.
+        if (intent.reply && !intent.silent) answer.say(intent.reply);
         await answer.done();
         sendEvent({ type: 'reply_text', text: intent.reply });
         sendEvent({ type: 'tools', toolsUsed: intent.toolsUsed });
-        await sendExpects(intent.reply);
+        if (intent.silent) sendEvent({ type: 'expects_reply', reply: false });
+        else await sendExpects(intent.reply);
         sendEvent({ type: 'done' });
         res.end();
         return;

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isConnected as isSpotifyConnected } from "../../integrations/spotify/oauth.js";
 import { resolveTrack, searchPlaylists } from "../../integrations/spotify/search.js";
 import { resume as spotifyResume, pause as spotifyPause, skipNext as spotifyNext, skipPrevious as spotifyPrev, getDevices, getCurrentPlayback, playTracks, playContext } from "../../integrations/spotify/playback.js";
+import { playOnPhone } from "../../integrations/spotify/phone.js";
 import { createPlaylist, addTracksToPlaylist, replacePlaylistTracks, findMyPlaylistByName, listMyPlaylists, getPlaylistTracks } from "../../integrations/spotify/playlists.js";
 import { recommendTracks } from "../../integrations/spotify/recommender.js";
 import { KEPLER_PLAYLIST_TAG } from "../../integrations/spotify/discover.js";
@@ -47,6 +48,12 @@ async function handleSpotifyControl(args) {
     if (e.code === "NO_ACTIVE_DEVICE") return noDeviceMessage();
     return `Spotify error: ${e.message}`;
   }
+}
+
+// A failure is thrown: a returned one would pass for music the owner hears (seen).
+async function handleStartSpotifyOnPhone() {
+  const { device } = await playOnPhone();
+  return `Spotify plays on ${device}, from where it stopped.`;
 }
 
 async function handleListSpotifyDevices() {
@@ -200,6 +207,19 @@ async function handleUpdateSpotifyPlaylist(args) {
 }
 
 export default [
+  {
+    name: 'startSpotifyOnPhone',
+    fastLane: true,
+    description: "Start Spotify on the owner's phone, going on where it stopped; also when the app is closed there or the screen is off. For 'play Spotify', 'start Spotify on my phone', 'put the music on again' when nothing else plays. It cannot choose a song: for that use playSpotify.",
+    schema: {},
+    jsonSchema: {},
+    required: [],
+    handler: handleStartSpotifyOnPhone,
+    // The owner hears the music start.
+    seen: () => true,
+    dashboardOnly: false,
+    condition: () => true,
+  },
   {
     name: 'spotifyControl',
     fastLane: true,

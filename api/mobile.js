@@ -5,6 +5,7 @@ import express from "express";
 import { assistantName } from "../core/identity.js";
 import { KEPLER_VERSION } from "../core/version.js";
 import { deckSnapshot, executeDeckCommand, mobileStatus } from "../assistant/mobile.js";
+import { phoneReports } from "../assistant/phoneTasks.js";
 
 export default function createMobileRouter() {
   const router = express.Router();
@@ -25,6 +26,13 @@ export default function createMobileRouter() {
     } catch (e) {
       res.json({ ok: false, error: e.message });
     }
+  });
+
+  // How a task went that the app got from its waiting request (assistant/phoneTasks.js): { id, ok, error }.
+  router.post("/mobile/task", (req, res) => {
+    const { id, ok, error } = req.body ?? {};
+    if (typeof id !== "string" || typeof ok !== "boolean") return res.status(400).json({ error: "id and ok (true or false)" });
+    res.json({ awaited: phoneReports(id, { ok, error: typeof error === "string" ? error : null }) });
   });
 
   router.get("/mobile/status", (req, res) => res.json(mobileStatus()));

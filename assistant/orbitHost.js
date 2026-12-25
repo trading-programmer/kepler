@@ -935,7 +935,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       signInWatch = setInterval(() => { if (spotifyOn || disposed || Date.now() > until) clearInterval(signInWatch); else spotify(); }, 3000);
     }
     // The widget's buttons, then the player read again: what the button did shows at once.
-    const SPOTIFY_SAYS = { NO_ACTIVE_DEVICE: "Open Spotify on a device first.", PREMIUM_REQUIRED: "Spotify Premium is needed to control playback.", NOT_A_PICK: "This track is not one of the radio's picks." };
+    const SPOTIFY_SAYS = { NO_ACTIVE_DEVICE: "No player is active: pick a device, or open Spotify on one.", PREMIUM_REQUIRED: "Spotify Premium is needed to control playback.", NOT_A_PICK: "This track is not one of the radio's picks." };
     async function spotifyCtl(msg) {
       const call = (path, body, timeout = 20000) => api(`/api/spotify/${path}`, { method: "POST", body: body ?? {}, timeout });
       if (msg.action === "radio") post({ type: "orbit:spotifyNote", text: "The radio is starting…" });
