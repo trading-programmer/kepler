@@ -94,12 +94,33 @@
     <string name="widget_no_meetings">No more meetings</string>
 
     <!-- Settings and setup -->
-    <string name="settings_keplers">Keplers</string>
     <string name="settings_add_kepler">Add a Kepler</string>
     <string name="settings_add_kepler_hint">Scan its pairing code or enter its address and token. The same address again updates that Kepler\'s token.</string>
+    <string name="settings_phone">This phone</string>
+    <string name="kepler_name">Name on this phone</string>
+    <string name="kepler_address">Address</string>
+    <string name="kepler_is_main">Your main Kepler</string>
+    <string name="kepler_is_other">One of your other Keplers</string>
+    <string name="kepler_main_hint">The app talks to the main one: in the Kepler tab and with the wake word. You see the sessions of all of them.</string>
+    <string name="kepler_make_main">Make it the main one</string>
+    <string name="kepler_remove_this">Remove from this phone</string>
+    <string name="kepler_remove_hint">Nothing is deleted on its computer. Scan its code to have it back.</string>
+    <string name="setup_by_hand">Or by hand</string>
+    <string name="desk_display_hint">The phone as a clock on your desk, with your day</string>
+    <string name="knowledge_training_hint">Answer Kepler\'s open questions, a card each</string>
+    <string name="clear_transcript_hint">What you two said in the Kepler tab, on this phone</string>
+    <string name="transcript_cleared">Cleared</string>
+    <string name="wake_word">Wake word</string>
+    <string name="wake_none">Not set up</string>
+    <string name="wake_models">Models</string>
+    <string name="wake_voice_again">Teach it again</string>
+    <string name="where_not_allowed">The phone does not allow it</string>
+    <string name="voice_off">Voice check off</string>
+    <string name="where_off_note">It is told nothing.</string>
+    <string name="where_home_note">It knows whether you are at home, no more. The place stays on the phone.</string>
+    <string name="where_exact_note">It knows the place, too: that goes to its computer and to the model that answers.</string>
+    <string name="where_your_home">Your home</string>
     <string name="kepler_active">Active</string>
-    <string name="kepler_choose">Tap to switch to it</string>
-    <string name="kepler_remove">Remove</string>
     <string name="kepler_remove_confirm">Tap again</string>
     <string name="kepler_switch">Switch Kepler</string>
     <string name="setup_title">Connect to your Kepler server</string>
@@ -130,7 +151,6 @@
     <string name="knowledge_training">Knowledge training</string>
 
     <!-- Wake word -->
-    <string name="wake_section">Wake word (optional)</string>
     <string name="wake_section_hint">Import openWakeWord\'s two feature models and a classifier for each wake word; a word is named by its file (kepler.onnx → kepler). The wake word is offered once the feature models and a word are here.</string>
     <string name="wake_model_mel">Melspectrogram model</string>
     <string name="wake_model_embedding">Embedding model</string>
@@ -158,8 +178,7 @@
     <string name="wake_test_start">Start the test</string>
     <string name="wake_test_stop">Stop the test</string>
     <string name="wake_test_copy">Copy the results</string>
-    <string name="wake_voice">Voice</string>
-    <string name="voice_on">Voice check on · tap to remove</string>
+    <string name="wake_voice">Teach it your voice</string>
     <string name="voice_teach_title">Teach “%1$s” your voice</string>
     <string name="voice_step_say">Say “%1$s” %2$d times at your usual distance, with a breath between.</string>
     <string name="voice_step_talk">Now talk normally for a minute without saying “%1$s”: read something aloud.</string>
@@ -263,11 +282,9 @@
     <string name="training_words_hint">The fact as it is right</string>
     <string name="instant">Messages at once</string>
     <string name="instant_hint">Keeps a connection to Kepler open, so messages and links arrive within seconds while the app is closed. Without it, within 15 minutes. Costs a little battery.</string>
-    <string name="instant_turn_on">Turn on</string>
-    <string name="instant_turn_off">Turn off</string>
     <string name="instant_notif">Messages arrive at once</string>
     <string name="where_title">Where you are</string>
-    <string name="where_hint">What each Kepler may know, sent about every 15 minutes, sometimes sooner when you leave home or come back. Home or out: only that, the place stays on this phone. Exact: the place, too; it goes to that computer and to the model that answers.</string>
+    <string name="where_hint">What each Kepler may know. It is told about every 15 minutes, sometimes earlier, as you leave or come home.</string>
     <string name="where_off">Off</string>
     <string name="where_home">Home or out</string>
     <string name="where_exact">Exact</string>

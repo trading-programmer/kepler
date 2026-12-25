@@ -93,12 +93,33 @@
     <string name="widget_no_meetings">Keine Termine mehr</string>
 
     <!-- Settings and setup -->
-    <string name="settings_keplers">Keplers</string>
     <string name="settings_add_kepler">Kepler hinzufügen</string>
     <string name="settings_add_kepler_hint">Scanne seinen Kopplungscode oder gib Adresse und Token ein. Dieselbe Adresse noch einmal aktualisiert das Token dieses Keplers.</string>
+    <string name="settings_phone">Dieses Handy</string>
+    <string name="kepler_name">Name auf diesem Handy</string>
+    <string name="kepler_address">Adresse</string>
+    <string name="kepler_is_main">Dein Haupt-Kepler</string>
+    <string name="kepler_is_other">Einer deiner anderen Keplers</string>
+    <string name="kepler_main_hint">Mit dem Haupt-Kepler spricht die App, im Kepler-Tab und beim Aktivierungswort. Die Sessions siehst du von allen.</string>
+    <string name="kepler_make_main">Zum Haupt-Kepler machen</string>
+    <string name="kepler_remove_this">Von diesem Handy entfernen</string>
+    <string name="kepler_remove_hint">Auf seinem Rechner wird nichts gelöscht. Mit seinem Code holst du ihn zurück.</string>
+    <string name="setup_by_hand">Oder von Hand</string>
+    <string name="desk_display_hint">Das Handy als Uhr auf dem Schreibtisch, mit deinem Tag</string>
+    <string name="knowledge_training_hint">Offene Fragen von Kepler beantworten, Karte für Karte</string>
+    <string name="clear_transcript_hint">Was ihr im Kepler-Tab gesagt habt, auf diesem Handy</string>
+    <string name="transcript_cleared">Gelöscht</string>
+    <string name="wake_word">Aktivierungswort</string>
+    <string name="wake_none">Nicht eingerichtet</string>
+    <string name="wake_models">Modelle</string>
+    <string name="wake_voice_again">Neu beibringen</string>
+    <string name="where_not_allowed">Vom Handy nicht erlaubt</string>
+    <string name="voice_off">Stimm-Check aus</string>
+    <string name="where_off_note">Er erfährt nichts.</string>
+    <string name="where_home_note">Er weiß nur, ob du daheim bist. Der Ort bleibt auf dem Handy.</string>
+    <string name="where_exact_note">Er kennt auch den Ort. Der geht an seinen Rechner und an das Modell, das antwortet.</string>
+    <string name="where_your_home">Dein Zuhause</string>
     <string name="kepler_active">Aktiv</string>
-    <string name="kepler_choose">Tippen, um zu wechseln</string>
-    <string name="kepler_remove">Entfernen</string>
     <string name="kepler_remove_confirm">Nochmal tippen</string>
     <string name="kepler_switch">Kepler wechseln</string>
     <string name="setup_title">Mit deinem Kepler-Server verbinden</string>
@@ -129,7 +150,6 @@
     <string name="knowledge_training">Wissenstraining</string>
 
     <!-- Wake word -->
-    <string name="wake_section">Aktivierungswort (optional)</string>
     <string name="wake_section_hint">Importiere die beiden Merkmalsmodelle von openWakeWord und je Aktivierungswort ein Modell; ein Wort heißt wie seine Datei (kepler.onnx → kepler). Das Aktivierungswort wird angeboten, sobald die Merkmalsmodelle und ein Wort da sind.</string>
     <string name="wake_model_mel">Melspektrogramm-Modell</string>
     <string name="wake_model_embedding">Embedding-Modell</string>
@@ -157,8 +177,7 @@
     <string name="wake_test_start">Test starten</string>
     <string name="wake_test_stop">Test beenden</string>
     <string name="wake_test_copy">Ergebnisse kopieren</string>
-    <string name="wake_voice">Stimme</string>
-    <string name="voice_on">Stimm-Check an · tippen zum Entfernen</string>
+    <string name="wake_voice">Stimme beibringen</string>
     <string name="voice_teach_title">„%1$s“ deine Stimme beibringen</string>
     <string name="voice_step_say">Sag „%1$s“ %2$d-mal in deinem üblichen Abstand, mit einer kurzen Pause dazwischen.</string>
     <string name="voice_step_talk">Jetzt eine Minute normal reden, ohne „%1$s“ zu sagen: lies etwas vor.</string>
@@ -262,11 +281,9 @@
     <string name="training_words_hint">Der Fakt, wie er stimmt</string>
     <string name="instant">Nachrichten sofort</string>
     <string name="instant_hint">Hält eine Verbindung zu Kepler offen, damit Nachrichten und Links auch bei geschlossener App in Sekunden ankommen. Ohne sie innerhalb von 15 Minuten. Kostet etwas Akku.</string>
-    <string name="instant_turn_on">Einschalten</string>
-    <string name="instant_turn_off">Ausschalten</string>
     <string name="instant_notif">Nachrichten kommen sofort an</string>
     <string name="where_title">Wo du bist</string>
-    <string name="where_hint">Was jeder Kepler wissen darf, gesendet etwa alle 15 Minuten, manchmal früher, wenn du gehst oder heimkommst. Zuhause: nur ob du daheim bist, der Ort bleibt auf dem Handy. Genau: auch der Ort; er geht an diesen Rechner und an das Modell, das antwortet.</string>
+    <string name="where_hint">Was jeder Kepler wissen darf. Er erfährt es etwa alle 15 Minuten, manchmal früher, wenn du gehst oder heimkommst.</string>
     <string name="where_off">Aus</string>
     <string name="where_home">Nur zuhause</string>
     <string name="where_exact">Genau</string>

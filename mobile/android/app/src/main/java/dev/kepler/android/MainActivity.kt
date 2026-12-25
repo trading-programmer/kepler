@@ -12,7 +12,6 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -45,7 +44,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -630,10 +628,11 @@ fun AppScreen(
         }
     }
 
-    if (showSettings) SettingsSheet(
+    if (showSettings) SettingsScreen(
         server = server,
         pairLink = pairLink,
         onSaveServer = { onSaveServer(it); showSettings = false },
+        onPairLinkDone = onPairLinkDone,
         onDesk = { setAmbient(true) },
         onTraining = { showTraining = true },
         onDismiss = { showSettings = false; onPairLinkDone() },
@@ -1266,7 +1265,7 @@ private fun TurnButton(action: TurnAction, onClick: () -> Unit) {
 
 /** What OpenAI has cost this month (GET /api/openai/costs), read each time the settings open; the server caches it. */
 @Composable
-private fun OpenAICostsLine(server: ServerConfig) {
+fun OpenAICostsLine(server: ServerConfig) {
     // null while reading; the line to show, or a failure's reason (Result.failure).
     val costs by produceState<Result<OpenAICosts>?>(null, server) {
         value = try {
@@ -1295,75 +1294,3 @@ private fun OpenAICostsLine(server: ServerConfig) {
 
 // "Messages at once" (InstantService). Turned on, Android asks to leave the app out of battery saving: a sleeping phone
 // cuts off the network of an app that is not.
-@Composable
-private fun InstantSettings() {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val on by remember { Settings.instant(ctx) }.collectAsState(initial = false)
-    FieldLabel(stringResource(R.string.instant))
-    Text(stringResource(R.string.instant_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
-    SetupAction(stringResource(if (on) R.string.instant_turn_off else R.string.instant_turn_on), Modifier.fillMaxWidth()) {
-        val turnOff = on // the state changes with the next line
-        scope.launch {
-            Settings.setInstant(ctx, !turnOff)
-            if (turnOff) {
-                InstantService.stop(ctx)
-            } else {
-                InstantService.ensure(ctx)
-                val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
-                if (!power.isIgnoringBatteryOptimizations(ctx.packageName)) {
-                    ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsSheet(
-    server: ServerConfig,
-    pairLink: ServerConfig?,
-    onSaveServer: (ServerConfig) -> Unit,
-    onDesk: () -> Unit,
-    onTraining: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = JColors.Sheet,
-        contentColor = JColors.Ink,
-        scrimColor = Color(0xA8030509),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(stringResource(R.string.settings), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
-            KeplerList()
-            if (Whereabouts.offered(LocalContext.current)) WhereaboutsSettings()
-            FieldLabel(stringResource(R.string.settings_add_kepler))
-            Text(stringResource(R.string.settings_add_kepler_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
-            ServerSetup(current = null, prefill = pairLink, onSaved = onSaveServer)
-            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
-            OpenAICostsLine(server)
-            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
-            InstantSettings()
-            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
-            WakeWordSettings()
-            Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SetupAction(stringResource(R.string.desk_display), Modifier.weight(1f)) {
-                    onDismiss()
-                    onDesk()
-                }
-                SetupAction(stringResource(R.string.clear_transcript), Modifier.weight(1f)) { KeplerSession.clearSession() }
-            }
-            SetupAction(stringResource(R.string.knowledge_training), Modifier.fillMaxWidth()) {
-                onDismiss()
-                onTraining()
-            }
-        }
-    }
-}
