@@ -27,7 +27,7 @@ export const othersServer = ({ net, line, me, restart }) => ({
         { kepler: which, session: z.string().describe("Its title, or its id from other_sessions"), text: z.string().min(1).describe("The message"),
           files: z.array(z.string()).optional().describe("Absolute paths of files or folders to send along (a plugin to install and try there, say), 1 GB at most: they land in a folder of their own there. Never secrets") }, async ({ kepler, session, text, files }) => {
           const k = pickKepler(kepler, net.all()), r = await line.message(k, { to: session, text, files }, me());
-          return say(`"${r.title}" on "${k.name}" has it${r.was === "asleep" ? " (it was asleep and is awake now)" : r.was === "idle" ? "" : ` (it is ${r.was}: it takes it in as it goes)`}. Its answer comes here by itself.`);
+          return say(`"${r.title}" on "${k.name}" has it${r.was === "asleep" ? " (it was asleep and is awake now)" : r.was === "idle" ? "" : ` (it is ${r.was}: it takes it in as it goes)`}.${r.left ? ` Not sent along, as it holds secrets or Kepler's own data: ${r.left.slice(0, 20).join(", ")}${r.left.length > 20 ? ` and ${r.left.length - 20} more` : ""}.` : ""} Its answer comes here by itself.`);
         }),
       tool("restart_kepler", "Starts a Kepler again, to apply a change or because it hangs. It ends every session there for the moment: only when none is at work, or the owner allowed it. "
         + "this_one: the Kepler this session runs on; it then wakes this session with your words in then, so end your turn right after the call.",

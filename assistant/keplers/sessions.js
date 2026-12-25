@@ -98,11 +98,11 @@ export function createSessionLine({ call, host, asks, owner, inbox = createInbox
     // From a session here (me: { sessionId, title }) to one there.
     async message(kepler, { to, text, files = [] }, me) {
       if (!me.sessionId) throw new Error("this session has no name yet: try again in a moment");
-      const body = textOf({ text }), ask = crypto.randomUUID(), along = files.length ? await survey(files) : null;
+      const body = textOf({ text }), ask = crypto.randomUUID(), { files: along, left } = files.length ? await survey(files) : { files: null, left: [] };
       // Asked first whether it is the right one there: 60 MB for a session that does not exist would be a pity.
       const parcel = along && (await call(kepler.id, "sessions", { to }), await dispatch(along, (input) => call(kepler.id, "parcel", input, { firstMs: 60_000 }), { againMs }));
       asks.add({ id: ask, kepler: kepler.id, sessionId: me.sessionId });
-      try { return await call(kepler.id, "session", { to, text: body, title: short(me.title), session: me.sessionId, ask, ...(parcel && { parcel }) }, { firstMs: 60_000 }); } catch (e) { asks.take(ask, kepler.id); throw e; }
+      try { return { ...await call(kepler.id, "session", { to, text: body, title: short(me.title), session: me.sessionId, ask, ...(parcel && { parcel }) }, { firstMs: 60_000 }), ...(left.length && { left }) }; } catch (e) { asks.take(ask, kepler.id); throw e; }
     },
   };
 }

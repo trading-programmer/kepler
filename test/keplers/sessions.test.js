@@ -141,7 +141,7 @@ test("files go along in pieces into a folder of their own, a lost one again; a n
   fs.mkdirSync(path.join(src, "lib"), { recursive: true });
   fs.mkdirSync(path.join(src, "node_modules"));
   for (const [f, data] of [["plugin.json", "{}"], ["lib/a.bin", big], ["lib/empty", ""], ["node_modules/x.js", "no"]]) fs.writeFileSync(path.join(src, f), data);
-  const files = await survey([src]), box = createInbox({ inbox });
+  const { files } = await survey([src]), box = createInbox({ inbox });
   assert.deepEqual(files.map((f) => f.path), ["lights/lib/a.bin", "lights/lib/empty", "lights/plugin.json"]);
   // Every third piece: it does not get there, or our word that it did gets lost.
   let n = 0;
@@ -164,6 +164,27 @@ test("files go along in pieces into a folder of their own, a lost one again; a n
   await assert.rejects(box.take({ id: "parcel-two", path: "a.txt", at: 99, data: "" }, home), /is missing/);
   for (const bad of ["../x", "a/../../x", "/etc/x", "C:/x", "a\\..\\x", "a/", "a/. ", ".", ""]) await assert.rejects(box.take({ id: "parcel-bad", path: bad, at: 0, data: "" }, home), /no usable name/, bad);
   await assert.rejects(survey(["relative.txt"]), /not an absolute path/);
+});
+
+test("what holds secrets stays here, and the one that sends a folder is told; named itself it is refused", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const src = path.join(dir, "app"), data = path.join(src, "data");
+  for (const f of ["server.js", ".env", "keys/server.pem", "lib/a.js", "data/kepler.db", "data/config.json", "data/plugins/lights/plugin.json", "data/plugins/lights/.env"]) {
+    fs.mkdirSync(path.dirname(path.join(src, f)), { recursive: true });
+    fs.writeFileSync(path.join(src, f), "x");
+  }
+  const whole = await survey([src], { data });
+  assert.deepEqual([whole.files.map((f) => f.path), whole.left], [["app/lib/a.js", "app/server.js"], ["app/.env", "app/data", "app/keys/server.pem"]]);
+  const plugin = await survey([path.join(data, "plugins", "lights")], { data });
+  assert.deepEqual([plugin.files.map((f) => f.path), plugin.left], [["lights/plugin.json"], ["lights/.env"]], "a folder in the data folder may go, named itself");
+  for (const f of [path.join(src, ".env"), data, path.join(data, "kepler.db"), path.join(src, "lib", "..", "data")]) await assert.rejects(survey([f], { data }), /stays on this computer/, f);
+  // The session that sent it hears of it.
+  const { a, b } = await two(t, fakeHost(["Lights"]), fakeHost(["Builds"]), { inbox: createInbox({ inbox: path.join(dir, "in") }) });
+  b.net.setMay(a.id, { act: true });
+  const r = await a.line.message(a.other(), { to: "builds", text: "try it", files: [path.join(data, "plugins", "lights")] }, { sessionId: "id-Lights", title: "Lights" });
+  assert.deepEqual(r.left, ["lights/.env"]);
+  assert.doesNotMatch(b.host.sent[0].text, /\.env/);
 });
 
 test("a folder sent with a message is there when the session reads it", async (t) => {

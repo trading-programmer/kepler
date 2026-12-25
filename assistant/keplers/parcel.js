@@ -4,19 +4,27 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { SECRET_PATH } from "../../scripts/delegate-guard.mjs";
 
 const PIECE = 2 * 1024 * 1024, MAX_BYTES = 1024 * 1024 * 1024, MAX_FILES = 2000;
 const SKIP = new Set(["node_modules", ".git"]);
-const INBOX = path.resolve("data", "from-keplers"), KEEP_MS = 30 * 86_400_000, OPEN_MS = 2 * 60 * 60_000;
+const DATA = path.resolve("data"), INBOX = path.join(DATA, "from-keplers"), KEEP_MS = 30 * 86_400_000, OPEN_MS = 2 * 60 * 60_000;
 const TRIES = 12, AGAIN_MS = 5_000;
 
-// Files and folders by their absolute paths → [{ file, path: "plugin/server.js", size }]
-export async function survey(paths) {
-  const out = [];
+// Files and folders by their absolute paths → { files: [{ file, path: "plugin/server.js", size }], left: what stays here }.
+// What holds secrets does, and Kepler's own data folder: its database keeps the other Keplers' keys, and the chats are
+// there too. A folder in it (a voice, a plugin) may go, named itself.
+export async function survey(paths, { data = DATA } = {}) {
+  const out = [], left = [], same = (a, b) => path.relative(a, b) === "";
   let bytes = 0;
-  async function take(file, as) {
+  async function take(file, as, named = false) {
     const st = await fs.promises.lstat(file);
     if (st.isSymbolicLink()) return;
+    if (SECRET_PATH.test(file) || same(file, data) || (!st.isDirectory() && same(path.dirname(file), data))) {
+      if (named) throw new Error(`it stays on this computer, it holds secrets or Kepler's own data: ${file}`);
+      left.push(as);
+      return;
+    }
     if (st.isDirectory()) {
       for (const f of (await fs.promises.readdir(file)).sort()) if (!SKIP.has(f)) await take(path.join(file, f), `${as}/${f}`);
       return;
@@ -29,10 +37,10 @@ export async function survey(paths) {
   for (const p of paths) {
     if (!path.isAbsolute(p)) throw new Error(`not an absolute path: ${p}`);
     if (!fs.existsSync(p)) throw new Error(`there is no ${p}`);
-    await take(p, path.basename(p));
+    await take(path.resolve(p), path.basename(p), true);
   }
-  if (!out.length) throw new Error("there is nothing in it to send along");
-  return out;
+  if (!out.length) throw new Error(`there is nothing in it to send along${left.length ? `; what holds secrets stays here: ${left.slice(0, 20).join(", ")}` : ""}`);
+  return { files: out, left };
 }
 
 // Sends them; ask(input): the other Kepler's "parcel" → resolves when the parcel is whole there, with its id.
