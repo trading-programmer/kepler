@@ -66,6 +66,13 @@ const resultText = (content) => typeof content === "string" ? content
 // A message's texts: its content as a string, or its text blocks.
 const textsOf = (content) => typeof content === "string" ? [content] : (content ?? []).filter((b) => b.type === "text").map((b) => b.text);
 
+// What the list says under a session's title: how its last reply begins, as plain text on one line. null: nothing said.
+export function saidLine(text) {
+  const plain = String(text ?? "").replace(/```[\s\S]*?(?:```|$)/g, "\n\n").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>\n]{1,80}>/g, "");
+  const first = plain.split(/\n\s*\n/).map((p) => p.replace(/^[ \t]*(?:(?:#{1,6}|[-*+>]|\d+\.)[ \t]+|-{3,}|\|)/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim()).find((p) => /[\p{L}\p{N}]/u.test(p));
+  return !first || /^No response requested\.?$/i.test(first) ? null : first.slice(0, 160);
+}
+
 // A sub-agent (the Agent tool) as its call's item shows it (a research ran 45 minutes and the chat
 // said only "running"): what it does, never what it wrote — its tool calls by kind and a short label, the SDK's
 // task_progress (tokens, tool uses, the forked one-line summary every ~30 s) and task_notification (its end).
@@ -323,7 +330,7 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
 // under node --test); recordHint({ round, files, predicted }): the hints an ended round's map showed, kept for the atlas's
 // scoring (recordRoundHint — none under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
-export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, bookmarks = createBookmarks(), shots = createShots(process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), "kepler-test-shots") : SHOTS_DIR), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
+export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, lastReply = process.env.NODE_TEST_CONTEXT ? async () => null : lastReplyOf, bookmarks = createBookmarks(), shots = createShots(process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), "kepler-test-shots") : SHOTS_DIR), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
   hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints, recordHint = process.env.NODE_TEST_CONTEXT ? async () => {} : recordRoundHint,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000, liveEveryMs = 2000 } = {}) {
   const sessions = new Map(); // key → session
@@ -344,6 +351,17 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (title !== k.title || cwd !== k.cwd) { Object.assign(k, { title, cwd }); store.save([...kept.values()]); }
     }, (e) => console.warn(`[sessions] the name of ${k.sessionId} was not read: ${e.message}`));
   }
+  // What each said last, for those kept without it: one transcript after the other, from its end.
+  (async () => {
+    let read = 0;
+    for (const k of [...kept.values()]) {
+      if (k.provider !== "claude" || k.said) continue;
+      try { const said = await lastReply(k.sessionId); if (said) { k.said = said; read++; } }
+      catch (e) { console.warn(`[sessions] the last reply of ${k.sessionId} was not read: ${e.message}`); }
+    }
+    if (read) store.save([...kept.values()]);
+  })();
+  const saidLast = (s) => { for (let i = s.items.length - 1; i >= 0; i--) { const t = s.items[i].kind === "text" && saidLine(s.items[i].text); if (t) return t; } return null; };
   function remember(s) {
     if (!s.sessionId || s.closed) return;
     if (s.provider === "claude") markHostedSession(s.sessionId);
@@ -351,6 +369,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
       permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.away && { away: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
+    const said = saidLast(s) ?? kept.get(s.sessionId)?.said;
+    if (said) k.said = said;
     if (JSON.stringify(kept.get(s.sessionId)) === JSON.stringify(k)) return;
     kept.set(s.sessionId, k);
     store.save([...kept.values()]);
@@ -1417,7 +1437,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const agents = running.length ? { running: running.length, since: running.map((i) => i.agent.startedAt).sort()[0] } : null;
     return {
       ...meta(s), rev: undefined, models: undefined, providers: undefined, modeChoices: undefined, since: s.since ?? s.startedAt, lastAt: s.lastAt ?? s.startedAt, agents,
-      tail: line(question ?? now ?? said?.text), ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
+      tail: line(question ?? now ?? (s.status === "idle" ? saidLast(s) : null) ?? said?.text),
+      ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), detail: line(ask.input?.command ?? ask.input?.file_path ?? ask.input?.url), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
     };
   }
   const overview = () => [...sessions.values()].map(digest);
@@ -1967,6 +1988,21 @@ export async function commandOutputsIn(file, uuids, piece = 4 << 20) {
     if (text) out.set(line.parentUuid, { id: line.uuid, text, at: line.timestamp });
   }
   return out;
+}
+
+// The last reply of a session no process runs, as the list shows it: found from the transcript's end.
+async function lastReplyOf(sessionId) {
+  let all = null;
+  const file = transcriptOf(sessionId, () => (all ??= fs.readdirSync(PROJECTS)));
+  return file ? lastReplyIn(file) : null;
+}
+export async function lastReplyIn(file, piece = 4 << 20) {
+  for await (const { line } of linesFromEnd(file, ['"type":"assistant"'], piece)) {
+    if (line.type !== "assistant" || line.isSidechain) continue;
+    const said = saidLine(textsOf(line.message?.content).join("\n\n"));
+    if (said) return said;
+  }
+  return null;
 }
 
 export async function claudeCodeSessions(since) {

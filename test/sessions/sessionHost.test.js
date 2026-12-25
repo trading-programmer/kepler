@@ -1144,7 +1144,7 @@ test("the orbit's card of a session: what it asks while it waits, the tool it ru
   assert.deepEqual([card().status, card().tail, card().ask], ["working", "Bash · Run the suite", null]);
   assert.equal(card().models, undefined); // the card goes without the picker's lists
   const pending = queries[0].options.canUseTool("Write", { file_path: "C:/x/notes.md", content: "x" }, { requestId: "q1", toolUseID: "t2", title: "Claude wants to write notes.md", signal: new AbortController().signal });
-  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", options: ["Allow", "Deny"] }]);
+  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", detail: "C:/x/notes.md", options: ["Allow", "Deny"] }]);
   host.answer(meta.key, "q1", { allow: true });
   await pending;
   queries[0].emit(

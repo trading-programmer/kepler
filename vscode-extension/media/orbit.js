@@ -154,7 +154,7 @@
     const flags = [s.kind === "panel" ? "panel" : null, s.owner ? "assistant" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
     let mid = "";
     if (s.ask) {
-      mid = `<div class="o-q">${esc(s.ask.question)}</div><div class="o-opts">${s.ask.options
+      mid = `<div class="o-q">${esc(s.ask.question)}</div>${inAreas() && s.ask.detail ? `<div class="o-cmd">${esc(s.ask.detail)}</div>` : ""}<div class="o-opts">${s.ask.options
         ? '<button type="button" data-do="allow">Allow</button><button type="button" data-do="deny">Deny</button>'
         : '<button type="button" data-do="open">Answer…</button>'}</div>`;
     } else if (s.card) {
@@ -162,11 +162,12 @@
       const lean = h?.state === "done" ? `<div class="o-lean${h.verified ? "" : " not"}">${h.verified ? "Recommends" : "Leans"} ${esc(ADVICE[h.recommend] ?? h.recommend)}${h.verified ? " · verified" : " · not verified"}</div>`
         : h?.state === "running" ? '<div class="o-lean not">Help me reads the sources…</div>' : "";
       mid = `<div class="o-q">${esc(s.card.question)}</div>${lean}<div class="o-opts">${(s.card.options ?? []).slice(0, 3).map((o) => `<button type="button" data-card="${esc(o)}"${rec && rec === o.toLowerCase() ? ' class="rec"' : ""}>${esc(o)}</button>`).join("")}</div>`;
-    } else if (s.tail) mid = `<div class="o-tail${st === "working" ? " live" : ""}">${esc(s.tail)}</div>`;
+    } else if (s.tail && (s.kind !== "dormant" || inAreas())) mid = `<div class="o-tail${st === "working" ? " live" : ""}">${esc(s.tail)}</div>`;
     const foot = s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "panel" ? "in another Claude client" : s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
     const x = s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
       : s.askKind === "fact" ? "Later: laid aside until tomorrow" : s.kind === "ask" ? "Hide it here" : "Hide it here until it is used again";
-    return `<div class="o-top"><i class="o-dot"></i><span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<span class="o-key">${n}</span><button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
+    const of = inAreas() && st === "waiting" ? `<span class="o-of">${esc(s.of?.name)}</span>` : "";
+    return `<div class="o-top"><i class="o-dot"></i>${of}<span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<span class="o-key">${n}</span><button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
       <div class="o-title">${esc(titleOf(s))}</div>
       <div class="o-state"><span class="pill ${st}">${LABEL[st]}</span>${agentsChip(s)}<span class="o-el" data-since="${esc(s.since ?? "")}" data-kind="${st}"></span></div>
       ${mid}${foot ? `<div class="o-foot">${esc(foot)}</div>` : ""}${st === "working" ? '<i class="o-scan" aria-hidden="true"></i>' : ""}`;
@@ -262,7 +263,7 @@
     const now = Date.now();
     document.querySelectorAll(".o-el[data-since]").forEach((el) => {
       const t = Date.parse(el.dataset.since), k = el.dataset.kind;
-      const text = !t ? "" : k === "waiting" ? `${secs.size ? "" : "waiting "}${dur(now - t)}` : k === "working" ? dur(now - t) : secs.size ? ago(now - t).replace(/ ago$/, "") : ago(now - t); // short in the Keplers' areas
+      const text = !t ? "" : k === "waiting" ? `${inAreas() ? "" : "waiting "}${dur(now - t)}` : k === "working" ? dur(now - t) : inAreas() ? ago(now - t).replace(/ ago$/, "") : ago(now - t); // short in the Keplers' areas
       if (el.textContent !== text) el.textContent = text;
     });
   }
@@ -336,46 +337,70 @@
   const heads = ["Needs you", "Working", "Idle", ...(device ? ["Asleep"] : [])].map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
   // The list's groups: on touch the asleep apart from the idle, each group one block of rows (its first and last round).
   const groupOf = (s) => (device && stateOf(s) === "dormant" ? 3 : ringOf(s));
-  // Several Keplers on the phone: an area each, the one where something waits for the owner first; in it what needs him, what
-  // works, then the rest by when it was last at work.
-  const secs = new Map(); // Kepler's id → { el, head, none }
+  // Several Keplers on the phone: an area each, always in the same place; in it what works, then the rest by when it was last
+  // at work, the last few and a line that names the others. The question that waits longest stands at the bottom, under the
+  // thumb, whichever Kepler asks; the others wait on top of their area.
+  const FEW = 3;
+  const secs = new Map(); // Kepler's id → { el, head, none, more }
+  const unfolded = new Set(); // the Keplers whose others show
+  const make = (tag, cls) => Object.assign(document.createElement(tag), { className: cls });
+  const dock = make("div", "t-dock");
+  const inAreas = () => many.on() && stage.classList.contains("list");
   function areaOf(k) {
     let sec = secs.get(k.id);
     if (!sec) {
-      const make = (cls) => Object.assign(document.createElement("div"), { className: cls });
-      sec = { el: make("t-sec"), head: make("t-sech"), none: make("t-none") };
-      sec.el.append(sec.head, sec.none);
+      sec = { el: make("div", "t-sec"), head: make("div", "t-sech"), none: make("div", "t-none"), more: make("button", "t-more") };
+      sec.more.type = "button";
+      sec.more.addEventListener("click", () => { if (!unfolded.delete(k.id)) unfolded.add(k.id); layoutAreas(ordered()); });
+      sec.el.append(sec.head, sec.none, sec.more);
       secs.set(k.id, sec);
     }
     return sec;
   }
   function layoutAreas(order) {
     const last = (s) => Date.parse(s.lastAt) || 0;
-    const areas = many.keplers().map((k) => ({ k, own: order.filter((s) => s.of?.id === k.id).sort((a, b) => ringOf(a) - ringOf(b) || (ringOf(a) === 2 ? last(b) - last(a) : 0)) }));
-    areas.sort((a, b) => b.own.some((s) => ringOf(s) === 0) - a.own.some((s) => ringOf(s) === 0));
-    for (const { k, own } of areas) {
+    const asking = order.filter((s) => stateOf(s) === "waiting").sort((a, b) => (Date.parse(a.since) || 0) - (Date.parse(b.since) || 0))[0] ?? null;
+    const areas = many.keplers().map((k) => {
+      const own = order.filter((s) => s !== asking && s.of?.id === k.id).sort((a, b) => ringOf(a) - ringOf(b) || (ringOf(a) === 2 ? last(b) - last(a) : 0));
+      const rest = own.filter((s) => ringOf(s) === 2), folds = !archiveOn && rest.length > FEW + 1;
+      // The repo most of them work in goes without saying.
+      const n = {};
+      for (const s of own) if (s.repo) n[s.repo] = (n[s.repo] ?? 0) + 1;
+      const usual = Object.keys(n).filter((r) => n[r] > 1).sort((a, b) => n[b] - n[a])[0] ?? null;
+      return { k, own, usual, folds, away: new Set(folds && !unfolded.has(k.id) ? rest.slice(FEW) : []) };
+    });
+    for (const { k, own, folds, away } of areas) {
       const sec = areaOf(k);
       sec.el.style.setProperty("--k", k.color);
-      setHTML(sec.head, many.head(k, own.length));
-      sec.none.textContent = archiveOn ? (archiveFind ? "Nothing found" : "Nothing archived") : "No sessions";
+      setHTML(sec.head, many.head(k));
+      sec.none.textContent = archiveOn ? (archiveFind ? "Nothing found" : "Nothing archived") : asking?.of?.id === k.id ? "Nothing else here" : "No sessions";
       sec.none.hidden = own.length > 0;
+      sec.more.hidden = !folds;
+      sec.more.setAttribute("aria-expanded", String(!away.size));
+      setHTML(sec.more, !folds ? "" : away.size ? `<b>${away.size} more</b><span>${esc([...away].map(titleOf).join(", "))}</span><i></i>` : "<b>Show fewer</b><span></span><i></i>");
     }
-    const sig = `areas|${areas.map(({ k, own }) => `${k.id}:${own.map((s) => s.key).join(",")}`).join("|")}`;
+    const sig = `areas|${asking?.key}|${areas.map(({ k, own, usual, away }) => `${k.id}:${usual}:${own.map((s) => `${s.key}${away.has(s) ? "-" : ""}`).join(",")}`).join("|")}`;
     if (sig === placed) return;
     placed = sig;
     if (orbit.firstChild !== touchTop) orbit.prepend(touchTop); // moved, the archive's search would lose the keyboard
     for (const h of heads) h.hidden = true;
     for (const [id, sec] of secs) if (!areas.some(({ k }) => k.id === id)) { sec.el.remove(); secs.delete(id); }
-    for (const { k, own } of areas) {
-      const { el } = areaOf(k);
-      for (const s of own) {
-        const { slot } = slots.get(s.key);
-        slot.className = "o-slot";
-        slot.style.left = slot.style.top = "";
-        el.append(slot);
-      }
+    const put = (s, into, cls = "", hidden = false) => {
+      const { slot } = slots.get(s.key);
+      slot.className = `o-slot${cls}`;
+      slot.hidden = hidden;
+      slot.style.left = slot.style.top = "";
+      into.append(slot);
+    };
+    for (const { k, own, usual, away } of areas) {
+      const { el, more } = areaOf(k);
+      for (const s of own) put(s, el, s.repo === usual ? " usual" : "", away.has(s));
+      el.append(more);
       orbit.append(el);
     }
+    dock.hidden = !asking;
+    if (asking) { dock.style.setProperty("--k", asking.of.color); put(asking, dock); }
+    orbit.append(dock);
     rings.innerHTML = ringsWas = "";
   }
   let placed = ""; // the stage's size and each card's seat at the last placing: a change of state alone moves nothing
@@ -411,8 +436,9 @@
     // its cards wait for zoomOut (drawCards draws none meanwhile).
     if (under()) return;
     if (secs.size && !(list && many.on())) { // back to one list, or the orbit: the cards out of the Keplers' areas
-      for (const { slot } of slots.values()) orbit.append(slot);
+      for (const { slot } of slots.values()) { slot.hidden = false; orbit.append(slot); }
       for (const sec of secs.values()) sec.el.remove();
+      dock.remove();
       secs.clear();
       placed = "";
     }
@@ -3277,6 +3303,7 @@
   // (the sun, small), Kepler's chips — red pipelines, what he asks, the knowledge questions; New session floats over the list. ──
   const TITLES = { sessions: "Sessions", oncall: "On-call", teams: "Teams", backlog: "Backlog" };
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+  const ARCHIVE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
   let touchHead = null, touchChips = null, touchFind = null, chromeWas = "";
   const destOf = () => (focusEl.hidden || !isStation(focused) ? "sessions" : focused);
   function detailOf() {
@@ -3301,9 +3328,15 @@
   }
   function drawTouchHead() {
     if (!touchHead) return;
-    // The sessions: the active ones or the archive, instead of a title the app's bar says already.
-    const n = archivedN(), side = (on, name, count) => `<button type="button" data-tarc="${on}" aria-pressed="${archiveOn === on}">${name}<small>${stale ? "…" : count}</small></button>`;
-    setHTML(touchHead, `${destOf() === "sessions" ? `<div class="t-sw">${side(false, "Active", known.length - n)}${side(true, "Archive", n)}</div>` : `<h1 class="t-title">${TITLES[destOf()]}</h1>`}<button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`);
+    const gear = `<button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`;
+    if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${gear}`); return; }
+    // The sessions: what the owner looks for first, in words; the archive a button beside it, its way back in it.
+    const n = archivedN(), wait = known.filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
+    const asked = wait.length ? 0 : many.on() ? many.asks() : asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0);
+    const says = wait.length === 1 ? `<b>${esc(titleOf(wait[0]))}</b> needs you` : wait.length ? `${wait.length} need you` : asked ? `${esc(Who())} asks you` : "Nothing needs you";
+    setHTML(touchHead, archiveOn
+      ? `<button type="button" class="t-back" data-tarc="false" aria-label="Back to the active sessions"></button><h1 class="t-title now">Archive</h1><span class="t-say">${n} session${n === 1 ? "" : "s"}</span><i class="t-gap"></i>${gear}`
+      : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i><button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
   }
   // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, the pipelines, the knowledge); on-call has its tab.
   function drawTouch() {

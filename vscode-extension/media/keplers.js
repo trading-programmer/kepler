@@ -7,7 +7,7 @@
 // KeplerMany({ app, esc, own, redraw, sheet }) → own(): what this Kepler shows of itself (orbit.js overview); redraw():
 // the list again; sheet(html, label): a sheet, null closes it.
 (() => {
-  const HUES = ["#7CC8FF", "#C59CFF", "#6FD6D0", "#F28FB8", "#E6D08A"]; // the main one first
+  const HUES = ["#7CC8FF", "#F28FB8", "#6FD6D0", "#C59CFF", "#E6D08A"]; // by id: a Kepler keeps its colour and its place, whichever is the main one
   const TELL_MS = 400;
 
   window.KeplerMany = ({ app, esc, own, redraw, sheet }) => {
@@ -32,12 +32,15 @@
       ].filter(Boolean);
     }
     const there = (k) => !data(k)?.offline && (!k.i || k.state === "on");
-    // The phone's list (orbit.js layout): an area per Kepler, this its head — what it has left, what is wrong there (a tap:
-    // its sheet), and a new session on it.
-    const head = (k, n) => `<button type="button" class="t-kr" data-tk="${esc(k.id)}"><b>${esc(k.name)}<small>${n}</small></b>`
-      + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
-      + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`
-      + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}>+</button>`;
+    // The phone's list (orbit.js layoutAreas): an area per Kepler, this its head — its quotas, what is wrong there (a tap: its
+    // sheet, the VPN too: off is no trouble by itself) — and a new session on it.
+    const head = (k) => {
+      const wrong = troubles(k).filter(([, text]) => !text.startsWith("VPN")).slice(0, 3);
+      return `<button type="button" class="t-kh" data-tk="${esc(k.id)}"><b>${esc(k.name)}</b>`
+        + `<span class="t-kq">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span${g.percent >= 80 ? ' class="hot"' : ""}>${esc(g.label)} <b>${g.percent}%</b><u style="--p: ${g.percent}%"></u></span>`).join("")}</span>`
+        + `${wrong.length ? `<span class="t-kw">${wrong.map(pill).join("")}</span>` : ""}</button>`
+        + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+    };
     // Where the owner starts one: here ({ do }), or on that Kepler's page (null).
     const start = (id) => {
       const k = list.find((x) => x.id === id);
@@ -73,7 +76,8 @@
       on: () => list.length > 1,
       // The app's word (keplerOrbit.guests): { main: the active one's id — another may stand in for it —, self: { id, name }, others: [{ id, name, state: loading|on|off|old, error, data }] }.
       take({ main, self, others }) {
-        list = others.length ? [self, ...others].map((k, i) => ({ ...k, i, main: k.id === main, color: HUES[i % HUES.length] })) : [];
+        const ids = [self, ...others].map((k) => k.id).sort();
+        list = others.length ? [self, ...others].map((k, i) => ({ ...k, i, main: k.id === main, place: ids.indexOf(k.id), color: HUES[ids.indexOf(k.id) % HUES.length] })) : [];
         if (!list.some((k) => k.id === only)) only = null;
         redraw();
       },
@@ -84,7 +88,8 @@
       },
       away: (s) => !!s.of?.i,
       send: (s, act) => app.toGuest(s.of.id, act),
-      rows, head, start, keplers: () => list,
+      rows, head, start, keplers: () => [...list].sort((a, b) => a.place - b.place),
+      asks: () => list.reduce((n, k) => n + (there(k) ? data(k)?.asks ?? 0 : 0), 0),
       openNew: () => show("new"),
       openBox: show,
       // The sheet follows what it shows, but not under the owner's fingers.

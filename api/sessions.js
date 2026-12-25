@@ -152,7 +152,7 @@ export default function createSessionsRouter() {
     });
     const asleep = sleeping.filter((k) => !deck.some((d) => d.id === k.sessionId)).map((k) => ({
       key: `dormant:${k.sessionId}`, kind: "dormant", provider: k.provider, sessionId: k.sessionId, cwd: k.cwd, repo: sessionRepo(k.sessionId) ?? k.repo ?? repoOf(k.cwd),
-      title: k.title, modelChoice: k.model, status: "dormant", since: k.lastAt, lastAt: k.lastAt, tail: null,
+      title: k.title, modelChoice: k.model, status: "dormant", since: k.lastAt, lastAt: k.lastAt, tail: k.said ?? null,
     }));
     // operator: the task Kepler drives in it for the owner (assistant/operator.js).
     return [...own.map((o) => ({ ...o, kind: "kepler", repo: o.repo ?? repoOf(o.cwd), operator: jobOf(o.key) })), ...panel, ...quiet, ...asleep];
