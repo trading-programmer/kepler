@@ -2,9 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import vm from "node:vm";
 import { z } from "zod";
 import activate from "../../plugins/samsung-tv/server.js";
+import { createPosters } from "../../plugins/samsung-tv/lib/posters.js";
 import { servicesToOffer } from "../../plugins/samsung-tv/lib/films.js";
 import { typed, wayFor } from "../../plugins/samsung-tv/lib/title.js";
 import { magicPacket } from "../../plugins/samsung-tv/lib/net.js";
@@ -19,7 +22,8 @@ async function setUp(t, tv, { keep = false } = {}) {
   await activate({
     migrate: (v, sql) => migrate(`tv-test-${Math.random()}`, v, sql), db: async () => db, tool: (x) => tools.set(x.name, x), chatContext: (fn) => { context = fn; }, testConnection: (fn) => { connection = fn; },
     playing: (p) => { player = p; }, orbit: { on: (m, fn) => on.set(m, fn), broadcast: () => {} }, onStart: () => {}, onStop: (fn) => stop.push(fn), log: { info: () => {}, warn: () => {} },
-  }, { net: tv.net, ports: tv.ports, secure: false, pace: 0.01 });
+    router: () => {}, identity: { language: () => "de" }, import: (p) => import(`../../${p}`),
+  }, { net: tv.net, ports: tv.ports, secure: false, pace: 0.01, fetch: async () => { throw new Error("no network in a test"); } });
   t.after(() => { for (const fn of stop) fn(); tv.close(); });
   const use = (name) => (a = {}) => tools.get(name).handler(z.object(tools.get(name).schema).parse(a));
   return { do: (m, d) => on.get(m)(d ?? {}), set: use("setTv"), get: use("getTv"), films: use("getFilms"), remember: use("rememberFilms"), context: () => context(), connection: () => connection(), player, tools };
@@ -181,6 +185,36 @@ test("films: what they know and thought of it is kept, once each", async (t) => 
   await k.remember({ films: [{ title: "Tide", forget: true }] });
   assert.doesNotMatch(await k.films(), /Tide/);
   await assert.rejects(k.remember({}), /nothing to keep/);
+});
+
+test("the Films page: ticked ones are kept once, under the title of the owner's language", async (t) => {
+  const k = await setUp(t, await fakeSamsungTv());
+  await k.remember({ films: [{ title: "The Godfather", verdict: "loved", note: "the music" }] });
+  const list = await k.do("library"), one = (title) => list.find((f) => f.title === title || f.also === title);
+  assert.ok(list.length > 500 && new Set(list.map((f) => f.id)).size === list.length);
+  const father = one("The Godfather"), other = list.find((f) => f.also && f.also !== "The Godfather" && !f.seen);
+  assert.deepEqual([father.title, father.seen, father.loved], ["Der Pate", true, true], "found under its other title");
+  await k.do("mark", { ids: [other.id, father.id], seen: true });
+  await k.do("mark", { ids: [other.id], seen: true });
+  const said = await k.films();
+  assert.equal(said.split(other.title).length, 2);
+  assert.match(said, /Loved: The Godfather.*: the music/);
+  await k.do("mark", { ids: [father.id], loved: false });
+  assert.match(await k.films(), /Seen, without a word on it:.*The Godfather/);
+  await k.do("mark", { ids: [other.id], seen: false });
+  assert.equal((await k.do("library")).find((f) => f.id === other.id).seen, false);
+  await k.do("mark", { ids: [other.id], loved: true });
+  assert.deepEqual((({ seen, loved }) => [seen, loved])((await k.do("library")).find((f) => f.id === other.id)), [true, true]);
+  await assert.rejects(async () => k.do("mark", { ids: ["Q0"], seen: true }), /no such film/);
+});
+
+test("a poster is fetched once and only as a picture", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "posters-")), asked = [];
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = createPosters({ dir, get: async (url) => { asked.push(url); return new Response("x", { headers: { "content-type": url.includes("bad") ? "text/html" : "image/jpeg" } }); } });
+  const [a, b] = await Promise.all([p.file("Q1", "https://example.com/a.jpg"), p.file("Q1", "https://example.com/a.jpg")]);
+  assert.deepEqual([a, fs.readFileSync(a.file, "utf8"), (await p.file("Q1", "https://example.com/a.jpg")).type, asked.length], [b, "x", "image/jpeg", 1]);
+  await assert.rejects(p.file("Q2", "https://example.com/bad.png"), /not a picture/);
 });
 
 test("the packet that wakes it, and the widget", async () => {

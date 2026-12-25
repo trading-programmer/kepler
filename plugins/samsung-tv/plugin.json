@@ -11,7 +11,7 @@
   "readme": "README.md",
   "defaultEnabled": false,
   "server": "server.js",
-  "ui": { "scripts": ["ui/tv.js"], "styles": ["ui/tv.css"] },
+  "ui": { "scripts": ["ui/films.js", "ui/tv.js"], "styles": ["ui/films.css", "ui/tv.css"] },
   "setup": {
     "summary": "Finds the Samsung TV in your home network and works as one more remote control. No account, no key; your remote and the SmartThings app go on as before.",
     "cost": "Free",

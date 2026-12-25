@@ -21,7 +21,7 @@
   const likes = (f) => `<div class="stv-f"><button type="button" class="stv-l" data-stv="likes" aria-expanded="${liking}">What you like to watch</button>${liking ? `
       <label class="stv-w">What you like in general<textarea rows="3" maxlength="600" data-stv-taste placeholder="Science fiction like The Matrix, spy films, nothing too sad">${esc(f.taste)}</textarea></label>
       <label class="stv-w">Your favourites, one a line<textarea rows="4" data-stv-favourites placeholder="The Matrix">${esc(f.favourites.join("\n"))}</textarea></label>
-      <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><p>Suggestions go by it. What you already know, just say so: it is not suggested again.</p>` : ""}</div>`;
+      <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><button type="button" data-stv="films">Tick the films you have seen</button><p>Suggestions go by it. What you already know is not suggested again: tick it, or just say so.</p>` : ""}</div>`;
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "tv", title: "TV",
     render: () => {
@@ -41,6 +41,7 @@
         else if (act === "mute") send("set", { id, want: { mute: b.getAttribute("aria-pressed") !== "true" } });
         else if (act === "key") send("set", { id, want: { press: [key] } });
         else if (act === "service") send("service", { name: b.dataset.name, have: b.getAttribute("aria-pressed") !== "true" });
+        else if (act === "films") window.KeplerFilms.open();
         else if (act === "look") send("tvs", { look: true });
         else send(act, { id });
       },

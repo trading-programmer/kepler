@@ -1,9 +1,12 @@
 // Samsung TVs (README.md): found in the home network and controlled there (lib/), by the assistant's tools and from the TV
 // widget. What they do is read once a minute, so what the remote switches shows here too.
+import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import * as network from "./lib/net.js";
 import { createTv, KEYS } from "./lib/tv.js";
 import { createHome } from "./lib/home.js";
+import { createPosters } from "./lib/posters.js";
 import { createFilms, servicesToOffer, VERDICTS } from "./lib/films.js";
 
 const LOOK_MS = 60_000;
@@ -138,6 +141,30 @@ export default async function activate(ctx, deps = {}) {
   ctx.orbit.on("taste", ({ taste }) => { films.setTaste(String(taste ?? "").trim().slice(0, 600)); return view(); });
   ctx.orbit.on("favourites", ({ favourites }) => { films.setFavourites(String(favourites ?? "").split(/\r?\n/).map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 200)); return view(); });
   ctx.orbit.on("service", ({ name, have }) => { if (!filmsView().offered.includes(name)) throw new Error("no such service"); films.setService(name, !!have); return view(); });
+
+  // ── the Films page: the well-known ones to tick ──
+  const known = JSON.parse(fs.readFileSync(new URL("./lib/known-films.json", import.meta.url), "utf8")), byId = new Map(known.map((f) => [f.id, f]));
+  const lang = () => ctx.identity.language();
+  ctx.orbit.on("library", () => { posters.fill(known, () => stopped); return films.library(known, lang()); });
+  ctx.orbit.on("mark", ({ ids, seen, loved }) => {
+    const list = (ids ?? []).map((id) => byId.get(id));
+    if (!list.length || list.includes(undefined)) throw new Error("no such film");
+    films.mark(list, lang(), { seen, loved });
+    ctx.orbit.broadcast("changed", view());
+  });
+  ctx.orbit.on("add", ({ title }) => { films.remember({ title: String(title ?? "").slice(0, 120), seen: true }); });
+  const { DATA_DIR } = await ctx.import("core/firstRun.js");
+  const posters = createPosters({ dir: path.join(DATA_DIR, "samsung-tv", "posters"), get: deps.fetch });
+  let stopped = false;
+  ctx.onStop(() => { stopped = true; });
+  ctx.router((r) => r.get("/poster/:id", async (req, res) => {
+    const url = byId.get(req.params.id)?.poster;
+    if (!url) return res.sendStatus(404);
+    try {
+      const { file, type } = await posters.file(req.params.id, url);
+      res.set({ "Cache-Control": "private, max-age=2592000", "X-Content-Type-Options": "nosniff" }).type(type).sendFile(file, { dotfiles: "allow" });
+    } catch (e) { ctx.log.warn(`no poster for ${req.params.id}: ${e.message}`); res.sendStatus(502); }
+  }));
   ctx.orbit.on("tvApp", ({ id, app }) => { home.setTvApp(home.one(id), app); return view(); });
   ctx.orbit.on("forget", ({ id }) => { home.forget(id); return view(); });
 }

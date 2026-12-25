@@ -18,7 +18,8 @@ use the **TV** widget. Kepler is one more remote control in your home network; y
 - **The remote's keys.** Play, pause, back, home, arrows, channels by number, source.
 
 - **What to watch.** "Find us a good film": it goes by what you like, your favourites and your streaming services, which you
-  enter in the **TV** widget (**What you like to watch**) or just say, and looks up on the web where it runs. "I know that one" or
+  enter in the **TV** widget (**What you like to watch**) or just say, and looks up on the web where it runs. The **Films**
+  page has the best-known films to tick off, so it knows from the start what you have seen; "I know that one" or
   "that was great" is remembered, so it learns your taste and suggests nothing twice.
 - **"Pause"** alone pauses whatever runs, the music or the TV; when both do, it asks.
 

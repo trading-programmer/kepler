@@ -29,6 +29,31 @@ export function createFilms(db, now = () => new Date().toISOString()) {
     else db.prepare("INSERT INTO samsung_tv_films (title, year, seen, verdict, note, at) VALUES (@title, @year, @seen, @verdict, @note, @at)").run(f);
   }
 
+  // The well-known films (known-films.json) with what is kept of each: one may be kept under any of its titles.
+  const near = (f, k) => !f.year || !k.year || Math.abs(f.year - k.year) <= 1;
+  const called = (f, lang) => f.titles[lang] ?? f.title;
+  function library(known, lang) {
+    const kept = Map.groupBy(all(), (k) => plain(k.title));
+    return known.map((f) => {
+      const k = [f.title, ...Object.values(f.titles)].flatMap((t) => kept.get(plain(t)) ?? []).find((x) => near(f, x));
+      const title = called(f, lang);
+      return { id: f.id, title, also: title === f.title ? null : f.title, year: f.year, genres: f.genres, series: f.series, poster: !!f.poster, seen: !!k?.seen, loved: k?.verdict === "loved" };
+    });
+  }
+  // Ticked there: seen, or a favourite (which is seen); unticked, it goes, unless they said something about it.
+  function mark(films, lang, { seen, loved }) {
+    db.transaction(() => {
+      const kept = all();
+      for (const f of films) {
+        const names = [f.title, ...Object.values(f.titles)].map(plain), k = kept.find((x) => names.includes(plain(x.title)) && near(f, x));
+        if (seen || loved) remember({ title: k?.title ?? called(f, lang), year: k ? k.year ?? undefined : f.year, seen: true, ...(loved && { verdict: "loved" }) });
+        if (!k) continue;
+        if (seen === false) db.prepare(k.note ? "UPDATE samsung_tv_films SET seen = 0, verdict = NULL WHERE id = ?" : "DELETE FROM samsung_tv_films WHERE id = ?").run(k.id);
+        else if (loved === false) db.prepare("UPDATE samsung_tv_films SET verdict = NULL WHERE id = ?").run(k.id);
+      }
+    })();
+  }
+
   // Their favourites as they wrote them down, all at once: one taken off the list is still one they have seen.
   const favourites = () => all().filter((f) => f.verdict === "loved").map((f) => f.title).sort((a, b) => a.localeCompare(b));
   function setFavourites(titles) {
@@ -49,7 +74,7 @@ export function createFilms(db, now = () => new Date().toISOString()) {
       part("Suggested or started, not known whether seen", (f) => !f.seen && !f.verdict),
     ].filter(Boolean).join("\n");
   }
-  return { remember, inWords, setFavourites, facts: () => ({ services: [], taste: "", ...facts(), favourites: favourites() }), setServices: (list) => fact("services", list),
+  return { remember, library, mark, inWords, setFavourites, facts: () => ({ services: [], taste: "", ...facts(), favourites: favourites() }), setServices: (list) => fact("services", list),
     setService: (name, have) => { const rest = (facts().services ?? []).filter((s) => plain(s) !== plain(name)); fact("services", have ? [...rest, name] : rest); },
     setTaste: (text) => fact("taste", text) };
 }
