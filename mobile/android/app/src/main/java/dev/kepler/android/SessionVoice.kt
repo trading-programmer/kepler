@@ -14,8 +14,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.MediaDataSource
-import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
@@ -147,12 +145,10 @@ object SessionSound {
     /** A player says it is done while its last sound is still on the way out (Bluetooth: a quarter of a second): let go only then. */
     internal const val DRAIN_MS = 500L
     private val main = Handler(Looper.getMainLooper())
-    private val players = HashMap<SessionVoice.Seat, MediaPlayer>()
-    private val following = HashMap<SessionVoice.Seat, MediaPlayer>() // begins the moment the one that plays is over
-    private val over = HashSet<SessionVoice.Seat>() // whose last sentence is over, with none that followed
+    private val lines = HashMap<SessionVoice.Seat, VoiceLine>()
     private val turns = Turns(::begin)
     private var volume = 1f
-    private var hushed: MediaPlayer? = null // held back while the owner speaks
+    private var hushed: VoiceLine? = null // held back while the owner speaks
     private var app: Context? = null
     // Music pauses while they speak, over the gaps too.
     private var focus: Pair<AudioManager, AudioFocusRequest>? = null
@@ -169,13 +165,12 @@ object SessionSound {
         try {
             when (action) {
                 "load" -> load(seat, Base64.decode(data, Base64.DEFAULT))
-                // Ordered as the one before it ended: the page counts on it to be heard.
-                "next" -> if (seat in over || players[seat] == null) { load(seat, Base64.decode(data, Base64.DEFAULT)); turns.ask(seat) }
-                    else follow(seat, player(seat, Base64.decode(data, Base64.DEFAULT)))
+                // Ordered as the one before it ended, perhaps: the page counts on it to be heard.
+                "next" -> { val line = lines.getValue(seat); val dry = !line.isPlaying; line.add(Pcm.of(Base64.decode(data, Base64.DEFAULT))); if (dry) turns.ask(seat) }
                 "play" -> turns.ask(seat)
-                "pause" -> { follow(seat, null); if (turns.speaker === seat) { players[seat]?.takeIf { it.isPlaying }?.pause(); rest() } else turns.leave(seat) }
+                "pause" -> { lines[seat]?.stop(); if (turns.speaker === seat) rest() else turns.leave(seat) }
                 // Lowered under the owner's words, by the page that hears them: every voice.
-                "volume" -> { volume = data.toFloat(); (players.values + following.values).forEach { it.setVolume(volume, volume) } }
+                "volume" -> { volume = data.toFloat(); lines.values.forEach { it.volume = volume } }
                 else -> error("no sound order \"$action\"")
             }
         } catch (e: Exception) {
@@ -187,20 +182,19 @@ object SessionSound {
     /** [seat] has more to say after the sentence it plays, or no more. */
     fun more(seat: SessionVoice.Seat, on: Boolean) {
         seat.more = on
-        if (turns.speaker === seat && players[seat]?.isPlaying != true) rest()
+        if (turns.speaker === seat && lines[seat]?.isPlaying != true) rest()
     }
 
     /** The owner speaks to [seat]'s session: the others' voices wait until they have finished. */
     fun hush(seat: SessionVoice.Seat, on: Boolean) {
-        if (on) turns.speaker?.takeIf { it !== seat }?.let { players[it] }?.takeIf { it.isPlaying }?.let { it.pause(); hushed = it }
-        else hushed?.let { p -> hushed = null; if (p in players.values) p.start() }
+        if (on) turns.speaker?.takeIf { it !== seat }?.let { lines[it] }?.takeIf { it.isPlaying }?.let { it.hold(); hushed = it }
+        else hushed?.let { p -> hushed = null; if (p in lines.values) p.start() }
         turns.hush(on)
     }
 
     /** [seat]'s page is gone. */
     fun drop(seat: SessionVoice.Seat) {
-        follow(seat, null)
-        players.remove(seat)?.release()
+        lines.remove(seat)?.release(0)
         seat.more = false
         if (turns.speaker === seat) rest() else turns.leave(seat)
     }
@@ -211,51 +205,12 @@ object SessionSound {
         main.removeCallbacks(turnOver)
         hold()
         SessionVoice.over(seat)
-        players[seat]?.start()
+        lines[seat]?.start()
     }
 
     private fun load(seat: SessionVoice.Seat, data: ByteArray) {
-        follow(seat, null)
-        over.remove(seat)
-        players.remove(seat)?.let(::letGo)
-        players[seat] = player(seat, data)
-    }
-
-    private fun letGo(p: MediaPlayer) { runCatching { if (p.isPlaying) p.pause() }; main.postDelayed({ p.release() }, DRAIN_MS) }
-
-    /** [next] begins without a gap when [seat]'s sentence is over; null: nothing does. */
-    private fun follow(seat: SessionVoice.Seat, next: MediaPlayer?) {
-        val old = if (next == null) following.remove(seat) else following.put(seat, next)
-        if (old == null && next == null) return
-        runCatching { players[seat]?.setNextMediaPlayer(next) }
-        old?.release()
-    }
-
-    private fun done(seat: SessionVoice.Seat, error: String? = null) {
-        val next = following.remove(seat)
-        if (next == null) { over.add(seat); rest() } else { players.put(seat, next)?.let(::letGo); if (error != null) next.start() }
-        ended(seat, error)
-    }
-
-    private fun player(seat: SessionVoice.Seat, data: ByteArray): MediaPlayer {
-        val bytes = if (SessionVoice.call) CallSound.clearer(data) else data
-        return MediaPlayer().apply {
-            setAudioAttributes(attributes())
-            setDataSource(object : MediaDataSource() {
-                override fun getSize() = bytes.size.toLong()
-                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                    if (position >= bytes.size) return -1
-                    val n = minOf(size, bytes.size - position.toInt())
-                    bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
-                    return n
-                }
-                override fun close() {}
-            })
-            setVolume(volume, volume)
-            setOnCompletionListener { done(seat) }
-            setOnErrorListener { _, what, extra -> done(seat, "the phone could not play it ($what/$extra)"); true }
-            prepare()
-        }
+        lines.remove(seat)?.release(DRAIN_MS)
+        lines[seat] = VoiceLine(attributes(), volume, SessionVoice.call) { error -> if (lines[seat]?.isPlaying != true) rest(); ended(seat, error) }.also { it.add(Pcm.of(data)) }
     }
 
     private fun attributes() = AudioAttributes.Builder()

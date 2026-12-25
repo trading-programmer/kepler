@@ -1,7 +1,5 @@
 package dev.kepler.android
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -12,31 +10,32 @@ import kotlin.math.tanh
 /**
  * The voice made for the phone's call mode, which plays it dull and low: less of the low end, more of what makes speech
  * clear, and louder, held below full scale. In the samples: Android's own equalizer turns everything down by as much as
- * it lifts a band (heard on an S25).
+ * it lifts a band (heard on an S25). One for a line: its pieces go on from each other, cut in the middle of a word perhaps.
  */
-internal object CallSound {
-    private const val LOW_HZ = 180.0
-    private const val CLEAR_HZ = 2200.0
-    private const val CLEAR_DB = 9.0
-    private const val LOUD = 0.22 // the speech's level (RMS) of full scale
-    private const val MOST = 5.0
-    private const val HEADER = 44
+internal class CallSound(rate: Int) {
+    private companion object {
+        const val LOW_HZ = 180.0
+        const val CLEAR_HZ = 2200.0
+        const val CLEAR_DB = 9.0
+        const val LOUD = 0.22 // the speech's level (RMS) of full scale
+        const val MOST = 5.0
+    }
 
-    /** A 16-bit mono WAV, as the offline voice comes; anything else (a cloud voice's MP3) as it is. */
-    fun clearer(wav: ByteArray): ByteArray {
-        val b = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
-        val plain = wav.size > HEADER && String(wav, 0, 4) == "RIFF" && String(wav, 36, 4) == "data" && b.getShort(22).toInt() == 1 && b.getShort(34).toInt() == 16
-        if (!plain) return wav
-        val rate = b.getInt(24).toDouble()
-        val x = DoubleArray((wav.size - HEADER) / 2) { b.getShort(HEADER + it * 2) / 32768.0 }
-        highPass(rate).run(x)
-        highShelf(rate).run(x)
-        val loud = x.filter { it > 0.01 || it < -0.01 } // the pauses do not count
-        if (loud.isEmpty()) return wav
-        val gain = (LOUD / sqrt(loud.sumOf { it * it } / loud.size)).coerceAtMost(MOST)
-        val out = ByteBuffer.wrap(wav.copyOf()).order(ByteOrder.LITTLE_ENDIAN)
-        x.forEachIndexed { i, v -> out.putShort(HEADER + i * 2, (tanh(v * gain) * 32000).toInt().toShort()) }
-        return out.array()
+    private val low = highPass(rate.toDouble())
+    private val clear = highShelf(rate.toDouble())
+    private var power = 0.0 // of all that was loud so far, the pauses do not count
+    private var count = 0
+    private var gain = 0.0
+
+    fun clearer(samples: ShortArray): ShortArray {
+        val x = DoubleArray(samples.size) { samples[it] / 32768.0 }
+        low.run(x)
+        clear.run(x)
+        for (v in x) if (v > 0.01 || v < -0.01) { power += v * v; count++ }
+        val to = if (count == 0) 1.0 else (LOUD / sqrt(power / count)).coerceAtMost(MOST)
+        val from = if (gain == 0.0) to else gain
+        gain = to
+        return ShortArray(x.size) { (tanh(x[it] * (from + (to - from) * it / x.size)) * 32000).toInt().toShort() }
     }
 
     private class Biquad(b0: Double, b1: Double, b2: Double, a0: Double, a1: Double, a2: Double) {
@@ -45,9 +44,9 @@ internal object CallSound {
         private val n2 = b2 / a0
         private val d1 = a1 / a0
         private val d2 = a2 / a0
+        private var s1 = 0.0
+        private var s2 = 0.0
         fun run(x: DoubleArray) {
-            var s1 = 0.0
-            var s2 = 0.0
             for (i in x.indices) {
                 val v = x[i]
                 val y = n0 * v + s1
