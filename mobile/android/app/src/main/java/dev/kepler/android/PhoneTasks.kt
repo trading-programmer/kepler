@@ -25,9 +25,8 @@ import java.io.IOException
 object PhoneTasks {
     private const val TAG = "PhoneTasks"
     private const val PLAY_MS = 15_000L
-    private const val PAUSE_MS = 5_000L
     private const val LOOK_MS = 250L
-    // Sound for this many looks in a row is music, one of the app's own cues is shorter; as many without it are a pause.
+    // Sound for this many looks in a row is music, one of the app's own cues is shorter.
     private const val SURE = 4
     private const val TABLET_DP = 600
     private val KEYS = mapOf(
@@ -75,23 +74,24 @@ object PhoneTasks {
         }
     }
 
-    // → null once music is heard, or for a pause none any more, else why not. The key goes to the app by name: pressed as such it goes to whichever app
-    // played last, and Android does not tell this one which that is.
+    // → null once music is heard, else why not. The key goes to the app by name: pressed as such it goes to whichever app
+    // played last, and Android does not tell this one which that is. A pause is done with its key: Android says only that
+    // something sounds, and that can be Kepler's own voice.
     private suspend fun press(ctx: Context, code: Int, pkg: String): String? {
         val audio = ctx.getSystemService(AudioManager::class.java)
         val receiver = receiverOf(ctx, pkg) ?: return "$pkg is not installed on this phone"
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver).putExtra(Intent.EXTRA_KEY_EVENT, event(action, code)))
         }
-        val music = code != KeyEvent.KEYCODE_MEDIA_PAUSE
+        if (code == KeyEvent.KEYCODE_MEDIA_PAUSE) return null
         var sure = 0
-        val until = SystemClock.elapsedRealtime() + if (music) PLAY_MS else PAUSE_MS
+        val until = SystemClock.elapsedRealtime() + PLAY_MS
         while (SystemClock.elapsedRealtime() < until) {
             delay(LOOK_MS)
-            sure = if (audio.isMusicActive == music) sure + 1 else 0
+            sure = if (audio.isMusicActive) sure + 1 else 0
             if (sure >= SURE) return null
         }
-        return if (music) "$pkg got the key, but no music was heard" else "$pkg got the pause key, but music is still heard"
+        return "$pkg got the key, but no music was heard"
     }
 
     private fun event(action: Int, code: Int): KeyEvent {
