@@ -89,7 +89,9 @@ test("apps by the name they say, and \"TV\" is the app they named for it", async
   for (const [said, id] of [["disney plus", "11"], ["you tube", "12"], ["Disney", "11"], ["example", "13"]]) { await k.set({ app: said }); assert.equal(tv.shown, id, said); }
   await assert.rejects(k.set({ app: "Fernsehen" }), /which app shows their TV channels/);
   await assert.rejects(k.set({ app: "Teletext" }), /no app "Teletext".*YouTube Kids/);
+  assert.doesNotMatch(k.context(), /TV an/);
   await k.set({ tvApp: "example channels" });
+  assert.match(k.context(), /"TV an".*app: "TV"/);
   await k.set({ app: "YouTube" });
   await k.set({ on: false });
   tv.loses = 1;

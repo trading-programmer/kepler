@@ -46,7 +46,7 @@ export default async function activate(ctx, deps = {}) {
   });
 
   // ── the assistant's hands ──
-  ctx.chatContext(() => { const n = home.names(); return n.length ? `Samsung TV you can control (setTv): ${n.join(", ")}.` : null; });
+  ctx.chatContext(() => { const n = home.names(); return n.length ? `Samsung TV you can control (setTv): ${n.join(", ")}.${home.hasTvApp() ? ` "TV an" or "mach TV an" is setTv { app: "TV" }: it switches the set on and opens their channels. "Fernseher an" is setTv { on: true }.` : ""}` : null; });
   ctx.tool({
     name: "setTv",
     fastLane: true, outward: true, ownerOnly: true,
@@ -55,8 +55,8 @@ export default async function activate(ctx, deps = {}) {
     seen: ({ andMore, connect, tvApp, title }) => !andMore && !connect && !tvApp && !title,
     schema: {
       tv: z.string().optional().describe("its name, only where there are several"),
-      on: z.boolean().optional(),
-      app: z.string().optional().describe("the app to open, by its name; \"TV\" for their TV channels (\"open TV\", \"put the TV programme on\"); switches the TV on if needed. Where their language has another word for the set (German: Fernseher), \"TV on\" (\"mach TV an\", \"schalte TV an\") means the channels too, so this with \"TV\"; the set by its own word (\"Fernseher an\") is only on"),
+      on: z.boolean().optional().describe("only the set itself, on or off (\"Fernseher an\", \"turn the TV set on\", \"TV aus\"). Not for \"TV an\", \"mach TV an\", \"schalte TV an\": there they want to watch their channels, that is app \"TV\", which switches it on as well"),
+      app: z.string().optional().describe("the app to open, by its name; \"TV\" for their TV channels (\"open TV\", \"put the TV programme on\"); switches the TV on if needed."),
       title: z.string().optional().describe("with app: opens this film or series there, by the app's own search, the first hit (Netflix, Disney+, Prime Video). As it is called in their country, spelled as the app does, without additions; it has to be in that service (getFilms)"),
       play: z.boolean().optional().describe("with title: true starts it at once, else its page is shown; not in Prime Video, where it could cost"),
       volume: z.number().min(0).max(100).optional().describe("the TV's own scale, 0 to 100: 10 is quiet, 30 is loud"),
