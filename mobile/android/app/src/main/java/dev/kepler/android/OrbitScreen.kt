@@ -2,6 +2,7 @@ package dev.kepler.android
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -53,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -569,6 +573,8 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     // Let go by the orbit: destroyed once out of the layout.
     internal var gone = false
     private var destroyed = false
+    // A video of the page over the whole screen; Back or its own button ends it.
+    private var video: Dialog? = null
 
     init {
         CookieManager.getInstance().apply {
@@ -610,6 +616,18 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(shown: View, callback: CustomViewCallback) {
+                    video = Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+                        setContentView(shown)
+                        setOnDismissListener { video = null; callback.onCustomViewHidden() }
+                        show()
+                        WindowCompat.getInsetsController(window!!, shown).apply {
+                            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            hide(WindowInsetsCompat.Type.systemBars())
+                        }
+                    }
+                }
+                override fun onHideCustomView() { video?.dismiss() }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     orbit.choose(callback, params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE))
                     return true
@@ -647,6 +665,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     internal fun destroy() {
         if (destroyed) return
         destroyed = true
+        video?.dismiss()
         mic.close()
         SessionVoice.set(view.context.applicationContext, seat, "", "")
         SessionSound.drop(seat)
