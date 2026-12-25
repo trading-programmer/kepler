@@ -9,10 +9,11 @@ const FRAME = 512; // 32 ms
 const audio = (ms, loud) => { const b = Buffer.alloc(Math.round(ms / 32) * FRAME * 2); if (loud) for (let i = 0; i < b.length; i += 2) b.writeInt16LE(9000, i); return b; };
 
 const EVERYONE = { on: () => false, release() {} };
-async function setup(texts, { key = "k1", endMs, owner = EVERYONE, before = () => {} } = {}) {
+const DONE = { open() {}, done: async () => true, close() {} };
+async function setup(texts, { key = "k1", endMs, owner = EVERYONE, turnEnd = DONE, before = () => {} } = {}) {
   const sent = [], stopped = [], taken = [];
   const hands = createHandsFree({
-    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner,
+    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner, turnEnd,
     engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }),
     transcribe: async () => texts.shift() ?? "", pauseMs: () => 500, endMs,
   });
@@ -40,6 +41,42 @@ test("what the owner says goes into the session once they are quiet; a pause in 
   await hear(960, true);
   await hear(1920, false);
   assert.equal(sent[1][1].toLowerCase(), "und die tests");
+});
+
+test("a thought that is not finished waits longer for the rest, which joins it; what is finished goes as before", async () => {
+  const asked = [], open = new Set(["Die müssen."]);
+  const { hear, sent } = await setup(["Die müssen.", "am Stück kommen.", "Die müssen.", "Gut."], { turnEnd: { ...DONE, done: async (t) => { asked.push(t); return !open.has(t); } } });
+  await hear(960, true);
+  await hear(3200, false);
+  assert.deepEqual(sent, []);
+  await hear(960, true);
+  await hear(1920, false);
+  assert.deepEqual([asked, sent.map((s) => s[1])], [["Die müssen.", "Die müssen am Stück kommen."], ["Die müssen am Stück kommen."]]);
+  await hear(960, true);
+  await hear(5400, false); // nothing more comes: it goes as it is
+  assert.equal(sent[1][1], "Die müssen.");
+  await hear(960, true);
+  await hear(1920, false);
+  assert.equal(sent[2][1], "Gut.");
+});
+
+test("no word on whether it was all: it is waited for as long as for the rest of a thought, a failed one not at all", async () => {
+  let say;
+  const { hear, sent } = await setup(["Schau mal", "Schau mal", "Schau mal"], { turnEnd: { ...DONE, done: () => new Promise((resolve, reject) => { say = { resolve, reject }; }) } });
+  await hear(960, true);
+  await hear(3840, false);
+  assert.equal(sent.length, 0);
+  say.resolve(true);
+  await tick();
+  assert.equal(sent.length, 1, "at once, the quiet was long enough");
+  await hear(960, true);
+  await hear(1024, false);
+  say.reject(new Error("no answer"));
+  await hear(896, false);
+  assert.equal(sent.length, 2);
+  await hear(960, true);
+  await hear(5400, false);
+  assert.equal(sent.length, 3, "never answered");
 });
 
 test("a lone command word is done at its first pause and never sent: Ruhe for the voice, Stopp for the turn", async () => {

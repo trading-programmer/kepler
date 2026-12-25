@@ -1,7 +1,7 @@
 // assistant/handsFree.js — hands-free in a session (the chat's voice bar, media/voice.js): the page's microphone stays
 // open and sends its audio here as it comes; Silero VAD (assistant/sttLocal.js) says when the owner speaks, each stretch
-// is transcribed offline, and once they have been quiet for END_MS what they said goes into the session — more words
-// after that are the next message. Where the owner's voice is learned, only it counts (assistant/ownerVoice.js). A lone word is a command: "Ruhe" cuts the voice off, "Stop" stops the turn. One
+// is transcribed offline, and once they have been quiet for END_MS what they said goes into the session — later when it
+// sounds unfinished (assistant/turnEnd.js) —, more words after that are the next message. Where the owner's voice is learned, only it counts (assistant/ownerVoice.js). A lone word is a command: "Ruhe" cuts the voice off, "Stop" stops the turn. One
 // microphone at a time: hands-free on in another session takes it over.
 //
 // The page posts a piece of 16 kHz 16-bit mono audio every ~200 ms and takes what happened since from the answer:
@@ -20,10 +20,12 @@ import { offlineStt, VAD_FRAME } from "./sttLocal.js";
 import { transcribeSegment } from "./stt.js";
 import { joinSegment } from "./sttCorrect.js";
 import { ownerVoice, createOwnerGate, speechOf } from "./ownerVoice.js";
+import { createTurnEnd } from "./turnEnd.js";
 import { language } from "../core/identity.js";
 
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
-export const END_MS = 1500;       // quiet for this long: the message is over
+export const END_MS = 1500;       // quiet for this long: the message is over …
+const OPEN_MS = 5000;             // … or this long, while the thought is not finished or nobody has said yet whether it is
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking
 const PEEK_MS = 640;              // over Kepler's voice this much of it is recognized to tell the two apart, again with as much more …
 const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
@@ -95,8 +97,8 @@ function distance(a, b) {
 }
 
 // send(key, text, client), interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the
-// microphone now; owner: whose voice counts; engine, transcribe, pauseMs, endMs, now: a test's own.
-export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = ownerVoice(), engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
+// microphone now; owner: whose voice counts; turnEnd: whether they are done; engine, transcribe, pauseMs, endMs, now: a test's own.
+export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = ownerVoice(), turnEnd = createTurnEnd(), engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
   let mic = null; // { id, key, client, … }: the one microphone open
   const spoken = new Map(); // key → [{ text, until }]: what Kepler's voice says in the session, and what it said just before (until: when the next text came)
 
@@ -104,10 +106,10 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
   async function open(key, { id, client }) {
     await Promise.all([engine().warm(), owner.on() && owner.warm()]);
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", judged: "", open: false, run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
-    const sure = () => { m.sure = true; tell({ type: "speech" }); };
+    const reset = () => { Object.assign(m, { text: "", judged: "", open: false, heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
+    const sure = () => { m.sure = true; turnEnd.open(); tell({ type: "speech" }); };
     // What the voice said while this was being said: its text, and the one before where the two run into each other.
     const said = () => (spoken.get(key) ?? []).filter((s) => s.until === null || (m.heard ? m.began : now()) - s.until < LATE_MS).map((s) => s.text).join(" ");
     const theirs = (text) => words(text).length > 0 && !isEcho(text, said());
@@ -150,7 +152,19 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
         tell(order ? { type: order } : { type: "sent", text });
       } catch (e) { tell({ type: "error", error: e.message }); }
     }
-    const settled = () => { if (mic === m && m.heard && !m.pending && (m.silent >= endMs || command(m.text))) end(); };
+    // judged is the text looked at, open whether something is missing from it: so it is until the answer comes, a second
+    // later as a rule.
+    const quietFor = () => (m.open ? OPEN_MS : endMs);
+    const settled = () => { if (mic === m && m.heard && !m.pending && (m.silent >= quietFor() || command(m.text))) end(); };
+    async function judge() {
+      const { text } = m;
+      if (!text || text === m.judged || command(text)) return;
+      Object.assign(m, { judged: text, open: true });
+      const done = await turnEnd.done(text).catch((e) => { console.warn(`[hands-free] whether it was all is not known: ${e.message}`); return null; });
+      if (m.judged !== text) return;
+      m.open = done === false;
+      settled();
+    }
     let begun = null; // frames a new segmenter begins with: speech already
     const segment = (frames = []) => { m.segmenter = segmenter(); begun = frames; for (const f of frames) m.segmenter.push(f); begun = null; };
     const segmenter = () => createSegmenter({
@@ -182,10 +196,10 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
           if (m.turn !== turn) return; // said and done: a "Ruhe" that counted already
           m.heard = true;
           if (m.over && !m.sure) { if (!command(t) && !theirs(t)) return; sure(); }
-          m.text = joinSegment(m.text, t, language());
+          m.text = joinSegment(m.open ? m.text.replace(/\.$/, "") : m.text, t, language()); // the recognition ends every stretch with one
           if (m.text) tell({ type: "text", text: m.text });
         }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
-          .then(() => { m.pending--; settled(); });
+          .then(() => { m.pending--; if (!m.pending) judge(); settled(); });
       },
     });
     segment();
@@ -213,6 +227,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       carry = all.slice(at);
     };
     mic = m;
+    turnEnd.open();
     return { id };
   }
 
@@ -229,7 +244,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
 
   return {
     open, push,
-    close(id) { if (mic?.id === id) { mic = null; owner.release(); } },
+    close(id) { if (mic?.id === id) { mic = null; owner.release(); turnEnd.close(); } },
     // What Kepler's voice says in the session, against its echo: all of the text so far, again as it grows. Kept without a
     // microphone too: one switched on hears the rest of it.
     saying(key, text) {
