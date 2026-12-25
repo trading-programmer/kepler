@@ -17,10 +17,11 @@
       ${t.apps.length ? `<select data-stv-set="app" ${at} aria-label="Open an app"><option value="">Open an app…</option>${t.apps.map((a) => `<option${a.name === t.app ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
       ${shown ? `${t.on && t.connected ? `<div class="stv-k">${KEYS.map(([k, label, title]) => `<button type="button" data-stv="key" data-key="${k}" ${at}${title ? ` aria-label="${title}"` : ""}>${label}</button>`).join("")}</div>` : ""}${t.apps.length ? `<label>TV is<select data-stv-set="tvApp" ${at} title="The app with your TV channels: what &quot;open TV&quot; opens"><option value="">Which app?</option>${t.apps.map((a) => `<option${a.name === t.tvApp ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>` : ""}<label>Name<input data-stv-name ${at} maxlength="40" value="${esc(t.name)}"></label><button type="button" class="stv-l" data-stv="forget" ${at}>Forget this TV</button>` : ""}</div>`;
   }
+  const has = (f, s) => f.services.some((x) => x.toLowerCase() === s.toLowerCase());
   const likes = (f) => `<div class="stv-f"><button type="button" class="stv-l" data-stv="likes" aria-expanded="${liking}">What you like to watch</button>${liking ? `
       <label class="stv-w">What you like in general<textarea rows="3" maxlength="600" data-stv-taste placeholder="Science fiction like The Matrix, spy films, nothing too sad">${esc(f.taste)}</textarea></label>
       <label class="stv-w">Your favourites, one a line<textarea rows="4" data-stv-favourites placeholder="The Matrix">${esc(f.favourites.join("\n"))}</textarea></label>
-      <label class="stv-w">Your streaming services<input data-stv-services value="${esc(f.services.join(", "))}" placeholder="Netflix, Disney+"></label><p>Suggestions go by it. What you already know, just say so: it is not suggested again.</p>` : ""}</div>`;
+      <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><p>Suggestions go by it. What you already know, just say so: it is not suggested again.</p>` : ""}</div>`;
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "tv", title: "TV",
     render: () => {
@@ -39,6 +40,7 @@
         else if (act === "power") send("set", { id, want: { on: b.getAttribute("aria-checked") !== "true" } }, id);
         else if (act === "mute") send("set", { id, want: { mute: b.getAttribute("aria-pressed") !== "true" } });
         else if (act === "key") send("set", { id, want: { press: [key] } });
+        else if (act === "service") send("service", { name: b.dataset.name, have: b.getAttribute("aria-pressed") !== "true" });
         else if (act === "look") send("tvs", { look: true });
         else send(act, { id });
       },
@@ -46,7 +48,6 @@
         const d = target.dataset ?? {};
         if (d.stvTaste !== undefined) send("taste", { taste: target.value });
         else if (d.stvFavourites !== undefined) send("favourites", { favourites: target.value });
-        else if (d.stvServices !== undefined) send("services", { services: target.value });
         else if (d.stvSet === "tvApp") { if (target.value) send("tvApp", { id: d.id, app: target.value }); }
         else if (d.stvName !== undefined) send("rename", { id: d.id, name: target.value });
         else if (d.stvSet === "volume") send("set", { id: d.id, want: { volume: Number(target.value) } });

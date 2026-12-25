@@ -1,7 +1,15 @@
 // What the owner has seen and what they thought of it, for suggestions that fit and that they do not know yet; and the
 // services they pay for, where a suggestion has to be found.
 const plain = (t) => String(t ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// The services the widget offers to tap, by the names their apps go by on the TV.
+const SERVICES = ["Netflix", "Disney+", "Prime Video", "Apple TV", "Paramount+", "HBO Max", "Hulu", "Peacock", "WOW", "RTL+", "Joyn", "MagentaTV", "Crunchyroll", "ARD Mediathek", "ZDF", "ARTE"];
 export const VERDICTS = ["loved", "liked", "disliked", "not interested"];
+
+// Those with an app on the TV (all while its apps are not known), and what they have besides.
+export function servicesToOffer(apps, have) {
+  const known = apps.length ? SERVICES.filter((s) => apps.some((a) => plain(a) === plain(s) || plain(a).startsWith(`${plain(s)} `))) : SERVICES;
+  return [...known, ...have.filter((h) => !known.some((s) => plain(s) === plain(h)))];
+}
 
 // db: better-sqlite3's.
 export function createFilms(db, now = () => new Date().toISOString()) {
@@ -41,5 +49,7 @@ export function createFilms(db, now = () => new Date().toISOString()) {
       part("Suggested or started, not known whether seen", (f) => !f.seen && !f.verdict),
     ].filter(Boolean).join("\n");
   }
-  return { remember, inWords, setFavourites, facts: () => ({ services: [], taste: "", ...facts(), favourites: favourites() }), setServices: (list) => fact("services", list), setTaste: (text) => fact("taste", text) };
+  return { remember, inWords, setFavourites, facts: () => ({ services: [], taste: "", ...facts(), favourites: favourites() }), setServices: (list) => fact("services", list),
+    setService: (name, have) => { const rest = (facts().services ?? []).filter((s) => plain(s) !== plain(name)); fact("services", have ? [...rest, name] : rest); },
+    setTaste: (text) => fact("taste", text) };
 }

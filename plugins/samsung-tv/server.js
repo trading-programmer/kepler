@@ -4,7 +4,7 @@ import { z } from "zod";
 import * as network from "./lib/net.js";
 import { createTv, KEYS } from "./lib/tv.js";
 import { createHome } from "./lib/home.js";
-import { createFilms, VERDICTS } from "./lib/films.js";
+import { createFilms, servicesToOffer, VERDICTS } from "./lib/films.js";
 
 const LOOK_MS = 60_000;
 
@@ -30,8 +30,9 @@ export default async function activate(ctx, deps = {}) {
     forget: (id) => db.prepare("DELETE FROM samsung_tvs WHERE id = ?").run(id),
   };
   const films = createFilms(db);
+  const filmsView = () => { const f = films.facts(); return { ...f, offered: servicesToOffer(home.view().tvs.flatMap((t) => t.apps.map((a) => a.name)), f.services) }; };
   const tv = createTv({ ports: deps.ports, secure: deps.secure });
-  const home = createHome({ tv, net: deps.net ?? network, store, log: ctx.log, pace: deps.pace, changed: () => ctx.orbit.broadcast("changed", { ...home.view(), films: films.facts() }) });
+  const home = createHome({ tv, net: deps.net ?? network, store, log: ctx.log, pace: deps.pace, changed: () => ctx.orbit.broadcast("changed", { ...home.view(), films: filmsView() }) });
 
   ctx.playing({ key: "tv", label: home.label, playing: home.playing, pause: home.pause, resume: home.resume });
 
@@ -129,14 +130,14 @@ export default async function activate(ctx, deps = {}) {
   });
 
   // ── the widget ──
-  const view = () => ({ ...home.view(), failed, films: films.facts() });
+  const view = () => ({ ...home.view(), failed, films: filmsView() });
   ctx.orbit.on("tvs", async (d) => { if (d?.look || !home.looked()) await look(!!d?.look); return view(); });
   ctx.orbit.on("set", async ({ id, want }) => { await home.set(home.one(id), want ?? {}); return view(); });
   ctx.orbit.on("connect", async ({ id }) => { await home.connect(home.one(id)); return view(); });
   ctx.orbit.on("rename", ({ id, name }) => { const n = String(name ?? "").trim().slice(0, 40); if (!n) throw new Error("it needs a name"); home.rename(id, n); return view(); });
   ctx.orbit.on("taste", ({ taste }) => { films.setTaste(String(taste ?? "").trim().slice(0, 600)); return view(); });
   ctx.orbit.on("favourites", ({ favourites }) => { films.setFavourites(String(favourites ?? "").split(/\r?\n/).map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 200)); return view(); });
-  ctx.orbit.on("services", ({ services }) => { films.setServices(String(services ?? "").split(",").map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 20)); return view(); });
+  ctx.orbit.on("service", ({ name, have }) => { if (!filmsView().offered.includes(name)) throw new Error("no such service"); films.setService(name, !!have); return view(); });
   ctx.orbit.on("tvApp", ({ id, app }) => { home.setTvApp(home.one(id), app); return view(); });
   ctx.orbit.on("forget", ({ id }) => { home.forget(id); return view(); });
 }

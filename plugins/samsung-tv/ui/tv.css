@@ -21,6 +21,10 @@
 .stv input[type=range] { width: 100%; margin: 0; padding: 0; border: 0; height: 18px; background: transparent; accent-color: var(--ice); }
 .stv-f { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .stv label.stv-w { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.stv div.stv-w { display: grid; gap: 6px; font-size: 12px; }
+.stv-s { display: flex; flex-wrap: wrap; gap: 6px; }
+.stv .stv-s button { padding: 4px 10px; border-radius: 13px; font-size: 12px; color: var(--mute); background: none; }
+.stv .stv-s [aria-pressed="true"] { color: var(--ice); border-color: var(--ice); background: var(--ice-soft); }
 .stv textarea { resize: vertical; line-height: 1.45; }
 .stv :is(input:not([type=range]), select, textarea) { min-width: 0; width: 100%; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk, #0A0E18); color: var(--ink); font: 12.5px var(--sans); }
 .stv :is(input, select, textarea):focus { outline: 1px solid var(--ice); outline-offset: -1px; }

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { z } from "zod";
 import activate from "../../plugins/samsung-tv/server.js";
+import { servicesToOffer } from "../../plugins/samsung-tv/lib/films.js";
 import { typed, wayFor } from "../../plugins/samsung-tv/lib/title.js";
 import { magicPacket } from "../../plugins/samsung-tv/lib/net.js";
 import db from "../../core/db.js";
@@ -168,7 +169,12 @@ test("films: what they know and thought of it is kept, once each", async (t) => 
   await k.remember({ services: ["Netflix"], taste: "Slow science fiction.", films: [{ title: "The Long Orbit", year: 2019, seen: true }, { title: "Tide", verdict: "loved", note: "the ending" }, { title: "Loud Cars 4", verdict: "not interested" }] });
   await k.remember({ films: [{ title: "the long orbit", verdict: "disliked" }] });
   assert.equal(await k.films(), "Services they have: Netflix\nTheir taste: Slow science fiction.\nLoved: Tide: the ending\nDisliked: The Long Orbit (2019)\nNot interested: Loud Cars 4");
-  assert.deepEqual((await k.do("services", { services: "Netflix,  Disney+ ," })).films, { services: ["Netflix", "Disney+"], taste: "Slow science fiction.", favourites: ["Tide"] });
+  const { offered, ...kept } = (await k.do("service", { name: "Netflix", have: false })).films;
+  assert.deepEqual(kept, { services: [], taste: "Slow science fiction.", favourites: ["Tide"] });
+  assert.ok(offered.includes("Netflix"), "still there to tap");
+  assert.deepEqual((await k.do("service", { name: "Netflix", have: true })).films.services, ["Netflix"]);
+  await assert.rejects(async () => k.do("service", { name: "Nonsense", have: true }), /no such service/);
+  assert.deepEqual(servicesToOffer(["WOW", "Netflix", "MagentaTV - DE", "Gallery"], ["netflix", "Mubi"]), ["Netflix", "WOW", "MagentaTV", "Mubi"], "those on the TV, and what they have besides");
   assert.deepEqual((await k.do("favourites", { favourites: "Harbour\n\n tide \n" })).films.favourites, ["Harbour", "Tide"]);
   await k.do("favourites", { favourites: "Tide" });
   assert.match(await k.films(), /Seen, without a word on it: Harbour/, "no favourite any more, but still known");
@@ -180,7 +186,7 @@ test("films: what they know and thought of it is kept, once each", async (t) => 
 test("the packet that wakes it, and the widget", async () => {
   const p = magicPacket("AA:BB:CC:00:11:22");
   assert.deepEqual([p.length, p.subarray(0, 6).toString("hex"), p.subarray(96).toString("hex")], [102, "ffffffffffff", "aabbcc001122"]);
-  const asked = [], first = { looked: true, pairing: null, failed: null, films: { services: [], taste: "", favourites: [] }, tvs: [{ id: "x", name: "Den <1>", on: true, connected: false, volume: 9, muted: false, app: "Netflix", tvApp: null, apps: [{ id: "11", name: "Netflix" }] }] };
+  const asked = [], first = { looked: true, pairing: null, failed: null, films: { services: [], taste: "", favourites: [], offered: ["Netflix", "WOW"] }, tvs: [{ id: "x", name: "Den <1>", on: true, connected: false, volume: 9, muted: false, app: "Netflix", tvApp: null, apps: [{ id: "11", name: "Netflix" }] }] };
   let spec;
   const KeplerOrbit = { registerWidget: (w) => { spec = w; return { refresh() {} }; }, send: async (_, m, d) => { asked.push([m, JSON.parse(JSON.stringify(d))]); return first; }, on() {} };
   vm.runInNewContext(fs.readFileSync("plugins/samsung-tv/ui/tv.js", "utf8"), { window: { KeplerOrbit }, document: { activeElement: null } });
@@ -189,5 +195,10 @@ test("the packet that wakes it, and the widget", async () => {
   spec.events.change({ dataset: { stvSet: "volume", id: "x" }, value: "12" });
   spec.events.change({ dataset: { stvSet: "app", id: "x" }, value: "Netflix" });
   spec.events.change({ dataset: { stvTaste: "" }, value: "Space" });
+  const tap = (dataset, pressed) => { const b = { dataset, getAttribute: () => pressed }; spec.events.click({ closest: () => b }); };
+  tap({ stv: "likes" });
+  assert.match(spec.render(), /data-name="WOW" aria-pressed="false"/);
+  tap({ stv: "service", name: "WOW" }, "false");
+  assert.deepEqual(asked.splice(4), [["service", { name: "WOW", have: true }]]);
   assert.deepEqual(asked.slice(1), [["set", { id: "x", want: { volume: 12 } }], ["set", { id: "x", want: { app: "Netflix" } }], ["taste", { taste: "Space" }]]);
 });

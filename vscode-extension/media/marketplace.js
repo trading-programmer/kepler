@@ -187,11 +187,14 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     const section = (title) => {
       const m = text.match(new RegExp(`^##\\s*${title}\\s*\\n([\\s\\S]*?)(?=\\n##\\s|(?![\\s\\S]))`, "im"));
       if (!m) return null;
-      const lines = m[1].trim().split("\n").filter((l) => l.trim());
+      const lines = m[1].trim().replace(/\n[ \t]+(?![-*]\s)(?=\S)/g, " ").split("\n").filter((l) => l.trim());
       return { bullets: lines.filter((l) => /^\s*[-*]\s/.test(l)).map((l) => l.replace(/^\s*[-*]\s+/, "")), text: lines.filter((l) => !/^\s*[-*]\s/.test(l)).join(" ") };
     };
-    const lead = text.split("\n").find((l, i) => i > 0 && l.trim() && !l.startsWith("#")) ?? "";
-    return { lead: lead.trim(), does: section("What it does"), needs: section("What you need") };
+    // Its first paragraph, as many whole sentences as a subtitle holds.
+    const [first = "", ...more] = (text.split(/\n\s*\n/).find((b) => b.trim() && !b.trim().startsWith("#")) ?? "").trim().replace(/\s*\n\s*/g, " ").split(/(?<=[.!?])\s+/);
+    let lead = first;
+    for (const s of more) { if (lead.length + s.length > 220) break; lead += ` ${s}`; }
+    return { lead, does: section("What it does"), needs: section("What you need") };
   }
   const list = (s) => (s?.bullets.length ? `<ul>${s.bullets.map((b) => `<li>${md(b)}</li>`).join("")}</ul>` : "") + (s?.text ? `<p>${md(s.text)}</p>` : "");
   function primary(p, s) {
@@ -215,7 +218,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     for (const s of p.secrets ?? []) {
       const k = `${p.id}:${s.env}`, edit = !s.set || keyOpen.has(k);
       steps.push({ done: s.set, optional: s.required === false, b: s.label ?? s.env, span: s.set ? "set — stored on this computer, never shown again" : s.required === false ? "optional" : "not set",
-        act: s.set && !edit ? `<button type="button" class="mk-btn ghost" data-act="replace" data-id="${esc(p.id)}" data-env="${esc(s.env)}">Replace</button>` : "",
+        act: s.set && !edit ? `<button type="button" class="mk-btn bare" data-act="replace" data-id="${esc(p.id)}" data-env="${esc(s.env)}">Replace</button>` : "",
         field: edit ? `<div class="mk-keyw"><input type="password" class="mk-key" data-key="${esc(k)}" placeholder="${s.set ? "Paste the new one" : "Paste it here"}" aria-label="${esc(s.label ?? s.env)}" autocomplete="off" spellcheck="false">
           <button type="button" class="mk-btn" data-act="savekey" data-id="${esc(p.id)}" data-env="${esc(s.env)}"${b ? " disabled" : ""}>Save</button></div>
           ${s.help || isUrl(s.url) ? `<div class="mk-help">${esc(s.help ?? "")}${isUrl(s.url) ? ` <a href="#" data-open="${esc(s.url)}">Get one</a>` : ""}</div>` : ""}` : "" });
@@ -223,7 +226,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     if (p.account) steps.push({ done: p.account.connected, b: "Account", span: p.account.connected ? "connected" : p.account.detail ?? "not connected",
       act: p.account.connected || !p.account.connectUrl ? "" : `<button type="button" class="mk-btn pri" data-act="connect" data-id="${esc(p.id)}">Connect</button>` });
     const need = steps.filter((x) => !x.optional), done = need.filter((x) => x.done).length, firstOpen = steps.findIndex((x) => !x.done && !x.optional);
-    const test = p.hasTest && runs(p) ? `<button type="button" class="mk-btn ghost wide" data-act="test" data-id="${esc(p.id)}"${b ? " disabled" : ""}>${b === "test" ? "Testing…" : "Test connection"}</button>` : "";
+    const test = p.hasTest && runs(p) ? `<button type="button" class="mk-btn bare wide" data-act="test" data-id="${esc(p.id)}"${b ? " disabled" : ""}>${b === "test" ? "Testing…" : "Test connection"}</button>` : "";
     const n = notes.get(p.id);
     return `<div class="mk-box"><h3>Setup <span class="p${done < need.length ? " amb" : ""}">${done} of ${need.length}</span></h3>
       <div class="mk-prog"><i class="${done < need.length ? "amb" : ""}" style="width:${need.length ? Math.round((100 * done) / need.length) : 100}%"></i></div>
@@ -242,7 +245,7 @@ function mountMarketplace({ root, post, active, who, station, openStation, openS
     return `<button type="button" class="mk-back" data-act="home">← Marketplace</button>
       <div class="mk-dhead"><span class="mk-ic xl">${ICON(p)}</span>
         <div><div class="mk-kick">${esc(catName(p.category))} · ${where}${p.version ? ` · v${esc(p.version)}` : ""}${p.author ? ` · ${esc(p.author)}` : ""}</div>
-          <h2>${esc(p.name)}</h2><p>${esc(r?.lead || p.description)}</p>
+          <h2>${esc(p.name)}</h2><p>${r?.lead ? md(r.lead) : esc(p.description)}</p>
           <div class="mk-acts">${primary(p, s)}${sw}${p.kind === "mine" || s.restart ? `<span class="mk-st ${s.cls}">${esc(s.text)}</span>` : ""}</div>
           ${p.kind === "registry" && notes.get(p.id) ? `<div class="mk-note ${notes.get(p.id).ok ? "ok" : "err"}" role="status">${esc(notes.get(p.id).text)}</div>` : ""}</div></div>
       ${p.reason ? `<div class="mk-warn${p.state === "error" ? " bad" : ""}">${esc(p.reason)}</div>` : ""}

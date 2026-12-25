@@ -30,7 +30,7 @@
 .mk .mk-btn.pri { background: var(--ice); border-color: var(--ice); color: var(--on-ice); font-weight: 600; }
 .mk .mk-btn.pri:hover:not(:disabled) { background: var(--ice-hi); }
 .mk .mk-btn.amb { background: var(--amber); border-color: var(--amber); color: var(--on-amber); font-weight: 600; }
-.mk .mk-btn.ghost { background: none; }
+.mk .mk-btn.bare { background: none; }
 .mk .mk-btn.lg { height: 36px; padding: 0 18px; font-size: 13.5px; }
 .mk .mk-btn.wide { width: 100%; margin-top: 10px; }
 
