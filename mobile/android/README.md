@@ -11,7 +11,7 @@ no cloud relay, no push service, no account.
   assistant session on the server (`assistant.session.enabled`). When an answer asks you something, the mic opens
   again by itself and waits up to half a minute for your reply, so a conversation goes on without the wake word or a
   tap; a short beep opens it, a rising double tone sends what you said, a low one closes it when nothing came.
-- **Orbit** — the server's orbit page (sessions, on-call, Teams, backlog) in the app, with the phone's own
+- **Orbit** — the server's orbit page (sessions, Teams, backlog) in the app, with the phone's own
   speech recognition for dictation and the photo picker for attachments. The headset in a session's chat speaks its
   answers; hands-free you just talk with it, the screen off or not (a notification says so and switches it off).
   A tap on a Kepler's name, then *Voice*, picks who speaks for it, or makes a voice out of a minute of your talking
@@ -78,7 +78,7 @@ Tap **Test connection** (it calls `GET /api/ping`), then **Save**.
 
 The app can be paired with several Keplers, a home one and a work one, say. Add another under Settings → Add a Kepler
 (the same way: its QR code or address and token; the same address again only updates its token). One is active, the
-main one: the voice, On-call, Teams, the Backlog, the deck and the wake word are its, and the title on the voice tab
+main one: the voice, Teams, the Backlog, the deck and the wake word are its, and the title on the voice tab
 switches between them (Settings → Keplers too).
 
 The Sessions tab shows the sessions of all of them in one list, what needs you first. Each Kepler has its colour and a

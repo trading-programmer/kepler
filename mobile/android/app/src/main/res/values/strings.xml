@@ -18,7 +18,6 @@
 
     <!-- Tabs -->
     <string name="tab_sessions">Sessions</string>
-    <string name="tab_oncall">On-call</string>
     <string name="tab_teams">Teams</string>
     <string name="tab_backlog">Backlog</string>
 

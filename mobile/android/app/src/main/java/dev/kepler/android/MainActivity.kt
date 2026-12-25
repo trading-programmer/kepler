@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
@@ -124,20 +123,19 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The app's places: talking to the assistant, and the orbit's — the server's sessions, its on-call (where the server
- *  runs one), Teams, the backlog, one page (OrbitScreen) that the bar leads. The knowledge training is in
+/** The app's places: talking to the assistant, and the orbit's — the server's sessions, Teams, the backlog,
+ *  one page (OrbitScreen) that the bar leads. The knowledge training is in
  *  the settings. */
 enum class Tab(@StringRes val label: Int) {
-    Assistant(R.string.app_name), Sessions(R.string.tab_sessions), Oncall(R.string.tab_oncall), Teams(R.string.tab_teams),
+    Assistant(R.string.app_name), Sessions(R.string.tab_sessions), Teams(R.string.tab_teams),
     Backlog(R.string.tab_backlog);
 
     /** The orbit page's place for this tab (media/orbit.js keplerTouch.go). */
     val dest: String get() = name.lowercase()
 }
 
-/** Whether the server has what the tab shows (the page's chrome): on-call, Teams chats, a backlog; the rest always. */
+/** Whether the server has what the tab shows (the page's chrome): Teams chats, a backlog; the rest always. */
 fun Tab.offeredBy(c: OrbitChrome): Boolean = when (this) {
-    Tab.Oncall -> c.oncall
     Tab.Teams -> c.teams
     Tab.Backlog -> c.backlog
     else -> true
@@ -180,7 +178,7 @@ class MainActivity : ComponentActivity() {
     // A pairing link opened from outside (kepler://pair): the setup shows prefilled, nothing is saved unasked.
     private var pairLink by mutableStateOf<ServerConfig?>(null)
     private var place by mutableStateOf<Place?>(null)
-    // On-call, Teams or the backlog was the last: the app opens on Sessions and goes on there once the page says the server
+    // Teams or the backlog was the last: the app opens on Sessions and goes on there once the page says the server
     // has it (its chrome, restoreDue) — not after the user went their own way first (a tab, a chat opened, an intent).
     private var dueTab: Tab? = null
     private var charging = false
@@ -231,7 +229,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val last = runBlocking { Settings.lastTab(this@MainActivity).first() }?.let { n -> Tab.entries.firstOrNull { it.name == n } } ?: Tab.Assistant
-        dueTab = last.takeIf { it == Tab.Oncall || it == Tab.Teams || it == Tab.Backlog }
+        dueTab = last.takeIf { it == Tab.Teams || it == Tab.Backlog }
         tab = if (dueTab != null) Tab.Sessions else last
         lifecycleScope.launch { snapshotFlow { tab }.drop(1).collect { Settings.setLastTab(this@MainActivity, it.name) } }
         // While the app is in front: the deck every 15 s, proactive messages and the status every 30 s — and once at
@@ -604,10 +602,10 @@ fun AppScreen(
                         )
                 }
             }
-            // A detail of the orbit's (a chat, on-call, a story) takes the phone's whole screen: no bar under it.
+            // A detail of the orbit's (a chat, a story) takes the phone's whole screen: no bar under it.
             // Nor while Kepler's setup is not finished: the page waits, and the tabs would lead nowhere.
             val bar = !chrome.locked && !(tab != Tab.Assistant && chrome.detail)
-            // On-call, Teams and the backlog only where the server has them (the page says so).
+            // Teams and the backlog only where the server has them (the page says so).
             val tabs = Tab.entries.filter { it.offeredBy(chrome) }
             if (wide) {
                 Row(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
@@ -723,9 +721,9 @@ private fun NavBar(tabs: List<Tab>, tab: Tab, badges: Map<String, Int>, onSelect
     }
 }
 
-/** Each tab's icon: the voice, the orbit's sessions, on-call's watch, Teams, the board. */
+/** Each tab's icon: the voice, the orbit's sessions, Teams, the board. */
 private val TAB_ICON = mapOf(
-    Tab.Assistant to Icons.Outlined.Adjust, Tab.Sessions to Icons.Outlined.Public, Tab.Oncall to Icons.Outlined.MonitorHeart, Tab.Teams to Icons.Outlined.Forum,
+    Tab.Assistant to Icons.Outlined.Adjust, Tab.Sessions to Icons.Outlined.Public, Tab.Teams to Icons.Outlined.Forum,
     Tab.Backlog to Icons.Outlined.ViewKanban,
 )
 

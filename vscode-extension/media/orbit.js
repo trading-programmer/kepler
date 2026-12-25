@@ -30,7 +30,6 @@
   const device = document.documentElement.dataset.device ?? null;
   let touchTop = null, needN = 0; // the list's head on touch (you, Kepler's chips); how many need him
   let offline = false; // the server away (orbit:offline until its next list)
-  let ocAsk = null; // on touch: the On-call tab's open cards, over its station (drawAside)
   const cockpitOn = () => stage.classList.contains("cockpit"), desktopOn = () => stage.classList.contains("desktop");
   // Which desk the stage is (its layout is kept per desk: a desktop screen's windows are not the ultrawide's), null: none.
   const deskMode = () => (cockpitOn() ? "cockpit" : desktopOn() ? "desktop" : null);
@@ -957,7 +956,7 @@
     deskRestore(); // the desk's chats, as it kept them
     // After a reload: back into the session that was open, once it is known.
     if (!restored && focused && !isStation(focused)) { restored = true; const s = byKey(focused); if (s && s.kind === "kepler") zoomIn(metaOf(s)); else { focused = null; save(); } }
-    else if (!restored && focused === "oncall" && oncallO) { restored = true; zoomOncall(); }
+    else if (!restored && focused === "oncall" && (device || oncallO)) { restored = true; if (device) { focused = null; save(); } else zoomOncall(); }
     else if (!restored && focused === "knowledge") { restored = true; zoomKnowledge(); }
     else if (!restored && focused === "research") { restored = true; zoomResearch(); }
     else if (!restored && focused === "holodeck" && !device && on("holodeck")) { restored = true; zoomHolodeck(); }
@@ -1573,10 +1572,12 @@
         ${e ? `<div class="j-ndate">${esc(new Date(`${e.date}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }))} · ${side.pages.length} page${side.pages.length === 1 ? "" : "s"}</div>` : newsSum.next && !pending ? `<div class="j-ndate">${esc(de ? "Noch keine Ausgabe — die erste erscheint" : "No edition yet — the first comes out")} ${esc(new Date(newsSum.next).toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" }))}</div>` : ""}
         ${side.pages.map((p) => `<button type="button" class="j-nrow${p.key === "front" ? " lead" : ""}" data-news-page="${esc(p.key)}" title="${esc(`${p.title}: ${p.headline}`)}"><span class="k2">${esc(p.title)}</span><span class="h">${esc(p.headline)}</span></button>`).join("")}`]);
     }
-    if (oncallO?.status) {
-      const st = ocState(oncallO), alert = asks.find((a) => a.kind === "oncall");
-      parts.push(["oncall", `<div class="k">On-call<button type="button" class="go" data-oncall-open>open</button></div>
-        <div class="o-oc ${st.cls}"><div class="st"><i></i>${esc(st.head)}</div><div class="sub">${esc(st.sub)}</div>${ocLine(oncallO)}</div>${alert ? askCard(alert, pre) : ""}`]);
+    // On touch on-call has no place of its own: the alerts to answer are all of it there, each of them, and with or without
+    // its overview (not read yet, or on-call has stopped since).
+    const alerts = asks.filter((a) => a.kind === "oncall"), oc = oncallO?.status ? ocState(oncallO) : null;
+    if (device ? alerts.length : oc) {
+      parts.push(["oncall", `<div class="k">On-call${device ? "" : '<button type="button" class="go" data-oncall-open>open</button>'}</div>
+        ${oc ? `<div class="o-oc ${oc.cls}"><div class="st"><i></i>${esc(oc.head)}</div><div class="sub">${esc(oc.sub)}</div>${ocLine(oncallO)}</div>` : ""}${(device ? alerts : alerts.slice(0, 1)).map((a) => askCard(a, pre)).join("")}`]);
     }
     // Red pipelines: in the sheet only — on the orbit they pop up over the Earth (pipelinesHTML, #oAlarm), where a
     // widget slot behind the others would hide them.
@@ -1636,10 +1637,8 @@
     if (railShown()) drawRail();
     const parts = asideParts("ja-"), html = parts.map(([, h]) => `<section class="o-as">${h}</section>`).join("");
     const jsheet = !sheet.hidden && sheetKind === "kepler" ? keplerSheetHTML() : "";
-    // The On-call tab answers its own cards: an alert's Real problem / OK / False alarm / Ignore, a notice's OK.
-    const oc = ocAsk ? asks.filter((a) => a.kind === "oncall").map((a) => askCard(a, "oc-")).join("") : "";
     const alarm = device ? "" : pipelinesHTML();
-    const was = `${deskMode()}|${[...popped].join(",")}|${html}${jsheet}${oc}${alarm}`;
+    const was = `${deskMode()}|${[...popped].join(",")}|${html}${jsheet}${alarm}`;
     if (was === asideWas) return;
     asideWas = was;
     const act = document.activeElement, keep = act?.dataset?.draft ? { id: act.id, at: act.selectionStart } : null;
@@ -1652,7 +1651,6 @@
     focusEl.classList.toggle("bare", desktopOn() ? !parts.some(([id]) => !popped.has(id)) : !html);
     if (bare !== focusEl.classList.contains("bare")) requestAnimationFrame(() => { relayout(); desk.fit(); });
     if (jsheet) sheet.innerHTML = jsheet;
-    if (ocAsk) ocAsk.innerHTML = oc;
     const alarmEl = $("oAlarm");
     alarmEl.hidden = !alarm;
     alarmEl.innerHTML = alarm;
@@ -3303,12 +3301,12 @@
   for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) document.addEventListener(type, stir, { passive: true });
 
   // ── the touch views (the phone and the tablet get screens of their own — the design canvas "Kepler
-  // Touch"; media/touch.css draws them). The app's bar or rail leads (Sessions · On-call · Teams · Backlog; Kepler's
+  // Touch"; media/touch.css draws them). The app's bar or rail leads (Sessions · Teams · Backlog; Kepler's
   // voice is a tab of its own): it says where to go (keplerTouch.go), Back (.back: true when the page took it) and which
   // Kepler is shown (.instances); the page says where it is, whether a detail shows (the phone's bar goes then) and the
-  // bar's counts, and whether there is an on-call (its tab; media/host-client.js keplerApp.chrome). The list's head: you
+  // bar's counts, and whether there are Teams and a backlog (their tabs; media/host-client.js keplerApp.chrome). The list's head: you
   // (the sun, small), Kepler's chips — red pipelines, what he asks, the knowledge questions; New session floats over the list. ──
-  const TITLES = { sessions: "Sessions", oncall: "On-call", teams: "Teams", backlog: "Backlog" };
+  const TITLES = { sessions: "Sessions", teams: "Teams", backlog: "Backlog" };
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   const ARCHIVE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
   let touchHead = null, touchChips = null, touchFind = null, chromeWas = "";
@@ -3320,7 +3318,6 @@
     if (focusEl.hidden) return false;
     if (focused === "teams") return device === "phone" && $("oTeams").classList.contains("chat-open");
     if (focused === "backlog") return backlog.detail();
-    if (focused === "oncall") return false;
     return true; // a session's chat
   }
   function reportChrome() {
@@ -3328,7 +3325,7 @@
     const detail = detailOf(), dest = destOf();
     document.documentElement.classList.toggle("t-detail", detail);
     if (detail) wanted = false; // it is here
-    const state = { dest, detail, front: detail || wanted || dialogs > 0, locked: !setUp, oncall: !!oncallO, teams: teamsChats.length > 0, backlog: blOn, badges: { sessions: needN, oncall: oncallO?.status.alert ? 1 : 0, teams: teamsNeed() } };
+    const state = { dest, detail, front: detail || wanted || dialogs > 0, locked: !setUp, teams: teamsChats.length > 0, backlog: blOn, badges: { sessions: needN, teams: teamsNeed() } };
     const json = JSON.stringify(state);
     if (json === chromeWas) return;
     chromeWas = json;
@@ -3341,13 +3338,13 @@
     if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${gear}`); return; }
     // The sessions: what the owner looks for first, in words; the archive a button beside it, its way back in it.
     const n = archivedN(), wait = known.filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
-    const asked = wait.length ? 0 : many.on() ? many.asks() : asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0);
+    const asked = wait.length ? 0 : many.on() ? many.asks() : asks.length + (cockpit?.offer ? 1 : 0);
     const says = wait.length === 1 ? `<b>${esc(titleOf(wait[0]))}</b> needs you` : wait.length ? `${wait.length} need you` : asked ? `${esc(Who())} asks you` : "Nothing needs you";
     setHTML(touchHead, archiveOn
       ? `<button type="button" class="t-back" data-tarc="false" aria-label="Back to the active sessions"></button><h1 class="t-title now">Archive</h1><span class="t-say">${n} session${n === 1 ? "" : "s"}</span><i class="t-gap"></i>${gear}`
       : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i><button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
   }
-  // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, the pipelines, the knowledge); on-call has its tab.
+  // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, an on-call alert too, the pipelines, the knowledge).
   function drawTouch() {
     drawTouchHead();
     many.tell();
@@ -3355,7 +3352,7 @@
     const chips = [];
     const red = cockpit?.github?.length ?? 0;
     if (red) chips.push(`<button type="button" class="t-chip red" data-tchip="kepler"><i></i>${red} red pipeline${red === 1 ? "" : "s"}</button>`);
-    const ask = asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0);
+    const ask = asks.length + (cockpit?.offer ? 1 : 0);
     if (ask) chips.push(`<button type="button" class="t-chip amber" data-tchip="kepler"><i></i>Kepler asks ${ask}</button>`);
     if (questions?.forOwner) chips.push(`<button type="button" class="t-chip ice" data-tchip="kepler"><i></i>${questions.forOwner} for you</button>`);
     const vpn = vpnView(vpnState);
@@ -3402,7 +3399,7 @@
     const vpn = vpnView(vpnState);
     return {
       sessions: all.map(labelled), gauges, offline, hidden: hiddenN, reserve: reserve ? reserveLabel(reserve) : null, vpn: vpn && { cls: vpn.cls, text: vpn.text },
-      red: cockpit?.github?.length ?? 0, asks: asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(), settings: true,
+      red: cockpit?.github?.length ?? 0, asks: asks.length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(), settings: true,
     };
   }
   if (device) {
@@ -3536,11 +3533,6 @@
     const fab = $("oNew");
     fab.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New session';
     if (device === "phone") { fab.classList.add("t-fab"); stage.append(fab); }
-    ocAsk = Object.assign(document.createElement("div"), { className: "t-ocask" });
-    ocAsk.addEventListener("click", asideClick);
-    ocAsk.addEventListener("keydown", asideKey);
-    ocAsk.addEventListener("input", asideInput);
-    $("oOncall").before(ocAsk);
     // Back out of a chat (its head's first button).
     for (const p of focusEl.querySelectorAll(".o-pane")) {
       const b = document.createElement("button");
@@ -3563,7 +3555,6 @@
         if (!sessionsIn && performance.now() < 3000 && dest === destOf()) { reportChrome(); return; }
         if (!sheet.hidden) closeSheet();
         if (dest === "sessions") zoomOut();
-        else if (dest === "oncall") { if (!oncallO) zoomOut(); else if (focusEl.hidden || focused !== "oncall") zoomOncall(); }
         else if (dest === "teams") { if (focusEl.hidden || focused !== "teams") zoomTeams(); else if (device === "phone") closeTeamsChat(); }
         else if (dest === "backlog") { if (focusEl.hidden || focused !== "backlog") zoomBacklog(); else backlog.escape(); }
         reportChrome();
@@ -3573,7 +3564,6 @@
         if (wanted) { wanted = false; reportChrome(); return true; }
         if (!sheet.hidden) { closeSheet(); return true; }
         if (focusEl.hidden) { if (!archiveOn) return false; showArchive(false); return true; }
-        if (focused === "oncall") return false;
         if (focused === "teams") {
           if (sess) { closeSession(); return true; } // the session popover first
           if (device !== "phone" || !$("oTeams").classList.contains("chat-open")) return false;

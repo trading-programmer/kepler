@@ -1,7 +1,7 @@
 /* media/touch.css — the touch views (the phone and the tablet get screens of their own; design canvas
    "Kepler Touch"). Loaded only in the app's page (assistant/orbitPages.js, the phone transport); every rule keys off
    html[data-device] (media/host-client.js: "phone" or "tablet"), so the PC's views never see it. The app's bar or rail
-   leads (media/orbit.js keplerTouch); a detail (a chat, a Teams chat, on-call, a story, a sheet) is html.t-detail, and
+   leads (media/orbit.js keplerTouch); a detail (a chat, a Teams chat, a story, a sheet) is html.t-detail, and
    on the phone it takes the whole screen. Nothing moves at rest (host-client.js): states show in colour and words. */
 
 /* ── both ── */
@@ -222,11 +222,7 @@ html[data-device] .stage { grid-row: 2; } /* its row whether the bar shows or no
 html[data-device=phone] .stage.list .o-focus { inset: 0; display: flex; flex-direction: column; background: #05070D; }
 html[data-device=phone] .o-focus > :is(.o-rail, .o-aside) { display: none !important; }
 html[data-device=phone] .o-focus .chat,
-html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-oncall, .o-pstation) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-html[data-device=phone] .o-oncall { padding: 4px 14px 24px; }
-/* the On-call tab's open cards (orbit.js ocAsk): over its station, answered there */
-html[data-device] .o-focus .t-ocask { display: none; }
-html[data-device] .o-focus.oncall .t-ocask:not(:empty) { display: grid; gap: 10px; flex: none; padding: 12px 14px 4px; }
+html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-pstation) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 
 /* the session's chat */
 html[data-device] .chat > header { flex-wrap: nowrap; gap: 4px; min-height: 60px; padding: 0 8px 0 4px; background: rgba(7,10,18,.9); }
@@ -377,15 +373,12 @@ html[data-device=tablet] .t-row.working .t-ra { color: var(--ice-hi); }
 html[data-device=tablet] .t-row.waiting { border-color: var(--amber-edge); }
 html[data-device=tablet] .t-row.waiting .t-ra { color: var(--amber); }
 html[data-device=tablet] .t-row.on { border-color: var(--ice-edge); background: var(--ice-soft); }
-/* a station: the whole width (Teams its chats beside the chat, the Backlog its lanes side by side, on-call two columns) */
-html[data-device=tablet] .o-focus:is(.teams, .backlog, .oncall) { grid-template-columns: minmax(0, 1fr); }
-html[data-device=tablet] .o-focus:is(.teams, .backlog, .oncall) > .o-rail { display: none; }
-html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog, .o-oncall) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
+/* a station: the whole width (Teams its chats beside the chat, the Backlog its lanes side by side) */
+html[data-device=tablet] .o-focus:is(.teams, .backlog) { grid-template-columns: minmax(0, 1fr); }
+html[data-device=tablet] .o-focus:is(.teams, .backlog) > .o-rail { display: none; }
+html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
 html[data-device=tablet] .o-teams { grid-template-columns: 360px minmax(0, 1fr); }
 html[data-device=tablet] .tl-item { min-height: 62px; padding: 9px 12px; border-radius: 12px; font-size: 14.5px; }
-html[data-device=tablet] .o-focus.oncall { grid-template-rows: auto minmax(0, 1fr); }
-html[data-device=tablet] .o-focus.oncall .t-ocask:not(:empty) { grid-column: 1; padding: 16px 24px 0; }
-html[data-device=tablet] .o-oncall { grid-row: 2; padding: 8px 24px 24px; }
 html[data-device=tablet] .obar :is(.o-new, .t-chip) { white-space: nowrap; flex-shrink: 0; }
 html[data-device=tablet] .obar .t-chip { height: 38px; font-size: 12px; }
 

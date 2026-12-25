@@ -107,7 +107,7 @@ import java.io.IOException
 @Composable
 fun OrbitTab(orbits: Orbits, shown: Boolean) {
     val front = orbits.front
-    // Back: the page's, while a detail shows (a chat, a Teams chat, on-call, a story) — never Esc, which stops a working
+    // Back: the page's, while a detail shows (a chat, a Teams chat, a story) — never Esc, which stops a working
     // session's turn.
     BackHandler(enabled = shown && front.web != null && orbits.chrome.detail) {
         front.web?.view?.evaluateJavascript("window.keplerTouch && keplerTouch.back()", null)
@@ -500,7 +500,7 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     internal fun chrome(w: OrbitWeb, json: String) {
         if (w !== web) return
         val said = runCatching { chromeOf(json) }.getOrNull() ?: return
-        val c = if (kepler == null && orbits.standsIn) said.copy(oncall = false, teams = false, backlog = false) else said
+        val c = if (kepler == null && orbits.standsIn) said.copy(teams = false, backlog = false) else said
         chrome = c
         if (kepler != null) { orbits.front(this, c.front); return }
         fromPage = c.dest
@@ -535,11 +535,11 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
 
 /**
  * What the orbit's page says of itself (media/orbit.js reportChrome): the place it shows (sessions, teams, backlog —
- * the app's tab follows it), whether a detail shows (a chat, on-call, a story: the phone's bar goes, Back goes
+ * the app's tab follows it), whether a detail shows (a chat, a story: the phone's bar goes, Back goes
  * to the page), whether a guest's page is to come to the front ([Orbits]), the bar's counts, whether Kepler's setup is not finished yet (locked: the page waits, no tabs), and
- * what this server has: on-call, Teams chats, a backlog (their tabs only then).
+ * what this server has: Teams chats, a backlog (their tabs only then).
  */
-data class OrbitChrome(val dest: String = "sessions", val detail: Boolean = false, val front: Boolean = false, val locked: Boolean = false, val oncall: Boolean = false, val teams: Boolean = false, val backlog: Boolean = false, val badges: Map<String, Int> = emptyMap())
+data class OrbitChrome(val dest: String = "sessions", val detail: Boolean = false, val front: Boolean = false, val locked: Boolean = false, val teams: Boolean = false, val backlog: Boolean = false, val badges: Map<String, Int> = emptyMap())
 
 private fun chromeOf(json: String): OrbitChrome {
     val o = Json.parseToJsonElement(json).jsonObject
@@ -548,7 +548,6 @@ private fun chromeOf(json: String): OrbitChrome {
         detail = o["detail"]?.jsonPrimitive?.booleanOrNull ?: false,
         front = o["front"]?.jsonPrimitive?.booleanOrNull ?: false,
         locked = o["locked"]?.jsonPrimitive?.booleanOrNull ?: false,
-        oncall = o["oncall"]?.jsonPrimitive?.booleanOrNull ?: false,
         teams = o["teams"]?.jsonPrimitive?.booleanOrNull ?: false,
         backlog = o["backlog"]?.jsonPrimitive?.booleanOrNull ?: false,
         badges = o["badges"]?.jsonObject?.mapValues { it.value.jsonPrimitive.intOrNull ?: 0 } ?: emptyMap(),
