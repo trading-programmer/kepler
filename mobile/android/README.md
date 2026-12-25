@@ -135,11 +135,13 @@ word with and without it.
 | `MODIFY_AUDIO_SETTINGS` | hands-free over the loudspeaker runs like a call, so the phone cancels the echo |
 | `USE_FULL_SCREEN_INTENT` | urgent questions ring over the lock screen like a call |
 | `FOREGROUND_SERVICE_SPECIAL_USE`, `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | *Messages at once*, when you turn it on: a connection held open to your server |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | *Where you are*, only once you turn it on for a Kepler ([Whereabouts](../../plugins/whereabouts/README.md)) |
 | `WAKE_LOCK`, `VIBRATE` | background polling and haptic cues |
 
 The app polls the server every 15–30 seconds while it is open and every 15 minutes in the background (Android's
 WorkManager, only with a network). With *Messages at once* on, it holds a request open to each paired Kepler instead,
-which answers as soon as there is something. Nothing is sent anywhere but your server. The token is kept in the app's private
+which answers as soon as there is something. Nothing is sent anywhere but your server; only where a Kepler may know the exact
+place, the phone's own address service (Google's on most phones) is asked for the address. The token is kept in the app's private
 storage and excluded from device backups.
 
 ## Licence

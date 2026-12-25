@@ -126,6 +126,7 @@ Kepler uses the Claude Agent SDK with your API key. It does not use or offer a c
 | Wire | a live feed of what changes in Jira, Confluence, git, pull requests, pipelines, Teams, your calendar and the watchdog, bundled into stories | the plugins of the tools you want in it |
 | Meeting notes | records a meeting on your click (or when Teams uses the microphone and you say yes), transcribes it on your PC, writes the notes and keeps the lasting facts | Windows; a one-time download of ~510 MB (whisper.cpp) |
 | Flights | watches the prices of the trips you set up on Google Flights, keeps their history, tells you when one is clearly below its usual | Python 3.10+ with fli (`pip install flights`) |
+| Whereabouts | knows whether you are at home or out, or where you are, as far as you allow it on the phone, for each Kepler by itself | the phone app |
 | Samsung TV | controls your Samsung TV by voice, in the chat or with a tap: on and off, volume, apps, pause and play, over your home network only | a Samsung TV from 2016 or later |
 | WiZ lights | switches the WiZ lamps in your home by voice, in the chat or with a tap, room by room, over your home network only | WiZ lamps with local communication allowed |
 | Own time | an evening the assistant has for itself: no task, a notebook of its own, free to read back through your days and look at Kepler; in the morning it brings something up, or nothing | Claude; Chrome or Edge for its eyes |

@@ -40,6 +40,7 @@ object Feeds {
     private const val FEED_MS = 30_000L
     private const val OTHERS_MS = 60_000L
     private const val CHAT_MS = 5_000L
+    private const val WHERE_MS = 15 * 60_000L
     private const val RETRY_MS = 15_000L
     private const val RETRY_MAX_MS = 300_000L
 
@@ -52,6 +53,7 @@ object Feeds {
         launch { while (true) { proactive(ctx); status(ctx); delay(FEED_MS) } }
         launch { while (true) { others(ctx); delay(OTHERS_MS) } }
         launch { while (true) { delay(CHAT_MS); KeplerSession.syncHistory() } }
+        launch { while (true) { Whereabouts.report(ctx); delay(WHERE_MS) } }
     }
 
     /** One background round (BackgroundSync). The deck first: its open questions keep their repeats out of the feed. */
@@ -194,6 +196,7 @@ class BackgroundSync(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         InstantService.ensure(applicationContext)
         Feeds.background(applicationContext)
+        Whereabouts.report(applicationContext)
         return Result.success()
     }
 

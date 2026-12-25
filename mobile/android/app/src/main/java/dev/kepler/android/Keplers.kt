@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The Keplers the app is paired with (Settings.servers): one is active — the orbit, the voice, the deck and the wake
@@ -26,6 +27,7 @@ object Keplers {
         val app = ctx.applicationContext
         val before = Settings.activeServer(app).first()?.id
         val id = Settings.saveServer(app, cfg)
+        KeplerSession.scope.launch { Whereabouts.takeBack(app) }
         if (id != before) switched(app) else readActive(app)
         name(app, id)
     }
@@ -35,6 +37,7 @@ object Keplers {
         val app = ctx.applicationContext
         val wasActive = Settings.activeServer(app).first()?.id == id
         Settings.removeServer(app, id)
+        KeplerSession.scope.launch { Whereabouts.takeBack(app) }
         if (wasActive) switched(app)
     }
 

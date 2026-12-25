@@ -1,0 +1,22 @@
+{
+  "id": "whereabouts",
+  "name": "Whereabouts",
+  "version": "0.1.0",
+  "description": "The assistant knows whether you are at home or out, or where you are: your phone tells it, if you allow it there.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.7.0",
+  "category": "productivity",
+  "readme": "README.md",
+  "defaultEnabled": true,
+  "server": "server.js",
+  "setup": {
+    "summary": "Nothing is sent until you turn it on in the phone's app, for each Kepler by itself: **Home or out** says only that, **Exact** says the place, too.",
+    "cost": "Free",
+    "steps": [
+      "On the phone open **Settings** in the Kepler app and find **Where you are**.",
+      "Choose for this Kepler what it may know. The phone then asks for its permission.",
+      "At home, tap **This is home**."
+    ]
+  }
+}

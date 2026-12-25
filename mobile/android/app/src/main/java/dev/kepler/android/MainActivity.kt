@@ -1342,6 +1342,7 @@ private fun SettingsSheet(
         ) {
             Text(stringResource(R.string.settings), color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
             KeplerList()
+            if (Whereabouts.offered(LocalContext.current)) WhereaboutsSettings()
             FieldLabel(stringResource(R.string.settings_add_kepler))
             Text(stringResource(R.string.settings_add_kepler_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
             ServerSetup(current = null, prefill = pairLink, onSaved = onSaveServer)

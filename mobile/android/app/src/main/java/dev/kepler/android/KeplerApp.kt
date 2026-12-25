@@ -24,6 +24,7 @@ class KeplerApp : Application() {
         // Proactive messages and questions while the app is closed: a poll every 15 minutes.
         BackgroundSync.schedule(this)
         KeplerSession.scope.launch { InstantService.ensure(this@KeplerApp) }
+        KeplerSession.scope.launch { Whereabouts.watch(this@KeplerApp) }
         if (BuildConfig.DEBUG) DebugReceiver.register(this)
     }
 }

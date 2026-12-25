@@ -63,6 +63,9 @@ object Server {
     suspend fun post(cfg: ServerConfig, path: String, body: JsonObject): String =
         call(request(cfg, url(cfg, path)).post(body.toString().toRequestBody(jsonType)).build())
 
+    suspend fun delete(cfg: ServerConfig, path: String): String =
+        call(request(cfg, url(cfg, path)).delete().build())
+
     /** Waits until the server has a message for the phone after [since], a task for it ([about]: PhoneTasks.about), or the wait is over; cancelling ends the request. */
     suspend fun awaitMessage(cfg: ServerConfig, since: String, about: Map<String, String>): Waited = suspendCancellableCoroutine { cont ->
         val call = waiting.newCall(request(cfg, url(cfg, "/api/chat/proactive-wait", mapOf("since" to since) + about)).get().build())

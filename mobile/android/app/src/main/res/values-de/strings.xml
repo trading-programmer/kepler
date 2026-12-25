@@ -265,4 +265,18 @@
     <string name="instant_turn_on">Einschalten</string>
     <string name="instant_turn_off">Ausschalten</string>
     <string name="instant_notif">Nachrichten kommen sofort an</string>
+    <string name="where_title">Wo du bist</string>
+    <string name="where_hint">Was jeder Kepler wissen darf, gesendet etwa alle 15 Minuten, manchmal früher, wenn du gehst oder heimkommst. Zuhause: nur ob du daheim bist, der Ort bleibt auf dem Handy. Genau: auch der Ort; er geht an diesen Rechner und an das Modell, das antwortet.</string>
+    <string name="where_off">Aus</string>
+    <string name="where_home">Nur zuhause</string>
+    <string name="where_exact">Genau</string>
+    <string name="where_refused">Das Handy erlaubt Kepler nicht zu wissen, wo es ist.</string>
+    <string name="where_open_only">Im Moment nur, solange die App offen ist. Für den Rest unter Berechtigungen, Standort \u201eImmer zulassen\u201c wählen.</string>
+    <string name="where_phone_settings">Handy-Einstellungen öffnen</string>
+    <string name="where_no_home">Kepler weiß noch nicht, wo dein Zuhause ist. Tippe hier, wenn du dort bist.</string>
+    <string name="where_has_home">Dein Zuhause ist gemerkt, nur auf diesem Handy.</string>
+    <string name="where_lost">Das Handy weiß gerade nicht, wo es ist. Versuch es gleich noch einmal.</string>
+    <string name="where_vague">Das Handy kennt diesen Ort nur ungefähr. Erlaube den genauen Standort oder versuch es gleich noch einmal.</string>
+    <string name="where_this_is_home">Hier ist mein Zuhause</string>
+    <string name="where_finding">Suche…</string>
 </resources>

@@ -266,4 +266,18 @@
     <string name="instant_turn_on">Turn on</string>
     <string name="instant_turn_off">Turn off</string>
     <string name="instant_notif">Messages arrive at once</string>
+    <string name="where_title">Where you are</string>
+    <string name="where_hint">What each Kepler may know, sent about every 15 minutes, sometimes sooner when you leave home or come back. Home or out: only that, the place stays on this phone. Exact: the place, too; it goes to that computer and to the model that answers.</string>
+    <string name="where_off">Off</string>
+    <string name="where_home">Home or out</string>
+    <string name="where_exact">Exact</string>
+    <string name="where_refused">The phone does not allow Kepler to know where it is.</string>
+    <string name="where_open_only">Right now only while the app is open. For the rest choose \u201cAllow all the time\u201d under Permissions, Location.</string>
+    <string name="where_phone_settings">Open the phone\'s settings</string>
+    <string name="where_no_home">Kepler does not know yet where home is. Tap this when you are there.</string>
+    <string name="where_has_home">Home is marked, on this phone only.</string>
+    <string name="where_lost">The phone does not know where it is right now. Try again in a moment.</string>
+    <string name="where_vague">The phone knows this place only roughly. Allow the precise location, or try again in a moment.</string>
+    <string name="where_this_is_home">This is home</string>
+    <string name="where_finding">Looking…</string>
 </resources>

@@ -1,5 +1,8 @@
 package dev.kepler.android
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +48,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -217,6 +223,72 @@ fun KeplerList() {
                         scope.launch { Keplers.remove(ctx, k.id) }
                     } else removing = k.id
                 }
+            }
+        }
+    }
+}
+
+/**
+ * What each Kepler may know of where the owner is (Whereabouts). Android is asked only once something other than off is
+ * chosen: first for the place, then for it while the app is closed.
+ */
+@Composable
+fun WhereaboutsSettings() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val keplers by remember { Settings.servers(ctx) }.collectAsState(initial = emptyList())
+    val home by remember { Settings.home(ctx) }.collectAsState(initial = null)
+    var may by remember { mutableStateOf(Whereabouts.may(ctx)) }
+    var always by remember { mutableStateOf(Whereabouts.always(ctx)) }
+    var finding by remember { mutableStateOf(false) }
+    var mark by remember { mutableStateOf(HomeMark.Done) }
+    val granted = {
+        may = Whereabouts.may(ctx)
+        always = Whereabouts.always(ctx)
+        KeplerSession.scope.launch { Whereabouts.watch(ctx.applicationContext); Whereabouts.report(ctx.applicationContext) }
+        Unit
+    }
+    LifecycleResumeEffect(Unit) { may = Whereabouts.may(ctx); always = Whereabouts.always(ctx); onPauseOrDispose {} } // back from the phone's settings
+    val closedToo = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted() }
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        granted()
+        if (may && !always) closedToo.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+    val shared = keplers.any { it.share != Share.Off }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldLabel(stringResource(R.string.where_title))
+        Text(stringResource(R.string.where_hint), color = JColors.Mute, fontSize = 12.sp, lineHeight = 17.sp)
+        for (k in keplers) {
+            if (keplers.size > 1) Text(k.label, color = JColors.Ink, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((share, label) in listOf(Share.Off to R.string.where_off, Share.Home to R.string.where_home, Share.Exact to R.string.where_exact)) {
+                    val on = k.share == share
+                    Box(
+                        Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (on) JColors.Ice else Color.Transparent)
+                            .border(1.dp, if (on) JColors.Ice else JColors.Edge, RoundedCornerShape(12.dp))
+                            .selectable(selected = on, role = Role.RadioButton) {
+                                KeplerSession.scope.launch { Whereabouts.share(ctx.applicationContext, k.id, share) } // it goes on when the settings close
+                                if (share != Share.Off && !Whereabouts.may(ctx)) place.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                else if (share != Share.Off && !Whereabouts.always(ctx)) closedToo.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(stringResource(label), color = if (on) JColors.OnIce else JColors.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                }
+            }
+        }
+        if (shared && !always) {
+            Text(stringResource(if (may) R.string.where_open_only else R.string.where_refused), color = JColors.Amber, fontSize = 12.sp, lineHeight = 17.sp)
+            SetupAction(stringResource(R.string.where_phone_settings), Modifier.fillMaxWidth()) {
+                ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
+            }
+        }
+        if (shared && may) {
+            val says = when { mark == HomeMark.Lost -> R.string.where_lost; mark == HomeMark.Vague -> R.string.where_vague; home == null -> R.string.where_no_home; else -> R.string.where_has_home }
+            Text(stringResource(says), color = if (says == R.string.where_has_home) JColors.Mute else JColors.Amber, fontSize = 12.sp, lineHeight = 17.sp)
+            SetupAction(stringResource(if (finding) R.string.where_finding else R.string.where_this_is_home), Modifier.fillMaxWidth(), enabled = !finding) {
+                finding = true
+                scope.launch { try { mark = Whereabouts.setHome(ctx) } finally { finding = false } }
             }
         }
     }

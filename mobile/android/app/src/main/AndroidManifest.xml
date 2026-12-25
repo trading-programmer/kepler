@@ -20,6 +20,12 @@
     <!-- Urgent session questions ring like a call (KeplerCall). Android 14+ may need the user's grant. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- Where the owner is, for the Keplers that may know it: asked for only once that is turned on (Whereabouts). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
     <!-- Dictation looks for a speech recognizer other than Kepler's placeholder while Kepler is the assistant; the play
          key goes to a music app by name (PhoneTasks). -->
     <queries>
@@ -170,6 +176,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Home left or reached (Whereabouts.watch). -->
+        <receiver android:name=".HomeReceiver" android:exported="false" />
 
         <!-- A session's voice on this phone, the screen off or not (SessionVoice). -->
         <service
