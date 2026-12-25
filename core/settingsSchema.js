@@ -5,7 +5,8 @@
 //
 // An entry: { path, group, section, label, help, type, unit?, min?, max?, step?, options?, pattern?, default, advanced,
 // restart, secret: false, via?, task?, defaultFrom?, check?, plugin?, copilot?, shownFor? }.
-// - type: bool | number | text | textarea | select | list (strings) | model (a model id, KNOWN_MODELS to pick from) | days.
+// - type: bool | number | text | textarea | select | list (strings) | repos (names, or { root, repos: [names] }
+//   for those of another folder) | model (a model id, KNOWN_MODELS to pick from) | days.
 // - default: what the code uses when the key is missing. null where the code has no value of its own: a model then
 //   is the CLI's default, a text, a number or a select with changing options means none (the help says what that does).
 // - defaultFrom: missing, the key follows this other setting (the session miner's model follows the fast model).
@@ -267,7 +268,7 @@ export const SETTINGS = [
   ]),
   ...section("knowledge", "Atlas", [
     { path: "atlas.enabled", label: "Atlas", help: "Once a day the assistant maps the code of your repositories: what belongs together, what changes together.", type: "bool", default: true, restart: true },
-    { path: "atlas.repos", label: "Mapped repositories", help: "The repositories the atlas maps, by folder name under the working folder; empty, the atlas waits until you pick some.", type: "list", default: [], restart: true },
+    { path: "atlas.repos", label: "Mapped repositories", help: "The repositories the atlas maps, by folder name under the working folder or by their whole path; empty, the atlas waits until you pick some.", type: "repos", default: [], restart: true },
     { path: "workspace.atlasNoteScopes", label: "Notes linked across repositories", help: "Which of Claude Code's memory notes kept across repositories the atlas links to the code they name: a scope by name (global, or a ~/.claude/memory/<name>/ folder), * every one; empty, none. A project's notes are linked when the project is a mapped repository or the folder a group of them lies under.", type: "list", default: ["*"] },
     { path: "atlas.botAuthors", label: "Bot authors", help: "Commit authors that are bots, by e-mail or name, besides those with [bot] in them: their commits, and those touching only a changelog or version file, teach the atlas nothing.", type: "list", default: [], advanced: true },
     { path: "atlas.dailyBudgetUsd", label: "Daily describing budget", help: "What describing the atlas's units may spend a day; 0, none.", type: "number", unit: "USD", min: 0, max: 50, step: 0.5, default: 2, advanced: true },
@@ -443,6 +444,13 @@ export function settingError(entry, value) {
       return optionsOf(entry).some((o) => o.value === value) ? null : `must be one of ${optionsOf(entry).map((o) => o.value).join(", ")}`;
     case "list":
       return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim()) ? null : "must be a list of non-empty texts";
+    case "repos": {
+      const names = (xs) => Array.isArray(xs) && xs.every((s) => typeof s === "string" && s.trim());
+      if (!Array.isArray(value) || !value.every((x) => (typeof x === "string" ? x.trim() : x && typeof x.root === "string" && x.root.trim() && names(x.repos) && x.repos.length))) return "must be a list of names, or of { root, repos: [names] }";
+      // (assistant/atlas/git.js repoDirs throws on it at the next build)
+      const all = value.flatMap((x) => (typeof x === "string" ? [x] : x.repos)), twice = all.find((n, i) => all.indexOf(n) !== i);
+      return twice === undefined ? null : `${twice} is listed twice: the atlas tells its repositories apart by their names`;
+    }
     case "model":
       if (!(typeof value === "string" && value.trim())) return "must name a model";
       if (!value.startsWith(COPILOT_MODEL)) return null;

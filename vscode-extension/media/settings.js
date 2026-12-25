@@ -133,9 +133,16 @@ function control(e) {
       return `<select data-path="${p}" aria-label="${label}">${optionsOf(e)}</select>`;
     case "days": // the weekdays, each on or off (Monday first)
       return `<span class="st-days" role="group" aria-label="${label}">${WEEK.map(([d, l]) => `<button type="button" data-day="${p}" data-d="${d}" aria-pressed="${(v ?? []).includes(d)}">${l}</button>`).join("")}</span>`;
-    case "list":
-      return `<div class="st-list">${(v ?? []).map((x, i) => `<span class="st-chip">${esc(x)}<button type="button" data-rm="${p}" data-i="${i}" title="Remove" aria-label="Remove ${esc(x)}">×</button></span>`).join("")}
-        <input class="st-add" data-add="${p}" placeholder="Add…" aria-label="Add to ${label}" autocomplete="off" spellcheck="false" enterkeyhint="done">${touch ? `<button type="button" class="btn sm" data-add-now="${p}">Add</button>` : ""}</div>`;
+    case "list": case "repos": {
+      const chip = (x, i, at = null) => `<span class="st-chip">${esc(x)}<button type="button" data-rm="${p}" data-i="${i}"${at === null ? "" : ` data-at="${at}"`} title="Remove" aria-label="Remove ${esc(x)}">×</button></span>`;
+      const add = (hint) => `<input class="st-add" data-add="${p}" placeholder="${hint}" aria-label="Add to ${label}" autocomplete="off" spellcheck="false" enterkeyhint="done">${touch ? `<button type="button" class="btn sm" data-add-now="${p}">Add</button>` : ""}`;
+      if (e.type === "list") return `<div class="st-list">${(v ?? []).map((x, i) => chip(x, i)).join("")}
+        ${add("Add…")}</div>`;
+      // The repositories by their folder, those right under the working folder first.
+      const own = v.flatMap((x, at) => (typeof x === "string" ? [chip(x, 0, at)] : [])), rest = v.some((x) => typeof x !== "string");
+      const box = (title, chips) => `<div class="st-rg">${title ? `<div class="st-help st-in">${esc(title)}</div>` : ""}<div class="st-list">${chips.join("")}</div></div>`;
+      return `${own.length ? box(rest ? "The working folder" : "", own) : ""}${v.map((g, at) => (typeof g === "string" ? "" : box(g.root, g.repos.map((x, i) => chip(x, i, at))))).join("")}<div class="st-list">${add("Add: a name or C:/folder/repo")}</div>`;
+    }
   }
   throw new Error(`no control for a setting of type "${e.type}" (${e.path})`);
 }
@@ -144,7 +151,7 @@ const HELP_LONG = 110;
 const helpOf = (e) => (!e.help ? "" : touch && e.help.length > HELP_LONG
   ? `<button type="button" class="st-help st-fold2" data-help="${esc(e.path)}" aria-expanded="${openHelp.has(e.path)}"><span>${esc(e.help)}</span></button>` : `<div class="st-help">${esc(e.help)}</div>`);
 function row(e, mark) {
-  const p = e.path, f = failed.get(p), wide = e.type === "textarea" || e.type === "list", due = data.restartPending.includes(p);
+  const p = e.path, f = failed.get(p), wide = ["textarea", "list", "repos"].includes(e.type), due = data.restartPending.includes(p);
   const st = pending.has(p) ? '<span class="st-st">Saving…</span>' : saved.has(p) ? '<span class="st-st ok" role="status" aria-label="Saved">✓</span>' : "";
   const reset = e.isDefault ? '<span class="st-reset" aria-hidden="true"></span>'
     : `<button type="button" class="st-reset" data-reset="${esc(p)}" title="Back to the default: ${esc(said(e.default).slice(0, 120))}" aria-label="Reset ${esc(e.label)}">↺</button>`;
@@ -690,8 +697,26 @@ function commit(el) {
 function add(el) {
   const e = entry(el.dataset.add), x = el.value.trim(), xs = current(e) ?? [];
   el.value = "";
+  if (x && e.type === "repos") {
+    try { save(e.path, withRepo(xs, x)); } catch (why) { failed.set(e.path, { why: why.message, value: xs }); render(); }
+    return;
+  }
   if (x && !xs.includes(x)) save(e.path, [...xs, x]);
 }
+// The mapped repositories (config atlas.repos): a name under the working folder, or { root, repos } for those of another
+// one. One more by its name or its whole path — throws where the atlas has one of that name already: it knows them by it —
+// and one less, the nth of the entry at; a folder without any goes.
+const folder = (s) => s.replace(/\\/g, "/").replace(/(?!^)\/+$/, "");
+function withRepo(xs, typed) {
+  const [, root, name] = folder(typed.replace(/^"+|"+$/g, "").trim()).match(/^(?:(.*)\/)?([^/]*)$/), same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  if (!name) throw new Error("A repository's folder, please: its name or its whole path.");
+  const twin = xs.find((x) => (typeof x === "string" ? [x] : x.repos).some((n) => same(n, name)));
+  if (twin) throw new Error(`${name} is there already${typeof twin === "string" ? "" : `, in ${twin.root}`}: the atlas tells its repositories apart by their names.`);
+  if (root === undefined) return [...xs, name];
+  const g = xs.find((x) => typeof x !== "string" && same(folder(x.root), root || "/"));
+  return g ? xs.map((x) => (x === g ? { ...g, repos: [...g.repos, name] } : x)) : [...xs, { root: root || "/", repos: [name] }];
+}
+const withoutRepo = (xs, at, n) => xs.map((x, i) => (i !== at ? x : typeof x === "string" ? null : { ...x, repos: x.repos.filter((_, k) => k !== n) })).filter((x) => x && (typeof x === "string" || x.repos.length));
 // A plugin's change ({ enabled } or { secrets }) through the host; its answer comes as the plugins again.
 function patchPlugin(id, change) {
   plBusy.set(id, "patch");
@@ -735,6 +760,7 @@ root.addEventListener("click", (ev) => {
   if (b.hasAttribute("data-intro-profile")) { intro.profile(); return; }
   if (d.bool) { save(d.bool, !current(entry(d.bool))); return; }
   if (d.reset) { save(d.reset, null); return; }
+  if (d.rm && d.at) { const e = entry(d.rm); save(e.path, withoutRepo(current(e), Number(d.at), Number(d.i))); return; }
   if (d.rm) { const e = entry(d.rm); save(e.path, current(e).filter((_, i) => i !== Number(d.i))); return; }
   // A weekday on or off, the week in its order; the last one stays (a setting of no day is no setting: switch it off).
   if (d.day) {

@@ -18,7 +18,7 @@ const DEAD_KEYS = [
   "tts.stability", "tts.similarity", "tts.style", "brainReflection.memoryExtractModel", "personaAdapt.intervalHours",
   ...["brainReflection", "brainMemorySync", "brainProactive", "brainSessionMiner"].flatMap((b) => [`${b}.initialDelaySeconds`, `${b}.requiresWorkNetwork`]),
 ];
-const TYPES = ["bool", "number", "text", "textarea", "select", "list", "model", "days"];
+const TYPES = ["bool", "number", "text", "textarea", "select", "list", "repos", "model", "days"];
 const UNITS = ["min", "s", "h", "USD", "%", "MB", "requests"];
 
 test("the groups are the page's, in its order", () => {
@@ -101,6 +101,13 @@ test("the check refuses what does not fit", () => {
   assert.match(why("scanTeamsMessages.mentions", "@kepler"), /non-empty/);
   assert.equal(why("scanGroupChats.watchedTopics", []), null);
   assert.match(why("fastModel", ""), /name a model/);
+});
+
+test("the mapped repositories are names, or names under a folder of their own", () => {
+  const repos = SETTINGS.find((e) => e.path === "atlas.repos");
+  for (const ok of [[], ["app"], ["app", { root: "C:/Code/team", repos: ["web", "api"] }]]) assert.equal(settingError(repos, ok), null, JSON.stringify(ok));
+  for (const bad of ["app", [""], [{ root: "C:/Code" }], [{ root: "", repos: ["a"] }], [{ root: "C:/Code", repos: [] }], [{ root: "C:/Code", repos: [1] }], [null]]) assert.match(settingError(repos, bad), /names/, JSON.stringify(bad));
+  assert.match(settingError(repos, ["app", { root: "C:/Code", repos: ["app"] }]), /app is listed twice/);
 });
 
 test("a days setting is one or more weekdays, each once", () => {

@@ -86,6 +86,8 @@
 .st .st-unit { width: 40px; font: 500 11px var(--mono); color: var(--mute); white-space: nowrap; }
 .st .st-w textarea { display: block; width: 100%; min-height: 80px; padding: 8px 10px; resize: vertical; font: 12.5px/1.5 var(--sans); }
 .st .st-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st .st-rg { margin-bottom: 10px; }
+.st .st-rg .st-help { margin: 0 0 5px; }
 .st .st-days { display: inline-flex; gap: 3px; }
 .st .st-days button { height: 24px; min-width: 36px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--edge); background: var(--sunk); font: 500 11px var(--mono); color: var(--mute); }
 .st .st-days button[aria-pressed="true"] { border-color: var(--ice-edge); background: var(--ice-soft); color: var(--ice); }
