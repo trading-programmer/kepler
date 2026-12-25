@@ -29,7 +29,9 @@ test("ordered from the phone: the phone row alone, silent at the PC even where t
   assert.deepEqual(kept, { route: "phone", origin: "phone", audioPath: null });
   assert.ok(dispatchedAt);
   assert.equal(nextPendingVoiceMessage(), null, "nothing for the companion to claim");
-  assert.equal(recentProactiveMessages(1)[0].origin, "phone");
+  assert.deepEqual([recentProactiveMessages(1)[0].origin, recentProactiveMessages(1)[0].place], ["phone", null]);
+  await pushDone({ ...notice(), origin: "phone", place: "plugin:voice-studio:studio" }, { route: never, voice: never });
+  assert.equal(recentProactiveMessages(1)[0].place, "plugin:voice-studio:studio", "what a tap on it opens");
   const quiet = await pushDone({ ...notice({ silentMode: true }), origin: "phone" }, { route: never, voice: never });
   assert.equal(row(quiet.id).route, "chat", "silent mode holds there too");
 });

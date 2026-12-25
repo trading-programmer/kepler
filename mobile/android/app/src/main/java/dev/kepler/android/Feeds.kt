@@ -149,7 +149,7 @@ object Feeds {
         val title = titled(ctx, from, ctx.getString(if (item.severity == "high") R.string.notif_title_important else R.string.app_name))
         val link = onlyLink(message)
         if (link != null) Notifications.postLink(ctx, titled(ctx, from, link.text), link.url!!)
-        else Notifications.post(ctx, title, message, from.id)
+        else Notifications.post(ctx, title, message, from.id, item.place)
         if (KeplerSession.visible.value && from.id == Settings.activeServer(ctx).first()?.id) KeplerSession.announce(message, aloud = item.origin == "phone")
     }
 

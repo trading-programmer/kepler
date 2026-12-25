@@ -11,6 +11,14 @@ Makes a voice for Kepler out of a recording. No training, no knowledge of sound:
 
 It opens from the orbit's rail at the computer, and from the setup's voice step.
 
+## On the phone
+
+In the phone's app it is behind the Kepler's name: tap it, then **Voice**. There you hear the voices, choose who speaks, and
+make one of your own: talk for a minute, or take a file. The recording goes to your computer, which does the work. Put the
+phone away meanwhile; it tells you when the versions are ready to hear (within seconds with *Messages at once* on in the
+app's settings, else within a quarter of an hour). A recording that cannot be sent waits on the phone until the studio is
+open and the computer answers. Taking a voice out again is done at the computer.
+
 ## What works well
 
 - One person, about a minute, in a quiet room.

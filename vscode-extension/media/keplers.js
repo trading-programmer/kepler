@@ -39,15 +39,12 @@
       return `<button type="button" class="t-kh" data-tk="${esc(k.id)}"><b>${esc(k.name)}</b>`
         + `<span class="t-kq">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span${g.percent >= 80 ? ' class="hot"' : ""}>${esc(g.label)} <b>${g.percent}%</b><u style="--p: ${g.percent}%"></u></span>`).join("")}</span>`
         + `${wrong.length ? `<span class="t-kw">${wrong.map(pill).join("")}</span>` : ""}</button>`
-        + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+        + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`
+        + (there(k) ? data(k)?.lines ?? [] : []).filter((l) => l.busy).map((l) => `<button type="button" class="t-kbusy" data-tk="${esc(k.id)}" data-tst="${esc(l.id)}"><i></i>${esc(l.busy)}</button>`).join("");
     };
     // Where the owner starts one: here ({ do }), or on that Kepler's page (null).
-    const start = (id) => {
-      const k = list.find((x) => x.id === id);
-      if (!k.i) return { do: "new" };
-      app.toGuest(k.id, { do: "new" });
-      return null;
-    };
+    const send = (k, act) => { if (!k.i) return act; app.toGuest(k.id, act); return null; };
+    const start = (id) => send(list.find((x) => x.id === id), { do: "new" });
     const rows = () => list.map((k) => `<button type="button" class="t-kr${only === k.id ? " on" : ""}" data-tk="${esc(k.id)}" style="--k: ${k.color}"><i></i><b>${esc(k.name)}${k.main ? "<small>main</small>" : ""}</b>`
       + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
       + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`).join("");
@@ -65,6 +62,7 @@
           + d.gauges.map((g) => line(g.name, g.note, `<span>${g.percent} %</span>`)).join("")
           + (d.reserve ? line("Budget", d.reserve, "") : "")
           + (d.red || d.asks || d.forOwner || d.signIn ? line("Waiting there", [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · "), button("sheet", "Open")) : "")
+          + (d.lines ?? []).map((l) => line(l.title, l.note, button(`station:${esc(l.id)}`, esc(l.button)))).join("")
           + (d.hidden ? line("Hidden sessions", String(d.hidden), button("unhide", "Show")) : ""))
         + line("Name on this phone", "", `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">`)
         + `<div class="o-acts">${up ? button("only", only === k.id ? "All sessions" : "Only its sessions") : ""}<button type="button" data-sheet="close">Close</button></div>`;
@@ -101,10 +99,12 @@
         if (!act || !k) return null;
         if (act === "only") { only = only === k.id ? null : k.id; sheet(null); redraw(); return null; }
         if (act !== "vpn" && act !== "unhide") sheet(null);
-        if (!k.i) return { do: act };
-        app.toGuest(k.id, { do: act });
-        return null;
+        return send(k, act.startsWith("station:") ? { do: "station", id: act.slice(8) } : { do: act });
       },
+      // A plugin's station on that Kepler, where it is at work (its busy line).
+      station: (id, station) => send(list.find((k) => k.id === id), { do: "station", id: station, at: "busy" }),
+      // This page's Kepler as the phone calls it; null: the app knows only this one.
+      name: () => guest || list[0]?.name || null,
       rename(e) { const name = e.target.matches?.("[data-kname]") && e.target.value.trim(); if (name && box) app.rename(box, name); },
       // A guest's page: what it has now, to the app, as it changes.
       tell() {

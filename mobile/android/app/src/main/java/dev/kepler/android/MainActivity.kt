@@ -152,6 +152,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CANCEL_NOTIFICATION = "dev.kepler.android.CANCEL_NOTIFICATION"
         const val EXTRA_DECK = "dev.kepler.android.DECK"
         const val EXTRA_SERVER = "dev.kepler.android.SERVER"
+        const val EXTRA_PLACE = "dev.kepler.android.PLACE"
+        const val EXTRA_PLACE_SERVER = "dev.kepler.android.PLACE_SERVER"
 
         /** Opens the app; [server]: the Kepler a notification came from, which becomes the active one. */
         fun openIntent(ctx: Context, server: String? = null): Intent = Intent(ctx, MainActivity::class.java)
@@ -165,6 +167,9 @@ class MainActivity : ComponentActivity() {
 
         /** Opens the sessions (question notifications). */
         fun deckIntent(ctx: Context, server: String? = null): Intent = openIntent(ctx, server).putExtra(EXTRA_DECK, true)
+
+        /** Opens a station of a Kepler's page; the active Kepler stays (its page lies behind, Orbits). */
+        fun placeIntent(ctx: Context, place: Place): Intent = openIntent(ctx).putExtra(EXTRA_PLACE_SERVER, place.server).putExtra(EXTRA_PLACE, place.station)
     }
 
     private lateinit var micPermLauncher: androidx.activity.result.ActivityResultLauncher<String>
@@ -176,6 +181,7 @@ class MainActivity : ComponentActivity() {
     private var tab by mutableStateOf(Tab.Assistant)
     // A pairing link opened from outside (kepler://pair): the setup shows prefilled, nothing is saved unasked.
     private var pairLink by mutableStateOf<ServerConfig?>(null)
+    private var place by mutableStateOf<Place?>(null)
     // On-call, Teams or the backlog was the last: the app opens on Sessions and goes on there once the page says the server
     // has it (its chrome, restoreDue) — not after the user went their own way first (a tab, a chat opened, an intent).
     private var dueTab: Tab? = null
@@ -266,6 +272,8 @@ class MainActivity : ComponentActivity() {
                         setAmbient = { ambient = it },
                         tab = tab,
                         setTab = { dueTab = null; tab = it },
+                        place = place,
+                        onPlaceDone = { place = null },
                         restoreDue = ::restoreDue,
                     )
                 }
@@ -300,6 +308,13 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(EXTRA_DECK, false)) {
             intent.removeExtra(EXTRA_DECK)
+            ambient = false
+            dueTab = null
+            tab = Tab.Sessions
+        }
+        intent.getStringExtra(EXTRA_PLACE)?.let { station ->
+            intent.removeExtra(EXTRA_PLACE)
+            place = Place(intent.getStringExtra(EXTRA_PLACE_SERVER)!!, station)
             ambient = false
             dueTab = null
             tab = Tab.Sessions
@@ -397,6 +412,8 @@ fun AppScreen(
     setAmbient: (Boolean) -> Unit,
     tab: Tab,
     setTab: (Tab) -> Unit,
+    place: Place?,
+    onPlaceDone: () -> Unit,
     restoreDue: (OrbitChrome) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -451,6 +468,7 @@ fun AppScreen(
         onSettings = { showSettings = true },
     )
     val chrome = orbits.chrome
+    LaunchedEffect(place, orbits) { place?.let { orbits.open(it); onPlaceDone() } }
 
     val serverDnd = status?.let { it.dnd && StatusStore.isFresh(it, now) } ?: false
     val dnd = phoneDnd || serverDnd

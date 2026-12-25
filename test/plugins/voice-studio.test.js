@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { VAD_FRAME, pcmFromWav, wavFromPcm } from "../../assistant/sttLocal.js";
 import { createEar, languageOf, peopleOf, phrasesOf, stretchesOf } from "../../plugins/voice-studio/lib/listen.js";
 import { createStudio } from "../../plugins/voice-studio/lib/studio.js";
@@ -79,14 +80,14 @@ test("two people: each heard on their own; the picked one's places with their wo
 });
 
 // ── a project ──
-function setup(t, { people = 1, engine = {} } = {}) {
+function setup(t, { people = 1, engine = {}, tell, now } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-studio-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const said = [], denoiser = path.join(root, "denoiser.onnx"), sample = new Float32Array(4800).fill(0.2), log = { error() {} };
   fs.writeFileSync(denoiser, "model");
   const clip = (id, more) => ({ id, from: 0, to: 6, words: `Worte ${id}.`, is: null, ...more, sound: sample });
   const make = () => createStudio({
-    dir: path.join(root, "projects"), voices: path.join(root, "voices"), denoiser: () => denoiser, log,
+    dir: path.join(root, "projects"), voices: path.join(root, "voices"), denoiser: () => denoiser, log, tell, now,
     cleaner: { clean: async (wav) => wav }, decode: async (_, to) => fs.writeFileSync(to, wavFromPcm(sample, HIGH)),
     ear: {
       scan: async () => ({ said: 30, stretches: [{ who: "p1" }], people: Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, seconds: 20 - i, sound: sample })) }),
@@ -155,4 +156,60 @@ test("a restart: a version still to be spoken is, an old project goes; one that 
   after.again(id, { clip: "c1", text: "break" });
   assert.deepEqual([(await settled(after, id)).takes[2].state, after.shown(id).takes[2].error], ["failed", "This one did not work out."]);
   assert.equal(pcmFromWav(fs.readFileSync(path.join(after.folder(id), `${after.shown(id).takes[0].id}.wav`))).sampleRate, HIGH);
+});
+
+test("begun on the phone: listed there while it is made, and the owner called once, when it is their turn and nobody looks", async (t) => {
+  let clock = 1_000_000;
+  const calls = [], { make } = setup(t, { now: () => clock, tell: (s, call) => calls.push([s.step, call]) }), studio = make();
+  const { id } = studio.open({ name: "me", consent: true, from: "phone" }), pc = studio.open({ name: "at the computer", consent: true });
+  studio.call(id, "  Anna ");
+  await studio.listen(id);
+  assert.deepEqual(studio.making().map((m) => [m.id, m.called, m.step, m.of]), [[id, "Anna", "pick", 2]], "the computer's own are not in the phone's list");
+  await settled(studio, id);
+  assert.deepEqual(calls.filter(([, call]) => call), [["pick", true]]);
+  assert.deepEqual(studio.making()[0], { id, called: "Anna", step: "pick", ready: 2, of: 2, turn: true, unseen: true });
+  assert.equal(studio.look(id).unseen, false);
+  studio.again(id, { clip: "c1" });
+  await settled(studio, id);
+  assert.equal(calls.filter(([, call]) => call).length, 1, "a version the owner asked for calls nobody");
+  studio.keep(id, { take: studio.shown(id).takes[0].id, name: "Anna" });
+  assert.deepEqual(studio.making(), []);
+  studio.drop(pc.id);
+  const seen = studio.open({ name: "again", consent: true, from: "phone" });
+  studio.look(seen.id);
+  clock += 1000;
+  await studio.listen(seen.id);
+  await settled(studio, seen.id);
+  assert.deepEqual([studio.making()[0].turn, studio.making()[0].unseen], [true, false], "someone looks at it");
+});
+
+test("a restart while it listens: it listens again; while the one picked is prepared: that goes on", async (t) => {
+  const { root, make } = setup(t, { people: 2 }), before = make(), { id, upload } = before.open({ name: "me", consent: true, from: "phone" });
+  fs.writeFileSync(upload, "recording");
+  before.listen(id).catch(() => {}); // cut off: only what is on the disk by now counts
+  const cut = fs.readFileSync(path.join(root, "projects", id, "project.json"), "utf8");
+  assert.equal(JSON.parse(cut).step, "listening");
+  const until = async (studio, step) => { for (let i = 0; i < 200 && studio.shown(id).step !== step; i++) await new Promise((r) => setTimeout(r, 5)); return studio.shown(id).step; };
+  assert.equal(await until(before, "who"), "who");
+  fs.writeFileSync(upload, "recording");
+  fs.writeFileSync(path.join(root, "projects", id, "project.json"), cut);
+  const after = make();
+  after.restore();
+  assert.equal(await until(after, "who"), "who");
+  const file = path.join(root, "projects", id, "project.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), step: "listening", who: "p2" }));
+  const third = make();
+  third.restore();
+  assert.equal(await until(third, "pick"), "pick");
+  assert.equal((await settled(third, id)).clips[0].is, "p2");
+});
+
+test("one page each: without the phone's app its pages register nothing, in it the computer's do not", () => {
+  const ui = (name) => fs.readFileSync(new URL(`../../plugins/voice-studio/ui/${name}`, import.meta.url), "utf8");
+  const stations = (window) => { vm.runInNewContext(`${ui("studio.js")}\n${ui("phone.js")}`, { window, console: { warn() {} }, fetch: async () => { throw new Error("offline"); } }); return window.got; };
+  const orbit = () => { const got = []; return { got, KeplerOrbit: { registerStation: (s) => { got.push(s); return { refresh() {} }; }, on() {} } }; };
+  assert.deepEqual(stations(orbit()).map((s) => [s.title, !!s.touch]), [["Voice studio", false]]);
+  const [phone, ...more] = stations({ ...orbit(), keplerApp: { record: null } });
+  assert.deepEqual([phone.title, phone.touch(), more], ["Voice", null, []], "and no line of its own before the server answered");
+  assert.deepEqual(stations({ got: [] }), [], "nor outside the orbit");
 });

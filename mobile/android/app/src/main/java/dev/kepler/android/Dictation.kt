@@ -28,30 +28,29 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The microphone lent to the orbit page while Kepler itself recognizes what is dictated (media/host-client.js): 16 kHz mono
- * as it comes to [emit], or why it does not. Only for a page in front; hands-free has its own (SessionVoice).
+ * The microphone lent to the orbit page (media/host-client.js): mono at [rate] as it comes to [emit], or why it does not —
+ * 16 kHz while Kepler itself recognizes what is dictated, 48 kHz for a recording that is to sound well. Only for a page in
+ * front; hands-free has its own (SessionVoice).
  */
-internal class PageMicrophone(private val ctx: Context, private val emit: (pcm: ByteArray?, error: String?) -> Unit) {
-    private companion object {
-        const val RATE = 16000
-        const val CHUNK = 1600 // samples: 100 ms
-    }
+internal class PageMicrophone(private val ctx: Context, private val rate: Int, private val source: Int, private val emit: (pcm: ByteArray?, error: String?) -> Unit) {
+    private val piece = rate / 10 // samples: 100 ms
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
     fun open() { close(); job = scope.launch { record() } }
     fun close() { job?.cancel(); job = null }
+    val on get() = job != null
 
     @SuppressLint("MissingPermission") // without it the recorder does not initialize, said below
     private fun CoroutineScope.record() {
         var record: AudioRecord? = null
         try {
-            val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), CHUNK * 8)
-            val r = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+            val size = maxOf(AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), piece * 8)
+            val r = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
             record = r
             check(r.state == AudioRecord.STATE_INITIALIZED) { ctx.getString(R.string.dictation_no_mic) }
             r.startRecording()
-            val chunk = ByteArray(CHUNK * 2)
+            val chunk = ByteArray(piece * 2)
             while (isActive) {
                 val n = r.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (n < 0) error("the microphone broke off ($n)")

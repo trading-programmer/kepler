@@ -132,6 +132,7 @@
     // The touch views (media/orbit.js, media/touch.css): the phone or the tablet, by the screen's short side (600 dp,
     // Android's own line), set before the page draws. The app's bar follows the page (where it is, a detail, the counts).
     document.documentElement.dataset.device = Math.min(screen.width, screen.height) >= 600 ? "tablet" : "phone";
+    const pcm = (b64) => (b64 ? new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer) : null);
     window.keplerApp = {
       chrome: (state) => app.chrome?.(JSON.stringify(state)),
       settings: () => app.settings?.(),
@@ -144,12 +145,17 @@
       // has more to say (media/voice.js).
       guest: app.guest?.() ?? "", overview: (json) => app.overview?.(json), toGuest: (id, act) => app.toGuest(id, JSON.stringify(act)), rename: (id, name) => app.renameKepler(id, name),
       hush: app.hush ? (on) => app.hush(on) : null, more: app.more ? (on) => app.more(on) : null, over: false,
+      // The device's microphone in full quality (48 kHz) for a recording: record(true) → onRecorded(Int16Array | null, error),
+      // error "no-mic" where the app may not, "away" when it left the front; null: an app too old for it. phoneSettings(): the
+      // device's own page for the app, its permissions.
+      record: app.record ? (on) => app.record(on) : null, onRecorded: null, phoneSettings: () => app.phoneSettings(),
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };
     window.keplerOrbit = {
       visible: (on) => { appShown = !!on; if (!on && listening) speech("stop"); seen(appShown); },
       micAudio: (b64, error) => micHeard(b64, error), // the microphone lent for Kepler's dictation
-      audio: (b64, error) => window.keplerApp.onAudio?.(b64 ? new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer) : null, error),
+      audio: (b64, error) => window.keplerApp.onAudio?.(pcm(b64), error),
+      recorded: (b64, error) => window.keplerApp.onRecorded?.(pcm(b64), error),
       voiceEnded: (error) => window.keplerApp.onVoiceEnded?.(error),
       voiceOff: () => window.keplerApp.onVoiceOff?.(),
       voiceOver: (on) => { window.keplerApp.over = on; }, // another page's voice sounds now

@@ -165,8 +165,11 @@ export function createContext(plugin) {
 
     // Tell the owner something on their channels (voice at the PC, chat, the phone), weighed like any proactive line.
     // pictures: [{ url, caption? }] kept by assistant/chatPictures.js, shown with the message in the conversation.
-    notify: async ({ text, severity = "low", pictures = [] }) => {
-      const { dispatchProactiveDecision } = await import("../assistant/proactiveDispatcher.js");
+    // origin "phone": the end of something the owner began on the phone — it goes there, whatever the weighing says;
+    // place: the plugin's station (its id) a tap on it opens there.
+    notify: async ({ text, severity = "low", pictures = [], origin = null, place = null }) => {
+      const { dispatchProactiveDecision, pushDone } = await import("../assistant/proactiveDispatcher.js");
+      if (origin === "phone") return pushDone({ message: text, severity, origin, place: place && `plugin:${id}:${place}`, triggerSource: `plugin:${id}`, cfg: getConfig() });
       return dispatchProactiveDecision({ decision: { message: text, severity, sources: [], pictures }, triggerSource: `plugin:${id}`, cfg: getConfig() });
     },
   };

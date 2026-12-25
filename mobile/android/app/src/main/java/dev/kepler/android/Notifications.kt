@@ -83,14 +83,14 @@ object Notifications {
 
     /**
      * A proactive message: a tap opens the app, "Reply" asks the assistant by voice. [server]: the Kepler it is from
-     * (the app switches to it on a tap); null: the active one.
+     * (the app switches to it on a tap); null: the active one. [place]: what the tap opens in its page instead.
      */
-    fun post(ctx: Context, title: String, detail: String, server: String? = null) {
+    fun post(ctx: Context, title: String, detail: String, server: String? = null, place: String? = null) {
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val id = notifIdSeq.incrementAndGet()
 
         val openPending = PendingIntent.getActivity(
-            ctx, id * 2, MainActivity.openIntent(ctx, server),
+            ctx, id * 2, if (server != null && place != null) MainActivity.placeIntent(ctx, Place(server, place)) else MainActivity.openIntent(ctx, server),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 

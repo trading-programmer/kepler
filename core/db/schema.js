@@ -679,6 +679,8 @@ try { db.exec("ALTER TABLE proactive_messages ADD COLUMN picturesJson TEXT"); } 
 // Where the owner ordered the work a done-notice reports (assistant/operator.js): "phone" — the app reads it aloud —, "pc",
 // or null for any other message.
 try { db.exec("ALTER TABLE proactive_messages ADD COLUMN origin TEXT"); } catch { /* exists */ }
+// What a tap on its notification opens on the phone (assistant/proactiveDispatcher.js pushDone); null: the app.
+try { db.exec("ALTER TABLE proactive_messages ADD COLUMN place TEXT"); } catch { /* exists */ }
 
 // ── Jira knowledge feed ────────────────────────────────────────────────
 // jiraSync writes the active sprint here — pure knowledge (what exists,

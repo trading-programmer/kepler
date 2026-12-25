@@ -124,13 +124,14 @@ export function sendLink({ url, title }) {
  * row's — so neither the chat nor the phone shows it twice.
  * origin: where the owner ordered the work. From the phone: the phone alone, silent at the PC whatever the voice route
  * says; the row carries it, and the app reads it aloud while it is open (Feeds.kt).
+ * place: what a tap on the phone's notification opens there, a plugin's station ("plugin:<plugin>:<id>"); null: the app.
  * deps: a test's stand-ins for the route and the speech.
  */
-export async function pushDone({ message, severity = "high", sources = [], triggerSource, origin = "pc", cfg }, { route = pickRoute, voice = deliverVoice } = {}) {
+export async function pushDone({ message, severity = "high", sources = [], triggerSource, origin = "pc", place = null, cfg }, { route = pickRoute, voice = deliverVoice } = {}) {
   const quiet = cfg?.silentMode || inMuteWindow(cfg);
   const speak = !quiet && origin !== "phone" && (await route({ severity, cfg })) === "voice";
   const id = insertProactiveMessage({
-    severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, origin, dispatchedAt: speak ? null : new Date().toISOString(),
+    severity, triggerSource, message, route: quiet ? "chat" : "phone", sources, origin, place, dispatchedAt: speak ? null : new Date().toISOString(),
   });
   if (!quiet) emitPhoneReady();
   if (!speak) return { id, route: quiet ? "chat" : "phone", spoken: false };

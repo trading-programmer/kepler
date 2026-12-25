@@ -14,6 +14,8 @@ no cloud relay, no push service, no account.
 - **Orbit** — the server's orbit page (sessions, on-call, Teams, backlog) in the app, with the phone's own
   speech recognition for dictation and the photo picker for attachments. The headset in a session's chat speaks its
   answers; hands-free you just talk with it, the screen off or not (a notification says so and switches it off).
+  A tap on a Kepler's name, then *Voice*, picks who speaks for it, or makes a voice out of a minute of your talking
+  ([Voice studio](../../plugins/voice-studio/README.md)).
 - **Notifications** — things the server brings up on its own, and open questions from your coding sessions (answer
   them straight from the notification; urgent ones ring like a call and turn into a hands-free conversation). A link the assistant sends to the phone opens right from its notification.
   *Messages at once* in the settings brings them within seconds while the app is closed. With it on, "play Spotify" also
@@ -126,7 +128,7 @@ word with and without it.
 
 | Permission | Why |
 | --- | --- |
-| `RECORD_AUDIO` | your voice questions, dictation in the orbit, hands-free with a session, the optional wake word |
+| `RECORD_AUDIO` | your voice questions, dictation in the orbit, hands-free with a session, a recording for a voice of your own, the optional wake word |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | talking to your server |
 | `POST_NOTIFICATIONS` | proactive messages and session questions |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | the wake-word listener, calls and hands-free keep the mic while the screen is off |

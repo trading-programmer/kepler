@@ -270,6 +270,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       route: m.route,
       triggerSource: m.triggerSource,
       ...(m.origin && { origin: m.origin }),
+      ...(m.place && { place: m.place }),
       ...(m.pictures.length && { pictures: m.pictures }),
     })));
   });

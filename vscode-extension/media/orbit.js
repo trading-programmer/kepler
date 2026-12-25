@@ -834,7 +834,7 @@
   // ── the bar, the centre, the keys ──
   const nextWaiting = () => ordered().find((s) => stateOf(s) === "waiting");
   // The next one that needs the owner: a session, else what Kepler needs of the owner (an on-call alert, a report).
-  const openNext = () => { const s = nextWaiting(); if (s) open(s, slots.get(s.key)?.card); else if (keplerNeeds()) openKeplerSheet(); };
+  const openNext = () => { const s = nextWaiting(); if (s) open(s, slots.get(s.key)?.card); else if (keplerNeeds() || (device && stationLines().length)) openKeplerSheet(); };
   $("oCore").addEventListener("click", openNext);
   $("oSum").addEventListener("click", (e) => {
     if (e.target.closest("#oNeed")) openNext();
@@ -961,7 +961,7 @@
     else if (!restored && focused === "knowledge") { restored = true; zoomKnowledge(); }
     else if (!restored && focused === "research") { restored = true; zoomResearch(); }
     else if (!restored && focused === "holodeck" && !device && on("holodeck")) { restored = true; zoomHolodeck(); }
-    else if (!restored && pluginStations.has(focused)) { restored = true; zoomPluginStation(focused); }
+    else if (!restored && pluginStations.has(focused)) { restored = true; if (device) { focused = null; save(); } else zoomPluginStation(focused); } // on the phone it would come to the front by itself
     else if (!restored && focused === "news") { restored = true; zoomNews(); }
     else if (!restored && focused === "settings") { restored = true; zoomSettings(); }
     else if (!restored && focused === "git") { restored = true; zoomGit(); }
@@ -1621,7 +1621,7 @@
     const line = [q.forOwner && `${q.forOwner} for you`, q.checking && `${q.checking} being researched`, q.queued && `${q.queued} queued${q.waitsFor ? ` (waits for ${q.waitsFor})` : ""}`, q.settledToday && `${q.settledToday} settled today`].filter(Boolean).join(" · ");
     return `<button type="button" class="j-card ice" data-knowledge-open title="The knowledge net, the fact checks, the atlas"><div class="q">${esc(line || "Nothing open")}</div></button>`;
   }
-  const keplerSheetHTML = () => `<h2>${esc(Who())}</h2><div class="o-aside">${asideHTML("js-", true) || `<p>Nothing from the watchdog or ${esc(assistant)} right now.</p>`}</div><div class="o-acts"><button type="button" data-sheet="close">Close</button></div>`;
+  const keplerSheetHTML = () => `<h2>${esc(Who())}</h2><div class="o-aside">${asideHTML("js-", true) || `<p>Nothing from the watchdog or ${esc(assistant)} right now.</p>`}</div>${device ? stationLines().map((l) => `<div class="t-kl"><div>${esc(l.title)}${l.note ? `<small>${esc(l.note)}</small>` : ""}</div><button type="button" data-pstation-open="${esc(l.id)}">${esc(l.button)}</button></div>`).join("") : ""}<div class="o-acts"><button type="button" data-sheet="close">Close</button></div>`;
   function openKeplerSheet() {
     sheetKey = null;
     sheetKind = "kepler";
@@ -3305,7 +3305,9 @@
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   const ARCHIVE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
   let touchHead = null, touchChips = null, touchFind = null, chromeWas = "";
-  const destOf = () => (focusEl.hidden || !isStation(focused) ? "sessions" : focused);
+  const destOf = () => (focusEl.hidden || !isStation(focused) || pluginStations.has(focused) ? "sessions" : focused); // a plugin's has no tab: over the sessions, as a chat
+  // What the plugins' stations show of themselves on the phone (KeplerOrbit.registerStation touch), while they do.
+  const stationLines = () => [...pluginStations].flatMap(([id, st]) => { const t = st.touch?.(); return t ? [{ id, title: t.title ?? st.title, note: t.note ?? null, button: t.button ?? "Open", busy: t.busy ?? null }] : []; });
   function detailOf() {
     if (!sheet.hidden) return true;
     if (focusEl.hidden) return false;
@@ -3351,6 +3353,7 @@
     if (questions?.forOwner) chips.push(`<button type="button" class="t-chip ice" data-tchip="kepler"><i></i>${questions.forOwner} for you</button>`);
     const vpn = vpnView(vpnState);
     if (vpn && vpn.cls !== "up") chips.push(`<button type="button" class="t-chip ${vpn.cls === "busy" ? "amber" : "red"}" data-tvpn><i></i>${esc(vpn.text)}</button>`);
+    for (const l of stationLines()) if (l.busy) chips.push(`<button type="button" class="t-chip ice" data-tst="${esc(l.id)}"><i></i>${esc(l.busy)}</button>`);
     if (signIn) chips.push(`<button type="button" class="t-chip amber" data-tsignin title="Copies the code and opens Microsoft's page"><i></i>Teams · sign in: ${esc(signIn.code)}</button>`);
     // Several Keplers: a line each in the list's head instead, on the tablet's orbit a chip each.
     const listed = stage.classList.contains("list");
@@ -3379,6 +3382,7 @@
     else if (a.do === "archive") setArchived(s, a.on === true);
     else if (a.do === "answer") vscode.postMessage({ type: "orbit:answer", key: s.key, id: a.id, body: { allow: a.allow === true } });
     else if (a.do === "card" && s.card) vscode.postMessage(s.offer ? { type: "orbit:offer", accept: a.text === "Yes" } : { type: "orbit:card", id: s.card.id, text: a.text, oncall: s.askKind === "oncall" });
+    else if (a.do === "station" && pluginStations.has(a.id)) { want(); zoomPluginStation(a.id, null, a.at); }
     else if (a.do === "sheet") { openKeplerSheet(); reportChrome(); }
     else if (a.do === "vpn") vpnLogin();
     else if (a.do === "unhide") vscode.postMessage({ type: "orbit:unhide" });
@@ -3390,7 +3394,7 @@
     const vpn = vpnView(vpnState);
     return {
       sessions: all.map(labelled), gauges, offline, hidden: hiddenN, reserve: reserve ? reserveLabel(reserve) : null, vpn: vpn && { cls: vpn.cls, text: vpn.text },
-      red: cockpit?.github?.length ?? 0, asks: asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn,
+      red: cockpit?.github?.length ?? 0, asks: asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(),
     };
   }
   if (device) {
@@ -3498,13 +3502,15 @@
     touchFind.setAttribute("aria-label", "Search the archive");
     touchFind.addEventListener("input", () => { archiveFind = touchFind.value; show(); });
     orbit.addEventListener("click", (e) => {
-      const plus = e.target.closest("[data-tn]"), b = e.target.closest(".t-sech [data-tk]");
+      const plus = e.target.closest("[data-tn]"), b = e.target.closest(".t-sech [data-tk]"), at = b?.dataset.tst;
+      if (at) { const own = many.station(b.dataset.tk, at); if (own) act(own); return; }
       if (plus) { const own = many.start(plus.dataset.tn); if (own) act(own); } else if (b) many.openBox(b.dataset.tk);
     });
     touchChips.addEventListener("click", (e) => {
       if (e.target.closest("[data-tk]")) { many.openBox(e.target.closest("[data-tk]").dataset.tk); return; }
       if (e.target.closest("[data-tvpn]")) { vpnLogin(); return; }
       if (e.target.closest("[data-tsignin]")) { teamsSignIn(); return; }
+      if (e.target.closest("[data-tst]")) { zoomPluginStation(e.target.closest("[data-tst]").dataset.tst, null, "busy"); return; }
       if (e.target.closest("[data-tchip]")) openKeplerSheet();
       reportChrome();
     });
@@ -3568,7 +3574,8 @@
           return true;
         }
         if (focused === "backlog") { const took = backlog.escape(); reportChrome(); return took; }
-        zoomOut(); // a session's chat
+        if (pluginStations.get(focused)?.inst?.escape?.()) return true;
+        zoomOut(); // a session's chat, a plugin's station
         return true;
       },
     };
@@ -4038,8 +4045,8 @@
     pluginListeners.get(k).add(fn);
     return () => pluginListeners.get(k)?.delete(fn);
   }
-  // A plugin's station shown: mounted on its first opening, drawn again on each.
-  function zoomPluginStation(k, from) {
+  // A plugin's station shown: mounted on its first opening, drawn again on each. at: "busy" where it is at work.
+  function zoomPluginStation(k, from, at = null) {
     const st = pluginStations.get(k);
     if (!st) return;
     if (!st.inst) {
@@ -4048,6 +4055,7 @@
         send: (msg, data) => pluginSend(st.plugin, msg, data),
         on: (msg, fn) => pluginOn(st.plugin, msg, fn),
         active: () => stationOpen(k),
+        who: () => many.name() ?? Who(),
         close: () => { if (docked()) deskStationClose(k); else if (focused === k) zoomOut(); },
       };
       try { st.inst = st.mount(st.root, api) ?? {}; } catch (e) {
@@ -4057,7 +4065,7 @@
       }
     }
     zoomIn({ key: k, station: k }, from);
-    st.inst.render?.();
+    st.inst.render?.(at);
   }
   // A plugin's line in the top bar (KeplerOrbit.registerBar): each its own HTML, shown while it has some.
   const pluginBars = new Map(); // "plugin:<plugin>:<id>" → { plugin, id, render, events, state }
@@ -4126,8 +4134,10 @@
     startSession: ({ prompt, cwd, title = null, files = [] } = {}) => vscode.postMessage({ type: "orbit:pluginSession", prompt: String(prompt ?? ""), cwd: cwd ?? null, title, files }),
     // A web address in the owner's browser (http and https only).
     open: (url) => { if (/^https?:\/\//.test(String(url ?? ""))) vscode.postMessage({ type: "orbit:openLink", url: String(url) }); },
-    // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?, escape?, close? } } → { open() }
-    registerStation({ plugin, id, title, icon, wide = false, mount }) {
+    // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?(at), escape?, close? }, touch?() } →
+    // { open(), refresh() }. touch: on the phone, its line in this Kepler's sheet — { title?, note?, button?, busy? }, busy a
+    // word under the Kepler's name while it is at work (a tap on it renders at "busy") —, or null for none; refresh() asks again.
+    registerStation({ plugin, id, title, icon, wide = false, mount, touch = null }) {
       const k = keyOf(plugin, id, "registerStation");
       if (typeof mount !== "function") throw new Error("KeplerOrbit.registerStation needs mount(root, api)");
       const name = String(title ?? id);
@@ -4142,10 +4152,10 @@
       focusEl.insertBefore(win, $("oAside"));
       desk.add(k, win, { handle: ".dw-bar", min: [420, 260], home: stationHome });
       win.querySelector(".dw-x").before(maxButton(k));
-      pluginStations.set(k, { plugin, id, title: name, icon: String(icon ?? "").trim().startsWith("<svg") ? icon : PLUG_ICON, mount, inst: null, win, root });
+      pluginStations.set(k, { plugin, id, title: name, icon: String(icon ?? "").trim().startsWith("<svg") ? icon : PLUG_ICON, mount, touch, inst: null, win, root });
       drawRail();
       deskRestore();
-      return { open: () => zoomPluginStation(k) };
+      return { open: () => zoomPluginStation(k), refresh: () => { if (device) { drawTouch(); drawAside(); } } };
     },
     // { plugin, id, apply({ stage, globe }) → undo() }: the look of a theme the plugin's manifest lists (themes); the
     // stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's styles

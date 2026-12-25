@@ -152,6 +152,11 @@ html[data-device] .t-kw em.red { color: var(--red); }
 html[data-device] .t-kw em.amber { color: var(--amber); }
 html[data-device] .t-kplus { flex: none; width: 48px; height: 50px; margin-left: 4px; padding: 0; border: 0; background: none; color: var(--k); display: grid; place-items: center; }
 html[data-device] .t-kplus:disabled { opacity: .35; }
+/* what a plugin's station is at there (KeplerOrbit.registerStation touch): a line under the name, a tap opens it */
+html[data-device] .t-sech:has(.t-kbusy) { flex-wrap: wrap; }
+html[data-device] .t-sech:has(.t-kbusy) .t-kh { flex-basis: calc(100% - 60px); }
+html[data-device] .t-kbusy { margin: 0 11px 12px 14px; min-height: 44px; max-width: calc(100% - 25px); padding: 0 16px 0 14px; border: 1px solid var(--ice-edge); border-radius: 22px; background: rgba(124,200,255,.10); display: flex; align-items: center; gap: 10px; text-align: left; font: 500 14.5px/1.3 var(--sans); color: var(--ice-hi); }
+html[data-device] .t-kbusy i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 html[data-device] .t-none { border-top: 1px solid var(--line); padding: 15px 14px; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device] .t-more { width: 100%; height: 48px; padding: 0 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; display: flex; align-items: center; gap: 10px; text-align: left; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device] :is(.t-more, .t-none, .t-dock, .o-slot)[hidden] { display: none !important; }

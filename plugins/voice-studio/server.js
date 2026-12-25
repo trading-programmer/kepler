@@ -1,5 +1,5 @@
 // Voice studio: a recording becomes a voice Kepler speaks with. The station in the orbit (ui/studio.js), the same as a page
-// of its own (the setup's voice step opens it), and what they ask of the server. Everything stays on this computer: the
+// of its own (the setup's voice step opens it), the phone's (ui/phone.js), and what they ask of the server. Everything stays on this computer: the
 // voice is spoken by the live voices' engine (assistant/liveVoice.js), the words are written down by the offline speech
 // recognition, and what else it needs is fetched once, on the owner's click.
 import { execFile } from "node:child_process";
@@ -20,11 +20,17 @@ export const TOOLS = {
   },
 };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// A voice begun on the phone: what the owner is told there when it is their turn.
+const PHRASES = {
+  en: { ready: "{name} is ready to hear. Pick the version you like.", who: "I hear several people in your recording. Pick whose voice it should be.", failed: "I could not make a voice out of your recording. Have a look.", named: "{name}'s voice", unnamed: "Your new voice" },
+  de: { ready: "{name} ist fertig zum Anhören. Such dir die Version aus, die dir gefällt.", who: "In deiner Aufnahme höre ich mehrere Leute. Such dir aus, wessen Stimme es werden soll.", failed: "Aus deiner Aufnahme konnte ich keine Stimme machen. Schau mal rein.", named: "Die Stimme {name}", unnamed: "Deine neue Stimme" },
+};
+const HELLO = { en: (n) => `Hello, I am ${n}. This is how I sound.`, de: (n) => `Hallo, ich bin ${n}. So klinge ich.` };
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 export default async function activate(ctx) {
-  const { DATA_DIR } = await ctx.import("core/firstRun.js");
-  let made = null; // { studio, needs, fetchAll }: Kepler's voice modules are loaded with the first request
+  const { DATA_DIR } = await ctx.import("core/firstRun.js"), PROJECTS = path.join(DATA_DIR, "voice-studio", "projects");
+  let made = null; // { studio, needs, fetchAll }: Kepler's voice modules are loaded with the first request, or for what a restart left
   const ready = () => (made ??= make());
 
   async function make() {
@@ -56,27 +62,69 @@ export default async function activate(ctx) {
       })().catch((e) => { error = e.message; ctx.log.warn(`not everything was fetched: ${e.message}`); }).finally(() => { fetching = null; });
     }
 
+    const { phrase } = await ctx.import("core/i18n.js");
+    // The phone's pages follow a voice in the making; the owner is told when it is their turn and they are not there.
+    function tell(s, call) {
+      ctx.orbit.broadcast("making", studio.making()).catch((e) => ctx.log.warn(e.message));
+      if (!call || s.from !== "phone") return;
+      const name = phrase(PHRASES, s.called ? "named" : "unnamed", { name: s.called });
+      ctx.notify({ text: phrase(PHRASES, s.step === "pick" ? "ready" : s.step, { name }), severity: "med", origin: "phone", place: "studio" }).catch((e) => ctx.log.warn(`the phone was not told: ${e.message}`));
+    }
+    const listener = createEar({
+      vad: () => offlineStt().vad(),
+      // Without the owner's vocabulary: what is said, word for word, decides how the voice goes on.
+      words: async (samples) => String(await offlineStt().transcribePcm({ samples, sampleRate: 16_000 }) ?? ""),
+      embed: async (samples) => { const v = await embedder.embed(samples), n = Math.hypot(...v); return Array.from(v, (x) => x / n); },
+      voiceOnly: apart.voiceOnly,
+    });
+    const warmed = (fn) => async (...a) => { await offlineStt().warm(); return fn(...a); };
     const studio = createStudio({
-      dir: path.join(DATA_DIR, "voice-studio", "projects"), voices: path.join(DATA_DIR, "voices"), engine: () => live().engine(), cleaner: createVoiceCleaner(), denoiser: () => tools.paths().denoiser, log: ctx.log,
-      ear: createEar({
-        vad: () => offlineStt().vad(),
-        // Without the owner's vocabulary: what is said, word for word, decides how the voice goes on.
-        words: async (samples) => String(await offlineStt().transcribePcm({ samples, sampleRate: 16_000 }) ?? ""),
-        embed: async (samples) => { const v = await embedder.embed(samples), n = Math.hypot(...v); return Array.from(v, (x) => x / n); },
-        voiceOnly: apart.voiceOnly,
-      }),
+      dir: PROJECTS, tell, voices: path.join(DATA_DIR, "voices"), engine: () => live().engine(), cleaner: createVoiceCleaner(), denoiser: () => tools.paths().denoiser, log: ctx.log,
+      ear: { scan: warmed(listener.scan), choose: warmed(listener.choose) },
     });
     if ((await needs()).ready) studio.restore();
-    return { studio, needs, fetchAll, warmEar: () => offlineStt().warm() };
+    return { studio, needs, fetchAll };
+  }
+  // What a restart cut off goes on by itself.
+  const left = () => fs.existsSync(PROJECTS) && fs.readdirSync(PROJECTS).length > 0;
+  ctx.onStart(async () => { if (left()) await ready(); });
+
+  // The voices there are to pick: this Kepler's, and those another one lends it — { voices: [{ id, label, language, from }],
+  // speaking: the id of the one that speaks, or null, standard: its name }.
+  async function voices() {
+    const [{ getConfig }, { localTts }, { speakers }, { borrowedSpeakers }] = await Promise.all([ctx.import("core/config.js"), ctx.import("assistant/ttsLocal.js"), ctx.import("assistant/tts.js"), ctx.import("assistant/keplers/voice.js")]);
+    const conf = getConfig().voice?.tts ?? {}, lent = borrowedSpeakers(), other = conf.kepler && conf.kepler !== "own" ? `kepler:${conf.kepler}` : null;
+    const { along, starters } = localTts().state(), ours = new Set([...along, ...starters].map((v) => v.id));
+    const own = localTts().choices(conf.localVoice).map(({ id, label, language }) => ({ id, label, language, from: ours.has(id) ? "comes with Kepler" : "yours" }));
+    return {
+      voices: [...own.filter((v) => v.from === "yours"), ...own.filter((v) => v.from !== "yours"), ...lent.map((v) => ({ ...v, from: "from another Kepler" }))],
+      speaking: conf.provider === "none" ? null : lent.some((v) => v.id === other) ? other : conf.provider === "local" ? conf.localVoice ?? null : null,
+      standard: conf.provider === "none" ? null : speakers().standard,
+    };
+  }
+  // One of them says hello: { text, audio: a WAV in base64 }.
+  async function hello(id) {
+    const v = (await voices()).voices.find((x) => x.id === id);
+    if (!v) throw fail(404, "That voice is gone.");
+    const text = (v.language?.startsWith("de") ? HELLO.de : HELLO.en)(v.label.replace(/ \(.*\)$/, ""));
+    const { localTts, joinWavs } = await ctx.import("assistant/ttsLocal.js"), said = (wav) => ({ text, audio: wav.toString("base64") });
+    if (v.from !== "from another Kepler") {
+      if (localTts().voices().find((x) => x.id === id).live) await localTts().warm(id, { soon: true }); // itself, not its stand-in
+      return said(await localTts().synthesize({ text, voice: id }));
+    }
+    const { borrowedVoice } = await ctx.import("assistant/keplers/voice.js"), other = borrowedVoice(null, id);
+    if (!other) throw fail(409, "The Kepler it belongs to is not there right now.");
+    return said(joinWavs(await Array.fromAsync(other.parts(text))));
   }
 
   ctx.router((r) => {
-    const answer = (fn) => async (req, res) => {
-      try { const out = await fn(await ready(), req, res); if (!res.headersSent) res.json(out ?? { ok: true }); } catch (e) {
+    const plain = (fn) => async (req, res) => {
+      try { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); } catch (e) {
         if (!e.status) ctx.log.error(`${req.method} ${req.path}: ${e.stack ?? e.message}`);
         if (!res.headersSent) res.status(e.status ?? 500).json({ error: e.status ? e.message : "Something went wrong here." });
       }
     };
+    const answer = (fn) => plain(async (req, res) => fn(await ready(), req, res));
     const page = (name, type) => (req, res) => res.set({ "Content-Security-Policy": CSP, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" }).type(type).sendFile(path.join(UI, name));
     r.get("/", page("page.html", "html"));
     r.get("/page.js", page("page.js", "js"));
@@ -90,22 +138,26 @@ export default async function activate(ctx) {
       fetchAll();
       return needs();
     }));
-    r.post("/projects", answer(async ({ studio, needs, warmEar }, req) => {
+    r.get("/voices", plain(voices));
+    r.get("/hello", plain((req) => hello(String(req.query.voice ?? ""))));
+    // Every page of the phone's asks as it loads: the voice modules stay out of it while nothing is in the making.
+    r.get("/projects", plain(async () => (left() ? (await ready()).studio.making() : [])));
+    r.post("/projects", answer(async ({ studio, needs }, req) => {
       if (!(await needs()).ready) throw fail(409, "Something it needs is not there yet.");
       const tooLarge = fail(413, "That file is larger than 400 MB.");
       if (Number(req.headers["content-length"]) > MOST_BYTES) throw tooLarge;
-      const { id, upload } = studio.open({ name: req.query.name, consent: req.query.consent === "1" });
+      const { id, upload } = studio.open({ name: req.query.name, consent: req.query.consent === "1", from: req.query.from === "phone" ? "phone" : null });
       let got = 0;
       const counted = new Transform({ transform(chunk, _, next) { got += chunk.length; next(got > MOST_BYTES ? tooLarge : null, chunk); } });
       try {
         await pipeline(req, counted, fs.createWriteStream(upload));
         if (!got) throw fail(400, "That file is empty.");
-        await warmEar();
       } catch (e) { studio.drop(id); throw e; }
       studio.listen(id);
       return { id };
     }));
-    r.get("/projects/:id", answer(({ studio }, req) => studio.shown(req.params.id)));
+    r.get("/projects/:id", answer(({ studio }, req) => studio.look(req.params.id)));
+    r.patch("/projects/:id", answer(({ studio }, req) => studio.call(req.params.id, req.body?.called)));
     r.delete("/projects/:id", answer(({ studio }, req) => studio.drop(req.params.id)));
     r.post("/projects/:id/who", answer(({ studio }, req) => { studio.shown(req.params.id); studio.pick(req.params.id, req.body?.who).catch((e) => ctx.log.warn(e.message)); }));
     r.post("/projects/:id/takes", answer(({ studio }, req) => studio.again(req.params.id, req.body ?? {})));

@@ -107,6 +107,8 @@ data class ProactiveItem(
     val triggerSource: String? = null,
     /** Where the owner ordered the work it reports the end of: "phone" or "pc"; null: it reports no such work. */
     val origin: String? = null,
+    /** What a tap on it opens: a plugin's station in the orbit's page ("plugin:<plugin>:<id>"); null: the app. */
+    val place: String? = null,
 )
 
 /** What the server has this phone do at once (PhoneTasks): [app] is the package it is about. */

@@ -12,7 +12,7 @@
   "platforms": ["win32", "linux"],
   "defaultEnabled": true,
   "server": "server.js",
-  "ui": { "scripts": ["ui/studio.js"], "styles": ["ui/studio.css"] },
+  "ui": { "scripts": ["ui/studio.js", "ui/phone.js"], "styles": ["ui/studio.css", "ui/phone.css"] },
   "setup": {
     "summary": "Turns a minute of someone talking into a voice Kepler can speak with. You choose by ear, no knowledge of sound needed. It uses the **live voices**, so it needs an Nvidia card with 6 GB.",
     "cost": "Free: everything runs on this computer",

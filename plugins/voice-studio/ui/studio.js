@@ -244,7 +244,7 @@
   window.KeplerVoiceStudio = { mount };
 
   const K = window.KeplerOrbit;
-  if (!K || window.keplerApp) return; // on its own page; not in the phone's app: a voice is made at the computer
+  if (!K || window.keplerApp) return; // on its own page; in the phone's app: ui/phone.js
   K.registerStation({ plugin: PLUGIN, id: "studio", title: "Voice studio", icon: ICON, mount: (root) => {
     if (window.keplerCache) return mount(root);
     // A VS Code webview may not ask the server itself: the page opens in the browser.

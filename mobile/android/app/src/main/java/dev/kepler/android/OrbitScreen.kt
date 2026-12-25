@@ -1,5 +1,6 @@
 package dev.kepler.android
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
@@ -7,10 +8,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.util.Base64
 import android.util.Log
 import android.view.View
@@ -57,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -72,6 +77,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -305,6 +311,17 @@ class Orbits internal constructor(
         guests.firstOrNull { it.kepler?.id == id }?.web?.view?.evaluateJavascript("window.keplerOrbit && keplerOrbit.act && keplerOrbit.act(JSON.parse(${JsonPrimitive(a.toString())}))", null)
     }
 
+    /** A station of a Kepler's page, where it is at work (a tap on its message), once that page is there. */
+    internal suspend fun open(place: Place) {
+        val page = withTimeoutOrNull(PLACE_MS) {
+            var o: Orbit?
+            do { delay(300); o = if (self?.id == place.server) main else guests.firstOrNull { it.kepler?.id == place.server } } while (o?.loaded != true)
+            o
+        }?.web ?: return
+        val act = buildJsonObject { put("do", "station"); put("id", place.station); put("at", "busy") }.toString()
+        page.view.evaluateJavascript("window.keplerOrbit && keplerOrbit.act && keplerOrbit.act(JSON.parse(${JsonPrimitive(act)}))", null)
+    }
+
     internal fun rename(id: String, name: String) {
         CoroutineScope(Dispatchers.Main).launch { Settings.setServerName(ctx.applicationContext, id, name.trim().take(24)) }
     }
@@ -344,7 +361,11 @@ class Orbits internal constructor(
     }
 }
 
+/** What a message's tap opens: a plugin's [station] in the page of the Kepler [server]. */
+data class Place(val server: String, val station: String)
+
 private const val OLD_MS = 12_000L
+private const val PLACE_MS = 30_000L
 private const val ASK_MS = 6_000L
 
 /**
@@ -564,7 +585,9 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
     // Dictation answers into this page.
     internal val dictation = Dictation(ctx) { d -> view.post { view.evaluateJavascript("window.keplerOrbit && keplerOrbit.dictation($d)", null) } }
     private val script = { js: String -> view.post { if (!destroyed) view.evaluateJavascript(js, null) }; Unit }
-    internal val mic = PageMicrophone(ctx) { pcm, error -> script("window.keplerOrbit && keplerOrbit.micAudio && keplerOrbit.micAudio(${pcm?.let { "'${Base64.encodeToString(it, Base64.NO_WRAP)}'" }}, ${JsonPrimitive(error)})") }
+    private fun heard(by: String) = { pcm: ByteArray?, error: String? -> script("window.keplerOrbit && keplerOrbit.$by && keplerOrbit.$by(${pcm?.let { "'${Base64.encodeToString(it, Base64.NO_WRAP)}'" }}, ${JsonPrimitive(error)})") }
+    internal val mic = PageMicrophone(ctx, 16_000, MediaRecorder.AudioSource.VOICE_RECOGNITION, heard("micAudio"))
+    private val recorder = PageMicrophone(ctx, 48_000, MediaRecorder.AudioSource.MIC, heard("recorded"))
     /** Its session's voice among the app's. */
     internal val seat = SessionVoice.Seat(script)
     // Seen or not, as the page was told last (null: not yet).
@@ -588,6 +611,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
             settings.domStorageEnabled = true // the page keeps its state (seats, labels, filters) in localStorage
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.mediaPlaybackRequiresUserGesture = false // a sound asked for by a tap may take the server a while
             webViewClient = object : WebViewClient() {
                 // The server's own pages stay here (its redirect after the token too); a link out goes to the browser.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -629,7 +653,10 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
                 }
                 override fun onHideCustomView() { video?.dismiss() }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                    orbit.choose(callback, params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE))
+                    // Several kinds (sound and video): the WebView's own intent takes the first alone.
+                    val kinds = params.acceptTypes.filter { '/' in it }.toTypedArray()
+                    val intent = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    orbit.choose(callback, if (kinds.size > 1) intent.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, kinds) else intent)
                     return true
                 }
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -652,7 +679,15 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
         if (live == on) return
         live = on
         if (on) { view.onResume(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(true)", null) }
-        else { dictation.cancel(); mic.close(); view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); if (seat.mode == SessionVoice.Mode.Off) view.onPause() }
+        else { dictation.cancel(); mic.close(); if (recorder.on) { record(false); heard("recorded")(null, "away") }; view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(false)", null); if (seat.mode == SessionVoice.Mode.Off) view.onPause() }
+    }
+
+    /** A recording by the page: the microphone in full quality, the screen on meanwhile. */
+    internal fun record(on: Boolean) {
+        val may = ContextCompat.checkSelfPermission(view.context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (on && may) recorder.open() else recorder.close()
+        view.keepScreenOn = on && may
+        if (on && !may) heard("recorded")(null, "no-mic")
     }
 
     /** The page's word on a session's voice; switched off while nobody sees the page, it rests now. */
@@ -667,6 +702,7 @@ class OrbitWeb internal constructor(ctx: Context, orbit: Orbit) {
         destroyed = true
         video?.dismiss()
         mic.close()
+        recorder.close()
         SessionVoice.set(view.context.applicationContext, seat, "", "")
         SessionSound.drop(seat)
         (view.parent as? ViewGroup)?.removeView(view)
@@ -730,6 +766,14 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
 
     /** The microphone for Kepler's own dictation: its sound to keplerOrbit.micAudio(). */
     @JavascriptInterface fun mic(on: Boolean) = main.post { if (on) web.mic.open() else web.mic.close() }
+
+    /** The microphone in full quality for a recording: its sound to keplerOrbit.recorded(). */
+    @JavascriptInterface fun record(on: Boolean) = main.post { web.record(on) }
+
+    /** The phone's page for this app: its permissions. */
+    @JavascriptInterface fun phoneSettings() = main.post {
+        ctx.startActivity(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     @JavascriptInterface fun dictate(action: String) = main.post {
         when (action) {

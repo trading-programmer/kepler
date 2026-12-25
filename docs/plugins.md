@@ -146,7 +146,7 @@ What a plugin can use:
 | `await ctx.db()` / `await ctx.migrate(1, "CREATE TABLE my_plugin_items (…)")` | the SQLite database; prefix your tables with your id |
 | `await ctx.llm({ prompt, systemInstruction, model })` | one Claude call on the owner's account, within their daily budget |
 | `await ctx.memory.add(text, { entities })` / `ctx.memory.search(query)` | the knowledge net |
-| `await ctx.notify({ text, severity, pictures? })` | tell the owner (spoken at the PC, on the phone when away); `pictures`: `[{ url, caption? }]` kept by `assistant/chatPictures.js` `keepPicture`, shown with the message in the conversation |
+| `await ctx.notify({ text, severity, pictures?, origin?, place? })` | tell the owner (spoken at the PC, on the phone when away); `origin: "phone"`: the end of something they began there, so it goes to the phone alone, and a tap on it opens the plugin's station `place` (its `id`); `pictures`: `[{ url, caption? }]` kept by `assistant/chatPictures.js` `keepPicture`, shown with the message in the conversation |
 | `await ctx.import("work/jira.js")` | one of Kepler's own modules by its path in Kepler, wherever the plugin lives (a plugin outside `plugins/` cannot reach them by a relative path) |
 | `ctx.identity` | `ownerName()`, `assistantName()`, `languageName()`, `timezone()` … |
 | `ctx.log.info/warn/error` | prefixed with the plugin's id |
@@ -199,6 +199,11 @@ names of your own too (`my-plugin-…`): the orbit styles some short names on th
 those rules reach a plugin's elements as well. A widget whose plugin registers a station gets the station's `open` in
 its head, as the built-in widgets have. A station is at most 1100 px wide and scrolls; `wide: true` gives it the
 pane's whole width and leaves the scrolling to it (a canvas, a map).
+
+In the phone's app (`window.keplerApp` is there then) a station has no button by itself. With `touch: () => ({ title, note,
+button, busy })` it gets a line in the Kepler's sheet; `busy`, a few words, shows under the Kepler's name in the list while
+there is something at work, and a tap there renders the station with `render("busy")`. `null`: no line. `registerStation`
+returns `refresh()` to ask again. The station then has the whole screen, and Back asks its `escape()` first.
 
 ## Themes
 
