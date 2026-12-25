@@ -60,7 +60,8 @@ export default function createOrbitRouter({ base, retryMs, active = isPluginActi
   });
 
   router.post("/orbit/channel/:client", (req, res) => {
-    if (!channels.post(req.params.client, req.body?.messages, { onSeed: seed })) {
+    const { messages, load, batch } = req.body ?? {};
+    if (!channels.post(req.params.client, messages, { onSeed: seed, ...(typeof load === "string" && Number.isInteger(batch) && { load, batch }) })) {
       return res.status(410).json({ error: "no such channel (Kepler restarted?): open it again" });
     }
     res.json({ ok: true });

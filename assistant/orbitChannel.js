@@ -4,12 +4,13 @@
 // to it (hello { fresh: false }) or, after a Kepler restart, to a new one (fresh: true).
 // What is said aloud (`talk`) has a number: a network that changes leaves a dead stream nobody notices at once, and what
 // went into it comes again when the client is back and says the last it got. All else the page catches up on by itself.
+// What a client sends comes in numbered batches: one it heard no answer to comes again, and is taken once.
 
 export function createChannels({ createHost, graceMs = 120_000 }) {
-  const clients = new Map(); // client id → { page, host, sink, queue, pending, rid, gone, nth, said: speech sent of the item being said, asked: the last request for speech }
+  const clients = new Map(); // client id → { page, host, sink, queue, pending, rid, gone, nth, said: speech sent of the item being said, batch: the last one of its messages, { load, n } }
 
   function open(id, page, origin) {
-    const c = { page, sink: null, queue: [], pending: new Map(), rid: 0, gone: null, nth: 0, said: [], asked: null };
+    const c = { page, sink: null, queue: [], pending: new Map(), rid: 0, gone: null, nth: 0, said: [], batch: null };
     // Away (between a sink's drop and its return), what goes to the page waits.
     const emit = (m) => { if (c.sink) deliver(c, m); else c.queue.push(m); };
     // timeoutMs (the diagnostics assistant/ide.js asks a VS Code window for): a question not answered by then fails, and
@@ -83,19 +84,20 @@ export function createChannels({ createHost, graceMs = 120_000 }) {
   }
 
   // The client's messages, in order: its own (host:reply, host:visible, host:bye) and its page's; false: no such
-  // channel (gone, or Kepler restarted) — the client opens it again. onSeed: a client's host:seed.
-  function post(id, messages, { onSeed } = {}) {
+  // channel (gone, or Kepler restarted) — the client opens it again. onSeed: a client's host:seed. load, batch: which load of
+  // the page sends, and the number of its batch.
+  function post(id, messages, { onSeed, load = null, batch = null } = {}) {
     const c = clients.get(id);
     if (!c) return false;
+    if (load !== null && batch !== null) {
+      if (c.batch?.load === load && batch <= c.batch.n) return true; // it did not hear that it got through
+      c.batch = { load, n: batch };
+    }
     for (const m of messages ?? []) {
       if (m?.type === "host:reply") { c.pending.get(m.rid)?.(m.value ?? null); c.pending.delete(m.rid); continue; }
       if (m?.type === "host:visible") { c.host.visible(!!m.visible); continue; }
       if (m?.type === "host:seed") { onSeed?.(m); continue; }
       if (m?.type === "host:bye") { c.dispose(); return true; }
-      if (m?.type === "talk" && m.ask != null) {
-        if (m.ask === c.asked) continue; // made again by a client that did not hear it got through
-        c.asked = m.ask;
-      }
       if (m?.type === "talk" || m?.type === "talkStop") c.said = []; // it has the item before, or wants no more of it
       // Each started before the next (an action that asks its client waits for the answer, not the rest).
       Promise.resolve(c.host.handle(m)).catch((e) => console.error(`[orbit] ${m?.type}: ${e.stack ?? e.message}`));

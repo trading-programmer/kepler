@@ -1,5 +1,5 @@
 // A page whose connection breaks while a session speaks (assistant/orbitChannel.js, media/host-client.js): what went into the
-// dead stream comes again, once, and a request for speech that did not get through is made again. The rest of what a page
+// dead stream comes again, once, and what the page sent that did not get through goes out again. The rest of what a page
 // shows it catches up on by itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,45 +40,72 @@ test("what waited while nobody was connected comes once; asked for the next, the
   say("two");
   channels.attach("client-1", "session", b, { since: a.last() });
   assert.deepEqual(heard(b), ["two"]);
-  channels.post("client-1", [{ type: "talk", id: "b", ask: 2 }]);
+  channels.post("client-1", [{ type: "talk", id: "b" }]);
   channels.attach("client-1", "session", c, { since: null });
   assert.deepEqual(heard(c), []);
 });
 
-test("the same request made twice is answered once", () => {
+test("a batch that comes twice, or late, is taken once; a page loaded anew counts from the start", () => {
   const { channels, handled, sink } = channel();
   channels.attach("client-1", "session", sink());
-  for (const ask of [1, 1, 2]) channels.post("client-1", [{ type: "talk", id: "a", ask }]);
-  channels.post("client-1", [{ type: "talk", id: "a" }, { type: "talk", id: "a" }]);
-  assert.deepEqual(handled.map((m) => m.ask), [1, 2, undefined, undefined]);
+  for (const [load, batch] of [["a", 1], ["a", 1], ["a", 2], ["a", 1], ["b", 1], ["b", 1]]) assert.equal(channels.post("client-1", [{ type: "talk", id: load + batch }], { load, batch }), true);
+  channels.post("client-1", [{ type: "talk", id: "c" }, { type: "talk", id: "c" }]); // a client that numbers nothing
+  assert.deepEqual(handled.map((m) => m.id), ["a1", "a2", "b1", "c", "c"]);
 });
 
-test("the page asks again for speech whose request was lost, but sends no message of the owner's twice", async () => {
-  const posts = [], sources = [];
-  let fails = true;
-  const window = { addEventListener() {}, postMessage() {}, parent: null };
+// The page's client against a real channel; net: "ok", "lost" (a request does not get there), "deaf" (its answer does not
+// come back).
+async function pageOn(net) {
+  const { channels, handled, sink } = channel(), told = [], sources = [];
+  let requests = 0;
+  const window = { addEventListener() {}, postMessage: (m) => told.push(m), parent: null };
   const document = { currentScript: { dataset: { page: "session", transport: "browser" } }, hidden: false, addEventListener() {}, querySelector: () => null, documentElement: { dataset: {} }, head: { append() {} }, createElement: () => ({ style: {} }) };
   vm.runInNewContext(fs.readFileSync(new URL("../../vscode-extension/media/host-client.js", import.meta.url), "utf8"), {
     window, document, URLSearchParams, URL, Uint8Array, Int16Array, Array, JSON, Blob, atob, Date, Math, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 10)), setInterval: () => 0, clearTimeout, crypto, console, screen: { width: 400, height: 800 },
     location: { search: "", origin: "http://127.0.0.1", href: "http://127.0.0.1/session", reload() {} }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    EventSource: class { constructor() { this.on = {}; sources.push(this); } addEventListener(t, f) { this.on[t] = f; } },
-    fetch: async (url, o) => { if (o?.method === "POST") posts.push(...JSON.parse(o.body).messages.filter((m) => !m.type.startsWith("host:"))); if (fails) throw new TypeError("Failed to fetch"); return { ok: true, status: 200, json: async () => ({}) }; },
+    EventSource: class { constructor(url) { this.url = url; this.on = {}; sources.push(this); } addEventListener(t, f) { this.on[t] = f; } },
+    fetch: async (url, o) => {
+      requests++;
+      if (net.is === "lost") throw new TypeError("Failed to fetch");
+      const { messages, ...batch } = JSON.parse(o.body), known = channels.post(new URL(url, "http://127.0.0.1").pathname.split("/").at(-1), messages, batch);
+      if (net.is === "deaf") throw new TypeError("Failed to fetch");
+      return { ok: known, status: known ? 200 : 410, json: async () => ({}) };
+    },
   });
+  channels.attach(new URL(sources[0].url, "http://127.0.0.1").searchParams.get("client"), "session", sink());
   sources[0].on.hello({ data: '{"fresh":true}' });
   await tick(30);
-  window.acquireVsCodeApi().postMessage({ type: "send", text: "hello" });
-  await tick(30);
-  window.acquireVsCodeApi().postMessage({ type: "talk", id: "a", after: null });
-  await tick(5);
-  fails = false;
-  await tick(60);
-  assert.deepEqual(posts.filter((m) => m.type === "send").length, 1);
-  const talks = posts.filter((m) => m.type === "talk");
-  assert.ok(talks.length >= 2, "asked again");
-  assert.equal(new Set(talks.map((m) => m.ask)).size, 1, "as the same request");
-  const n = posts.length;
+  return { post: window.acquireVsCodeApi().postMessage, handled: () => handled.filter((m) => m.type !== "host:bind").map((m) => m.text ?? m.type), told, requests: () => requests };
+}
+
+test("what the owner sends while the network changes gets there, once and in its order", async () => {
+  for (const broken of ["lost", "deaf"]) {
+    const net = { is: "ok" }, page = await pageOn(net);
+    net.is = broken;
+    page.post({ type: "send", text: "hello" });
+    await tick(30);
+    page.post({ type: "talk", id: "a", after: null });
+    page.post({ type: "send", text: "and one more" });
+    await tick(5);
+    net.is = "ok";
+    await tick(60);
+    assert.deepEqual(page.handled(), ["hello", "talk", "and one more"], broken);
+    const n = page.requests();
+    await tick(40);
+    assert.equal(page.requests(), n, "once it got through, that is it");
+  }
+});
+
+test("what never gets through is given up and said, and does not hold up the rest", async () => {
+  const net = { is: "ok" }, page = await pageOn(net);
+  net.is = "lost";
+  page.post({ type: "send", text: "hello" });
+  for (let i = 0; i < 300 && !page.told.some((m) => m.type === "error"); i++) await tick(10);
+  assert.match(page.told.find((m) => m.type === "error").error, /did not get through/);
+  net.is = "ok";
+  page.post({ type: "send", text: "again" });
   await tick(40);
-  assert.equal(posts.length, n, "once it got through, that is it");
+  assert.deepEqual(page.handled(), ["again"]);
 });
 
 test("a dictation that breaks off keeps the words that stand there", () => {
@@ -115,7 +142,7 @@ test("over the wire: an EventSource that comes back names the last number it got
     return { said: () => [...text.matchAll(/(?:id: (\d+)\n)?event: m\ndata: (.*)\n\n/g)].map((m) => [m[1], JSON.parse(m[2])]).filter(([, m]) => m.type === "talk").map(([n, m]) => [n, m.data.audio ?? "end"]) };
   };
   const first = await open();
-  await fetch(`${base}/api/orbit/channel/client-12345`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [{ type: "host:bind", meta: { key: "k1" } }, { type: "ready" }, { type: "talk", id: "a", ask: 1 }] }) });
+  await fetch(`${base}/api/orbit/channel/client-12345`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [{ type: "host:bind", meta: { key: "k1" } }, { type: "ready" }, { type: "talk", id: "a" }] }) });
   for (let i = 0; i < 100 && first.said().length < 3; i++) await tick(20);
   assert.deepEqual(first.said(), [["1", "MQ=="], ["2", "Mg=="], ["3", "end"]]);
   const back = await open("1");
