@@ -2,6 +2,8 @@
 // owner put through to one — here and on their other Kepler. The hosts are made up; what a session says is played by hand.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { askAssistant } from "../../assistant/assistantConversation.js";
+import { DASHBOARD_CHAT } from "../../assistant/memory.js";
 import { createSessionTalk } from "../../assistant/sessionTalk.js";
 import { pickSession, sessionsOf } from "../../assistant/sessionList.js";
 
@@ -85,7 +87,7 @@ test("a word for its work is passed on, a sleeping session woken for it", async 
 test("put through: only in a talk aloud, for the place it was said at, until they hang up or call the assistant", async () => {
   let t = 1_000_000;
   const host = fakeHost(["Lights"]), talk = talkOf(host, { now: () => t });
-  await assert.rejects(talk.connect("lights"), /for a talk aloud/);
+  await assert.rejects(talk.connect("lights"), /for a talk in a room/);
   talk.spokenAt("room:1");
   assert.deepEqual(await talk.connect("lights"), { session: '"Lights"', asks: null });
   assert.equal(talk.through("room:2"), null);
@@ -104,14 +106,36 @@ test("put through: only in a talk aloud, for the place it was said at, until the
   assert.equal(talk.through("room:1"), null, "nobody said anything for long");
 });
 
+test("put through in a room only: on the phone, at the PC and in VS Code what is said is the assistant's, whatever line is open", async () => {
+  const host = fakeHost(["Lights"]);
+  let kept = { place: null, id: "id-Lights", title: "Lights", kepler: null, lasting: true };
+  const talk = talkOf(host, { store: { get: () => kept, set: (l) => { kept = l; } } });
+  const ask = (text, o) => askAssistant(text, { chatId: DASHBOARD_CHAT, voice: true, ...o }, { talks: talk, enabled: false, ask: async () => ({ text: "Sunny.", toolsUsed: [], toolDetails: [] }) });
+  talk.resume(); // one that was opened on the phone or at the PC, when that still went
+  assert.equal((await ask("how is the weather?", { origin: "phone" })).text, "Sunny.");
+  for (const o of [{ origin: "phone" }, { origin: "pc" }, { origin: "pc", place: "k2:" }]) {
+    await ask("put me through to the lights for good", o);
+    await assert.rejects(talk.connect("lights", { lasting: true }), /in a room/, JSON.stringify(o));
+    assert.equal((await ask("how is the weather?", o)).text, "Sunny.");
+  }
+  assert.deepEqual(host.sent, [], "nothing reached the session");
+  for (const place of ["room:1", "k2:room:1"]) {
+    await ask("put me through to the lights for good", { place });
+    await talk.connect("lights", { lasting: true });
+    assert.equal((await ask("how is the weather?", { origin: "phone" })).text, "Sunny.");
+    assert.deepEqual([host.sent.length, talk.through(place)?.title], [0, "Lights"], "and the room's line stays");
+    talk.hangUp();
+  }
+});
+
 test("put through: what is said goes to it as typed, its spoken words come as it writes them", async () => {
   const host = fakeHost(["Lights"]), followed = [], taken = [], heard = [], lines = [];
   host.all[0].speaker = "clara";
   host.all[0].items.push({ id: "old", kind: "text", text: "from before", streaming: true });
   const talk = talkOf(host, { follow: (j) => followed.push(j), taken: (k) => taken.push(k) });
-  talk.spokenAt(null);
+  talk.spokenAt("room:1");
   await talk.connect("lights");
-  const said = talk.say(talk.through(null), "how far are you?", { onLine: (l) => lines.push(l), onText: (x) => heard.push(x), onSaid: () => heard.push("|") });
+  const said = talk.say(talk.through("room:1"), "how far are you?", { onLine: (l) => lines.push(l), onText: (x) => heard.push(x), onSaid: () => heard.push("|") });
   await tick();
   assert.deepEqual([host.sent[0].text, host.sent[0].voice, host.sent[0].from, host.sent[0].context], ["how far are you?", "elsewhere", undefined, undefined]);
   host.say("Lights", "item", { id: "old", kind: "text", text: "from before, its end" }); // the answer to something else
@@ -127,17 +151,17 @@ test("put through: what is said goes to it as typed, its spoken words come as it
 
 test("put through: it says something and works on, or nothing at all; a question of its own ends the round", async () => {
   const host = fakeHost(["Lights"]), followed = [], talk = talkOf(host, { follow: (j) => followed.push([j.task, j.origin]) });
-  talk.spokenAt(null);
+  talk.spokenAt("room:1");
   await talk.connect("lights");
-  const on = talk.say(talk.through(null), "build it", { origin: "phone" });
+  const on = talk.say(talk.through("room:1"), "build it", { origin: "phone" });
   await tick();
   host.say("Lights", "item", { id: "s", kind: "text", said: true, text: "I start." });
   assert.deepEqual(await on, { text: "I start.", more: true });
-  const mute = await talk.say(talk.through(null), "still there?");
+  const mute = await talk.say(talk.through("room:1"), "still there?");
   assert.equal(mute.more, true);
   assert.match(mute.text, /\p{L}/u);
   assert.deepEqual(followed, [["build it", "phone"], ["still there?", undefined]], "its end is told where it was ordered");
-  const asks = talk.say(talk.through(null), "which one?");
+  const asks = talk.say(talk.through("room:1"), "which one?");
   await tick();
   host.all[0].asks.push({ title: "Which hub?" });
   host.say("Lights", "item", { id: "q", kind: "ask", state: "open", title: "Which hub?" });
@@ -161,9 +185,9 @@ test("a session on the other Kepler: asked, told and talked to there, in the voi
   assert.match(await talk.block(), /- "Dot" on "Scarlett" in app, idle/);
   assert.deepEqual(await talk.tell("dot", "listen for three names"), { session: '"Dot" on "Scarlett"', was: "idle" });
   assert.equal(far.sent[0].text, "listen for three names");
-  talk.spokenAt("phone");
+  talk.spokenAt("room:1");
   await talk.connect("dot");
-  const lines = [], said = talk.say(talk.through("phone"), "does it work?", { onLine: (l) => lines.push(l) });
+  const lines = [], said = talk.say(talk.through("room:1"), "does it work?", { onLine: (l) => lines.push(l) });
   await tick(20);
   far.say("Dot", "item", { id: "t", kind: "text", heard: true, text: "It does." });
   far.say("Dot", "item", { id: "r", kind: "result", ok: true });

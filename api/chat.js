@@ -14,7 +14,7 @@ import { createSpokenAnswer } from '../assistant/spokenAnswer.js';
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
 import { onToolDone } from '../assistant/tools/index.js';
-import { sessionTalk } from '../assistant/sessionTalk.js';
+import { isRoom, sessionTalk } from '../assistant/sessionTalk.js';
 import { keplers } from '../assistant/keplers/current.js';
 import { phrase } from '../core/i18n.js';
 import { playMs } from '../assistant/audioFile.js';
@@ -456,7 +456,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     let written = false, seq = 0, said = false;
     // In a room, what the owner sees happen (a tool's `seen`: the light is on) needs no word: the answer stays in the chat.
     // It is said as ever when any of it failed, or another tool had a part in it.
-    const called = new Set(), ran = [], inRoom = /(^|:)room:/.test(place ?? '');
+    const called = new Set(), ran = [], inRoom = isRoom(place);
     const stopListening = onToolDone((d) => ran.push(d));
     const seen = () => { const mine = ran.filter((d) => called.has(d.name)); return inRoom && mine.length > 0 && mine.every((d) => d.seen); };
     const answer = createSpokenAnswer({

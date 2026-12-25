@@ -32,6 +32,11 @@ const PHRASES = {
 // "Back to Jarvis", "hang up": alone, or with a filler before it.
 const HANG_UP = /^(?:(?:ok(?:ay)?|gut|danke|so|thanks|good|well)[,.!]*\s+)*(?:(?:wieder\s+)?zurück(?:\s+(?:zu[mr]?|an)\s+\p{L}+)?|leg(?:\s+(?:bitte|wieder))*\s+auf|auflegen|(?:die\s+)?(?:verbindung|leitung)\s+(?:beenden|trennen)|beende\s+die\s+(?:verbindung|leitung)|(?:go\s+)?back(?:\s+to\s+\p{L}+)?|hang\s+up)(?:\s+(?:bitte|please))?[.!]*$/iu;
 
+// Where the owner can be put through: in a room, this Kepler's or another one's ("room:…", "<kepler>:room:…"). On the phone, at
+// the PC and in VS Code what they say is always the assistant's: there a session has a page of its own to talk to, and a
+// question about the weather would end up in one that works without asking (2026-12-25).
+export const isRoom = (place) => /(^|:)room:/.test(place ?? "");
+
 const theirs = () => `${ownerFirstName()} said it to ${assistantName()}, aloud`;
 const askContext = () => `[${assistantName()} passes on a question: ${theirs()}, and waits for the answer now. Answer it at once in a few spoken sentences — through say if you are in the middle of work, else as your last words — and go on with your work. It is no new task.]`;
 const tellContext = () => `[${assistantName()} passes this on: ${theirs()}, and it is about your work. It counts as if typed here; ${ownerFirstName()} hears nothing of your answer. Take it into what you do; where nothing follows from it now, one sentence is enough. ${NOTHING_IRREVERSIBLE}]`;
@@ -71,7 +76,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     const owner = ownerFirstName();
     return `=== ${owner.toUpperCase()}'S SESSIONS ===\nClaude sessions ${owner} works in, and what each is at:\n${all.map((s) => `- ${nameOf(s)}${s.repo ? ` in ${s.repo}` : ""}, ${s.status}${s.said ? `; ${owner} said to it last: "${s.said}"` : ""}${s.asks ? `; it waits for an answer to: ${s.asks}` : ""}`).join("\n")}\n`
       + `Each knows its work, and you do not: what ${owner} asks about something one of them works on goes to it (sessionAsk), however good an answer of your own you would have. What ${owner} decides or wants for its work goes to it too (sessionTell), or they would have to say it twice. `
-      + `"Put me through" is sessionConnect, only when they say so. The rest stays yours: the time, the weather, the backlog, private things, a topic none of them is at.`;
+      + `"Put me through" is sessionConnect, only when they say so, and only in a room. The rest stays yours: the time, the weather, the backlog, private things, a topic none of them is at.`;
   }
 
   // ── a question, a word ──
@@ -274,7 +279,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     // The owner speaks to the assistant there: where "put me through" holds from then on.
     spokenAt(place) { spoken = { place: place ?? null, at: now() }; },
     async connect(want, { lasting = false } = {}) {
-      if (!spoken || now() - spoken.at > SPOKEN_MS) throw new Error("that is for a talk aloud: in the chat they open the session's own tab");
+      if (!spoken || !isRoom(spoken.place) || now() - spoken.at > SPOKEN_MS) throw new Error("that is for a talk in a room: anywhere else they open the session's own tab, and can talk to it there");
       const s = await find(want);
       hold({ place: spoken.place, id: s.id, title: s.title, kepler: s.kepler ?? null, at: now(), lasting: !!lasting });
       log.info(`[talk] put through to ${nameOf(s)}${lasting ? " for good" : ""}`);
@@ -304,7 +309,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
     // A place that speaks unasked: speak({ session, kepler, speaker, text }) → whether it was said. Returns the end of that.
     carry(place, speak) { carriers.set(place, speak); return () => { if (carriers.get(place) === speak) carriers.delete(place); }; },
     // The line put through for good, up again after a restart.
-    resume() { const l = store.get(); if (l && !line) hold({ ...l, at: now() }); },
+    resume() { const l = store.get(); if (isRoom(l?.place) && !line) hold({ ...l, at: now() }); },
     say, voiceOf,
     serve: { sessionAsk: askHere, sessionTell: tellHere, sessionTalk: talkHere, sessionWatch: watchHere },
   };

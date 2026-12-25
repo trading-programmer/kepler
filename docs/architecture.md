@@ -91,11 +91,12 @@ own conversation and voice (`spoken`), wherever the room hangs.
 **A talk and the sessions** (`assistant/sessionTalk.js`): every turn of the owner's names their sessions, here and on their other
 Kepler, and what each is at. A question about one's work goes to it (`sessionAsk`: its transcript is read by the fast model,
 and only where that does not say the session itself is asked), a word for its work is passed on (`sessionTell`), and "put me
-through" (`sessionConnect`) routes what the owner says aloud at that place (`place` of `/api/voice/ask-stream`) to the session,
+through" (`sessionConnect`) routes what the owner says aloud in that room (`place` of `/api/voice/ask-stream`) to the session,
 whose spoken words come back in its own voice, until they say "back", call the assistant by its name (`fresh`), or say nothing
-for five minutes. Put through for good, only "back" ends it, or the session out of reach for ten minutes; it is kept over a
-restart, and what the session says later, on its own, goes to that place too, where something speaks for it (`carry`, a plugin's
-room), else out as a notice.
+for five minutes. Only in a room: on the phone, at the PC and in VS Code what they say is always the assistant's. Put
+through for good, only "back" ends it, or the session out of reach for ten minutes; it is kept over a restart, and what the
+session says later, on its own, goes to that place too, where something speaks for it (`carry`, a plugin's room), else out
+as a notice.
 
 **Plugins** (`core/plugins.js`, `core/pluginContext.js`) add everything optional. See [plugins.md](plugins.md).
 

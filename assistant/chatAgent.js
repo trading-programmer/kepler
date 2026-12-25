@@ -584,7 +584,7 @@ Answer yourself ONLY these, when what you were told here or one quick tool call 
 - a story to note, read, move or tick off on the backlog${seen.length ? `
 - what ${seen.join(", ")} can do: call it at once, without a word before it` : ""}${keplers()?.all().length ? `
 - what another Kepler of ${owner}'s knows, a message or a task for it: first one short bridge sentence, then keplerAsk, keplerTell or keplerDo, then what came of it` : ""}
-- what one of ${owner}'s sessions listed in the context works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or "put me through" (sessionConnect)
+- what one of ${owner}'s sessions listed in the context works on: a question about it (first one short bridge sentence that you ask it, then sessionAsk, then what it said), a word for its work (sessionTell), or, in a room, "put me through" (sessionConnect)
 - a fact you can read here or recall with one quick look into memory
 - a greeting or thanks
 Everything else you hand over: call handOver at once, before any other tool, then confirm the request briefly in ${owner}'s language, as a person who knows them well would, and write nothing else. Not how you go about it. No answer, no promise you cannot keep. That is: code or the repos, building or changing anything, a plan or list to write up, documents, research or the web, planning, a judgement or advice, anything with several steps, a follow-up to what your deep session did, and whatever you are unsure about.
