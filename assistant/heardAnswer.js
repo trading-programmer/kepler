@@ -42,6 +42,6 @@ export const withoutHeardNote = (text) => text.replace(new RegExp(`^<${TAG}>[^]*
 // is there, nothing after it is spoken.
 export function heardPart(text) {
   const bare = text.replace(/^[ \t]*```[^]*?(?:^[ \t]*```[ \t]*$|(?![^]))/gm, "").replace(/^[ \t]*\|.*$/gm, "");
-  const line = /^[ \t]*-{3,}[ \t]*$/m.exec(bare);
+  const line = /(?<=\S\s*)^[ \t]*-{3,}[ \t]*$/m.exec(bare); // one before the first word parts nothing
   return { text: line ? bare.slice(0, line.index) : bare, over: !!line };
 }

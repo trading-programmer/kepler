@@ -11,6 +11,7 @@ import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenSoFar, spokenText, writtenHint } from '../assistant/spokenPart.js';
 import { createSpokenAnswer } from '../assistant/spokenAnswer.js';
+import { heardPart } from '../assistant/heardAnswer.js';
 import { talking } from '../assistant/talkMode.js';
 import { floor } from '../assistant/floor.js';
 import { onToolDone } from '../assistant/tools/index.js';
@@ -351,7 +352,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       if (speak && text) {
         // A talk is listened to, not read (assistant/talkMode.js): the whole answer is spoken.
         const buf = await synthesize({
-          text: chatId === DASHBOARD_CHAT && talking() ? text : spokenText(text),
+          text: chatId === DASHBOARD_CHAT && talking() ? heardPart(text).text : spokenText(text),
         });
         audioBase64 = buf.toString('base64');
       }
@@ -450,9 +451,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A long turn (a test run, a helper at work) may say nothing for minutes: the phone's read timeout (180 s) took that
     // for a dead stream and lost the answer (live 2026-12-05). A line now and then keeps it open.
     const keepAlive = setInterval(() => sendEvent({ type: 'ping' }), 20_000);
-    // A list, steps or a heading stay on the screen (assistant/spokenPart.js): the voice stops at the first one, says where
-    // the rest is, and is quiet after. In a talk (assistant/talkMode.js) there is no screen: every sentence is spoken — asked
-    // each time, so a talk turned on in this turn counts at once. A session writes what is heard for the ear.
+    // A list, steps, a heading or a table stay on the screen (assistant/spokenPart.js): the voice stops at the first one, says
+    // where the rest is, and is quiet after. In a talk (assistant/talkMode.js) there is no screen: every sentence is spoken —
+    // asked each time, so a talk turned on in this turn counts at once. A session writes what is heard for the ear. What stands
+    // under a line of dashes, a table and code are never read out.
     let written = false, seq = 0, said = false;
     // In a room, what the owner sees happen (a tool's `seen`: the light is on) needs no word: the answer stays in the chat.
     // It is said as ever when any of it failed, or another tool had a part in it.
@@ -463,10 +465,10 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       turn: turnId, speaker: () => through?.speaker, unspoken: () => turn.muted || seen(), speak: speakParts, inPieces,
       heard(text, ended) {
         if (written) return { text: '', over: true };
-        if (through || (chatId === DASHBOARD_CHAT && talking())) return { text, over: false };
+        if (through || (chatId === DASHBOARD_CHAT && talking())) return heardPart(text);
         const cut = spokenSoFar(text, ended);
         written = cut.written;
-        return { text: written && !turn.muted ? `${cut.spoken}\n${writtenHint()}` : cut.spoken, over: written };
+        return { text: written && !cut.told && !turn.muted ? `${cut.spoken}\n${writtenHint()}` : cut.spoken, over: written };
       },
       onText(text) { if (seen()) return; said = true; sendEvent({ type: 'text', text }); },
       onAudio({ audio, text, ms }) {

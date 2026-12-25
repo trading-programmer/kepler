@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getConfig } from "../../core/config.js";
-import { splitSpoken, spokenText, writtenHint } from "../../assistant/spokenPart.js";
+import { heardPart } from "../../assistant/heardAnswer.js";
+import { splitSpoken, spokenSoFar, spokenText, writtenHint } from "../../assistant/spokenPart.js";
 
 getConfig().identity = { ownerName: "Alex Morgan", assistantName: "Kepler", language: "en", timezone: "UTC" };
 
@@ -48,6 +49,32 @@ test("bullets, numbered steps and headings start the written part; a date does n
   for (const line of ["23. September is the date.", "1. October works.", "1. Oktober passt.", "*important* it is.", "2026 was good."]) {
     assert.equal(splitSpoken(`First.\n${line}`).written, false, line);
   }
+});
+
+test("a line of dashes ends what is heard, without a hint: the words above it say what stands below", () => {
+  const answer = "I would stay with Claude, the numbers are below.\n\n---\n\n| Model | Bench |\n|---|---|\n| Kimi | 68.2 % |\n\nMore about it.";
+  assert.deepEqual(splitSpoken(answer), { spoken: "I would stay with Claude, the numbers are below.\n\n", written: true, told: true });
+  assert.equal(spokenText(answer), "I would stay with Claude, the numbers are below.");
+});
+
+test("a line before the first word parts nothing: the answer is said", () => {
+  assert.equal(splitSpoken("---\nIt is done.").written, false);
+  assert.equal(heardPart("---\nIt is done.\n\n---\n| a |").text.replace(/-/g, "").trim(), "It is done.");
+  assert.deepEqual(heardPart("Done.\n\n---\nrest"), { text: "Done.\n\n", over: true });
+});
+
+test("a table and code are not read out either, dashes in a sentence are", () => {
+  assert.equal(spokenText("Here you are.\n| Model | Bench |\n|---|---|"), `Here you are. ${writtenHint()}`);
+  assert.equal(spokenText("Run this.\n```\nnpm test\n```"), `Run this. ${writtenHint()}`);
+  assert.equal(splitSpoken("One --- two.\n`npm` is there.").written, false);
+});
+
+test("while it is written, no table's start and no dash is said before it is clear", () => {
+  const answer = "The numbers are below.\n\n---\n\n| Model | Bench |\n";
+  let said = "";
+  for (let i = 1; i <= answer.length; i++) { const cut = spokenSoFar(answer.slice(0, i), false); assert.ok(cut.spoken.startsWith(said.trimEnd()), JSON.stringify(cut.spoken)); said = cut.spoken; if (cut.written) break; }
+  assert.equal(said.trim(), "The numbers are below.");
+  assert.doesNotMatch(spokenSoFar("Look.\n| Mod", false).spoken, /Mod/);
 });
 
 test("the hint is in the owner's language", () => {

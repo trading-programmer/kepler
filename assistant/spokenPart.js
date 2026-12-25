@@ -1,5 +1,6 @@
-// What of an answer the assistant says aloud: the words before the first list or heading. A recipe, a packing list,
-// numbered steps stay on the screen; the voice stops there and says where the rest is instead of reading it out.
+// What of an answer the assistant says aloud: the words before the first list, heading, table or code. A recipe, a packing
+// list, numbered steps stay on the screen; the voice stops there and says where the rest is instead of reading it out. A line
+// of dashes ends what is heard, too, as in a session (assistant/heardAnswer.js): the words above it say what stands below.
 
 import { phrase } from "../core/i18n.js";
 
@@ -15,8 +16,9 @@ const MONTHS = {
 };
 const MONTH_NAMES = [...new Set(Object.values(MONTHS).flat())].join("|");
 
-/** A line that starts a written block: a bullet, a numbered step (not a date), a heading, or a bold label line ("**Ingredients:**"). */
-const WRITTEN_LINE = new RegExp(`^\\s*(?:[-•*+]\\s|\\d+[.)]\\s(?!(?:${MONTH_NAMES})\\b)|#{1,6}\\s|\\*\\*[^*\\n]+\\*\\*:?\\s*$)`);
+/** A line that starts a written block: a bullet, a numbered step (not a date), a heading, a table's row, code, or a bold label line ("**Ingredients:**"). */
+const WRITTEN_LINE = new RegExp(`^\\s*(?:[-•*+]\\s|\\d+[.)]\\s(?!(?:${MONTH_NAMES})\\b)|#{1,6}\\s|\\||\`\`\`|\\*\\*[^*\\n]+\\*\\*:?\\s*$)`);
+const RULE = /^\s*(?:-{3,}|\*{3,})\s*$/;
 
 // What the voice says instead of the written part, in the owner's language.
 export const writtenHint = () => phrase(PHRASES, "writtenHint");
@@ -26,12 +28,13 @@ export const writtenHint = () => phrase(PHRASES, "writtenHint");
  * `written` whether the text reached one — from then on nothing more of the
  * answer is spoken. A sentence ending in a colon right before the block
  * ("Ingredients:", "Here are the steps:") only announces what is not read out and
- * is dropped with it.
+ * is dropped with it. `told`: it ended at a line of dashes, no hint is needed.
  */
 const ANNOUNCES = /(?<=^|\n|[.!?…]["'”)]?\s+)[^\n.!?…]*:\s*$/;
 export function splitSpoken(text) {
   let offset = 0;
   for (const line of text.split("\n")) {
+    if (RULE.test(line) && text.slice(0, offset).trim()) return { spoken: text.slice(0, offset), written: true, told: true };
     if (WRITTEN_LINE.test(line)) return { spoken: text.slice(0, offset).replace(ANNOUNCES, ""), written: true };
     offset += line.length + 1;
   }
@@ -39,7 +42,7 @@ export function splitSpoken(text) {
 }
 
 // The start of a line that may turn out to be a written one once more of it is there ("1" of "1. Boil", or of "1. October").
-const MAY_BE_WRITTEN = /^\s*(?:[-•*+#]|\d{1,3}(?:[.)]|$))/;
+const MAY_BE_WRITTEN = /^\s*(?:[-•*+#|]|`{1,2}$|```|\d{1,3}(?:[.)]|$))/;
 
 /** splitSpoken of a text still being written: what may be a written line, or announce one, waits until that is clear. */
 export function spokenSoFar(text, ended) {
@@ -52,5 +55,5 @@ export function spokenSoFar(text, ended) {
 /** The whole answer as it is spoken in one piece: the part before the first written block, and the hint when there is one. */
 export function spokenText(text) {
   const cut = splitSpoken(text);
-  return cut.written ? `${cut.spoken.trim()} ${writtenHint()}`.trim() : text;
+  return cut.told ? cut.spoken.trim() : cut.written ? `${cut.spoken.trim()} ${writtenHint()}`.trim() : text;
 }
