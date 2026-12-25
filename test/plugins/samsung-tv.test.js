@@ -72,6 +72,17 @@ test("on and off: a key only where it does the right thing, woken when it is out
   await assert.rejects(k.set({ on: true }), /Power On with Mobile/);
 });
 
+test("just switched on, the rest of it answers later", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv);
+  await k.set({ connect: true });
+  await k.set({ on: false });
+  tv.booting = true;
+  assert.equal(await k.set({ on: true }), "Den: on");
+  await k.set({ on: false });
+  setTimeout(() => { tv.booting = false; }, 100);
+  assert.equal(await k.set({ on: true, volume: 7 }), "Den: on, showing no known app (TV programme, an input or the menu), volume 7");
+});
+
 test("apps by the name they say, and \"TV\" is the app they named for it", async (t) => {
   const tv = await fakeSamsungTv({ apps: { 11: "Disney+", 12: "YouTube", 14: "YouTube Kids", 13: "Example Channels" } }), k = await setUp(t, tv);
   await k.set({ connect: true });

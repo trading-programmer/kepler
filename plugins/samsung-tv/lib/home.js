@@ -38,9 +38,11 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
     try { a = await tv.about(t.address); } catch (e) { if (!e.silent) throw e; t.state = OFF; return false; }
     if (a.id !== t.id) { t.state = OFF; return false; } // another TV has its address now
     if (!a.on) { t.state = OFF; return true; }
-    if (now() - t.appsAt > APPS_MS) await appsOf(t);
-    const [volume, muted, app] = await Promise.all([tv.volume(t.address), tv.muted(t.address), shownOn(t)]);
-    t.state = { on: true, volume, muted, app };
+    try {
+      if (now() - t.appsAt > APPS_MS) await appsOf(t);
+      const [volume, muted, app] = await Promise.all([tv.volume(t.address), tv.muted(t.address), shownOn(t)]);
+      t.state = { on: true, volume, muted, app };
+    } catch (e) { if (!e.silent) throw e; t.state = { ...OFF, on: true }; } // just switched on: the rest of it answers some seconds later
     return true;
   }
   async function search() {
@@ -87,7 +89,8 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
     }
   }
   const isOn = (t) => tv.about(t.address).then((a) => a.on, (e) => { if (e.silent) return null; throw e; }); // null: no answer
-  async function switchOn(t) {
+  // ready: more is wanted of it than to be on, so what takes that has to answer, too.
+  async function switchOn(t, ready) {
     let on = await isOn(t), pressed = false;
     if (on) return;
     if (!t.mac && on === null) throw new Error("it does not answer, and did not tell its network address: it cannot be woken from here");
@@ -95,9 +98,13 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
       if (t.mac) await net.wake(t.mac);
       await wait(1000);
       on = await isOn(t);
-      if (on) { await wait(1500); return; }
+      if (on) {
+        for (let k = 0; ready && k < 20; k++) { try { await tv.volume(t.address); break; } catch (e) { if (!e.silent) throw e; await wait(1000); } }
+        await wait(1500);
+        return;
+      }
       // Awake in the network with a dark screen: the key switches it on. Once only, a second one would switch it off.
-      if (on === false && i >= 3 && !pressed && t.token !== null) { pressed = true; await press(t, "KEY_POWER"); }
+      if (on === false && i >= 3 && !pressed && t.token !== null) { pressed = true; try { await press(t, "KEY_POWER"); } catch (e) { if (!e.silent) throw e; pressed = false; } }
     }
     throw new Error("it did not come on. On the TV, Settings > General > Network > Expert Settings > Power On with Mobile has to be allowed");
   }
@@ -144,7 +151,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
   async function openTitle(t, want) {
     const { a, way } = titleWay(t, want);
     try {
-      await switchOn(t);
+      await switchOn(t, true);
       await restart(t, a, way.dial);
       t.paused = false;
       for (const k of [...way.keys(want.title), ...(want.play ? [4000, "ok"] : [])]) {
@@ -159,7 +166,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
   async function act(t, want) {
     try {
       if (want.on === false) { await switchOff(t); return; }
-      if (want.on || want.app) await switchOn(t);
+      if (want.on || want.app) await switchOn(t, Object.keys(want).some((k) => k !== "on"));
       else if (!(await isOn(t))) throw new Error("it is off");
       if (want.app) await startApp(t, want.app);
       const keys = [...(want.channel ? [...String(want.channel)].map((d) => `KEY_${d}`).concat("KEY_ENTER") : []), ...(want.press ?? []).map((k) => KEYS[k])];
@@ -199,7 +206,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
   async function playing() { await Promise.all([...tvs.values()].map(read)); tell(); const on = lit(); return on.length ? (on.every((t) => t.paused) ? null : true) : false; }
   const pressAll = (key) => async () => { for (const t of lit()) await set(t, { press: [key] }); };
 
-  const inWords = (t) => { const s = t.state ?? OFF; return `${t.name}: ${s.on ? ["on", s.app ? `showing ${s.app}` : "showing no known app (TV programme, an input or the menu)", `volume ${s.volume}${s.muted ? ", muted" : ""}`].join(", ") : "off"}`; };
+  const inWords = (t) => { const s = t.state ?? OFF; return `${t.name}: ${s.on ? ["on", s.app ? `showing ${s.app}` : s.volume !== null && "showing no known app (TV programme, an input or the menu)", s.volume !== null && `volume ${s.volume}${s.muted ? ", muted" : ""}`].filter(Boolean).join(", ") : "off"}`; };
 
   return {
     look, view, find, one, set, title, connect, inWords, playing, pause: pressAll("pause"), resume: pressAll("play"),

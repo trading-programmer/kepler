@@ -4,9 +4,9 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 
 export async function fakeSamsungTv({ on = true, volume = 10, apps = { 11: "Netflix", 12: "YouTube", 13: "Example Channels" }, answer = "allow", lists = true } = {}) {
-  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], woken: 0, starts: 0, token: "t-1", wakes: true };
+  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], woken: 0, booting: false, starts: 0, token: "t-1", wakes: true };
   const web = http.createServer((req, res) => {
-    if (e.deaf) return req.socket.destroy();
+    if (e.deaf || (e.booting && req.url !== "/api/v2/")) return req.socket.destroy();
     let body = "";
     req.on("data", (d) => { body += d; }).on("end", () => {
       const json = (d, code = 200) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(d)); };
