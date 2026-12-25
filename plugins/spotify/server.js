@@ -10,6 +10,9 @@ export default async function activate(ctx) {
   const OUTWARD = new Set(["startSpotifyOnPhone", "spotifyControl", "playSpotify", "createSpotifyPlaylist", "updateSpotifyPlaylist"]);
   for (const t of spotifyTools) ctx.tool({ ...t, outward: OUTWARD.has(t.name) });
 
+  const { music, musicPlays } = await import("../../integrations/spotify/voice.js");
+  ctx.playing({ key: "spotify", label: () => "Spotify", playing: () => musicPlays(), pause: () => music("pause"), resume: () => music("play") });
+
   const oauth = await import("../../integrations/spotify/oauth.js");
   const connected = () => oauth.isConnected();
   // Signed in or not: Settings shows it and offers the sign-in. Spotify's consent works only once the owner's app lists

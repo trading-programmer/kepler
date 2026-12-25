@@ -223,7 +223,7 @@ export default [
   {
     name: 'spotifyControl',
     fastLane: true,
-    description: "Control Spotify playback on the owner's active device, or on their phone while no account is connected: play/resume, pause, skip to next, or go back to previous track. Use for voice commands like 'resume Spotify', 'pause', 'next song', 'go back'.",
+    description: "Control Spotify playback on the owner's active device, or on their phone while no account is connected: play/resume, pause, skip to next, or go back to previous track. Use for voice commands like 'resume Spotify', 'pause the music', 'next song', 'go back'.",
     schema: {
       action: z.enum(["play", "pause", "next", "previous"]).describe("The playback action"),
     },

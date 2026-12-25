@@ -1,0 +1,45 @@
+// What the owner has seen and what they thought of it, for suggestions that fit and that they do not know yet; and the
+// services they pay for, where a suggestion has to be found.
+const plain = (t) => String(t ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export const VERDICTS = ["loved", "liked", "disliked", "not interested"];
+
+// db: better-sqlite3's.
+export function createFilms(db, now = () => new Date().toISOString()) {
+  const all = () => db.prepare("SELECT * FROM samsung_tv_films ORDER BY at DESC").all();
+  const facts = () => Object.fromEntries(db.prepare("SELECT key, value FROM samsung_tv_facts").all().map((r) => [r.key, JSON.parse(r.value)]));
+  const fact = (key, value) => db.prepare("INSERT INTO samsung_tv_facts (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+  // The one kept under this title; two of a title are told apart by their years.
+  const find = ({ title, year }) => all().find((f) => plain(f.title) === plain(title) && (!year || !f.year || f.year === year));
+
+  function remember(film) {
+    if (!plain(film.title)) throw new Error("which film?");
+    const was = find(film);
+    if (film.forget) { if (!was) throw new Error(`"${film.title}" is not kept`); db.prepare("DELETE FROM samsung_tv_films WHERE id = ?").run(was.id); return; }
+    const verdict = film.verdict ?? was?.verdict ?? null, seen = film.seen ?? (film.verdict && film.verdict !== "not interested" ? true : !!was?.seen);
+    const f = { title: was?.title ?? film.title.trim(), year: film.year ?? was?.year ?? null, seen: seen ? 1 : 0, verdict, note: film.note ?? was?.note ?? null, at: now() };
+    if (was) db.prepare("UPDATE samsung_tv_films SET title = @title, year = @year, seen = @seen, verdict = @verdict, note = @note, at = @at WHERE id = @id").run({ ...f, id: was.id });
+    else db.prepare("INSERT INTO samsung_tv_films (title, year, seen, verdict, note, at) VALUES (@title, @year, @seen, @verdict, @note, @at)").run(f);
+  }
+
+  // Their favourites as they wrote them down, all at once: one taken off the list is still one they have seen.
+  const favourites = () => all().filter((f) => f.verdict === "loved").map((f) => f.title).sort((a, b) => a.localeCompare(b));
+  function setFavourites(titles) {
+    const want = new Set(titles.map(plain));
+    for (const f of all()) if (f.verdict === "loved" && !want.has(plain(f.title))) db.prepare("UPDATE samsung_tv_films SET verdict = NULL WHERE id = ?").run(f.id);
+    for (const title of titles) if (find({ title })?.verdict !== "loved") remember({ title, verdict: "loved" });
+  }
+
+  function inWords() {
+    const list = all(), { services, taste } = facts();
+    const says = (f) => `${f.title}${f.year ? ` (${f.year})` : ""}${f.note ? `: ${f.note}` : ""}`;
+    const part = (label, test) => { const x = list.filter(test); return x.length ? `${label}: ${x.map(says).join("; ")}` : null; };
+    return [
+      `Services they have: ${services?.length ? services.join(", ") : "not known, ask once and keep them"}`,
+      taste && `Their taste: ${taste}`,
+      ...VERDICTS.map((v) => part(v[0].toUpperCase() + v.slice(1), (f) => f.verdict === v)),
+      part("Seen, without a word on it", (f) => f.seen && !f.verdict),
+      part("Suggested or started, not known whether seen", (f) => !f.seen && !f.verdict),
+    ].filter(Boolean).join("\n");
+  }
+  return { remember, inWords, setFavourites, facts: () => ({ services: [], taste: "", ...facts(), favourites: favourites() }), setServices: (list) => fact("services", list), setTaste: (text) => fact("taste", text) };
+}

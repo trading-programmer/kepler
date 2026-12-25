@@ -16,6 +16,7 @@ import phoneTools from "./phone.js";
 import talkTools from "./talk.js";
 import webTools from "./web.js";
 import keplersTools from "./keplers.js";
+import playingTools from "./playing.js";
 
 // Kepler's own tools. A plugin's come from its activate(ctx) (core/pluginContext.js tool()).
 const BUILTIN_TOOLS = [
@@ -29,6 +30,7 @@ const BUILTIN_TOOLS = [
   ...talkTools,
   ...webTools,
   ...keplersTools,
+  ...playingTools,
 ];
 
 // Tools that do something: send, create, trigger, play, write the knowledge base, change what is set here. A read-only turn
@@ -36,7 +38,7 @@ const BUILTIN_TOOLS = [
 // registered. A plugin marks its own with `outward: true`; they join this set when the registry is built.
 export const OUTWARD_TOOLS = new Set([
   "sessionAssign", "sessionAnswer", "sessionStop", "sessionAsk", "sessionTell", "sessionConnect", "respondToOffer", "recordInsight", "errand",
-  "addBacklogItem", "updateBacklogItem", "setAway", "talkMode", "drawSketch",
+  "addBacklogItem", "updateBacklogItem", "setAway", "talkMode", "drawSketch", "pausePlaying",
   // keplerAsk only reads, but not here: a question that came from another Kepler is not passed on to a third, or back.
   "keplerAsk", "keplerTell", "keplerDo",
 ]);

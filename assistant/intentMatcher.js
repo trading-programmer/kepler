@@ -2,12 +2,13 @@
 // is active) and the time. The patterns cover every language the owner may speak; the reply is in the owner's language.
 
 import { isPluginActive } from '../core/plugins.js';
+import { pausePlaying, pausedLately, playersOf, resumePaused } from './playing.js';
 import { phrase } from '../core/i18n.js';
 import { locale, timezone } from '../core/identity.js';
 
 const PHRASES = {
-  en: { paused: 'Music paused.', resumed: 'Music is playing again.', started: 'Spotify is playing on your phone.', noPhone: 'I cannot reach your phone right now.', notStarted: 'Spotify did not start on your phone.', notDone: 'That did not work on your phone.', next: 'Next song.', previous: 'Previous song.', time: "It's {time}." },
-  de: { paused: 'Musik pausiert.', resumed: 'Musik läuft weiter.', started: 'Spotify läuft auf deinem Handy.', noPhone: 'Ich erreiche dein Handy gerade nicht.', notStarted: 'Spotify ist auf deinem Handy nicht angesprungen.', notDone: 'Das hat auf deinem Handy nicht geklappt.', next: 'Nächster Song.', previous: 'Vorheriger Song.', time: 'Es ist {time} Uhr.' },
+  en: { paused: 'Music paused.', resumed: 'Music is playing again.', started: 'Spotify is playing on your phone.', noPhone: 'I cannot reach your phone right now.', notStarted: 'Spotify did not start on your phone.', notDone: 'That did not work on your phone.', next: 'Next song.', previous: 'Previous song.', time: "It's {time}.", pausedOne: '{it} paused.', resumedOne: '{it} goes on.', nothing: 'Nothing is playing right now.', which: 'Which one shall I pause, {it}?', or: ' or ' },
+  de: { paused: 'Musik pausiert.', resumed: 'Musik läuft weiter.', started: 'Spotify läuft auf deinem Handy.', noPhone: 'Ich erreiche dein Handy gerade nicht.', notStarted: 'Spotify ist auf deinem Handy nicht angesprungen.', notDone: 'Das hat auf deinem Handy nicht geklappt.', next: 'Nächster Song.', previous: 'Vorheriger Song.', time: 'Es ist {time} Uhr.', pausedOne: '{it} pausiert.', resumedOne: '{it} läuft weiter.', nothing: 'Es läuft gerade nichts.', which: 'Was soll ich pausieren, {it}?', or: ' oder ' },
 };
 
 // The spoken forms of each command, per language.
@@ -16,6 +17,9 @@ const PATTERNS = {
     en: /^((please\s+)?(play|start|resume)\s+(some\s+)?(music\s+(on|with)\s+)?spotify(\s+please)?|spotify\s+on)$/i,
     de: /^((bitte\s+)?(spiele?|starte?|mach)\s+((mal|bitte|wieder)\s+)*(musik\s+(auf|mit|über)\s+)?spotify(\s+(an|ab|weiter|bitte))*|spotify\s+(an|starten|abspielen|weiter))$/i,
   },
+  // With nothing named: whichever player runs.
+  pause: { any: /^(bitte\s+|please\s+)?pause(\s+(bitte|please))?$/i },
+  goOn: { any: /^(weiter|resume|play|go\s+on)(\s+(bitte|please))?$/i },
   pauseMusic: {
     en: /^(please\s+)?(pause|(stop|pause)(\s+the)?\s+(music|song|spotify)|turn\s+(the\s+)?(music|spotify)\s+off|turn\s+off\s+(the\s+)?(music|spotify)|(music|spotify)\s+(off|stop|pause))(\s+please)?$/i,
     de: /^(bitte\s+)?(pause|(stopp?e?|pausiere?)(\s+(mal|bitte))*(\s+die)?\s+(musik|spotify)|(mach|schalte?)(\s+(mal|bitte))*(\s+die)?\s+(musik|spotify)(\s+(mal|bitte))*\s+aus|halte?(\s+(mal|bitte))*(\s+die)?\s+musik\s+an|(die\s+)?(musik|spotify)(\s+(mal|bitte))*\s+(aus|stopp?|stoppen|pause|pausieren|anhalten|ausmachen|ausschalten))(\s+bitte)?$/i,
@@ -56,7 +60,26 @@ async function steer(run, said, failed, tool) {
 }
 const control = (action, said) => async () => { const { music } = await voice(); return steer(() => music(action), said, action === 'play' ? 'notStarted' : 'notDone', 'spotifyControl'); };
 
+// One player only: the music's own commands below do it as ever.
+const PLAYERS = [
+  {
+    name: 'pause',
+    when: () => playersOf().length > 1,
+    handler: async () => {
+      const r = await pausePlaying();
+      if (r.none) return { reply: phrase(PHRASES, 'nothing'), toolsUsed: [] };
+      if (r.ask) return { reply: phrase(PHRASES, 'which', { it: r.ask.join(phrase(PHRASES, 'or')) }), toolsUsed: [] };
+      return { reply: phrase(PHRASES, 'pausedOne', { it: r.paused }), silent: true, toolsUsed: ['pausePlaying'] };
+    },
+  },
+  {
+    name: 'goOn',
+    when: () => playersOf().length > 1 && !!pausedLately(),
+    handler: async () => ({ reply: phrase(PHRASES, 'resumedOne', { it: (await resumePaused()).resumed }), silent: true, toolsUsed: ['pausePlaying'] }),
+  },
+];
 const INTENTS = [
+  ...PLAYERS,
   {
     // The play key on the phone itself: no Spotify account needed here, and it also starts an app that is closed.
     name: 'startSpotify',
@@ -89,6 +112,7 @@ export async function matchIntent(transcript, { active = isPluginActive } = {}) 
   for (const intent of INTENTS) {
     if (!Object.values(PATTERNS[intent.name]).some(p => p.test(text))) continue;
     if (intent.requiresPlugin && !active(intent.requiresPlugin)) continue;
+    if (intent.when && !intent.when()) continue;
     if (intent.requiresPlugin && AMBIGUOUS.test(text) && !(await voice()).musicLately()) continue;
     try {
       const result = await intent.handler();

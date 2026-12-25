@@ -1,0 +1,176 @@
+// The Samsung TV plugin (plugins/samsung-tv) against a made-up TV (test/fixtures/fakeSamsungTv.js) on this computer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { z } from "zod";
+import activate from "../../plugins/samsung-tv/server.js";
+import { typed, wayFor } from "../../plugins/samsung-tv/lib/title.js";
+import { magicPacket } from "../../plugins/samsung-tv/lib/net.js";
+import db from "../../core/db.js";
+import { migrate } from "../../core/pluginDb.js";
+import { fakeSamsungTv } from "../fixtures/fakeSamsungTv.js";
+
+async function setUp(t, tv, { keep = false } = {}) {
+  if (!keep) db.exec("DROP TABLE IF EXISTS samsung_tvs; DROP TABLE IF EXISTS samsung_tv_films; DROP TABLE IF EXISTS samsung_tv_facts");
+  const on = new Map(), tools = new Map(), stop = [];
+  let context, connection, player;
+  await activate({
+    migrate: (v, sql) => migrate(`tv-test-${Math.random()}`, v, sql), db: async () => db, tool: (x) => tools.set(x.name, x), chatContext: (fn) => { context = fn; }, testConnection: (fn) => { connection = fn; },
+    playing: (p) => { player = p; }, orbit: { on: (m, fn) => on.set(m, fn), broadcast: () => {} }, onStart: () => {}, onStop: (fn) => stop.push(fn), log: { info: () => {}, warn: () => {} },
+  }, { net: tv.net, ports: tv.ports, secure: false, pace: 0.01 });
+  t.after(() => { for (const fn of stop) fn(); tv.close(); });
+  const use = (name) => (a = {}) => tools.get(name).handler(z.object(tools.get(name).schema).parse(a));
+  return { do: (m, d) => on.get(m)(d ?? {}), set: use("setTv"), get: use("getTv"), films: use("getFilms"), remember: use("rememberFilms"), context: () => context(), connection: () => connection(), player, tools };
+}
+
+test("volume and apps work at once, the keys only after Allow on the TV", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv);
+  assert.equal(await k.set({ volume: 14 }), "Den: on, showing no known app (TV programme, an input or the menu), volume 14");
+  assert.equal(tv.volume, 14);
+  await k.set({ change: "quieter" });
+  assert.equal(tv.volume, 11);
+  await assert.rejects(k.set({ on: false }), /not take the remote's keys.*Allow/);
+  assert.equal(tv.on, true);
+  assert.match((await k.connection()).detail, /Den \(UE00TEST\) answers; press Connect/);
+  tv.answer = "deny";
+  await assert.rejects(k.set({ connect: true }), /does not allow/);
+  tv.answer = "allow";
+  await k.set({ connect: true });
+  assert.match(await k.get(), /Apps: Example Channels, Netflix, YouTube/);
+  await k.set({ press: ["back", "pause"] });
+  await k.set({ channel: 12 });
+  assert.deepEqual(tv.keys, ["KEY_RETURN", "KEY_PAUSE", "KEY_1", "KEY_2", "KEY_ENTER"]);
+  assert.match(k.context(), /setTv\): Den\./);
+
+  const later = await setUp(t, tv, { keep: true });
+  assert.equal((await later.do("tvs")).tvs[0].connected, true, "allowed once is allowed after a restart");
+  await tv.takeBack();
+  await assert.rejects(later.set({ press: ["home"] }), /connect it/);
+  assert.equal((await later.do("tvs")).tvs[0].connected, false);
+});
+
+test("on and off: a key only where it does the right thing, woken when it is out of the network", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv);
+  await k.set({ connect: true });
+  await k.set({ on: true });
+  assert.deepEqual(tv.keys, [], "it is on already: the power key would switch it off");
+  assert.equal(await k.set({ on: false }), "Den: off");
+  await k.set({ on: false });
+  assert.deepEqual(tv.keys, ["KEY_POWER"]);
+  await assert.rejects(k.set({ volume: 5 }), /it is off/);
+  tv.deaf = true;
+  assert.match(await k.set({ app: "netflix" }), /on, showing Netflix/);
+  assert.equal(tv.woken, 1);
+  // It hears no packet, but stays in the network with a dark screen: the key.
+  await k.set({ on: false });
+  tv.wakes = false;
+  tv.keys.length = 0;
+  assert.match(await k.set({ on: true }), /^Den: on/);
+  assert.deepEqual(tv.keys, ["KEY_POWER"]);
+  tv.deaf = true;
+  await assert.rejects(k.set({ on: true }), /Power On with Mobile/);
+});
+
+test("apps by the name they say, and \"TV\" is the app they named for it", async (t) => {
+  const tv = await fakeSamsungTv({ apps: { 11: "Disney+", 12: "YouTube", 14: "YouTube Kids", 13: "Example Channels" } }), k = await setUp(t, tv);
+  await k.set({ connect: true });
+  for (const [said, id] of [["disney plus", "11"], ["you tube", "12"], ["Disney", "11"], ["example", "13"]]) { await k.set({ app: said }); assert.equal(tv.shown, id, said); }
+  await assert.rejects(k.set({ app: "Fernsehen" }), /which app shows their TV channels/);
+  await assert.rejects(k.set({ app: "Teletext" }), /no app "Teletext".*YouTube Kids/);
+  await k.set({ tvApp: "example channels" });
+  await k.set({ app: "YouTube" });
+  await k.set({ app: "TV" });
+  assert.equal(tv.shown, "13");
+});
+
+// An app's search as it behaved on a real TV. wide: where the space key over the letters is ("left", "right": the other half
+// deletes), null: it is below them. The screen starts with the cursor where the search opens.
+function screen({ rows, wide, start }) {
+  const s = { text: "", hits: false };
+  let [r, c] = start, first = wide === "left";
+  s.press = (k) => {
+    if (s.hits) return;
+    if (r < 0) {
+      const space = (c < 3) === (wide === "left");
+      if (k === "down") { r = 0; c = first ? 0 : c < 3 ? 1 : 4; first = false; } else if (k === "ok") s.text = space ? `${s.text} ` : s.text.slice(0, -1); else assert.fail(`${k} on the wide keys`);
+      return;
+    }
+    if (!wide && r === rows.length) { if (k === "ok") s.text += " "; else if (k === "up") r--; else assert.fail(`${k} on the space`); return; }
+    if (k === "ok") s.text += rows[r][c]; else if (k === "up") r--; else if (k === "down") r++; else if (k === "left") c--; else if (c === 5) { assert.equal(r, 0); s.hits = true; } else c++;
+    assert.ok(c >= 0 && (r < 0 ? !!wide : r < rows.length ? !!rows[r][c] : !wide && c === 0), "it stays on the keyboard");
+  };
+  return s;
+}
+test("a title is typed into each app's search", () => {
+  const six = ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890"];
+  // opened: the last key before the typing, by its place in the way.
+  for (const [app, opened, look] of [["Netflix", "ok", { rows: six, wide: "left", start: [-1, 0] }], ["Disney+", "ok", { rows: six, wide: "right", start: [-1, 4] }], ["Prime Video", "ok", { rows: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yzäöüß", "123456", "7890"], wide: null, start: [0, 0] }]]) {
+    for (const title of ["Gremlins", "The Grinch", "Blade Runner 2049", "Zoë & the 7 Größen", "f f a 0", "10 x 9"]) {
+      const s = screen(look), keys = wayFor(app).keys(title), waits = keys.flatMap((k, i) => (typeof k === "number" && keys[i - 1] === opened ? [i] : []));
+      const from = app === "Netflix" ? waits[1] : app === "Disney+" ? waits[1] : waits[0];
+      for (const k of keys.slice(from + 1)) if (typeof k === "string") s.press(k);
+      assert.deepEqual([s.text, s.hits], [typed(title), true], `${app}: ${title}`);
+    }
+  }
+  assert.equal(typed("Zoë & the 7 Größen"), "zoe the 7 grossen");
+  assert.equal(wayFor("YouTube"), null);
+});
+test("opening a title: a fresh start, the profile, then the search; what cannot work is said at once", async (t) => {
+  const tv = await fakeSamsungTv({ apps: { 11: "Netflix", 12: "YouTube", 13: "Prime Video" } }), k = await setUp(t, tv);
+  await assert.rejects(k.set({ app: "Netflix", title: "Tide" }), /connect it/);
+  await k.set({ connect: true });
+  await k.set({ app: "Netflix" });
+  await assert.rejects(k.set({ app: "YouTube", title: "Tide" }), /cannot be opened in YouTube/);
+  await assert.rejects(k.set({ title: "Tide" }), /in which app/);
+  await assert.rejects(k.set({ app: "Prime Video", title: "Tide", play: true }), /costs extra/);
+  assert.match(await k.set({ app: "Netflix", title: "Tide", play: true }), /On its way/);
+  await k.set({ volume: 3 }); // comes after it
+  assert.equal(tv.starts, 2, "closed and started anew");
+  assert.deepEqual(tv.keys, [...wayFor("Netflix").keys("Tide").filter((x) => typeof x === "string"), "ok"].map((x) => ({ ok: "KEY_ENTER" }[x] ?? `KEY_${x.toUpperCase()}`)));
+});
+
+test("for a bare pause: on plays, off does not, paused from here it cannot tell", async (t) => {
+  const tv = await fakeSamsungTv({ lists: false }), k = await setUp(t, tv);
+  await k.do("tvs");
+  await k.set({ connect: true });
+  assert.equal(await k.player.playing(), true);
+  assert.equal(k.player.label(), "Den");
+  await k.player.pause();
+  assert.equal(await k.player.playing(), null);
+  await k.player.resume();
+  assert.equal(await k.player.playing(), true);
+  assert.deepEqual(tv.keys, ["KEY_PAUSE", "KEY_PLAY"]);
+  tv.on = false;
+  assert.equal(await k.player.playing(), false);
+});
+
+test("films: what they know and thought of it is kept, once each", async (t) => {
+  const k = await setUp(t, await fakeSamsungTv());
+  assert.match(await k.films(), /not known, ask once/);
+  await k.remember({ services: ["Netflix"], taste: "Slow science fiction.", films: [{ title: "The Long Orbit", year: 2019, seen: true }, { title: "Tide", verdict: "loved", note: "the ending" }, { title: "Loud Cars 4", verdict: "not interested" }] });
+  await k.remember({ films: [{ title: "the long orbit", verdict: "disliked" }] });
+  assert.equal(await k.films(), "Services they have: Netflix\nTheir taste: Slow science fiction.\nLoved: Tide: the ending\nDisliked: The Long Orbit (2019)\nNot interested: Loud Cars 4");
+  assert.deepEqual((await k.do("services", { services: "Netflix,  Disney+ ," })).films, { services: ["Netflix", "Disney+"], taste: "Slow science fiction.", favourites: ["Tide"] });
+  assert.deepEqual((await k.do("favourites", { favourites: "Harbour\n\n tide \n" })).films.favourites, ["Harbour", "Tide"]);
+  await k.do("favourites", { favourites: "Tide" });
+  assert.match(await k.films(), /Seen, without a word on it: Harbour/, "no favourite any more, but still known");
+  await k.remember({ films: [{ title: "Tide", forget: true }] });
+  assert.doesNotMatch(await k.films(), /Tide/);
+  await assert.rejects(k.remember({}), /nothing to keep/);
+});
+
+test("the packet that wakes it, and the widget", async () => {
+  const p = magicPacket("AA:BB:CC:00:11:22");
+  assert.deepEqual([p.length, p.subarray(0, 6).toString("hex"), p.subarray(96).toString("hex")], [102, "ffffffffffff", "aabbcc001122"]);
+  const asked = [], first = { looked: true, pairing: null, failed: null, films: { services: [], taste: "", favourites: [] }, tvs: [{ id: "x", name: "Den <1>", on: true, connected: false, volume: 9, muted: false, app: "Netflix", tvApp: null, apps: [{ id: "11", name: "Netflix" }] }] };
+  let spec;
+  const KeplerOrbit = { registerWidget: (w) => { spec = w; return { refresh() {} }; }, send: async (_, m, d) => { asked.push([m, JSON.parse(JSON.stringify(d))]); return first; }, on() {} };
+  vm.runInNewContext(fs.readFileSync("plugins/samsung-tv/ui/tv.js", "utf8"), { window: { KeplerOrbit }, document: { activeElement: null } });
+  await new Promise(setImmediate);
+  assert.match(spec.render(), /Den &lt;1&gt;.*Netflix · Volume 9[\s\S]*Connect/);
+  spec.events.change({ dataset: { stvSet: "volume", id: "x" }, value: "12" });
+  spec.events.change({ dataset: { stvSet: "app", id: "x" }, value: "Netflix" });
+  spec.events.change({ dataset: { stvTaste: "" }, value: "Space" });
+  assert.deepEqual(asked.slice(1), [["set", { id: "x", want: { volume: 12 } }], ["set", { id: "x", want: { app: "Netflix" } }], ["taste", { taste: "Space" }]]);
+});

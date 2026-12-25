@@ -105,6 +105,8 @@ export default async function activate(ctx) {
   });
 
   ctx.chatContext(async ({ chatId, question }) => null);    // a few lines for the assistant's turn, or null
+  // A player, for a bare "pause": the one that plays is paused, and the owner is asked when two do.
+  ctx.playing({ key: "example", label: () => "Example", playing: async () => true /* false; null: cannot tell */, pause: async () => {}, resume: async () => {} });
   ctx.researchSource({ key: "example", label: "Example", search: async (query) => [{ title, text, url }] });
   ctx.briefingSource({ key: "example", title: "Example", read: async ({ sinceIso }) => "what happened since" });
   ctx.proactiveSignals(async () => [{ text: "The nightly import failed", severity: "med" }]);

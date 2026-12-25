@@ -20,7 +20,7 @@ export function createContext(plugin) {
   const id = manifest.id;
   const tag = `[plugin:${id}]`;
   const contributions = {
-    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [],
+    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [], playing: [],
     testConnection: [], account: [], mascot: [], onStart: [], onStop: [], orbit: new Map(),
   };
 
@@ -97,6 +97,15 @@ export function createContext(plugin) {
 
     // A block for the chat's per-turn context: fn({ chatId, question, owner }) => string | null. Keep it cheap and short.
     chatContext: (fn) => { needFn(fn, "chatContext()"); contributions.chatContext.push({ fn }); },
+
+    // A player, for a bare "pause" or "go on" (assistant/playing.js): { key, label: () => string, playing: async () => true, false,
+    // or null where it cannot tell, pause: async () => {}, resume: async () => {} }. pause and resume may return
+    // { onPhone: true } where the owner's phone did it, and throw what the owner is told.
+    playing: (p) => {
+      for (const f of ["label", "playing", "pause", "resume"]) needFn(p?.[f], "playing()");
+      if (!p.key) throw new Error(`${tag} playing() needs a key`);
+      contributions.playing.push(p);
+    },
 
     // Material for the morning edition: { key, title, read: async ({ sinceIso }) => string | null }.
     briefingSource: (s) => { needFn(s?.read, "briefingSource()"); contributions.briefing.push(s); },

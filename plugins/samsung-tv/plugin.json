@@ -1,0 +1,26 @@
+{
+  "id": "samsung-tv",
+  "name": "Samsung TV",
+  "version": "0.1.0",
+  "description": "Your Samsung TV by voice, in the chat or with a tap: on and off, volume, apps like Netflix or YouTube, pause and play, channels. Over your home network only, without a Samsung account.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.7.0",
+  "category": "system",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/tv.js"], "styles": ["ui/tv.css"] },
+  "setup": {
+    "summary": "Finds the Samsung TV in your home network and works as one more remote control. No account, no key; your remote and the SmartThings app go on as before.",
+    "cost": "Free",
+    "docsUrl": "https://www.samsung.com/tvs/",
+    "steps": [
+      "A Samsung TV from 2016 or later, in the **same home network** as this computer, switched on for the setup.",
+      "Switch the plugin on, restart Kepler and press **Test connection**: it says which TV answers.",
+      "In the **TV** widget press **Connect** and choose **Allow** on the TV with its remote. Once is enough.",
+      "To switch it on from here, allow it on the TV: Settings › General › Network › Expert Settings › **Power On with Mobile**."
+    ]
+  }
+}
