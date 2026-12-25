@@ -264,7 +264,7 @@ const languageOf = (code) => { try { return LANGUAGES.of(code); } catch { return
 // that come along ──
 function liveVoicesSection() {
   if (!ttv) return "";
-  const s = ttv.live, at = (html) => sec("Live voices", html), help = "Speech with a tone of its own, on this computer: a large model reads out of the text how a sentence is meant. It needs an Nvidia card with 6 GB and starts speaking within a second.";
+  const s = ttv.live, at = (html) => sec("Live voices", html), help = "Speech with a tone of its own, on this computer: a large model reads out of the text how a sentence is meant. It needs an Nvidia card with 6 GB and starts speaking within a second. Make one of your own in the Voice studio, in the orbit's rail.";
   const intro = `<div class="st-pad"><p class="st-help">${help}</p></div>`;
   const row = (dot, name, text, why, bar, acts) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(name)}</div><div class="st-help st-in">${esc(text)}</div>${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}</div><div class="st-c">${acts}</div></div>`;
   const btn = (data, label, { primary = false, off = false } = {}) => `<button type="button" class="btn sm${primary ? " primary" : ""}" ${data}${off ? " disabled" : ""}>${label}</button>`;

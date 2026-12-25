@@ -212,7 +212,8 @@ mains. While it loads, or the laptop is on battery, an offline voice of the same
 is installed with it, for an owner whose language is German or English and who has none. Without one the live voice is
 waited for. One process speaks with all live voices, so each session can have its own: the panel at the model's name, Voice.
 
-**More voices.** There is no training: a few seconds of speech are the example a voice goes on from. A folder in
+**More voices.** There is no training: a few seconds of speech are the example a voice goes on from. The Voice studio (a
+[plugin](../plugins/voice-studio/README.md), in the orbit's rail and in the setup's voice step) makes one out of a recording. By hand, a folder in
 `data/voices/` with the sound and a `live.json` is one: `label`, `language`, `sound` (the file), `words` (what is said in
 it, word for word), and if you like `pace` (0.9 is a little slower), `backup` (the offline voice that stands in, no longer
 offered on its own), `says` (names it reads wrong, each `"Jarvis = Djarvis"`) and `whose` (another recording, for whose voice it is, while `sound` stays the way of speaking).

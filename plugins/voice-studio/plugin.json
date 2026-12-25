@@ -1,0 +1,25 @@
+{
+  "id": "voice-studio",
+  "name": "Voice studio",
+  "version": "0.1.0",
+  "description": "Makes a voice for Kepler out of a recording: it finds the best seconds, lets you pick by ear and polish it. Nothing leaves this computer.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.7.0",
+  "category": "media",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "platforms": ["win32", "linux"],
+  "defaultEnabled": true,
+  "server": "server.js",
+  "ui": { "scripts": ["ui/studio.js"], "styles": ["ui/studio.css"] },
+  "setup": {
+    "summary": "Turns a minute of someone talking into a voice Kepler can speak with. You choose by ear, no knowledge of sound needed. It uses the **live voices**, so it needs an Nvidia card with 6 GB.",
+    "cost": "Free: everything runs on this computer",
+    "steps": [
+      "Open **Voice studio** in the orbit's rail.",
+      "Give it a recording or a video, and pick the voice you like.",
+      "The first time it fetches what it needs: about 100 MB, and the live voices (9 GB) if they are not installed yet."
+    ]
+  }
+}

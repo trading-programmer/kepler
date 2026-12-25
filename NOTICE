@@ -33,6 +33,10 @@ It includes or uses the following third-party material:
   n4ze3m (the English voices Grace and Jack; Apache-2.0), with ONNX Runtime Web by Microsoft (MIT): downloaded at run time
   when the owner picks such a voice; of each voice an example made with it is part of this repository.
 
+- The Voice studio (plugins/voice-studio) downloads at run time, when the owner first makes a voice: UVR-MDX-NET-Voc_FT of
+  Ultimate Vocal Remover by Anjok07, aufr33 and its developers (MIT License), which takes the music out of a recording, and
+  DPDFNet by CEVA (Apache License 2.0), which takes out the hiss; both in the sherpa-onnx project's ONNX exports.
+
 Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
 part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or
 endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.

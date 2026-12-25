@@ -39,7 +39,7 @@ const loudest = (samples) => { let db = -120; for (let at = 0; at < samples.leng
 const alike = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
 
 // The model in its worker: embed(samples) → its vector. Started when first asked, again after it died.
-function createEmbedder(modelFile) {
+export function createEmbedder(modelFile) {
   let worker = null, n = 0;
   const waiting = new Map();
   const end = (why) => {

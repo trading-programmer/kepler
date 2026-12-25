@@ -26,6 +26,7 @@ let lang = "en";
 let busy = false;
 let status = null; // { kind: "ok" | "error" | "info" | "warn", text }
 let tools = null; // { claudeCli, git, sox, ffmpeg } or "loading"
+let studio = null; // the Voice studio (plugins/voice-studio) as it says it is, false: not there, null: not asked yet
 let ttsVoices = null, ttsVoicesTimer = 0; // the offline voices (GET /api/setup/tts-voices), read again while one downloads
 let sttModel = null, sttModelTimer = 0; // the offline speech model's state (GET /api/setup/stt-model), read again while it downloads
 const drafts = {};
@@ -636,15 +637,36 @@ async function downloadSttModel() {
 }
 // The offline voices, the same way; the phonemizer comes with the first voice downloaded.
 async function readTtsVoices(voice) {
+  const had = ttsVoices?.voices.map((v) => v.id);
   const req = voice === undefined ? ["GET", "/api/setup/tts-voices"] : ["POST", "/api/setup/tts-voices", { voice }];
   try { ttsVoices = await api(...req); } catch (e) { ttsVoices = { ...(ttsVoices ?? { phonemizer: { state: "failed" }, voices: [], starters: [] }), support: ttsVoices?.support ?? { ok: false, detail: e.message }, error: e.message }; }
   const loading = [ttsVoices.phonemizer, ...ttsVoices.starters].some((x) => x.state === "downloading");
   clearTimeout(ttsVoicesTimer);
   if (loading && current === "voice") ttsVoicesTimer = setTimeout(readTtsVoices, 1000);
-  const d = voiceDraft(), usable = ttsVoices.voices.filter((v) => !v.problem);
+  const d = voiceDraft(), usable = ttsVoices.voices.filter((v) => !v.problem), made = usable.find((v) => v.id.endsWith("-studio") && !had?.includes(v.id));
+  if (had && made) d.localVoice = made.id; // made in the studio meanwhile
   if (!usable.some((v) => v.id === d.localVoice)) d.localVoice = (usable.find((v) => v.language.startsWith(lang)) ?? usable[0])?.id ?? "";
   renderMain();
 }
+// A voice of the owner's own, on a computer that can speak with one: made in the studio's page beside this one. Back here
+// the list is read again.
+async function askStudio() {
+  try { studio = await api("GET", "/api/plugins/voice-studio/needs"); } catch { studio = false; } // the plugin is off
+  if (studio && studio.support.ok === null) setTimeout(askStudio, 1500); // it looks for the graphics card
+  renderMain();
+}
+window.addEventListener("focus", () => { if (current === "voice" && studio && voiceDraft().tts === "local") readTtsVoices(); });
+function ownVoice() {
+  if (studio === null) { studio = false; queueMicrotask(askStudio); }
+  if (!studio || studio.support.ok !== true) return null;
+  const mb = studio.parts.filter((p) => !p.ready).reduce((n, p) => n + p.mb, 0);
+  return h("div", { class: "box" },
+    h("div", { class: "box-head" }, h("h2", {}, t("ownVoice"))),
+    h("p", { class: "help" }, t("ownVoiceText"), mb ? ` ${t("ownVoiceSize", { size: mb >= 1000 ? `${Math.round(mb / 1000)} GB` : `${mb} MB` })}` : ""),
+    h("button", { type: "button", class: "btn", onclick: () => window.open("/api/plugins/voice-studio/?from=setup", "_blank", "noopener") }, t("ownVoiceMake")));
+}
+// Whether the picked voice can speak: a live one (one of the owner's own) needs no phonemizer.
+const localSpeaks = (d) => { const v = ttsVoices?.voices.find((x) => x.id === d.localVoice && !x.problem); return !!v && (v.live || ttsVoices.phonemizer.state === "ready"); };
 function ttsVoicesBox(d) {
   const o = ttsVoices;
   if (!o) return h("div", { class: "box" }, h("p", { class: "check wait" }, t("checking")));
@@ -662,7 +684,7 @@ function ttsVoicesBox(d) {
     h("div", { class: "box-head" }, h("h2", {}, t("offlineVoices"))),
     o.error ? h("p", { class: "check fail", role: "status" }, o.error) : null,
     usable.length ? field({ key: "localVoice", label: t("voice"), control: select(d, "localVoice", usable.map((v) => ({ value: v.id, label: `${v.label} (${v.language})` }))) }) : null,
-    usable.length && ready ? listenButton(d, () => ({ provider: "local", voice: d.localVoice })) : null,
+    localSpeaks(d) ? listenButton(d, () => ({ provider: "local", voice: d.localVoice })) : null,
     o.voices.filter((v) => v.problem).map((v) => h("p", { class: "check fail" }, `${v.label}: ${v.problem}`)),
     !ready && (usable.length || ["downloading", "failed"].includes(o.phonemizer.state)) ? download(o.phonemizer, null, t("phonemizer")) : null,
     missing.map((x) => download(x, x.id, `${x.label} (${x.language})`)),
@@ -717,7 +739,7 @@ function renderVoice() {
     if (d.tts === "elevenlabs" && !S.secrets.ELEVENLABS_API_KEY && !d.elevenlabsKey.trim()) return setStatus("error", t("elevenKeyNeeded"));
     if (d.tts === "elevenlabs" && !d.elVoice.trim()) return setStatus("error", t("elevenVoiceNeeded"));
     if (d.tts === "local" && ttsVoices?.support.ok === false) return setStatus("error", t("offlineVoicesUnsupported", { detail: ttsVoices.support.detail }));
-    if (d.tts === "local" && !(d.localVoice && ttsVoices?.phonemizer.state === "ready")) return setStatus("error", t("offlineVoiceWait"));
+    if (d.tts === "local" && !localSpeaks(d)) return setStatus("error", t("offlineVoiceWait"));
     if (d.stt === "local" && sttModel?.support?.ok === false) return setStatus("error", t("offlineUnsupported", { detail: sttModel.support.detail }));
     if (d.stt === "local" && sttModel?.state !== "ready") return setStatus("error", t("offlineWait"));
     if (needsOpenAI && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", oaBody()))) return;
@@ -738,7 +760,7 @@ function renderVoice() {
     { value: "local", title: t("offlineTitle"), body: t("ttsOfflineBody") },
     { value: "none", title: t("none"), body: t("ttsNoneBody") },
   ]),
-  d.tts === "local" ? ttsVoicesBox(d) : null,
+  d.tts === "local" ? [ttsVoicesBox(d), ownVoice()] : null,
   d.tts === "openai" ? h("div", { class: "grid2" },
     field({ key: "oaVoice", label: t("voice"), control: select(d, "oaVoice", o.voices.filter((v) => steerable(d.oaModel) || !o.steerableOnly.includes(v)).map((v) => ({ value: v, label: v }))) }),
     field({ key: "oaModel", label: t("speechModel"), control: select(d, "oaModel", o.models.map((m) => ({ value: m.id, label: `${m.id} — ${t("perMChars", { price: usd(m.usdPerMChars) })}` }))) })) : null,
