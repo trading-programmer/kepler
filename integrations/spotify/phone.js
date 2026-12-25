@@ -1,6 +1,6 @@
 // Spotify on the owner's phone, started from there. Spotify lists a phone as a device only while its app runs, and an app
-// that is gone cannot be woken over the Web API. The phone's own play key can: Android hands it to the app that played
-// last and starts it, the screen off or not. Kepler's app presses it (assistant/phoneTasks.js).
+// that is gone cannot be woken over the Web API. A play key pressed on the phone itself does, the screen off or not:
+// Kepler's app sends it to Spotify (assistant/phoneTasks.js).
 
 import { askPhone } from "../../assistant/phoneTasks.js";
 

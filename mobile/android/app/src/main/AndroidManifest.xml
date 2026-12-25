@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <!-- Dictation looks for a speech recognizer other than Kepler's placeholder while Kepler is the assistant; the play
-         key goes to a music app by name when another one played last (PhoneTasks). -->
+         key goes to a music app by name (PhoneTasks). -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />

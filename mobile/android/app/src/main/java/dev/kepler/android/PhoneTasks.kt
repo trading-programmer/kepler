@@ -4,11 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.media.session.MediaSessionManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -42,9 +42,17 @@ object PhoneTasks {
         val app = ctx.applicationContext
         KeplerSession.scope.launch {
             InstantService.awake(app) {
-                val error = when (task.kind) {
-                    "play" -> play(app, task.app)
-                    else -> "this version of the app does not know \"${task.kind}\""
+                // Whatever goes wrong with a task is its report, not the app's end.
+                val error = try {
+                    when (task.kind) {
+                        "play" -> play(app, task.app)
+                        else -> "this version of the app does not know \"${task.kind}\""
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "${task.kind} failed", e)
+                    "${task.kind} failed: ${e.message}"
                 }
                 Log.i(TAG, "${task.kind} ${task.app}: ${error ?: "done"}")
                 try {
@@ -62,16 +70,13 @@ object PhoneTasks {
         }
     }
 
-    // → null once music is heard, else why not.
+    // → null once music is heard, else why not. The key goes to the app by name: pressed as such it goes to whichever app
+    // played last, and Android does not tell this one which that is.
     private suspend fun play(ctx: Context, pkg: String): String? {
         val audio = ctx.getSystemService(AudioManager::class.java)
-        val events = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { key(it) }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || keyGoesTo(ctx) == pkg) {
-            events.forEach { audio.dispatchMediaKeyEvent(it) }
-        } else {
-            // Another app played last and would get the key: it goes to this one by name.
-            val receiver = receiverOf(ctx, pkg) ?: return "$pkg is not installed on this phone"
-            events.forEach { ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver).putExtra(Intent.EXTRA_KEY_EVENT, it)) }
+        val receiver = receiverOf(ctx, pkg) ?: return "$pkg is not installed on this phone"
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver).putExtra(Intent.EXTRA_KEY_EVENT, key(action)))
         }
         var heard = 0
         val until = SystemClock.elapsedRealtime() + PLAY_MS
@@ -87,11 +92,6 @@ object PhoneTasks {
         val now = SystemClock.uptimeMillis()
         return KeyEvent(now, now, action, KeyEvent.KEYCODE_MEDIA_PLAY, 0)
     }
-
-    // The app Android gives a media key to: the one that played last, closed or not.
-    private fun keyGoesTo(ctx: Context): String? =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) null
-        else ctx.getSystemService(MediaSessionManager::class.java).mediaKeyEventSessionPackageName
 
     private fun receiverOf(ctx: Context, pkg: String): ComponentName? =
         ctx.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0)
