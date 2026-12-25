@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; font-src {{cspSource}}; img-src {{cspSource}} data:; media-src blob: data:; script-src 'nonce-{{nonce}}';">
+      content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; font-src {{cspSource}}; img-src {{cspSource}} data:; media-src {{cspSource}} blob: data:; script-src 'nonce-{{nonce}}';">
 <title>Kepler session</title>
 <link rel="icon" type="image/png" href="{{appIcon}}">
 <link rel="stylesheet" href="{{diffCss}}">
@@ -374,6 +374,14 @@
   img.pv:not([src]) { width: 180px; }
   img.pv:hover { border-color: var(--ice-edge); }
   img.pv.shot { object-fit: contain; background: #000; }
+  /* Sound and video the session gave to play (session.js mediaNode): numbered when there are several. */
+  .m-list { display: grid; gap: 10px; max-width: 560px; margin: 2px 0; }
+  .m-list figure { margin: 0; display: grid; gap: 5px; min-width: 0; }
+  .m-list figcaption { color: var(--soft); overflow-wrap: anywhere; }
+  .m-list figcaption b { display: inline-block; min-width: 1.6em; color: var(--ice); font-variant-numeric: tabular-nums; }
+  .m-list audio { width: 100%; height: 40px; color-scheme: dark; }
+  .m-list video { width: 100%; max-height: 70vh; border-radius: 8px; border: 1px solid var(--edge); background: #000; }
+  .m-list .m-gone { color: var(--mute); font-size: 12px; }
   .t-pair { display: flex; gap: 8px; max-width: 100%; }
   .t-pair figure { margin: 0; min-width: 0; flex: 1 1 0; }
   .t-pair img.pv { height: 190px; max-width: 100%; width: 100%; }

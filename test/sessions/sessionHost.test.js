@@ -1230,6 +1230,38 @@ test("a Chrome step's and a page's picture are kept as files the step names, all
   assert.equal(tool("r8").shot, undefined);
 });
 
+test("what a session gives to play is kept beside its pictures and named by the step: the file may change or go, one that is gone says so", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const from = path.join(dir, "from"), voice = path.join(from, "Voice.WAV"), gone = path.join(from, "gone.mp4");
+  fs.mkdirSync(from);
+  fs.writeFileSync(voice, "first");
+  const store = createShots(path.join(dir, "kept"));
+  const history = [
+    { type: "assistant", uuid: "a1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "p1", name: "mcp__kepler-view__showMedia", input: { files: [{ path: voice, label: "Clara" }, { path: gone }] } }] } },
+    { type: "user", uuid: "u1", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "p1", content: [{ type: "text", text: "In the chat now" }] }] } },
+    { type: "assistant", uuid: "a2", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "tool_use", id: "p2", name: "mcp__kepler-view__showMedia", input: { files: [{ path: gone }] } }] } },
+    { type: "user", uuid: "u2", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "p2", is_error: true, content: [{ type: "text", text: "no such file" }] }] } },
+  ];
+  const readBack = async () => {
+    const { host } = fakeSdk(history, undefined, undefined, { shots: store });
+    const meta = await host.start({ cwd: process.cwd(), resume: "s-media" });
+    const items = () => watch(t, host, meta.key).events.find((e) => e.event === "snapshot").data.items;
+    for (let n = 0; n < 50 && !items().find((i) => i.id === "p1").media; n++) await new Promise((r) => setTimeout(r, 10));
+    return { host, item: (id) => items().find((i) => i.id === id) };
+  };
+  const { host, item } = await readBack();
+  const { media } = item("p1");
+  assert.deepEqual(media.map((m) => [m.name, m.kind, m.file && path.basename(m.file)]), [["Clara", "audio", "p1-1.wav"], ["gone.mp4", "video", null]]);
+  assert.equal(item("p2").media, undefined, "refused: nothing to play");
+  assert.deepEqual(host.mediaOf("s-media", "p1-1.wav"), { file: media[0].file, type: "audio/wav" });
+  assert.equal(host.mediaOf("s-media", "p1-9.wav"), null);
+  assert.equal(host.mediaOf("..", "../from/Voice.WAV"), null, "only what is kept");
+  fs.writeFileSync(voice, "second");
+  await readBack();
+  assert.equal(fs.readFileSync(media[0].file, "utf8"), "first");
+});
+
 test("a session's screenshots go two weeks after its last one", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

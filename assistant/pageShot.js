@@ -9,10 +9,12 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { findChromium, withChromium, drawingDir, removeDrawing } from "./sketch.js";
 import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
+import { mediaTool, MEDIA_TOOL } from "./mediaTool.js";
 
 export const VIEW_SERVER = "kepler-view";
 // Read only: allowed without a question (sessionHost's canUseTool), as kepler-ide's getDiagnostics is.
-export const VIEW_TOOLS = [`mcp__${VIEW_SERVER}__pageShot`];
+export const SHOT_TOOL_NAME = `mcp__${VIEW_SERVER}__pageShot`;
+export const VIEW_TOOLS = [SHOT_TOOL_NAME, MEDIA_TOOL];
 
 export const SHOT_WIDTH = 1280, SHOT_HEIGHT = 800;
 const MAX_WIDTH = 2560, MAX_HEIGHT = 6000, MAX_WAIT_MS = 10_000;
@@ -136,6 +138,6 @@ export function viewMcpServer() {
       },
       (args) => pageShotAnswer(args),
       { annotations: { readOnlyHint: true }, alwaysLoad: true },
-    )],
+    ), mediaTool()],
   });
 }

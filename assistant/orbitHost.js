@@ -18,6 +18,7 @@ import { assistantName, ownerFirstName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
 import { handlePluginMessage, joinBroadcasts, toEveryPage } from "./orbitPlugins.js";
 import { renameOver } from "../core/renameOver.js";
+import { mediaType } from "./mediaTool.js";
 
 const who = () => assistantName();
 // The hosts' timers keep no process alive on their own (the HTTP server does that): a test ends when its server closes.
@@ -575,10 +576,11 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           post({ type: "meta", data: { status: "ended" } });
           break;
         }
-        // A picture for the chat (a preview, the lightbox): the page reads no disk, so its file comes as a data URL.
+        // A picture for the chat (a preview, the lightbox): the page reads no disk, so its file comes as a data URL. So does
+        // sound and video in VS Code, whose page may not ask the server itself.
         case "image": {
           const file = path.isAbsolute(msg.path) ? msg.path : path.resolve(current.cwd || "", msg.path);
-          const type = PICTURE_TYPES[path.extname(file).toLowerCase()];
+          const type = PICTURE_TYPES[path.extname(file).toLowerCase()] ?? mediaType(file);
           if (!type) { post({ type: "image", path: msg.path, error: "not a picture" }); break; }
           fs.promises.stat(file)
             .then((st) => { if (st.size > 20 * 1024 * 1024) throw new Error("larger than 20 MB"); return fs.promises.readFile(file); })

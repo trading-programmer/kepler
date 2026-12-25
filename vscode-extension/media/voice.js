@@ -8,7 +8,7 @@
 // The page itself records in the browser on this computer: its echo cancelling takes Kepler's voice out of the microphone.
 // On the phone the app does (window.keplerApp.voice; the page may not over plain http), plays the voice — the phone cancels
 // only the echo of what plays as a call — and keeps this page running with the screen off. A VS Code webview has no microphone.
-//   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, listening }
+//   mount({ el(id), post, key, title, onSpeak, showError }) → { client, setMeta, onItem, onTalk, cut, wait, listening }
 (function () {
   const RATE = 16000, KEEP = 10 * RATE, TEACH_S = 30, RETRY_MS = 15_000, LOW = 0.25, TAIL_MS = 600; // the room's echo of the voice after its end
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
@@ -71,6 +71,7 @@
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
     let ahead = null;   // the sentence the player has already, to follow the one that plays
     let waits = false;  // another voice is heard right now: this one is next
+    let clip = false;   // a sound or video of the chat plays: nothing is said or heard meanwhile
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     const begun = new Set(); // the turn's texts asked for while they were written: not again once they are whole
     let mic = null, opening = false, hearing = false, heard = "";
@@ -82,7 +83,7 @@
     function next() { speakNext(); feed(); tellMore(); }
     function feed() { if (playing && !held && !ahead && clips.length) player.next?.(ahead = clips.shift()); }
     function speakNext() {
-      if (teaching !== null || playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
+      if (clip || teaching !== null || playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
       if (clips.length) { play(clips.shift()); return; }
       asked = queue.shift();
       post({ type: "talk", id: asked.id, after: asked.after });
@@ -130,6 +131,7 @@
       tellMore();
       draw();
     }
+    function wait(on) { if (on) cut(); clip = on; next(); }
     const speaking = () => (playing && !held) || Date.now() - spokeAt < TAIL_MS || !!window.keplerApp?.over;
 
     // An item of the session's stream, and as it was before (never one of a snapshot: that was said, or is old).
@@ -174,7 +176,7 @@
     function collector() {
       const parts = [];
       let wake = null;
-      return { parts, add(pcm) { parts.push({ pcm, voice: speaking() }); if (phone) level(pcm); wake?.(); wake = null; }, more: () => new Promise((r) => { wake = r; }) };
+      return { parts, add(pcm) { if (clip) return; parts.push({ pcm, voice: speaking() }); if (phone) level(pcm); wake?.(); wake = null; }, more: () => new Promise((r) => { wake = r; }) };
     }
     // How loud it is right now, 0 to 1: the orb grows with it.
     function level(pcm) {
@@ -425,7 +427,7 @@
       switched(same = false) { cut(); deaf(); mode = null; if (!same) hold(); answerDue = false; saidTo = null; },
       // What it said for these ears while no page was there (a restart, a load): said now.
       missed(ids) { if (mode && here) for (const id of ids) if (asked?.id !== id && !queue.some((q) => q.id === id)) say(id); },
-      onItem, onTalk, cut, listening: () => !!mic,
+      onItem, onTalk, cut, wait, listening: () => !!mic,
     };
   }
   window.KeplerVoice = { mount };

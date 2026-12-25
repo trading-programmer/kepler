@@ -1,5 +1,5 @@
 import express from "express";
-import { start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
@@ -201,6 +201,12 @@ export default function createSessionsRouter() {
     });
   });
 
+  // What a step gave to play (assistant/mediaTool.js), for the chat's player: in the ranges it asks for.
+  router.get("/sessions/media/:session/:name", (req, res) => {
+    const media = mediaOf(req.params.session, req.params.name);
+    if (!media) return res.status(404).json({ error: "no longer kept" });
+    res.set({ "Content-Type": media.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" }).sendFile(media.file);
+  });
   router.get("/sessions/:key/stream", (req, res) => {
     let detach;
     try {

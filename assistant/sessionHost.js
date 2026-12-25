@@ -25,7 +25,8 @@ import { copilotLogin } from "./agents/quota.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
 import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
-import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER } from "./pageShot.js";
+import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER, SHOT_TOOL_NAME } from "./pageShot.js";
+import { MEDIA_TOOL, mediaName, mediaType } from "./mediaTool.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { othersOf } from "./keplers/index.js";
 import { OTHERS_FREE } from "./keplers/sessionTools.js";
@@ -141,7 +142,7 @@ const THUMB = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 // session's own pageShot (assistant/pageShot.js) does: kept as a file (createShots) the chat asks for once it is in
 // sight — each is a few hundred kB, which no snapshot has to carry.
 const CHROME_TOOL = /^mcp__claude-in-chrome__/;
-const SHOT_TOOL = new RegExp(`${CHROME_TOOL.source}|^${VIEW_TOOLS[0]}$`);
+const SHOT_TOOL = new RegExp(`${CHROME_TOOL.source}|^${SHOT_TOOL_NAME}$`);
 const SHOTS_DIR = path.resolve("data", "session-shots");
 const SHOTS_KEEP_MS = 14 * 86_400_000;
 const SHOT_EXT = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
@@ -153,7 +154,7 @@ const chromeRule = () => {
     + "draft first, show what you would enter, then fill it in; submit only on their explicit go.";
 };
 // The owner reads the session in Kepler's pane, which shows pictures: a page's before and after side by side, a mermaid
-// block as its diagram (vscode-extension/media/session.js).
+// block as its diagram, and plays sound and video (vscode-extension/media/session.js).
 const picturesRule = () => {
   const owner = ownerFirstName();
   return `## Pictures for ${owner}\n${owner} reads your work in a pane that shows pictures — use them where a picture says it faster than text:\n`
@@ -161,7 +162,8 @@ const picturesRule = () => {
     + "and options, with the app running your change (start or restart it yourself). The pane puts the two side by side. Look at the "
     + "picture yourself before you call the change done.\n"
     + "- When a flow, an architecture or how parts connect is easier seen than read, draw it as a ```mermaid block (flowchart, "
-    + "sequenceDiagram, stateDiagram, erDiagram): the pane renders it. Keep it small — the parts that matter, with their real names.";
+    + "sequenceDiagram, stateDiagram, erDiagram): the pane renders it. Keep it small — the parts that matter, with their real names.\n"
+    + `- What ${owner} is to hear or watch — a voice, a recording, a screen capture — goes into the chat with showMedia, never as a path or a page to open.`;
 };
 // What a session's system prompt gets on top of Claude Code's own: the owner's profile (getting to know them,
 // assistant/introduction.js) when there is one, how to show them pictures, and the Chrome rule for a session in their
@@ -185,8 +187,9 @@ const shotOf = (content) => {
   if (!b || !IMAGE_TYPES.has(b.source.media_type) || !(b.source.data?.length <= MAX_SHOT_CHARS)) return null;
   return b.source;
 };
-// The screenshots of the sessions' steps: <dir>/<session>/<step>.png. A session read back writes the ones it misses again
-// (its transcript has them); a session's folder no step came to for two weeks goes.
+// The screenshots of the sessions' steps: <dir>/<session>/<step>.png, and what a step gave to play: <step>-1.mp3, …
+// A session read back writes the ones it misses again (its transcript has them; a sound or video while its file is still
+// there); a session's folder no step came to for two weeks goes.
 export function createShots(dir = SHOTS_DIR, now = Date.now) {
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     const d = path.join(dir, f);
@@ -200,6 +203,21 @@ export function createShots(dir = SHOTS_DIR, now = Date.now) {
         fs.writeFileSync(file, Buffer.from(data, "base64"));
       }
       return file;
+    },
+    // Whole or not at all: a copy cut off (Kepler ended) never takes the file's place.
+    async keepMedia(sessionId, id, n, from) {
+      const file = path.join(dir, path.basename(sessionId), `${path.basename(id)}-${n}${path.extname(from).toLowerCase()}`);
+      if (!fs.existsSync(file)) {
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        await fs.promises.copyFile(from, `${file}.part`);
+        await fs.promises.rename(`${file}.part`, file);
+      }
+      return file;
+    },
+    // One of those by its session and name, for the player's request; null: none such.
+    media(sessionId, name) {
+      const file = path.join(dir, path.basename(sessionId), path.basename(name));
+      return mediaType(file) && fs.existsSync(file) ? { file, type: mediaType(file) } : null;
     },
   };
 }
@@ -407,6 +425,17 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const shot = shotOf(content);
     if (!shot) return null;
     try { return shots.keep(s.sessionId ?? s.key, id, shot); } catch (e) { console.warn(`[sessions] the screenshot of ${id} was not kept: ${e.message}`); return null; }
+  }
+
+  // What a step gave to play (showMedia): its files kept, then the step shows their players. One that is gone (a session
+  // read back after its copy went, and the file with it) says so.
+  async function keepMedia(s, id, files) {
+    const media = await Promise.all(files.map(async (f, i) => {
+      const what = { name: mediaName(f), kind: mediaType(f.path)?.split("/")[0] };
+      try { return { ...what, file: await shots.keepMedia(s.sessionId ?? s.key, id, i + 1, f.path) }; }
+      catch (e) { console.warn(`[sessions] ${f.path} was not kept: ${e.message}`); return { ...what, file: null }; }
+    }));
+    upsert(s, { ...itemOf(s, id), media });
   }
 
   // A question for the owner waits as an item until they answer it (answer()) or it is dropped: respond(their answer) and
@@ -783,6 +812,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         }
         const shot = tool && SHOT_TOOL.test(tool.name) ? shotFile(s, tool.id, b.content) : null;
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
+        if (tool?.name === MEDIA_TOOL && !b.is_error) keepMedia(s, tool.id, tool.input.files);
       }
     } else if (m.type === "result") {
       s.busy = false;
@@ -1363,6 +1393,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     emit(s, "bookmarks", bookmarks.of(s.sessionId));
     return bookmarks.of(s.sessionId);
   }
+  const mediaOf = (sessionId, name) => shots.media(sessionId, name);
   const pinsOf = (key) => { const s = get(key); return s.sessionId ? bookmarks.of(s.sessionId) : []; };
 
   const list = () => [...sessions.values()].map(meta);
@@ -1805,11 +1836,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
 }
 
 const host = createSessionHost();
-export const { start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

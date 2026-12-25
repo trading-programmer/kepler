@@ -209,7 +209,7 @@ function mountChat(root, pane) {
   const picsInSight = new IntersectionObserver((seen) => {
     for (const e of seen) if (e.isIntersecting) { picsInSight.unobserve(e.target); askPic(e.target.dataset.pic); }
   }, { root: log, rootMargin: "400px 0px" });
-  function askPics(root) { for (const img of root.querySelectorAll("img[data-pic]:not([src])")) picsInSight.observe(img); }
+  function askPics(root) { for (const img of root.querySelectorAll("[data-pic]:not([src])")) picsInSight.observe(img); }
   // The images a text names by an absolute path (in backticks, or bare), a dozen at most — not one a tool call of the
   // session shows already (four screenshots read, then listed, showed each twice). read: those, when the caller keeps
   // them (a snapshot gathers them as it goes).
@@ -415,7 +415,31 @@ function mountChat(root, pane) {
     const st = it.unwritten ? '<em class="st bad">cut off while writing</em>' : `<em class="st">writing…${it.chars ? ` ${kilo(it.chars)} chars` : ""}</em>`;
     return `<div class="e tool composing" data-id="${esc(it.id)}"><i class="tl"></i><div class="t-head"><b>${esc(toolName(it.name))}</b><span class="sum">${named}</span>${st}</div></div>`;
   }
+  // Sound and video the session gave to play (assistant/mediaTool.js): no step, so it never folds away. The page asks the
+  // server for them as they are played; a VS Code webview may not, its host hands them over as it does pictures.
+  const served = !!window.keplerCache;
+  function mediaNode(it) {
+    const player = (m) => {
+      const key = m.file && picKey(m.file), src = !m.file ? null : served ? `/api/sessions/media/${m.file.split(/[\\/]/).slice(-2).map(encodeURIComponent).join("/")}` : pics.get(key);
+      if (src === null) return `<span class="m-gone">${m.file ? "Cannot be played here" : "No longer kept"}</span>`;
+      const from = src ? `src="${src}"` : `data-pic="${esc(key)}"`;
+      return m.kind === "video" ? `<video controls playsinline preload="metadata" ${from}></video>` : `<audio controls preload="metadata" ${from}></audio>`;
+    };
+    return `<div class="e media" data-id="${esc(it.id)}"><i class="tl"></i><div class="m-list">${it.media.map((m, i) => `<figure><figcaption>${it.media.length > 1 ? `<b>${i + 1}</b>` : ""}${esc(m.name)}</figcaption>${player(m)}</figure>`).join("")}</div></div>`;
+  }
+  // One at a time, and nobody talks over it: the voice stops and waits, the open microphone does not take it for the owner.
+  let sounding = null;
+  log.addEventListener("play", (e) => {
+    const el = e.target;
+    if (!el.closest(".m-list")) return;
+    if (sounding !== el) sounding?.pause();
+    sounding = el;
+    hush();
+    talk.wait(true);
+    el.onpause = el.onended = el.onerror = () => { if (sounding === el) { sounding = null; talk.wait(false); } };
+  }, true);
   function toolNode(it) {
+    if (it.media) return mediaNode(it);
     if (it.agent) return agentNode(it);
     if (it.state === "composing" || it.unwritten) return composingNode(it);
     // Touch (the phone, the tablet): every step one line until a tap opens it, an error's too open. A command running
@@ -1410,7 +1434,7 @@ function mountChat(root, pane) {
         break;
       case "image":
         pics.set(m.path, m.data ?? null);
-        for (const img of root.querySelectorAll("img[data-pic]")) if (img.dataset.pic === m.path) { if (m.data) img.src = m.data; else img.remove(); }
+        for (const img of root.querySelectorAll("[data-pic]")) if (img.dataset.pic === m.path) { if (m.data) img.src = m.data; else if (img.closest(".m-list")) img.outerHTML = `<span class="m-gone">${esc(m.error)}</span>`; else img.remove(); }
         viewer.refresh();
         break;
       case "dictation": dictated(m); break;
