@@ -187,6 +187,20 @@ test("what holds secrets stays here, and the one that sends a folder is told; na
   assert.doesNotMatch(b.host.sent[0].text, /\.env/);
 });
 
+test("password lists, key stores and settings with keys stay here by their names; code and a voice's files of such names go", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = path.join(dir, "app"), put = (names) => { for (const n of names) { fs.mkdirSync(path.dirname(path.join(app, n)), { recursive: true }); fs.writeFileSync(path.join(app, n), "x"); } };
+  const stay = [".htpasswd", "Passwörter.txt", "api-keys.txt", "auth.json", "infra/prod.tfvars", "infra/terraform.tfstate", "infra/terraform.tfstate.backup", "kubeconfig", "local.settings.json", "my passwords.xlsx", "passwd", "passwort.md", "putty.ppk", "release.keystore", "service-account-prod.json", "vault.kdbx"];
+  const go = ["src/PasswordField.tsx", "src/password-reset/index.js", "src/apiKeys.js", "settings.json", "voice/tokens.txt", "voice/tokenizer.json"];
+  put(stay);
+  put(go);
+  const r = await survey([app]);
+  assert.deepEqual(r.left.map((f) => f.slice(4)).sort(), [...stay].sort());
+  assert.deepEqual(r.files.map((f) => f.path.slice(4)).sort(), [...go].sort());
+  await assert.rejects(survey([path.join(app, "Passwörter.txt")]), /stays on this computer/);
+});
+
 test("a folder sent with a message is there when the session reads it", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-parcel-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -10,6 +10,11 @@ const PIECE = 2 * 1024 * 1024, MAX_BYTES = 1024 * 1024 * 1024, MAX_FILES = 2000;
 const SKIP = new Set(["node_modules", ".git"]);
 const DATA = path.resolve("data"), INBOX = path.join(DATA, "from-keplers"), KEEP_MS = 30 * 86_400_000, OPEN_MS = 2 * 60 * 60_000;
 const TRIES = 12, AGAIN_MS = 5_000;
+// Files that hold secrets by their names, beyond the ones no session may read (SECRET_PATH): password lists, key stores, a
+// tool's settings with keys in them. Code that is only called so goes along.
+const SECRET_FILE = /passw(or[dt]|ö|oe)|passwd|kennw(o|ö|oe)rt|api[-_. ]?keys?|\.(kdbx?|jks|keystore|ppk|tfvars|tfstate)(\.|$)|^(kubeconfig|local\.settings\.json|auth\.json|service[-_]?account.*\.json)$/i;
+const CODE = /\.([cm]?[jt]sx?|py|cs|kt|java|go|rs|rb|php|ps1|sh|sql|html?|s?css|svg|vue)$/i;
+const holdsSecrets = (file, st) => SECRET_PATH.test(file) || (st.isFile() && SECRET_FILE.test(path.basename(file).normalize("NFC")) && !CODE.test(file));
 
 // Files and folders by their absolute paths → { files: [{ file, path: "plugin/server.js", size }], left: what stays here }.
 // What holds secrets does, and Kepler's own data folder: its database keeps the other Keplers' keys, and the chats are
@@ -20,7 +25,7 @@ export async function survey(paths, { data = DATA } = {}) {
   async function take(file, as, named = false) {
     const st = await fs.promises.lstat(file);
     if (st.isSymbolicLink()) return;
-    if (SECRET_PATH.test(file) || same(file, data) || (!st.isDirectory() && same(path.dirname(file), data))) {
+    if (holdsSecrets(file, st) || same(file, data) || (!st.isDirectory() && same(path.dirname(file), data))) {
       if (named) throw new Error(`it stays on this computer, it holds secrets or Kepler's own data: ${file}`);
       left.push(as);
       return;
