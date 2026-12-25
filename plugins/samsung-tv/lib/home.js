@@ -125,8 +125,11 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
   async function startApp(t, name) {
     if (!t.apps.length) await appsOf(t);
     const a = appCalled(t, name);
-    await tv.start(t.address, a.id);
-    for (let i = 0; i < 16; i++) { await wait(500); if ((await tv.app(t.address, a.id))?.visible) return; }
+    // A TV that has just come on may lose the first start.
+    for (let k = 0; k < 4; k++) {
+      await tv.start(t.address, a.id);
+      for (let i = 0; i < 12; i++) { await wait(500); if ((await tv.app(t.address, a.id))?.visible) return; }
+    }
     throw new Error(`${a.name} did not open`);
   }
 

@@ -91,7 +91,11 @@ test("apps by the name they say, and \"TV\" is the app they named for it", async
   await assert.rejects(k.set({ app: "Teletext" }), /no app "Teletext".*YouTube Kids/);
   await k.set({ tvApp: "example channels" });
   await k.set({ app: "YouTube" });
+  await k.set({ on: false });
+  tv.loses = 1;
+  tv.shown = null;
   await k.set({ app: "TV" });
+  assert.equal(tv.on, true);
   assert.equal(tv.shown, "13");
 });
 

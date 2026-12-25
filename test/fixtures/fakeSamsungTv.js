@@ -4,7 +4,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 
 export async function fakeSamsungTv({ on = true, volume = 10, apps = { 11: "Netflix", 12: "YouTube", 13: "Example Channels" }, answer = "allow", lists = true } = {}) {
-  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], woken: 0, booting: false, starts: 0, token: "t-1", wakes: true };
+  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], woken: 0, booting: false, starts: 0, loses: 0, token: "t-1", wakes: true };
   const web = http.createServer((req, res) => {
     if (e.deaf || (e.booting && req.url !== "/api/v2/")) return req.socket.destroy();
     let body = "";
@@ -14,7 +14,7 @@ export async function fakeSamsungTv({ on = true, volume = 10, apps = { 11: "Netf
       const id = /^\/api\/v2\/applications\/(.+)$/.exec(req.url)?.[1];
       if (id) {
         if (!apps[id]) return json({ code: 404 }, 404);
-        if (req.method === "POST") { e.shown = id; e.starts++; return json(true); }
+        if (req.method === "POST") { if (e.loses-- <= 0) e.shown = id; e.starts++; return json(true); }
         if (req.method === "DELETE") { if (e.shown === id) e.shown = null; return json(true); }
         return json({ id, name: apps[id], running: e.shown === id, visible: e.shown === id });
       }

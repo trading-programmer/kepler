@@ -3,6 +3,8 @@
 Say "TV off", "TV a bit quieter", "open Netflix on the TV" or "pause the film", to the assistant by voice or in the chat, or
 use the **TV** widget. Kepler is one more remote control in your home network; yours and the SmartThings app go on as before.
 
+- **"TV" is your channels.** Pick the app you watch TV with once (**TV is** in the widget): "open TV" switches the set on and
+  opens it.
 - **On and off, volume, mute.** The volume is the TV's own number, so "volume 12" is exactly that.
 - **Apps.** Opens those installed on the TV, by name, and knows which one is shown.
 - **A film by its name**, in Netflix, Disney+ and Prime Video: "put on Gremlins on Netflix". These apps follow no link from
