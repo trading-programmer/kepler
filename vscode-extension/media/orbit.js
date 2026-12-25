@@ -824,10 +824,10 @@
   sheet.addEventListener("click", (e) => {
     if (sheetKind === "kepler" && asideClick(e)) return;
     if (sheetKind === "box") { const own = many.click(e); if (own) act(own); }
-    const act = e.target.closest("[data-sheet]")?.dataset.sheet, s = byKey(sheetKey);
-    if (!act) return;
-    if (act === "panel" && s) vscode.postMessage({ type: "orbit:panel", sessionId: s.sessionId });
-    if (act === "takeover" && s) vscode.postMessage({ type: "orbit:takeover", sessionId: s.sessionId, cwd: s.cwd });
+    const does = e.target.closest("[data-sheet]")?.dataset.sheet, s = byKey(sheetKey);
+    if (!does) return;
+    if (does === "panel" && s) vscode.postMessage({ type: "orbit:panel", sessionId: s.sessionId });
+    if (does === "takeover" && s) vscode.postMessage({ type: "orbit:takeover", sessionId: s.sessionId, cwd: s.cwd });
     closeSheet();
   });
 
