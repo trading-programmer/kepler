@@ -198,8 +198,8 @@ instead: `["Pipeline = Paiplein", "Daily = Dehli"]`. Whole words only, upper or 
 The small offline voices read every sentence in much the same tone. A live voice is spoken by a large model (VoxCPM2 by
 openbmb, Apache-2.0) that reads the tone out of the text, on this computer. It needs Windows or Linux and an Nvidia card
 with 6 GB. Settings › General › Live voices installs it into `data/models/live-voice/`: about 9 GB to download, 13 GB on
-the disk — a Python of its own and pinned packages (through [uv](https://github.com/astral-sh/uv)) and the model. Three
-invented voices come along, in English and German: Clara, Mia and Ben belong to nobody.
+the disk — a Python of its own and pinned packages (through [uv](https://github.com/astral-sh/uv)) and the model. A few
+invented voices come along that belong to nobody: Clara and Ben in English and German, Mia in English.
 
 It takes 2.5 GB on the card while it runs, needs half a second for a second of speech on a laptop's RTX 4050, and is heard
 after about a second. It starts when a session's voice is switched on, which takes half a minute; it leaves the card after

@@ -28,17 +28,10 @@
     "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
   },
   {
-    "id": "mia-de",
-    "label": "Mia",
-    "language": "de",
-    "sound": "mia-de.flac",
-    "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
-  },
-  {
     "id": "ben-de",
     "label": "Ben",
     "language": "de",
     "sound": "ben-de.flac",
-    "words": "Guten Morgen. Der Build ist grün, die Tests sind durch, und die Kollegen schlafen noch."
+    "words": "Also ehrlich gesagt hätte ich das anders gebaut, aber es läuft, und das ist ja auch schon mal was."
   }
 ]
