@@ -1,8 +1,9 @@
 // Offline speech on this computer (voice.tts.provider "local"): Piper voices through sherpa-onnx's Node binding (the
 // optional dependency offline listening uses too), their phonemes from assistant/phonemizer.js. A voice is a folder in
-// data/voices/ holding a Piper .onnx and its .onnx.json: one the owner trained or got elsewhere, or a starter voice
-// downloaded here — or a live voice (assistant/liveVoice.js), an example of a few seconds with a live.json. A Piper voice loads on first use (or when Settings picks it), stays warm, and speaks on the binding's own
-// threads, one text at a time; the result is a WAV.
+// data/voices/ holding a Piper .onnx and its .onnx.json, one the owner trained or got elsewhere — or a starter voice
+// downloaded here (assistant/tinyVoice.js), or a live voice (assistant/liveVoice.js), an example of a few seconds with a
+// live.json. A small voice loads on first use (or when Settings picks it), stays warm, and speaks on threads of its own,
+// one text at a time; the result is a WAV.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -13,28 +14,10 @@ import { loadSherpa, wavFromPcm } from "./sttLocal.js";
 import { createSttModel } from "./sttModel.js";
 import { createLiveVoice, invented } from "./liveVoice.js";
 import { createVoiceCleaner } from "./voiceClean.js";
+import { TINY_VOICES, SAYS, createTinyVoice } from "./tinyVoice.js";
 
 const THREADS = Math.min(4, os.availableParallelism());
 const EXAMPLES = fileURLToPath(new URL("./voiceEngine/voices/", import.meta.url));
-const PIPER_VOICES = "97f2183611472245675bc257b5849a85ad0e853e";
-const starter = (id, label, language, at, onnx, json) => ({
-  id, label, language, license: "CC0",
-  model: {
-    name: label, what: `voice ${label}`, tag: "tts", from: "Settings › General › Offline voices", folder: id, revision: PIPER_VOICES,
-    base: `https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES}/${at}`,
-    files: { config: { file: `${id}.onnx.json`, ...json }, voice: { file: `${id}.onnx`, ...onnx } },
-  },
-});
-// What the owner can start with, from a pinned revision of the Piper project's voices.
-export const STARTERS = [
-  starter("de_DE-thorsten-medium", "Thorsten", "de", "de/de_DE/thorsten/medium",
-    { size: 63_221_984, sha256: "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f" },
-    { size: 6_455, sha256: "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9" }),
-  starter("en_US-joe-medium", "Joe", "en", "en/en_US/joe/medium",
-    { size: 63_221_984, sha256: "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2" },
-    { size: 6_284, sha256: "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56" }),
-];
-
 // ── a Piper voice as sherpa-onnx loads it: metadata in the model, and a tokens.txt ────────────────────────────────
 
 function varint(buf, at) {
@@ -127,10 +110,10 @@ function readConfig(file) {
 
 // ── the engine ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-// dir: the voices; cache: where a voice's copy with metadata goes; phonemizer, starters, sherpa, fetchImpl: a test's own.
+// dir: the voices; cache: where a voice's copy with metadata goes; phonemizer, starters, tinyVoice, sherpa, fetchImpl: a test's own.
 export function createLocalTts({
   dir = path.resolve("data", "voices"), cache = path.resolve("data", "models", "voices"),
-  phonemizer = createPhonemizer(), starters = STARTERS, sherpa = () => loadSherpa("Offline speech"), fetchImpl, live = createLiveVoice(), comeAlong = invented, cleaner = createVoiceCleaner(),
+  phonemizer = createPhonemizer(), starters = TINY_VOICES, tinyVoice = createTinyVoice, sherpa = () => loadSherpa("Offline speech"), fetchImpl, live = createLiveVoice(), comeAlong = invented, cleaner = createVoiceCleaner(),
 } = {}) {
   const downloads = starters.map((s) => ({ ...s, model: createSttModel({ dir, model: s.model, ...(fetchImpl && { fetchImpl }) }) }));
   let binding = null, bindingError = null;
@@ -157,6 +140,7 @@ export function createLocalTts({
       try {
         const v = liveOf(id);
         if (v) return [{ id, label: v.label, language: v.language, starter: false, live: true, problem: live.problem() }];
+        if (s?.tiny) return [{ id, label: s.label, language: s.language, starter: true, problem: null }];
         const { config } = filesOf(id);
         return [{ id, label: s?.label ?? id, language: config.espeak.voice, starter: !!s, problem: null }];
       } catch (e) { return [{ id, label: s?.label ?? id, language: null, starter: !!s, problem: e.message }]; }
@@ -273,8 +257,16 @@ export function createLocalTts({
     return out;
   }
 
+  // A loaded voice: say(text) → a WAV; ended() → why it cannot any more; stop().
   async function load(id) {
-    const { file, config } = filesOf(id), table = tokenTable(config.phoneme_id_map), t0 = Date.now();
+    const t0 = Date.now(), { language, tiny, model } = downloads.find((x) => x.id === id) ?? {};
+    if (tiny) {
+      const voice = tinyVoice({ files: model.paths(), speaker: tiny.speaker });
+      await voice.ready();
+      console.log(`[tts] the offline voice ${id} is loaded (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+      return { say: (text) => voice.say(phonemizer.phonemes(pronounced(text, SAYS[language] ?? []), tiny.espeak)), ended: voice.ended, stop: voice.stop };
+    }
+    const { file, config } = filesOf(id), table = tokenTable(config.phoneme_id_map);
     const paths = await prepare(id, file, config, table.tokens);
     const { noise_scale = 0.667, noise_w = 0.8, length_scale = 1 } = config.inference ?? {};
     const tts = await binding.OfflineTts.createAsync({
@@ -284,19 +276,31 @@ export function createLocalTts({
       },
     });
     console.log(`[tts] the offline voice ${id} is loaded (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-    return { tts, table, language: config.espeak.voice, sid: config.default_speaker_id ?? 0 };
+    return {
+      async say(text) {
+        const phonemeCodepoints = phonemizer.phonemes(text, config.espeak.voice).map((s) => codePoints(s, table)).filter((s) => s.length);
+        if (!phonemeCodepoints.length) throw new Error("There is nothing to say in this text");
+        const audio = await tts.generateAsync({ text, enableExternalBuffer: false, generationConfig: { sid: config.default_speaker_id ?? 0, speed: 1, phonemeCodepoints } });
+        return wavFromPcm(audio.samples, audio.sampleRate);
+      },
+      ended: () => null, stop() {},
+    };
   }
 
   function voiceOf(id) {
     const why = problem(id);
     if (why) throw new Error(why);
-    const key = `${id}:${fs.statSync(filesOf(id).file).mtimeMs}`;
-    if (loaded?.key === key) return loaded.voice;
+    const s = downloads.find((x) => x.id === id), key = `${id}:${fs.statSync(s?.tiny ? s.model.paths().voice : filesOf(id).file).mtimeMs}`;
+    if (loaded?.key === key && !loaded.ended?.()) return loaded.voice;
+    letGo();
     const entry = { key, voice: load(id) };
-    entry.voice.catch(() => { if (loaded === entry) loaded = null; });
+    entry.voice.then((v) => { entry.ended = v.ended; }, () => { if (loaded === entry) loaded = null; });
     loaded = entry;
     return entry.voice;
   }
+
+  // Once what it still says is said.
+  function letGo() { const { voice } = loaded ?? {}; if (voice) queue.then(() => voice).then((v) => v.stop(), () => {}); loaded = null; }
 
   // Loads the voice before the first answer needs it; rejects with why it cannot. Of a live one its backup alone, unless
   // it is about to be heard (soon): it takes the graphics card.
@@ -312,15 +316,9 @@ export function createLocalTts({
   const keep = async (id) => { if (liveOf(id) && !problem(id)) await live.keep(); };
 
   // Lets go of the voice: the binding frees it once nothing holds it, the live voices' engine ends.
-  function release() { loaded = null; cleaner.release(); if (live.ready()) live.engine().stop(); }
+  function release() { letGo(); cleaner.release(); if (live.ready()) live.engine().stop(); }
 
-  async function speak(text, id) {
-    const { tts, table, language, sid } = await voiceOf(id);
-    const phonemeCodepoints = phonemizer.phonemes(text, language).map((s) => codePoints(s, table)).filter((s) => s.length);
-    if (!phonemeCodepoints.length) throw new Error("There is nothing to say in this text");
-    const audio = await tts.generateAsync({ text, enableExternalBuffer: false, generationConfig: { sid, speed: 1, phonemeCodepoints } });
-    return wavFromPcm(audio.samples, audio.sampleRate);
-  }
+  const speak = async (text, id) => (await voiceOf(id)).say(text);
 
   // A text spoken by a voice, piece by piece, each a WAV: a live one's as it speaks them, any other voice's the whole text at
   // once, one text at a time — each uses the cores it was given. as: the text as a voice of phonemes should read it; turn:

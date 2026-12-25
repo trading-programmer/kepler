@@ -168,20 +168,23 @@ single short word tells nothing about who said it: there the loudest voice count
 
 ### Offline voices
 
-`voice.tts.provider: "local"` speaks on the computer Kepler runs on, with no account: a [Piper](https://github.com/OHF-Voice/piper1-gpl)
-voice through sherpa-onnx's Node binding (the optional dependency offline recognition uses too). Each voice is a folder
-in `data/voices/` with one `.onnx` and its `.onnx.json`; `voice.tts.localVoice` names the folder. On a laptop a sentence
-of four seconds is ready in about 0.15 s once the voice is loaded, which happens when it is picked or at start.
+`voice.tts.provider: "local"` speaks on the computer Kepler runs on, with no account and no graphics card. Each voice is
+a folder in `data/voices/`; `voice.tts.localVoice` names it. A sentence of four seconds is ready in well under a second
+once the voice is loaded, which happens when it is picked or at start.
 
-**A voice to start with.** Settings › General › Offline voices (or the setup's voice step) downloads Thorsten (German)
-or Joe (English), both CC0, about 63 MB each, from a pinned revision of the Piper project's voices.
+**A voice to start with.** Settings › General › Offline voices (or the setup's voice step) downloads Lena or Paul (German,
+[apptor-tiny-tts](https://huggingface.co/apptor/apptor-tiny-tts), 53 MB) or Grace or Jack (English,
+[tiny-voca](https://huggingface.co/n4ze3m/tiny-voca), 36 MB). All four are synthetic, nobody's recording, licensed under
+Apache-2.0, and come from a pinned revision together with the ONNX Runtime they run on. The German ones say the usual
+English words of the trade (Build, Pull Request, Review) as people do.
 
-**The phonemizer.** Piper voices speak phonemes, not letters. What turns text into them is espeak-ng, as the npm
+**The phonemizer.** These voices speak phonemes, not letters. What turns text into them is espeak-ng, as the npm
 package `piper-phonemize` 1.6.1 compiles it to WebAssembly. It is licensed under GPL-3.0-or-later, so it is neither in
 this repository nor in `package.json`: the first starter voice, or its own button, downloads it (9 MB) into
 `data/models/`. As with every model, a file is kept only when its size and SHA-256 are the pinned ones.
 
-**A voice of your own.** Any single Piper voice trained on espeak phonemes works, unchanged: make a folder such as
+**A voice of your own.** Any single [Piper](https://github.com/OHF-Voice/piper1-gpl) voice trained on espeak phonemes
+works, unchanged, through sherpa-onnx's Node binding (the optional dependency offline recognition uses too): make a folder such as
 `data/voices/my-voice/`, put the exported `.onnx` and `.onnx.json` in it, and pick it in Settings. To train one, follow
 [Piper's training guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md): recordings of one speaker
 with their text, on a GPU, best started from an existing checkpoint in your language. Use only a voice you have the
@@ -189,8 +192,8 @@ right to use. Kepler leaves your files as they are and keeps a copy with the met
 `data/models/voices/`; a voice with several speakers speaks with its default one, and a folder that holds no voice that
 works says why in Settings.
 
-**Words it says wrong.** espeak-ng reads every word by the rules of the voice's language, so a German voice says
-"Pipeline" the German way. `voice.tts.pronunciations` (Settings › General › Voice › Pronunciation) lists what it reads
+**Words it says wrong.** espeak-ng reads every word by the rules of the voice's language, so a German voice of your own
+says "Pipeline" the German way. `voice.tts.pronunciations` (Settings › General › Voice › Pronunciation) lists what it reads
 instead: `["Pipeline = Paiplein", "Daily = Dehli"]`. Whole words only, upper or lower case; the chat keeps its spelling.
 
 ### Live voices
@@ -204,7 +207,7 @@ invented voices come along that belong to nobody: Clara and Ben in English and G
 It takes 2.5 GB on the card while it runs, needs half a second for a second of speech on a laptop's RTX 4050, and is heard
 after about a second. It starts when a session's voice is switched on, which takes half a minute; it leaves the card after
 20 quiet minutes. *Keep the live voice ready* (`voice.tts.keepReady`) loads it when Kepler starts and leaves it there, on
-mains. While it loads, or the laptop is on battery, an offline voice of the same language speaks: Thorsten or Joe
+mains. While it loads, or the laptop is on battery, an offline voice of the same language speaks: Lena or Grace
 is installed with it, for an owner whose language is German or English and who has none. Without one the live voice is
 waited for. One process speaks with all live voices, so each session can have its own: the panel at the model's name, Voice.
 

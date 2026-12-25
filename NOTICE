@@ -28,7 +28,10 @@ It includes or uses the following third-party material:
   voice, not distributed), in the ONNX export of the sherpa-onnx project — CC BY 4.0, the WeSpeaker team and VoxCeleb.
 - VoxCPM2 by openbmb (the live voices, downloaded at run time when the owner installs them, not distributed) — Apache-2.0;
   uv by Astral installs it (MIT or Apache-2.0). The voices Clara, Mia and Ben (assistant/voiceEngine/voices/) were invented
-  with it from a description, after no one's recording.
+  with it from a description, after no one's recording; the German Ben after the synthetic man of apptor-tiny-tts.
+- apptor-tiny-tts by apptor (the German voices Lena and Paul; Apache-2.0, its Vocos sound filter MIT) and tiny-voca by
+  n4ze3m (the English voices Grace and Jack; Apache-2.0), with ONNX Runtime Web by Microsoft (MIT): downloaded at run time
+  when the owner picks such a voice; of each voice an example made with it is part of this repository.
 
 Kepler talks to Claude through the Claude Agent SDK (@anthropic-ai/claude-agent-sdk), an npm dependency that is not
 part of this repository and is governed by Anthropic's Commercial Terms of Service. Kepler is not affiliated with or

@@ -221,6 +221,26 @@ test("a live voice: its pieces as they come, an offline voice of its language wh
   fs.rmSync(folder, { recursive: true });
 });
 
+test("a starter voice of its own kind: its download is all it needs, its foreign words are read right, and it ends once another is loaded or it died", async () => {
+  const at = path.join(root, "tiny"), made = [], files = { config: spec("starter.onnx.json"), voice: spec("starter.onnx") };
+  const small = (id, speaker) => ({ id, label: id, language: "de", license: "Apache-2.0", tiny: { speaker, espeak: "de" }, model: { name: id, what: id, tag: "tts", folder: id, revision: "1", base: "https://hf.example.com", files } });
+  const tinyVoice = ({ files, speaker }) => { const v = { files, speaker, said: [], dead: null, stopped: 0, ready: async () => {}, say: async (p) => { v.said.push(p); return Buffer.from("wav"); }, ended: () => v.dead, stop: () => { v.stopped++; } }; made.push(v); return v; };
+  const tts = createLocalTts({ dir: at, cache, phonemizer, fetchImpl, sherpa: () => binding, tinyVoice, starters: [small("she", "F2"), small("he", "M2")], comeAlong: () => [], live: { ready: () => false, status: () => ({}) } });
+  await Promise.all([tts.download("she"), tts.download("he")]);
+  assert.deepEqual(tts.voices(), [{ id: "he", label: "he", language: "de", starter: true, problem: null }, { id: "she", label: "she", language: "de", starter: true, problem: null }]);
+  const say = (voice, text) => tts.synthesize({ text, voice });
+  await say("she", "Der Build|ist grün");
+  assert.deepEqual([made[0].speaker, path.basename(made[0].files.voice), made[0].said], ["F2", "starter.onnx", [["Der Bild", "ist grün"]]]);
+  await say("she", "noch was");
+  assert.equal(made.length, 1, "it stays loaded");
+  await say("he", "ich");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([made.length, made[0].stopped, made[1].stopped], [2, 1, 0]);
+  made[1].dead = "it ended";
+  await say("he", "wieder da");
+  assert.deepEqual([made.length, made[2].said], [3, [["wieder da"]]]);
+});
+
 test("the live voices bring a small voice of the owner's language along, unless there is one", async () => {
   const at = path.join(root, "fresh"), spoken = [], small = (id, language) => ({ id, label: id, language, license: "CC0", model: { name: id, what: id, tag: "tts", folder: id, revision: "1", base: "https://hf.example.com", files: { config: spec("starter.onnx.json"), voice: spec("starter.onnx") } } });
   const tts = createLocalTts({ dir: at, cache, phonemizer, fetchImpl, sherpa: () => binding, starters: [small("de-one", "de"), small("en-one", "en")], comeAlong: () => [], live: { ready: () => false, status: () => ({}), install: async () => { spoken.push("live"); } } });
