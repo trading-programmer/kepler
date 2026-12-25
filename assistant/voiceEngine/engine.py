@@ -224,8 +224,9 @@ def wav(x, rate):
     with wave.open(b, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
     return b.getvalue()
 
-def pause(x, rate, first=.5, quiet=.012, long=.07):
-    """Where to cut what is there: the middle of its last pause after `first` seconds, and whether that is a long one."""
+def pause(x, rate, first=.5, quiet=.012, long=.2):
+    """Where to cut what is there: the middle of its last pause after `first` seconds, and whether that is a long one.
+    Before a g, k or t it is still for up to 0.15 s in the middle of a word: cut there, the word stumbles when it is played."""
     n = int(rate * .01); still = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)) < quiet; end = len(still)
     while end > first * 100:
         if not still[end - 1]: end -= 1; continue
