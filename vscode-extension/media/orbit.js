@@ -41,7 +41,7 @@
   const under = () => stage.classList.contains("zoomed") && !docked();
   // The app's other Keplers beside this one, or this page as one of them (media/keplers.js).
   const many = window.KeplerMany({
-    app: device ? window.keplerApp : null, esc: (t) => esc(t), own: () => overview(), redraw: () => { if (visible) show(); else missed = true; },
+    app: device ? window.keplerApp : null, esc: (t) => esc(t), own: () => overview(), redraw: () => { if (visible) show(); else missed = true; if (focused === "settings") settingsStation.news(); },
     sheet(html, label) {
       if (html === null) { closeSheet(); return; }
       sheetKey = null;
@@ -963,7 +963,7 @@
     else if (!restored && focused === "holodeck" && !device && on("holodeck")) { restored = true; zoomHolodeck(); }
     else if (!restored && pluginStations.has(focused)) { restored = true; if (device) { focused = null; save(); } else zoomPluginStation(focused); } // on the phone it would come to the front by itself
     else if (!restored && focused === "news") { restored = true; zoomNews(); }
-    else if (!restored && focused === "settings") { restored = true; zoomSettings(); }
+    else if (!restored && focused === "settings") { restored = true; if (device) { focused = null; save(); } else zoomSettings(); }
     else if (!restored && focused === "git") { restored = true; zoomGit(); }
     else if (!restored && focused === "marketplace" && !device) { restored = true; zoomMarket(); }
     else if (!restored && focused === "media" && mediaOn()) { restored = true; zoomMedia(); }
@@ -1956,7 +1956,7 @@
   // ── Settings: every setting Kepler reads, the plugins and the marketplace, the connections, pairing a phone, the
   // service on this PC (VS Code only: the extension runs it), the muted Teams chats, the background tasks
   // (media/settings.js) — from the gear. The host reads it while it shows; "Show advanced" and the group are kept. On
-  // touch the gear is the app's own settings (keplerApp.settings). ──
+  // touch a screen a level, the app's own settings (keplerApp.settings) its first row; another Kepler's on its page. ──
   const inVsCode = !device && !document.querySelector("script[data-transport]");
   const stKept = () => vscode.getState()?.settings ?? {};
   const settingsStation = mountSettings({
@@ -1973,11 +1973,18 @@
     unmutePipeline: (repo, workflow) => vscode.postMessage({ type: "orbit:pipelineMute", repo, workflow, muted: false }),
     openMarket: (id) => { zoomMarket(); if (id) marketStation.show(id); },
     themes: () => themeChoice(),
+    touch: device ? { name: () => many.name(), others: () => many.settings(), goto: (id) => many.openSettings(id), device: many.guest ? null : () => window.keplerApp?.settings(), leave: () => closeSettings() } : null,
   });
+  let settingsOver = null; // on touch the tab they opened over: Back goes there
   function zoomSettings(from) {
+    if (device && focused !== "settings") settingsOver = destOf();
     zoomIn({ key: "settings", station: "settings" }, from);
     vscode.postMessage({ type: "orbit:settingsOpen" });
-    settingsStation.render();
+    if (device) settingsStation.home(); else settingsStation.render();
+  }
+  function closeSettings() {
+    zoomOut();
+    if (settingsOver !== "sessions") window.keplerTouch.go(settingsOver);
   }
   $("oSettings").hidden = !!device;
   // ── Git ("EGit is the only good tool to manage repos — build one for the orbit, with sync jobs"):
@@ -3305,7 +3312,7 @@
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   const ARCHIVE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
   let touchHead = null, touchChips = null, touchFind = null, chromeWas = "";
-  const destOf = () => (focusEl.hidden || !isStation(focused) || pluginStations.has(focused) ? "sessions" : focused); // a plugin's has no tab: over the sessions, as a chat
+  const destOf = () => (focusEl.hidden || !isStation(focused) || pluginStations.has(focused) || focused === "settings" ? "sessions" : focused); // a plugin's and the settings have no tab: over the sessions, as a chat
   // What the plugins' stations show of themselves on the phone (KeplerOrbit.registerStation touch), while they do.
   const stationLines = () => [...pluginStations].flatMap(([id, st]) => { const t = st.touch?.(); return t ? [{ id, title: t.title ?? st.title, note: t.note ?? null, button: t.button ?? "Open", busy: t.busy ?? null }] : []; });
   function detailOf() {
@@ -3383,6 +3390,7 @@
     else if (a.do === "answer") vscode.postMessage({ type: "orbit:answer", key: s.key, id: a.id, body: { allow: a.allow === true } });
     else if (a.do === "card" && s.card) vscode.postMessage(s.offer ? { type: "orbit:offer", accept: a.text === "Yes" } : { type: "orbit:card", id: s.card.id, text: a.text, oncall: s.askKind === "oncall" });
     else if (a.do === "station" && pluginStations.has(a.id)) { want(); zoomPluginStation(a.id, null, a.at); }
+    else if (a.do === "settings") { want(); zoomSettings(); }
     else if (a.do === "sheet") { openKeplerSheet(); reportChrome(); }
     else if (a.do === "vpn") vpnLogin();
     else if (a.do === "unhide") vscode.postMessage({ type: "orbit:unhide" });
@@ -3394,7 +3402,7 @@
     const vpn = vpnView(vpnState);
     return {
       sessions: all.map(labelled), gauges, offline, hidden: hiddenN, reserve: reserve ? reserveLabel(reserve) : null, vpn: vpn && { cls: vpn.cls, text: vpn.text },
-      red: cockpit?.github?.length ?? 0, asks: asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(),
+      red: cockpit?.github?.length ?? 0, asks: asks.filter((a) => a.kind !== "oncall").length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(), settings: true,
     };
   }
   if (device) {
@@ -3489,7 +3497,7 @@
     touchHead.className = "t-head";
     document.querySelector(".obar").prepend(touchHead);
     touchHead.addEventListener("click", (e) => {
-      if (e.target.closest("[data-tsettings]")) window.keplerApp?.settings();
+      if (e.target.closest("[data-tsettings]")) zoomSettings();
       const side = e.target.closest("[data-tarc]");
       if (side) showArchive(side.dataset.tarc === "true");
     });
@@ -3575,6 +3583,7 @@
         }
         if (focused === "backlog") { const took = backlog.escape(); reportChrome(); return took; }
         if (pluginStations.get(focused)?.inst?.escape?.()) return true;
+        if (focused === "settings") { if (!settingsStation.up()) closeSettings(); return true; }
         zoomOut(); // a session's chat, a plugin's station
         return true;
       },

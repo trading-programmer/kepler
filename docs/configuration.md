@@ -1,6 +1,8 @@
 # Configuration
 
-The setup wizard (`http://localhost:8081/setup`) writes everything below for you; Settings in the orbit changes it later.
+The setup wizard (`http://localhost:8081/setup`) writes everything below for you; Settings in the orbit changes it later. The
+phone app has the same Settings behind its gear, for each Kepler it is paired with; only the setup wizard, the Marketplace and
+signing in to an account stay on the computer.
 This page is for the curious and for setups the wizard does not cover.
 
 ## Where things live

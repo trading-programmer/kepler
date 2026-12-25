@@ -646,3 +646,121 @@ html[data-device=phone] .chat .vbar[data-state="off"] .v-orb { filter: grayscale
 html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) .v-state {
   flex: 1 0 100%; display: flex; flex-direction: column; justify-content: flex-end; height: 52px; max-height: none; padding: 0 10px; text-align: center; color: var(--mute); font-size: 14px; line-height: 26px; white-space: normal; }
 html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"])[data-words="true"] .v-state { color: var(--ink); font-size: 18px; }
+
+/* ── Settings (media/settings.js touch): a screen a level — the groups, a group, a plugin's page. A bar with Back, the
+   search over the groups, the rows, and at the foot what waits for a restart; everything a thumb high ── */
+html[data-device] .o-focus.settings { display: flex; flex-direction: column; background: #05070D; }
+html[data-device] .o-focus.settings > .o-rail { display: none !important; }
+html[data-device] .o-focus.settings .o-settings { flex: 1 1 auto; align-self: center; width: min(720px, 100%); min-height: 0; margin: 0; display: flex; flex-direction: column; overflow: hidden;
+  border: 0; border-radius: 0; box-shadow: none; background: #05070D; font: 15.5px/1.45 var(--sans); }
+html[data-device] .o-settings { --area: #0B0F1A; --hair: rgba(200,215,255,.09); --fill: rgba(200,215,255,.08); }
+html[data-device] .o-settings [hidden] { display: none; }
+html[data-device] .o-settings button { touch-action: manipulation; }
+html[data-device] .o-settings .st-bar { flex: none; height: 60px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }
+html[data-device] .o-settings .st-bt { min-width: 0; display: grid; }
+html[data-device] .o-settings .st-bt b { font: 600 20px/1.25 var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .o-settings .st-bt small { font: 500 13px/1.3 var(--sans); color: var(--mute); }
+html[data-device] .o-settings .st-find { flex: none; padding: 2px 16px 10px; }
+html[data-device] .o-settings .st-q { width: 100%; max-width: none; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--fill); font: 16px var(--sans); }
+html[data-device] .o-settings .st-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 32px; }
+/* whose settings: this Kepler's and the others' the phone knows */
+html[data-device] .o-settings .st-which { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--fill); }
+html[data-device] .o-settings .st-which button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 12px; background: none; font: 600 15.5px/1.2 var(--sans); color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .o-settings .st-which button[aria-pressed="true"] { background: #1B2540; color: var(--ink); }
+html[data-device] .o-settings .st-which button:disabled { opacity: .55; }
+html[data-device] .o-settings .st-which small { display: block; font: 500 12px/1.3 var(--sans); }
+/* the boxes, and a row that leads a level deeper */
+html[data-device] .o-settings .st-box { border: 0; border-radius: 18px; background: var(--area); overflow: hidden; }
+html[data-device] .o-settings .st-body > .st-box:not(:first-child) { margin-top: 14px; }
+html[data-device] .o-settings .st-go { width: 100%; min-height: 68px; padding: 11px 14px 11px 16px; display: flex; align-items: center; gap: 14px; border: 0; border-top: 1px solid var(--hair); border-radius: 0; background: none; text-align: left; }
+html[data-device] .o-settings .st-go:first-child { border-top: 0; }
+html[data-device] .o-settings .st-go:active { background: var(--fill); }
+html[data-device] .o-settings .st-go::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 3px; border-right: 2px solid var(--dim); border-top: 2px solid var(--dim); rotate: 45deg; }
+html[data-device] .o-settings .st-gi { flex: none; width: 28px; display: grid; place-items: center; color: var(--ice); }
+html[data-device] .o-settings .st-go > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+html[data-device] .o-settings .st-go b { font: 600 16px/1.3 var(--sans); color: var(--ink); }
+html[data-device] .o-settings .st-go small { font: 13.5px/1.4 var(--sans); color: var(--mute); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+html[data-device] .o-settings .st-go em { flex: none; max-width: 92px; font: 500 12px/1.3 var(--sans); text-align: right; color: var(--mute); }
+html[data-device] .o-settings .st-go em.wait { color: var(--amber); }
+html[data-device] .o-settings .st-go em.error { color: var(--red); }
+html[data-device] .o-settings .st-pli { width: 28px; height: 28px; margin: 0; border-radius: 8px; }
+/* a group: what it is for, its sections, its rows */
+html[data-device] .o-settings .st-gh p { margin: 0; padding: 0 4px; font-size: 14.5px; line-height: 1.45; }
+html[data-device] .o-settings .st-gh h2 { padding: 0 4px; font-size: 20px; }
+html[data-device] .o-settings .st-sec { margin-top: 22px; }
+html[data-device] .o-settings .st-sh { flex-wrap: wrap; padding: 0 4px 8px; font: 600 14.5px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--soft); }
+html[data-device] .o-settings .st-sh:not(:has(:not(:empty))) { display: none; }
+html[data-device] .o-settings .st-sh .n { font-size: 13px; text-align: left; }
+html[data-device] .o-settings .st-hg { min-height: 44px; padding: 0 4px; font-size: 18px; }
+html[data-device] .o-settings .st-hg::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 2px 9px; border-right: 2px solid var(--dim); border-top: 2px solid var(--dim); rotate: 45deg; }
+html[data-device] .o-settings .st-row { padding: 14px 16px; gap: 10px 14px; border-top-color: var(--hair); }
+html[data-device] .o-settings .st-row.t-bool { min-height: 60px; }
+html[data-device] .o-settings .st-row:not(.t-bool, .t-number, .wide) { grid-template-columns: minmax(0, 1fr); }
+html[data-device] .o-settings .st-row.t-number { grid-template-columns: minmax(0, 1fr) auto; }
+html[data-device] .o-settings .st-row:has(> .st-c > :is([data-goto], [data-market-page], [data-unmute], [data-unmute-repo], [data-reembed]):only-child) { grid-template-columns: minmax(0, 1fr) auto; } /* one button: beside its label */
+html[data-device] .o-settings .st-row:not(.t-bool) .st-c { justify-content: flex-start; flex-wrap: wrap; }
+html[data-device] .o-settings .st-row:not(.t-bool) .st-c:empty { display: none; }
+html[data-device] .o-settings .st-lt { display: block; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+html[data-device] .o-settings .st-lt > .st-dot { margin-right: 9px; vertical-align: 2px; }
+html[data-device] .o-settings .st-lt > .st-tag { display: inline-block; margin-left: 8px; vertical-align: 1px; }
+html[data-device] .o-settings .st-help { margin-top: 4px; font-size: 14px; line-height: 1.45; }
+html[data-device] .o-settings button.st-fold2 { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-family: var(--sans); font-weight: 400; }
+html[data-device] .o-settings .st-fold2[aria-expanded="false"] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+html[data-device] .o-settings .st-fold2[aria-expanded="false"]::after { content: "More"; font-weight: 500; color: var(--ice); }
+html[data-device] .o-settings .st-tag { font: 500 11.5px/18px var(--sans); }
+html[data-device] .o-settings :is(.st-err, .st-plnote, .st-plr, .st-note, .st-more, .st-empty) { font-size: 14px; line-height: 1.45; }
+html[data-device] .o-settings .st-st { font: 500 13px var(--sans); }
+/* the controls: a thumb high, as wide as the row; 16 px, or the page zooms into a field */
+html[data-device] .o-settings .st-sw { width: 52px; height: 30px; }
+html[data-device] .o-settings .st-sw::after { top: 4px; left: 4px; width: 20px; height: 20px; }
+html[data-device] .o-settings .st-sw[aria-checked="true"]::after { transform: translateX(22px); }
+html[data-device] .o-settings .st-c :is(input.st-text, select) { flex: 1 1 0; width: auto; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-num { gap: 8px; }
+html[data-device] .o-settings .st-num input { width: 84px; height: 48px; padding: 0 10px; border-radius: 12px; font: 500 16px var(--sans); text-align: center; }
+html[data-device] .o-settings .st-num input::-webkit-inner-spin-button { display: none; }
+html[data-device] .o-settings .st-unit { width: auto; font: 14px var(--sans); }
+html[data-device] .o-settings .st-unit:empty { display: none; }
+html[data-device] .o-settings .st-w textarea { min-height: 132px; padding: 12px 14px; border-radius: 12px; font: 16px/1.5 var(--sans); }
+html[data-device] .o-settings span.st-reset { display: none; }
+html[data-device] .o-settings button.st-reset { width: 44px; height: 44px; margin: -6px -10px -6px 0; font-size: 20px; color: var(--soft); }
+html[data-device] .o-settings .st-list { gap: 8px; }
+html[data-device] .o-settings .st-chip { min-height: 40px; padding: 2px 2px 2px 14px; border: 0; border-radius: 20px; background: var(--fill); font: 500 14.5px/1.3 var(--sans); }
+html[data-device] .o-settings .st-chip button { width: 40px; height: 40px; font-size: 19px; }
+html[data-device] .o-settings .st-add { flex: 1 1 calc(100% - 100px); min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-days { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+html[data-device] .o-settings .st-days button { min-width: 0; height: 44px; padding: 0 2px; border-radius: 12px; font: 600 13.5px var(--sans); }
+html[data-device] .o-settings .btn { min-height: 44px; height: auto; padding: 8px 16px; border-radius: 12px; font: 600 15px/1.2 var(--sans); white-space: normal; }
+html[data-device] .o-settings .st-link { min-height: 44px; font-size: 14.5px; }
+html[data-device] .o-settings .st-acts { gap: 8px; }
+html[data-device] .o-settings .st-acts input.st-text { flex: 1 1 100%; width: 100%; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-secw { display: flex; gap: 8px; }
+html[data-device] .o-settings .st-secw .st-text { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-pad { padding: 14px 16px; }
+html[data-device] .o-settings .st-pad .st-help { margin-top: 0; }
+html[data-device] .o-settings .st-pad .st-acts { margin-top: 12px; }
+/* a plugin's page */
+html[data-device] .o-settings .st-plp { display: flex; align-items: center; gap: 14px; padding: 4px; }
+html[data-device] .o-settings .st-plp p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--soft); }
+html[data-device] .o-settings .st-plp .st-pli { width: 44px; height: 44px; border-radius: 12px; }
+html[data-device] .o-settings .st-pldx { padding: 0; }
+html[data-device] .o-settings .st-placts { justify-content: space-between; padding: 0 4px; }
+html[data-device] .o-settings .st-note { padding: 14px 4px 0; color: var(--mute); }
+/* the background tasks: a task its name, how it stands, when it ran, its buttons under them */
+html[data-device] .o-settings .st-bgr.head { display: none; }
+html[data-device] .o-settings .st-bgr { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 13px 16px; border-top-color: var(--hair); }
+html[data-device] .o-settings .st-bgr.head + .st-bgr { border-top: 0; }
+html[data-device] .o-settings .st-bgn { font: 500 15.5px var(--sans); }
+html[data-device] .o-settings :is(.st-bgs, .st-bgt) { font: 500 13px var(--sans); }
+html[data-device] .o-settings .st-bgs { justify-self: end; }
+html[data-device] .o-settings .st-bgt { padding-left: 15px; }
+html[data-device] .o-settings .st-bga { gap: 8px; }
+html[data-device] .o-settings .st-bga .btn { min-height: 40px; height: auto; padding: 6px 14px; border-radius: 11px; font-size: 14px; }
+html[data-device] .o-settings .st-bge { white-space: normal; overflow-wrap: anywhere; font: 13px/1.4 var(--sans); }
+/* what waits for a restart stays in sight, under the rows */
+html[data-device] .o-settings .st-foot:empty { display: none; }
+html[data-device] .o-settings .st-foot { flex: none; padding: 10px 16px 14px; }
+html[data-device] .o-settings .st-banner { margin: 0; padding: 8px 8px 8px 16px; border: 0; border-radius: 16px; background: #1D1A16; font-size: 14.5px; color: var(--ink); }
+html[data-device] .o-settings .st-banner > span:first-of-type { flex: 1; }
+html[data-device] .o-settings .st-kepn { font-size: 32px; }
+html[data-device] .o-settings .st-pair { padding: 4px 16px 16px; font-size: 14.5px; }
+html[data-device] .o-settings .st-qr svg { display: block; width: min(260px, 100%); height: auto; margin: 0 auto; border-radius: 12px; }

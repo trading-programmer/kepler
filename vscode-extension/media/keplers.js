@@ -63,6 +63,7 @@
           + (d.reserve ? line("Budget", d.reserve, "") : "")
           + (d.red || d.asks || d.forOwner || d.signIn ? line("Waiting there", [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · "), button("sheet", "Open")) : "")
           + (d.lines ?? []).map((l) => line(l.title, l.note, button(`station:${esc(l.id)}`, esc(l.button)))).join("")
+          + (d.settings ? line("Settings", "", button("settings", "Open")) : "")
           + (d.hidden ? line("Hidden sessions", String(d.hidden), button("unhide", "Show")) : ""))
         + line("Name on this phone", "", `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">`)
         + `<div class="o-acts">${up ? button("only", only === k.id ? "All sessions" : "Only its sessions") : ""}<button type="button" data-sheet="close">Close</button></div>`;
@@ -103,6 +104,9 @@
       },
       // A plugin's station on that Kepler, where it is at work (its busy line).
       station: (id, station) => send(list.find((k) => k.id === id), { do: "station", id: station, at: "busy" }),
+      // The others' settings, each on its own page; why: what is against it now.
+      settings: () => list.filter((k) => k.i).map((k) => ({ id: k.id, name: k.name, why: !there(k) ? "not reachable" : k.data?.settings ? null : "needs an update" })),
+      openSettings: (id) => send(list.find((k) => k.id === id), { do: "settings" }),
       // This page's Kepler as the phone calls it; null: the app knows only this one.
       name: () => guest || list[0]?.name || null,
       rename(e) { const name = e.target.matches?.("[data-kname]") && e.target.value.trim(); if (name && box) app.rename(box, name); },

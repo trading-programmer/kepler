@@ -13,10 +13,13 @@
 // plugins tab and the plugins unfolded); active() whether it shows; inVsCode whether the extension is there to run the
 // service; mutedChats() the muted Teams chats as [{ id, name }], unmute(id) hears one again; mutedPipelines() the muted
 // GitHub pipelines as [{ repo, workflow }], unmutePipeline(repo, workflow) hears one again; themes() the orbit's themes
-// as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice). It returns { render,
+// as { shown, list: [{ key, title, ready }] } (orbit.js themeChoice); touch, in the phone's app only: a screen a level — the
+// groups, a group, a plugin's page (media/touch.css) — with { name(): this Kepler's as the phone calls it, others(): the
+// other Keplers' as [{ id, name, why }] (why: it cannot be opened now), goto(id) one's settings, device() the app's own (null: not from here), leave() }.
+// It returns { render, news() the same for what came from outside, home() the first level again, up() a level up (false: it is the first),
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), ttsVoices(d, error), ttsSample(m), bgHealth(map), service(m),
 // keplers(m), plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
-function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes }) {
+function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes, touch = null }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const when = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -64,11 +67,17 @@ let restarting = null;                    // null | "busy" | { error }
 let pairing = null, pairBusy = false;     // the pairing code ({ url, payload, svg } | { error }), its ask on the way
 let lastHtml = "", drawing = false;
 
-root.innerHTML = `<div class="st-top"><div class="st-h">Settings</div>
-    <input class="st-q" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
+const FIND = '<input class="st-q" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">';
+root.innerHTML = touch ? `<div class="st-bar"><button type="button" class="t-back" data-up aria-label="Back"></button><div class="st-bt"></div></div>
+  <div class="st-find">${FIND}</div><div class="st-body"></div><div class="st-foot"></div>` : `<div class="st-top"><div class="st-h">Settings</div>
+    ${FIND}
     <button type="button" class="st-advsw" role="switch" aria-checked="${advanced}"><span class="st-sw" aria-hidden="true"></span>Show advanced</button></div>
   <div class="st-body"></div>`;
 const qEl = root.querySelector(".st-q"), advEl = root.querySelector(".st-advsw"), body = root.querySelector(".st-body");
+let at = [];                              // on touch the levels open: [] the groups, [group], ["plugins", a plugin's id]
+const trail = [];                         // … and the ones Back leads to: { at, top: how far it was scrolled }
+let hold = false;                         // … nothing is drawn while a tap is on its way (focusout)
+const openHelp = new Set();               // … and the long helps read in full (a setting's path)
 
 const entry = (path) => data.settings.find((e) => e.path === path);
 // What a row shows: the input while it is refused or on its way, else what the server runs on.
@@ -126,18 +135,22 @@ function control(e) {
       return `<span class="st-days" role="group" aria-label="${label}">${WEEK.map(([d, l]) => `<button type="button" data-day="${p}" data-d="${d}" aria-pressed="${(v ?? []).includes(d)}">${l}</button>`).join("")}</span>`;
     case "list":
       return `<div class="st-list">${(v ?? []).map((x, i) => `<span class="st-chip">${esc(x)}<button type="button" data-rm="${p}" data-i="${i}" title="Remove" aria-label="Remove ${esc(x)}">×</button></span>`).join("")}
-        <input class="st-add" data-add="${p}" placeholder="Add…" aria-label="Add to ${label}" autocomplete="off" spellcheck="false"></div>`;
+        <input class="st-add" data-add="${p}" placeholder="Add…" aria-label="Add to ${label}" autocomplete="off" spellcheck="false" enterkeyhint="done">${touch ? `<button type="button" class="btn sm" data-add-now="${p}">Add</button>` : ""}</div>`;
   }
   throw new Error(`no control for a setting of type "${e.type}" (${e.path})`);
 }
+// On touch a long help shows two lines, a tap all of it.
+const HELP_LONG = 110;
+const helpOf = (e) => (!e.help ? "" : touch && e.help.length > HELP_LONG
+  ? `<button type="button" class="st-help st-fold2" data-help="${esc(e.path)}" aria-expanded="${openHelp.has(e.path)}"><span>${esc(e.help)}</span></button>` : `<div class="st-help">${esc(e.help)}</div>`);
 function row(e, mark) {
   const p = e.path, f = failed.get(p), wide = e.type === "textarea" || e.type === "list", due = data.restartPending.includes(p);
   const st = pending.has(p) ? '<span class="st-st">Saving…</span>' : saved.has(p) ? '<span class="st-st ok" role="status" aria-label="Saved">✓</span>' : "";
   const reset = e.isDefault ? '<span class="st-reset" aria-hidden="true"></span>'
     : `<button type="button" class="st-reset" data-reset="${esc(p)}" title="Back to the default: ${esc(said(e.default).slice(0, 120))}" aria-label="Reset ${esc(e.label)}">↺</button>`;
   const tags = (e.restart ? `<span class="st-tag${due ? " due" : ""}" title="${due ? "Changed: it applies once the server restarts" : "Read as the server starts"}">after restart</span>` : "")
-    + (e.advanced && (mark || advanced) ? '<span class="st-tag">advanced</span>' : "");
-  const label = `<div class="st-l"><div class="st-lt"><span title="${esc(p)}">${esc(e.label)}</span>${tags}</div>${e.help ? `<div class="st-help">${esc(e.help)}</div>` : ""}</div>`;
+    + (e.advanced && (mark || (advanced && !touch)) ? '<span class="st-tag">advanced</span>' : "");
+  const label = `<div class="st-l"><div class="st-lt"><span title="${esc(p)}">${esc(e.label)}</span>${tags}</div>${helpOf(e)}</div>`;
   return `<div class="st-row t-${e.type}${wide ? " wide" : ""}${f ? " bad" : ""}">${label}
     ${wide ? `<div class="st-c">${st}${reset}</div><div class="st-w">${control(e)}</div>` : `<div class="st-c">${st}${control(e)}${reset}</div>`}
     ${f ? `<div class="st-err">${esc(f.why)}</div>` : ""}</div>`;
@@ -189,7 +202,7 @@ function themeSection() {
   const { shown, list } = themes();
   const opts = list.map((t) => `<option value="${esc(t.key)}"${t.key === shown ? " selected" : ""}${t.ready ? "" : " disabled"}>${esc(t.title)}${t.ready ? "" : " (reload the orbit)"}</option>`).join("");
   return sec("Look", `<div class="st-row t-select"><div class="st-l"><div class="st-lt"><span>Theme</span></div>
-    <div class="st-help">What the orbit shows at its centre and behind it, on every screen and the screensaver. Themes come with plugins: <button type="button" class="st-link" data-market>find more in the Marketplace</button>.</div></div>
+    <div class="st-help">What the orbit shows at its centre and behind it, on every screen and the screensaver. Themes come with plugins${touch ? "." : ': <button type="button" class="st-link" data-market>find more in the Marketplace</button>.'}</div></div>
     <div class="st-c"><select data-orbit-theme aria-label="Theme">${opts}</select></div></div>`);
 }
 // ── General: getting to know each other (media/intro.js) — the conversation that writes the owner's profile, which
@@ -359,15 +372,16 @@ function pluginDetails(p) {
   if (p.id === "github") parts.push(mutedPipelinesSection());
   const busy = plBusy.get(p.id);
   const test = p.hasTest ? `<button type="button" class="btn sm" data-pl-test="${esc(p.id)}"${busy ? " disabled" : ""}>${busy === "test" ? "Testing…" : "Test connection"}</button>` : "";
-  const page = `<button type="button" class="btn sm" data-market-page="${esc(p.id)}">Its page in the Marketplace</button>`;
+  const page = touch ? "" : `<button type="button" class="btn sm" data-market-page="${esc(p.id)}">Its page in the Marketplace</button>`;
   const by = [p.author && `by ${esc(p.author)}`, isUrl(p.homepage) && `<a href="#" data-open="${esc(p.homepage)}">Homepage</a>`].filter(Boolean).join(" · ");
   parts.push(`<div class="st-placts">${test}${page}${by ? `<span class="st-plby">${by}</span>` : ""}</div>${noteOf(p.id)}`);
   return `<div class="st-pldx">${parts.join("")}</div>`;
 }
+const iconOf = (p) => (/^data:image\/(svg\+xml|png);base64,/.test(p.icon ?? "") ? `<img class="st-pli" src="${esc(p.icon)}" alt="">` : "");
 function pluginCard(p) {
   const open = openPl.has(p.id), [cls, label] = pluginState(p);
   return `<div class="st-pl${open ? " open" : ""}" data-pl="${esc(p.id)}">
-    <div class="st-plh"><button type="button" class="st-plt" data-pl-open="${esc(p.id)}" aria-expanded="${open}"><i class="st-chev" aria-hidden="true"></i>${/^data:image\/(svg\+xml|png);base64,/.test(p.icon ?? "") ? `<img class="st-pli" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b>
+    <div class="st-plh"><button type="button" class="st-plt" data-pl-open="${esc(p.id)}" aria-expanded="${open}"><i class="st-chev" aria-hidden="true"></i>${iconOf(p)}<b>${esc(p.name)}</b>
         <span class="st-plv">${esc(p.version)} · ${p.builtin ? "built in" : p.local ? "local" : "installed"}</span></button>
       <span class="st-plst ${cls}"><i></i>${label}</span>
       </div>
@@ -385,7 +399,24 @@ function installedView() {
     return xs.length ? `<section class="st-sec"><div class="st-sh"><span>${title}</span><span class="n">${plural(xs.length, "plugin")}</span></div><div class="st-pls">${xs.map(pluginCard).join("")}</div></section>` : "";
   }).join("");
 }
+// On touch: a row a plugin, its page a level deeper; those that are off at the end, switched on from theirs. Adding and
+// removing one stays the Marketplace's, on the computer.
+function pluginRows() {
+  if (!plugs) return '<div class="st-empty">Reading the plugins…</div>';
+  const known = new Set(CATEGORIES.map(([c]) => c)), all = plugs.filter((p) => p.state !== "unsupported");
+  const one = (p) => { const [cls, label] = pluginState(p); return goRow(`data-plugin="${esc(p.id)}"`, iconOf(p) || ICONS.plugins, p.name, p.description, [...drafts].some(([k, v]) => v && k.startsWith(`${p.id}:`)) ? '<em class="wait">key not saved</em>' : cls === "on" || cls === "off" ? "" : `<em class="${cls}">${label}</em>`); };
+  const box = (title, xs) => (xs.length ? sec(title, xs.map(one).join("")) : "");
+  return [...CATEGORIES, [null, "Other"]].map(([c, title]) => box(title, all.filter((p) => switchedOn(p) && (c === null ? !known.has(p.category) : p.category === c)))).join("")
+    + box("Off", all.filter((p) => !switchedOn(p)));
+}
+function pluginPage(p) {
+  const [cls, label] = pluginState(p), on = switchedOn(p);
+  return `<div class="st-plp">${iconOf(p)}<p>${esc(p.description)}</p></div>
+    ${sec("", `<div class="st-row t-bool"><div class="st-l"><div class="st-lt"><span>Switched on</span></div><div class="st-help">${cls === "on" || cls === "off" ? "A change applies after a restart." : esc(label)}</div></div><div class="st-c"><button type="button" class="st-sw" role="switch" aria-checked="${on}" aria-label="${esc(p.name)}" data-pl-on="${esc(p.id)}"${plBusy.has(p.id) ? " disabled" : ""}></button></div></div>`)}
+    ${pluginDetails(p)}<div class="st-note">${esc(p.version)} · ${p.builtin ? "built in" : p.local ? "local" : "installed"}. Plugins are added and removed in the Marketplace, on the computer.</div>`;
+}
 function pluginsView() {
+  if (touch) return pluginRows();
   return `<div class="st-mkbar"><span>Find, add, switch on and set up plugins in the Marketplace.</span><button type="button" class="btn sm primary" data-market>Open the Marketplace</button></div>
     ${installedView()}`;
 }
@@ -395,7 +426,7 @@ function connectionsView() {
   if (!conns) return sec("Connections", '<div class="st-empty">Reading…</div>');
   const row = (c) => (c.key ? keyRow(c) : `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${c.ok ? "ok" : c.optional ? "off" : "missing"}" title="${c.ok ? "Ready" : c.optional ? "Off" : "Missing"}"></i>${esc(c.label)}${c.kind === "plugin" && c.state !== "active" ? '<span class="st-tag">off</span>' : ""}</div>
       ${c.detail ? `<div class="st-help st-in">${esc(c.detail)}</div>` : ""}</div>
-      <div class="st-c">${c.connect ? `<button type="button" class="btn sm primary" data-open="${esc(c.connect)}" title="Sign in in your browser">Connect</button>` : ""}${c.plugin ? `<button type="button" class="btn sm" data-market-page="${esc(c.plugin)}">Set up</button>` : c.open ? `<button type="button" class="btn sm" data-goto="${esc(c.open)}">Open</button>` : ""}</div></div>`);
+      <div class="st-c">${c.connect && touch ? '<span class="st-st">Sign in on the computer</span>' : c.connect ? `<button type="button" class="btn sm primary" data-open="${esc(c.connect)}" title="Sign in in your browser">Connect</button>` : ""}${c.plugin ? `<button type="button" class="btn sm" data-market-page="${esc(c.plugin)}">Set up</button>` : c.open ? `<button type="button" class="btn sm" data-goto="${esc(c.open)}">Open</button>` : ""}</div></div>`);
   const core = conns.filter((c) => c.kind === "core"), pl = conns.filter((c) => c.kind === "plugin");
   return sec("Core", core.map(row).join(""), `${core.filter((c) => c.ok).length} of ${core.length} ready`)
     + embeddingsSection()
@@ -514,11 +545,11 @@ function bgSection() {
 
 // ── the page: a group, or what the search found ──
 function groupView(g) {
-  const head = `<div class="st-gh"><h2>${esc(g.label)}</h2>${g.help ? `<p>${esc(g.help)}</p>` : ""}</div>`;
+  const head = `<div class="st-gh">${touch ? "" : `<h2>${esc(g.label)}</h2>`}${g.help ? `<p>${esc(g.help)}</p>` : ""}</div>`;
   if (g.id === "plugins") return head + pluginsView();
   const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), setupSection(), themeSection(), rows, liveVoicesSection(), ttsVoicesSection(), sttModelSection()]
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), touch ? "" : setupSection(), themeSection(), rows, liveVoicesSection(), ttsVoicesSection(), sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [sections(all.filter((e) => shows(e) && e.section !== "Other Keplers")), pairSection(), sections(all.filter((e) => shows(e) && e.section === "Other Keplers")), keplersSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -545,9 +576,62 @@ function banner() {
 }
 function nav() {
   return data.groups.map((g) => {
-    const due = g.id === "plugins" ? pluginPending().length + changedNow.size > 0 : data.settings.some((e) => e.group === g.id && data.restartPending.includes(e.path));
-    return `<button type="button" class="${!q && g.id === group ? "on" : ""}" data-group="${esc(g.id)}"${!q && g.id === group ? ' aria-current="true"' : ""}>${esc(g.label)}${due ? '<i class="st-due" title="A change here applies after a restart"></i>' : ""}</button>`;
+    return `<button type="button" class="${!q && g.id === group ? "on" : ""}" data-group="${esc(g.id)}"${!q && g.id === group ? ' aria-current="true"' : ""}>${esc(g.label)}${isDue(g) ? '<i class="st-due" title="A change here applies after a restart"></i>' : ""}</button>`;
   }).join("");
+}
+
+// ── on touch: a screen a level ──
+const line = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  device: line('<rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/><path d="M10.8 18.2h2.4"/>'),
+  general: line('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/>'),
+  brain: line('<path d="M12 5.2a3 3 0 0 0-5.7 1.2A3.2 3.2 0 0 0 4.6 12a3.2 3.2 0 0 0 1.9 5.3A3 3 0 0 0 12 18.6zM12 5.2a3 3 0 0 1 5.7 1.2 3.2 3.2 0 0 1 1.7 5.6 3.2 3.2 0 0 1-1.9 5.3A3 3 0 0 1 12 18.6z"/>'),
+  workspace: line('<path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l2 2.4h7.6a1.7 1.7 0 0 1 1.7 1.7v7.7a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"/>'),
+  agents: line('<rect x="3.5" y="4.8" width="17" height="14.4" rx="2"/><path d="m7.5 9.5 2.8 2.5-2.8 2.5M12.8 14.8h3.7"/>'),
+  knowledge: line('<path d="M12 6.6C10.2 5.3 7.6 4.9 4 5v13c3.6-.1 6.2.3 8 1.6 1.8-1.3 4.4-1.7 8-1.6V5c-3.6-.1-6.2.3-8 1.6zM12 6.6v13"/>'),
+  plugins: line('<path d="M9.5 4.5a2 2 0 0 1 4 0V6H17a1.5 1.5 0 0 1 1.5 1.5V11h-1a2.1 2.1 0 0 0 0 4.2h1v2.9a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18.1V7.5A1.5 1.5 0 0 1 6 6h3.5z"/>'),
+  connections: line('<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>'),
+  remote: line('<path d="M5 12.5a10 10 0 0 1 14 0M8 15.6a5.7 5.7 0 0 1 8 0"/><circle cx="12" cy="18.8" r=".9"/><path d="M2.2 9.3a14 14 0 0 1 19.6 0"/>'),
+  system: line('<rect x="5" y="5" width="14" height="14" rx="2.2"/><path d="M9.5 9.5h5v5h-5zM9 2.8V5M15 2.8V5M9 19v2.2M15 19v2.2M2.8 9H5M2.8 15H5M19 9h2.2M19 15h2.2"/>'),
+};
+const goRow = (attr, icon, name, note, end = "") => `<button type="button" class="st-go" ${attr}><i class="st-gi">${icon}</i><span><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}</span>${end}</button>`;
+const isDue = (g) => (g.id === "plugins" ? pluginPending().length + changedNow.size > 0 : data.settings.some((e) => e.group === g.id && data.restartPending.includes(e.path)));
+function homeView() {
+  const others = touch.others(), name = touch.name();
+  const which = others.length ? `<div class="st-which" role="group" aria-label="Whose settings"><button type="button" aria-pressed="true">${esc(name)}</button>${others.map((k) => `<button type="button" aria-pressed="false" data-kepler="${esc(k.id)}"${k.why ? ` disabled title="${esc(k.why)}"` : ""}>${esc(k.name)}${k.why ? `<small>${esc(k.why)}</small>` : ""}</button>`).join("")}</div>` : "";
+  const own = !touch.device ? "" : `<div class="st-box">${goRow("data-device", ICONS.device, "This phone", "The app itself: connection, wake word, your voice, where you are")}</div>`;
+  if (!data) return `${which}${own}<div class="st-empty">Reading the settings…</div>`;
+  return `${which}${own}<div class="st-box">${data.groups.map((g) => goRow(`data-group="${esc(g.id)}"`, ICONS[g.id] ?? "", g.label, g.help, isDue(g) ? '<em class="wait">after a restart</em>' : "")).join("")}</div>
+    <div class="st-box"><div class="st-row t-bool"><div class="st-l"><div class="st-lt"><span>Show advanced</span></div><div class="st-help">The settings one rarely needs, in every group</div></div><div class="st-c"><button type="button" class="st-sw" role="switch" aria-checked="${advanced}" aria-label="Show advanced" data-adv></button></div></div></div>`;
+}
+const pluginAt = () => (at.length === 2 ? plugs?.find((p) => p.id === at[1]) : null);
+let lastBar = "", lastFoot = "";
+function drawTouch() {
+  const g = at.length ? data?.groups.find((x) => x.id === at[0]) : null, p = pluginAt(), name = touch.name();
+  const bar = `<b>${esc(p ? p.name : g ? g.label : "Settings")}</b>${name && (at.length || !touch.others().length) ? `<small>${esc(name)}</small>` : ""}`, foot = data ? banner() : "";
+  if (bar !== lastBar) root.querySelector(".st-bt").innerHTML = lastBar = bar;
+  if (foot !== lastFoot) root.querySelector(".st-foot").innerHTML = lastFoot = foot;
+  root.querySelector(".st-find").hidden = at.length > 0 || !data;
+  draw(p ? pluginPage(p) : g ? groupView(g) : q && data ? searchView() : homeView());
+}
+function fieldDone() {
+  const el = document.activeElement;
+  if (!body.contains(el)) return;
+  hold = true;
+  try { letGo(el); el.blur(); } finally { hold = false; }
+}
+// Another level: a field's words are saved before it goes, and Back finds this one as it was.
+function goTo(next) {
+  fieldDone();
+  trail.push({ at, top: body.scrollTop });
+  show(next, 0, 28);
+}
+function show(next, top, from) {
+  at = next;
+  group = at[0] ?? null;
+  render();
+  body.scrollTop = top;
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) body.animate([{ opacity: 0, transform: `translateX(${from}px)` }, { opacity: 1, transform: "none" }], { duration: 180, easing: "ease-out" });
 }
 
 // Drawn only when it changed. What has the focus keeps it — a field being typed in its caret and what was typed and
@@ -569,13 +653,22 @@ function draw(html) {
   if (typeof at.start === "number" && typeof el.selectionStart === "number") el.setSelectionRange(at.start, at.end);
 }
 function render() {
-  if (!active()) return;
+  if (!active() || hold) return;
+  if (touch) { drawTouch(); return; }
   advEl.setAttribute("aria-checked", String(advanced));
   if (!data) { draw('<div class="offline">Reading the settings…</div>'); return; }
   if (!data.groups.some((g) => g.id === group)) group = data.groups[0].id;
   draw(`${banner()}<div class="st-grid"><nav class="st-nav" aria-label="Setting groups">${nav()}</nav>
     <div class="st-main">${q ? searchView() : groupView(data.groups.find((g) => g.id === group))}</div></div>`);
   svcWatch();
+}
+
+// News from the host. On touch they wait while a choice is open or a word half typed: drawn again under it, the phone would
+// close the one and lose the other. What leaves the field draws them (focusout).
+function news() {
+  const el = document.activeElement;
+  if (touch && body.contains(el) && (el.tagName === "SELECT" || ("defaultValue" in el && el.value !== el.defaultValue))) return;
+  render();
 }
 
 // ── saving: at once, one path a message; the host answers with the whole state or why not ──
@@ -621,9 +714,20 @@ root.addEventListener("input", (ev) => {
   if (ev.target.hasAttribute("data-kep-address")) kepAddress = ev.target.value;
 });
 root.addEventListener("click", (ev) => {
-  const b = ev.target.closest("button, a[data-open]");
-  if (!b || !root.contains(b)) return;
+  // (on touch a switch's whole row is the switch)
+  const b = ev.target.closest("button, a[data-open]") ?? (touch ? ev.target.closest(".st-row.t-bool")?.querySelector(".st-sw") : null);
+  if (!b || !root.contains(b) || b.disabled) return;
   const d = b.dataset;
+  if (touch) {
+    if (b.hasAttribute("data-up")) { if (!up()) touch.leave(); return; }
+    if (b.hasAttribute("data-device")) { touch.device(); return; }
+    if (d.kepler) { touch.goto(d.kepler); return; }
+    if (d.group || d.goto) { goTo([d.group ?? d.goto]); return; }
+    if (d.plugin || d.marketPage) { goTo(["plugins", d.plugin ?? d.marketPage]); return; }
+    if (d.help) { if (!openHelp.delete(d.help)) openHelp.add(d.help); render(); return; }
+    if (d.addNow) { add(body.querySelector(`[data-add="${CSS.escape(d.addNow)}"]`)); return; }
+    if (d.plOn) { const on = !switchedOn(plugs.find((p) => p.id === d.plOn)); enabling.set(d.plOn, on); patchPlugin(d.plOn, { enabled: on }); return; }
+  }
   if (d.group) { group = d.group; q = ""; qEl.value = ""; keep({ group }); render(); root.scrollTo({ top: 0 }); return; }
   if (b === advEl || b.hasAttribute("data-adv")) { advanced = !advanced; keep({ advanced }); render(); return; }
   if (b.hasAttribute("data-setup-open")) { post({ type: "orbit:openSetup" }); return; }
@@ -686,6 +790,7 @@ root.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.tagName === "SELECT" && el.hasAttribute("data-orbit-theme")) { post({ type: "orbit:themeSet", theme: el.value }); return; }
   if (el.tagName !== "SELECT" || !el.dataset.path) return;
+  if (touch) el.blur(); // the choice is made: news may draw again
   const e = entry(el.dataset.path);
   const o = choices(e).find((x) => String(x.value) === el.value);
   // Offline listening picked before its model is there: the download starts (or runs on) and the choice is saved once
@@ -713,14 +818,35 @@ root.addEventListener("keydown", (ev) => {
   if (el.dataset.secret) { ev.preventDefault(); const [id, env] = el.dataset.secret.split(":"); saveSecret(id, env); return; }
   if (el.dataset.path && el.tagName === "INPUT") { ev.preventDefault(); commit(el); }
 });
+function letGo(el) {
+  if (el.dataset?.path && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) commit(el);
+  if (touch && el.dataset?.add && document.hasFocus()) add(el); // a phone's keyboard goes without an Enter; another app in front leaves the word unfinished
+}
 // Let go: a text or a number saved; not while the station is drawn again (a field replaced is no field let go).
 root.addEventListener("focusout", (ev) => {
-  const el = ev.target;
-  if (!drawing && el.dataset?.path && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) commit(el);
+  if (drawing) return;
+  if (!touch) { letGo(ev.target); return; }
+  // Saved now, drawn after the tap that took the focus: drawn again under it, that one would be lost.
+  hold = true;
+  try { letGo(ev.target); } finally { hold = false; }
+  setTimeout(render);
 });
+
+// On touch: back a level, or the search's results left; false: it is the first.
+function up() {
+  fieldDone();
+  if (trail.length) { const { at: was, top } = trail.pop(); show(was, top, -28); return true; }
+  if (!q) return false;
+  qEl.value = q = "";
+  render();
+  return true;
+}
 
 return {
   render,
+  news,
+  up,
+  home() { fieldDone(); at = []; trail.length = 0; group = null; qEl.value = q = ""; render(); body.scrollTop = 0; },
   // The whole state: as the station opens, and as a save's answer (saved: its paths — their ✓).
   receive(s, savedPaths = []) {
     data = s;
@@ -729,9 +855,9 @@ return {
       failed.delete(p);
       const t = Date.now();
       saved.set(p, t);
-      setTimeout(() => { if (saved.get(p) === t) { saved.delete(p); render(); } }, 1600);
+      setTimeout(() => { if (saved.get(p) === t) { saved.delete(p); news(); } }, 1600);
     }
-    render();
+    news();
   },
   // A save refused (paths: the ones it sent): each its reason — the lot is refused when one is wrong — and the input kept.
   error(errors, paths) {
@@ -742,7 +868,7 @@ return {
     }
     render();
   },
-  connections(list) { conns = list; render(); },
+  connections(list) { conns = list; news(); },
   // What a core connection's key action came to: { id, action: key | test, ok, detail?, error? }.
   connectionResult(m) {
     connBusy.delete(m.id);
@@ -751,7 +877,7 @@ return {
     render();
   },
   // The embeddings' space and a re-embed's progress.
-  embeddings(d) { emb = d; reembedAsked = false; render(); },
+  embeddings(d) { emb = d; reembedAsked = false; news(); },
   // The offline speech model's state, or why an action on it was refused (the state follows).
   sttModel(d, error) {
     if (d) { stm = d; stmBusy = false; }
@@ -759,14 +885,14 @@ return {
     // the choice that waited for the download: saved now it is done, dropped when it failed
     if (stmWant && stm?.state === "ready") { stmWant = false; save("voice.stt.provider", "local"); }
     else if (stmWant && stm?.state === "failed") stmWant = false;
-    render();
+    news();
   },
   // The offline voices' state, or why an action on them was refused (the state follows).
   ttsVoices(d, error) {
     if (d) ttv = d;
     if (error) ttvNote = error;
     ttvBusy = false;
-    render();
+    news();
   },
   // A voice's sample, to be heard here, or why there is none.
   ttsSample({ voice, audio, error }) {
@@ -776,7 +902,7 @@ return {
     player.onended = () => over(null);
     player.play().catch((e) => over(`The sample does not play: ${e.message}`));
   },
-  bgHealth(map) { bg = map; bgBusy.clear(); render(); },
+  bgHealth(map) { bg = map; bgBusy.clear(); news(); },
   // The plugins as the server has them: a switch sent shows as sent until they say the same.
   plugins(list) {
     plugs = list;
@@ -784,13 +910,14 @@ return {
       if (enabling.has(p.id) && enabling.get(p.id) === p.enabled) enabling.delete(p.id);
       if (plBusy.get(p.id) === "patch") plBusy.delete(p.id);
     }
-    render();
+    news();
   },
   // A plugin's own settings, from its Marketplace page: the group, the plugin unfolded, scrolled to.
   showPlugin(id) {
     group = "plugins";
     q = "";
     qEl.value = "";
+    if (touch) { goTo(["plugins", id]); return; }
     openPl.add(id);
     keep({ group, openPlugins: [...openPl] });
     render();
@@ -817,7 +944,7 @@ return {
     if (found) kepFound = found;
     if (error) kepNote = error;
     if (found || error || kepBusy !== "search") kepBusy = false;
-    render();
+    news();
   },
   // The pairing code: { url, payload, svg } or { error }.
   pair(m) { pairing = m; pairBusy = false; render(); },

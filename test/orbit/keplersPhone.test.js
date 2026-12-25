@@ -46,3 +46,16 @@ test("a Kepler that is away, or older and without lines, shows none", () => {
   for (const k of many.keplers().slice(1)) assert.doesNotMatch(many.head(k), /t-kbusy/);
   many.openBox("c");
 });
+
+test("the settings are each Kepler's own: here from its sheet, another's on its page, and it says why one cannot be opened", () => {
+  const { many, sent, sheets } = phone(), on = { ...data(null), settings: true };
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [{ id: "b", name: "Milo", state: "on", data: on }, { id: "c", name: "Nova", state: "off", data: on }, { id: "d", name: "Vega", state: "on", data: data(null) }] });
+  assert.deepEqual(plain(many.settings()), [{ id: "b", name: "Milo", why: null }, { id: "c", name: "Nova", why: "not reachable" }, { id: "d", name: "Vega", why: "needs an update" }]);
+  many.openSettings("b");
+  many.openBox("b");
+  assert.match(sheets.at(-1), /Settings<\/div><button type="button" data-kdo="settings">Open/);
+  assert.equal(many.click(tap("settings")), null);
+  assert.deepEqual(plain(sent), [["b", { do: "settings" }], ["b", { do: "settings" }]]);
+  many.openBox("d");
+  assert.doesNotMatch(sheets.at(-1), /data-kdo="settings"/);
+});
