@@ -15,7 +15,7 @@
 //   { type: "nothing" }         no words in it, or Kepler's own voice out of the speakers
 //   { type: "error", error }
 
-import { createSegmenter, segmentPauseMs, RATE } from "./sttLive.js";
+import { createSegmenter, segmentPauseMs, MIN_SPEECH_MS, RATE } from "./sttLive.js";
 import { offlineStt, VAD_FRAME } from "./sttLocal.js";
 import { transcribeSegment } from "./stt.js";
 import { joinSegment } from "./sttCorrect.js";
@@ -27,6 +27,7 @@ const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 export const END_MS = 2000;       // quiet for this long: the message is over …
 const OPEN_MS = 30_000;           // … or this long in the middle of a thought: the owner goes on when they know how …
 const JUDGE_MS = 5000;            // … or this long while nobody has said which of the two it is
+const WHOLE_S = 15;               // what was said is recognized again as a whole with each stretch, as long as it is no longer: words said one by one make no sense alone
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking
 const PEEK_MS = 640;              // over Kepler's voice this much of it is recognized to tell the two apart, again with as much more …
 const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
@@ -80,6 +81,12 @@ function steps(a, b, i, row, first) {
   for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return next;
 }
+function joined(parts) {
+  const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.length; }
+  return all;
+}
 // The words of it the voice did not say.
 function foreign(text, said) {
   const of = [...new Set(words(said))];
@@ -107,9 +114,9 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
   async function open(key, { id, client }) {
     await Promise.all([engine().warm(), owner.on() && owner.warm()]);
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", judged: "", open: false, run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", parts: [], whole: null, before: "", judged: "", open: false, run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", judged: "", open: false, heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
+    const reset = () => { Object.assign(m, { text: "", parts: [], whole: null, before: "", judged: "", open: false, heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
     const sure = () => { m.sure = true; turnEnd.open(); tell({ type: "speech" }); };
     // What the voice said while this was being said: its text, and the one before where the two run into each other.
     const said = () => (spoken.get(key) ?? []).filter((s) => s.until === null || (m.heard ? m.began : now()) - s.until < LATE_MS).map((s) => s.text).join(" ");
@@ -170,6 +177,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
     const segment = (frames = []) => { m.segmenter = segmenter(); begun = frames; for (const f of frames) m.segmenter.push(f); begun = null; };
     const segmenter = () => createSegmenter({
       pauseMs: pauseMs(),
+      minMs: () => (m.parts.length ? ONSET_MS : MIN_SPEECH_MS), // a short word of a message begun
       vad(frame) {
         if (begun) return true;
         const speech = judged ?? vad.speech(frame);
@@ -192,12 +200,19 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       },
       onSegment({ samples }) {
         m.pending++;
-        const job = transcribe(samples), { turn } = m;
-        m.chain = m.chain.then(() => job).then((t) => {
-          if (m.turn !== turn) return; // said and done: a "Ruhe" that counted already
+        if (m.parts.reduce((n, p) => n + p.length, samples.length) > WHOLE_S * RATE) m.parts = [];
+        const parts = (m.parts = [...m.parts, samples]), { turn } = m;
+        // More was said before its turn came: the next one hears this too.
+        const overtaken = () => m.sure && m.parts.length > parts.length && m.parts[0] === parts[0];
+        m.chain = m.chain.then(() => (m.turn !== turn || overtaken() ? null : transcribe(joined(parts)))).then((t) => {
+          if (t === null || m.turn !== turn) return; // said and done: a "Ruhe" that counted already
           m.heard = true;
-          if (m.over && !m.sure) { if (!command(t) && !theirs(t)) return; sure(); }
-          m.text = joinSegment(m.open ? m.text.replace(/\.$/, "") : m.text, t, language()); // the recognition ends every stretch with one
+          if (m.over && !m.sure) {
+            if (!command(t) && !theirs(t)) { m.parts = m.parts.filter((p) => !parts.includes(p)); return; }
+            sure();
+          }
+          if (m.whole !== parts[0]) Object.assign(m, { whole: parts[0], before: m.text });
+          m.text = joinSegment(m.before, t, language());
           if (m.text) tell({ type: "text", text: m.text });
         }, (e) => tell({ type: "error", error: `Speech recognition: ${e.message}` }))
           .then(() => { m.pending--; if (!m.pending) judge(); settled(); });

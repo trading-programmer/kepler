@@ -30,7 +30,7 @@ async function setup(texts, { key = "k1", endMs, owner = EVERYONE, turnEnd = DON
 const types = (events) => events.map((e) => e.type);
 
 test("what the owner says goes into the session once they are quiet; a pause in it does not send, more words after it are the next message", async () => {
-  const { hear, sent } = await setup(["Schau dir", "den Build an", "und die Tests"]);
+  const { hear, sent } = await setup(["Schau dir", "Schau dir den Build an", "und die Tests"]); // the whole of it again with each stretch
   assert.deepEqual(types(await hear(960, true)), ["speech"]);
   assert.deepEqual(await hear(800, false), [{ type: "text", text: "Schau dir" }]);
   await hear(960, true);
@@ -45,7 +45,7 @@ test("what the owner says goes into the session once they are quiet; a pause in 
 
 test("a thought that is not finished waits longer for the rest, which joins it; what is finished goes as before", async () => {
   const asked = [], open = new Set(["Die müssen."]);
-  const { hear, sent } = await setup(["Die müssen.", "am Stück kommen.", "Die müssen.", "Gut."], { turnEnd: { ...DONE, done: async (t) => { asked.push(t); return !open.has(t); } } });
+  const { hear, sent } = await setup(["Die müssen.", "Die müssen am Stück kommen.", "Die müssen.", "Gut."], { turnEnd: { ...DONE, done: async (t) => { asked.push(t); return !open.has(t); } } });
   await hear(960, true);
   await hear(12_800, false);
   assert.deepEqual(sent, []);
@@ -58,6 +58,16 @@ test("a thought that is not finished waits longer for the rest, which joins it; 
   await hear(960, true);
   await hear(2432, false);
   assert.equal(sent[2][1], "Gut.");
+});
+
+test("each stretch is recognized with all that was said before it, a short word too; past a quarter of a minute what is there stays", async () => {
+  const heard = [], sent = [];
+  const hands = createHandsFree({ send: (k, t) => sent.push(t), interrupt: async () => {}, owner: EVERYONE, turnEnd: { ...DONE, done: async (t) => t.endsWith("three") },
+    engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }), pauseMs: () => 500,
+    transcribe: async (samples) => { heard.push(Math.round((samples.filter((x) => x > 0.1).length / 16000) * 10) / 10); return ["one", "one two", "three"][heard.length - 1]; } });
+  await hands.open("k1", { id: "mic", client: "pc" });
+  for (const [ms, loud] of [[8000, true], [1024, false], [160, true], [1024, false], [9600, true], [2560, false]]) for (let left = ms; left > 0; left -= 128) { hands.push("k1", "mic", audio(Math.min(left, 128), loud)); await tick(); }
+  assert.deepEqual([heard, sent], [[8, 8.2, 9.6], ["one two three"]]);
 });
 
 test("no word on whether it was all: it is waited for as long as for the rest of a thought, a failed one not at all", async () => {

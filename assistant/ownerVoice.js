@@ -27,6 +27,9 @@ const LEAST = [0.3, 0.45];         // what counts as the owner lies in here, by 
 const SHORT_MS = 800;              // shorter speech tells nothing about whose it is ("Ruhe" 0.08 to 0.22, a television's words the same) …
 const NEAR_DB = 5;                 // … but the owner is nearest: as loud as they are, but for this (2 refused a third of what they said on another day)
 const GOING_DB = 9;                // while they talk they may drop this much: a sentence gets quieter towards its end
+// Short pieces are less alike: of 0.9 s each, one in five of the owner's stayed under their bar, and 99 of 100 of twenty
+// other people's. Where the owner is talking already, two in a hundred are lost instead, and a tenth of the others' passes.
+const BRIEF = 0.8, GOING = 0.65;   // that much of the bar for speech under LOOK_MS, and for what goes on
 const FAR = 0.5;                   // speech from farther off has to be this alike: a television's passed at 0.38 to 0.44 now and then
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -118,7 +121,7 @@ export function createOwnerVoice({ file = path.resolve("data", "owner-voice.json
     const db = loudest(samples), near = (p) => db >= p.level - (going ? GOING_DB : NEAR_DB);
     if (ms < SHORT_MS) return prints.some(near);
     const vector = unit(await embedder.embed(samples));
-    return prints.some((p) => alike(vector, p.print) >= (near(p) ? p.least : FAR));
+    return prints.some((p) => alike(vector, p.print) >= (near(p) ? p.least * (going ? GOING : ms < LOOK_MS ? BRIEF : 1) : FAR));
   }
 
   return {
@@ -190,7 +193,7 @@ export function createOwnerGate({ owns, out, onError, open = () => false }) {
     const frames = (owner && ms < ALONE_MS ? [...said, ...now] : now).slice(-Math.round(LOOK_MS / FRAME_MS));
     looking = true;
     let theirs = true;
-    try { theirs = await owns(join(frames), frames.length * FRAME_MS, owner); } catch (e) { onError(e); }
+    try { theirs = await owns(join(frames), frames.length * FRAME_MS, owner || open()); } catch (e) { onError(e); }
     looking = false;
     owner = theirs;
     other = !theirs && !paused;

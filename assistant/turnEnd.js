@@ -8,7 +8,7 @@ import { SDK_HOME_DIR, claudeAuthProblem, claudeEnv, DEFAULT_MODELS } from "../c
 import { chatProvider } from "../core/providers.js";
 import { recordUsage } from "../core/usage.js";
 
-const SYSTEM = `Someone talks to a voice assistant and has just paused. You read what they said so far, as speech recognition wrote it: it puts a full stop at every pause, so the full stop means nothing. Say whether they are done or stopped in the middle of a thought: a sentence without its verb or object, a word that calls for more ("and", "because", "they must"), an announcement whose content is missing.
+const SYSTEM = `Someone talks to a voice assistant and has just paused. You read what they said so far, as speech recognition wrote it: it puts a full stop at every pause, so the full stop means nothing. Say whether they are done or stopped in the middle of a thought: a sentence without its verb or object, a word that calls for more ("and", "because", "they must", "in a"), an announcement whose content is missing.
 Each message is a new case of its own.
 Reply with JSON only: {"done": true} or {"done": false}.`;
 const ASKS = 40; // then a new process: each question makes the next one longer

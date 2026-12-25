@@ -14,7 +14,7 @@ export const RATE = 16000;
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
 const PRE_ROLL_FRAMES = 10;  // 320 ms before speech is detected: the VAD says so only after 100 ms, a soft onset later
 const TAIL_FRAMES = 6;       // 192 ms after the last speech frame: a word's fading end
-const MIN_SPEECH_MS = 250;   // a click or a cough is no segment
+export const MIN_SPEECH_MS = 250;   // a click or a cough is no segment
 export const MAX_SEGMENT_MS = 20_000;
 const CUT_SEARCH_MS = 10_000; // a forced cut goes into the longest quiet of the last 10 s, a breath: in the middle of a sentence it made up words
 export const DEFAULT_PAUSE_MS = 500;
@@ -40,9 +40,9 @@ function longestQuiet(speech, from) {
 /**
  * Cuts 16 kHz samples into speech segments. vad(frame) answers whether a frame of VAD_FRAME samples is speech;
  * onSegment({ samples, reason, speechMs }) gets each segment — reason "pause", "max" (MAX_SEGMENT_MS of speech without
- * a pause: cut, and the rest goes on as the next segment) or "stop" (flush()).
+ * a pause: cut, and the rest goes on as the next segment) or "stop" (flush()). minMs(): what is shorter is no segment.
  */
-export function createSegmenter({ vad, onSegment, pauseMs = DEFAULT_PAUSE_MS, maxMs = MAX_SEGMENT_MS }) {
+export function createSegmenter({ vad, onSegment, pauseMs = DEFAULT_PAUSE_MS, maxMs = MAX_SEGMENT_MS, minMs = () => MIN_SPEECH_MS }) {
   let carry = new Float32Array(0);
   let ring = [];  // outside speech: the last frames, the next segment's pre-roll
   let seg = null; // in speech: { frames, speech, lastSpeech, speechFrames, silentRun, continued }
@@ -59,7 +59,7 @@ export function createSegmenter({ vad, onSegment, pauseMs = DEFAULT_PAUSE_MS, ma
     if (reason === "max") open(rest, s.speech.slice(last + 1), true);
     else ring = rest.slice(-PRE_ROLL_FRAMES);
     // The tail of a forced cut is speech already judged so, however short — unless none of it is.
-    if (!s.speechFrames || (!s.continued && reason !== "max" && s.speechFrames * FRAME_MS < MIN_SPEECH_MS)) return;
+    if (!s.speechFrames || (!s.continued && reason !== "max" && s.speechFrames * FRAME_MS < minMs())) return;
     const frames = s.frames.slice(0, last + 1);
     const samples = new Float32Array(frames.length * VAD_FRAME);
     frames.forEach((f, i) => samples.set(f, i * VAD_FRAME));
