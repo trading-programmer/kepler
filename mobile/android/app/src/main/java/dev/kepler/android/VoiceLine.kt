@@ -108,6 +108,8 @@ internal class VoiceLine(private val attributes: AudioAttributes, volume: Float,
     private var on = false
     private val tick = Runnable { feed() }
 
+    /** The phone's number of this stream, once there is a sound. */
+    val session get() = track?.audioSessionId
     /** Something of it is being heard. */
     val isPlaying get() = on && pieces.isNotEmpty()
     var volume = volume
