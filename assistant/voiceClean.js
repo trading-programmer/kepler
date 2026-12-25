@@ -4,15 +4,13 @@
 // stays as it was, let down as far as the model lets down the octave below it. It runs in a worker (voiceCleanWorker.js):
 // the binding has no async call for it.
 
-import os from "node:os";
 import { Worker } from "node:worker_threads";
-import { ownFullSpeed, pcmFromWav, wavFromPcm } from "./sttLocal.js";
+import { ownFullSpeed } from "./sttLocal.js";
 
 const RATE = 16000, HEARD_HZ = 7800; // as much as the model can hear
 const EDGE_HZ = 7200;               // where its part ends and the highs begin
 const HISS_HZ = 4500;               // from here to the edge the highs are measured by
 const FAINT_DB = -48;               // softer than this it is no voice
-const WORKERS = Math.min(3, os.availableParallelism());
 const TAPS = 255, HOP_S = 0.0075, LOOK_S = 0.03;
 
 // A low-pass whose delay is taken off again: windowed sinc, hz of rate.
@@ -77,64 +75,39 @@ export function cleaned(samples, sampleRate, denoise) {
   return voice.map((v, i) => { const k = Math.floor(i / hop), t = i / hop - k; return v + highs[i] * (g[k] * (1 - t) + g[k + 1] * t); });
 }
 
-// Where a piece is divided, for as many workers as it is worth: at the stillest moment around each share's end.
-const SHARE_S = 0.9, AROUND_S = 0.3, STEP_S = 0.01; // a share is at least so long; each hears so much beyond its ends
-export function shares(samples, sampleRate, most) {
-  const n = Math.min(most, Math.floor(samples.length / sampleRate / SHARE_S)), step = Math.round(sampleRate * STEP_S), around = Math.round(sampleRate * AROUND_S), cuts = [0];
-  for (let k = 1; k < n; k++) {
-    const mid = Math.round((samples.length * k) / n);
-    let best = mid, least = Infinity;
-    for (let at = mid - around; at <= mid + around; at += step) { const l = loudness(samples, at, step); if (l < least) [best, least] = [at, l]; }
-    cuts.push(best);
-  }
-  return [...cuts, samples.length].slice(1).map((to, k) => ({ from: cuts[k], to, first: Math.max(0, cuts[k] - around), last: Math.min(samples.length, to + around) }));
-}
-
-// clean(wav, model): a piece of a voice, a WAV in and out, its shares side by side: the voice waits for it. The workers of a
-// denoiser are started when first asked and again after one died. fullSpeed(): takes this process out of Windows'
-// throttling, or a piece takes longer than it lasts.
-export function createVoiceCleaner({ fullSpeed = ownFullSpeed, most = WORKERS, start = (model) => new Worker(new URL("./voiceCleanWorker.js", import.meta.url), { workerData: { model }, execArgv: [] }) } = {}) {
-  const running = new Map(); // model → its workers, each { worker, waiting }
+// clean(wav, model): a piece of a voice, a WAV in and out. One worker for each denoiser, started when first asked and again
+// after it died. fullSpeed(): takes this process out of Windows' throttling, or a piece takes longer than it lasts.
+export function createVoiceCleaner({ fullSpeed = ownFullSpeed, start = (model) => new Worker(new URL("./voiceCleanWorker.js", import.meta.url), { workerData: { model }, execArgv: [] }) } = {}) {
+  const running = new Map(); // model → { worker, waiting }
   let n = 0, fast = null;
   function of(model) {
     if (running.has(model)) return running.get(model);
     fast ??= fullSpeed().catch((e) => { fast = null; console.warn(`[tts] Windows throttles the denoiser: ${e.message}`); });
-    const all = Array.from({ length: most }, () => ({ worker: start(model), waiting: new Map() }));
+    const me = { worker: start(model), waiting: new Map() };
     const over = (why) => {
-      if (running.get(model) !== all) return;
-      running.delete(model);
-      for (const { worker, waiting } of all) {
-        for (const { reject } of waiting.values()) reject(new Error(`The voice was not cleaned: ${why}`));
-        waiting.clear();
-        worker.terminate();
-      }
+      if (running.get(model) === me) running.delete(model);
+      for (const { reject } of me.waiting.values()) reject(new Error(`The voice was not cleaned: ${why}`));
+      me.waiting.clear();
     };
-    for (const { worker, waiting } of all) {
-      worker.unref();
-      worker.on("message", ({ id, samples, error }) => {
-        const job = waiting.get(id);
-        waiting.delete(id);
-        if (error) job?.reject(new Error(`The voice was not cleaned: ${error}`)); else job?.resolve(samples);
-      });
-      worker.on("error", (e) => over(e.message));
-      worker.on("exit", (code) => over(`its denoiser ended (code ${code})`));
-    }
-    running.set(model, all);
-    return all;
-  }
-  async function clean(wav, model) {
-    const { samples, sampleRate } = pcmFromWav(wav), all = of(model), out = new Float32Array(samples.length);
-    await Promise.all(shares(samples, sampleRate, most).map(async ({ from, to, first, last }, k) => {
-      const { worker, waiting } = all[k], id = ++n;
-      const done = await new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); worker.postMessage({ id, samples: samples.slice(first, last), sampleRate }); });
-      out.set(done.subarray(from - first, to - first), from);
-    }));
-    return wavFromPcm(out, sampleRate);
+    me.worker.unref();
+    me.worker.on("message", ({ id, wav, error }) => {
+      const job = me.waiting.get(id);
+      me.waiting.delete(id);
+      if (error) job?.reject(new Error(`The voice was not cleaned: ${error}`)); else job?.resolve(Buffer.from(wav));
+    });
+    me.worker.on("error", (e) => over(e.message));
+    me.worker.on("exit", (code) => over(`its denoiser ended (code ${code})`));
+    running.set(model, me);
+    return me;
   }
   return {
-    clean,
+    clean: (wav, model) => new Promise((resolve, reject) => {
+      const { worker, waiting } = of(model);
+      waiting.set(++n, { resolve, reject });
+      worker.postMessage({ id: n, wav });
+    }),
     // Loaded before the first piece needs it.
     warm: (model) => { of(model); },
-    release() { for (const all of [...running.values()]) for (const { worker } of all) worker.terminate(); },
+    release() { for (const { worker } of [...running.values()]) worker.terminate(); },
   };
 }

@@ -94,14 +94,14 @@ test("an answer written to be heard is spoken while it is written, word for word
   assert.equal((await Array.fromAsync(asWritten([{ text: long, ended: true }]))).map((p) => p.text).join(" "), long);
 });
 
-test("a voice heard while it speaks gets two short sentences, then what is written by then as one paragraph, all of one turn", async () => {
+test("a voice heard while it speaks gets the first sentence, then what is written by then as one paragraph, all of one turn", async () => {
   const spoken = [], turns = new Set();
   const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text, { turn }) { spoken.push(text); turns.add(turn); yield Buffer.from("a"); yield Buffer.from("b"); }, inPieces: () => true });
   const s = (n) => `This is sentence number ${n}, and it goes on a little.`, many = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => s(from + i)).join(" ");
   const text = `${many(1, 3)}\n- a point without its full stop\n- ${many(4, 16)}`;
   const said = await Array.fromAsync(asWritten([{ text, ended: true }]));
-  assert.equal(spoken[0], many(1, 2));
-  assert.ok(spoken[1].startsWith(`${s(3)} a point without its full stop. ${s(4)}`));
+  assert.equal(spoken[0], s(1));
+  assert.ok(spoken[1].startsWith(`${s(2)} ${s(3)} a point without its full stop. ${s(4)}`));
   assert.ok(spoken.length === 3 && spoken.every((p) => p.length <= 650), String(spoken.map((p) => p.length)));
   assert.deepEqual(said.map((p) => !!p.text), [true, false, true, false, true, false]);
   assert.equal(turns.size, 1);
@@ -110,28 +110,19 @@ test("a voice heard while it speaks gets two short sentences, then what is writt
 test("the paragraph waits until what is heard is nearly over, and goes then with what is there, the writer still at it", async () => {
   const wav = (ms) => { const n = 48 * ms, h = Buffer.alloc(44 + n); h.write("RIFF"); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16); h.writeUInt32LE(48000, 28); h.write("data", 36); h.writeUInt32LE(n, 40); return h; };
   const spoken = [], t0 = Date.now();
-  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text) { spoken.push([text, Date.now() - t0]); yield wav(4300); }, inPieces: () => true });
+  const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text) { spoken.push([text, Date.now() - t0]); yield wav(2500); }, inPieces: () => true });
   const s = (n) => `This is sentence number ${n}, and it goes on a little.`;
   const written = (async function* () {
-    yield { text: `${s(1)} ${s(2)} ${s(3)} Th`, ended: false };
+    yield { text: `${s(1)} ${s(2)} Th`, ended: false };
     await new Promise((r) => setTimeout(r, 60));
-    yield { text: `${s(1)} ${s(2)} ${s(3)} ${s(4)} Th`, ended: false };
+    yield { text: `${s(1)} ${s(2)} ${s(3)} Th`, ended: false };
     await new Promise(() => {}); // stalls
   })();
   const it = asWritten(written);
   await it.next();
   await it.next();
-  assert.deepEqual(spoken.map(([t]) => t), [`${s(1)} ${s(2)}`, `${s(3)} ${s(4)}`]);
-  assert.ok(spoken[1][1] - spoken[0][1] >= 250, "4.3 s to hear, asked for 4 s before their end");
-});
-
-test("a voice heard while it speaks begins with more than a short sentence: it would be over before the next is there", async () => {
-  const go = async (inPieces, texts) => { const spoken = []; const { asWritten } = createTalk({ ask: () => assert.fail("nothing is summed up"), speak: async function* (text) { spoken.push(text); yield Buffer.alloc(44); }, inPieces: () => inPieces }); await Array.fromAsync(asWritten((async function* () { yield* texts; })())); return spoken; };
-  const one = "That is a rather short one.", two = "The second is there a moment later, and it is a good deal longer than the first.", three = "And a third.";
-  const texts = [{ text: `${one} The`, ended: false }, { text: `${one} ${two} An`, ended: false }, { text: `${one} ${two} ${three}`, ended: true }];
-  assert.equal((await go(true, texts))[0], `${one} ${two}`);
-  assert.deepEqual(await go(true, [{ text: one, ended: true }]), [one]); // all there is
-  assert.equal((await go(false, texts))[0], one); // sentence by sentence: at once
+  assert.deepEqual(spoken.map(([t]) => t), [s(1), `${s(2)} ${s(3)}`]);
+  assert.ok(spoken[1][1] - spoken[0][1] >= 250, "2.5 s to hear, asked for 2.2 s before their end");
 });
 
 test("what is heard: the words above the line, no code and no table; a line in code is none", () => {

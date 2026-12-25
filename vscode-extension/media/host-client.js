@@ -138,7 +138,7 @@
       // A session's voice on this device (media/voice.js): the app keeps the page running with the screen off, and for
       // "hands" its microphone's audio comes to onAudio(Int16Array | null, error). sound(): the app plays the voice, a
       // sentence's end or its error comes to onVoiceEnded(error | null).
-      voice: app.voice ? (mode, title) => app.voice(mode, title) : null, sound: (action, data = "") => app.sound(action, String(data)), onAudio: null, onVoiceOff: null, onVoiceEnded: null,
+      voice: app.voice ? (mode, title) => app.voice(mode, title) : null, sound: (action, data = "") => app.sound(action, String(data)), soundNext: app.soundNext ? (audio) => app.soundNext(audio) : null, onAudio: null, onVoiceOff: null, onVoiceEnded: null,
       // Several Keplers on this device (media/keplers.js): this page's name when it is not the main one's, what it tells the
       // app of itself, what the main one sends another, a Kepler's name here. hush(on): the other voices wait; more(on): this one
       // has more to say (media/voice.js).

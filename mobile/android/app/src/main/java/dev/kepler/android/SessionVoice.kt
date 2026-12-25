@@ -148,6 +148,8 @@ object SessionSound {
     internal const val DRAIN_MS = 500L
     private val main = Handler(Looper.getMainLooper())
     private val players = HashMap<SessionVoice.Seat, MediaPlayer>()
+    private val following = HashMap<SessionVoice.Seat, MediaPlayer>() // begins the moment the one that plays is over
+    private val over = HashSet<SessionVoice.Seat>() // whose last sentence is over, with none that followed
     private val turns = Turns(::begin)
     private var volume = 1f
     private var hushed: MediaPlayer? = null // held back while the owner speaks
@@ -167,10 +169,13 @@ object SessionSound {
         try {
             when (action) {
                 "load" -> load(seat, Base64.decode(data, Base64.DEFAULT))
+                // Ordered as the one before it ended: the page counts on it to be heard.
+                "next" -> if (seat in over || players[seat] == null) { load(seat, Base64.decode(data, Base64.DEFAULT)); turns.ask(seat) }
+                    else follow(seat, player(seat, Base64.decode(data, Base64.DEFAULT)))
                 "play" -> turns.ask(seat)
-                "pause" -> if (turns.speaker === seat) { players[seat]?.takeIf { it.isPlaying }?.pause(); rest() } else turns.leave(seat)
+                "pause" -> { follow(seat, null); if (turns.speaker === seat) { players[seat]?.takeIf { it.isPlaying }?.pause(); rest() } else turns.leave(seat) }
                 // Lowered under the owner's words, by the page that hears them: every voice.
-                "volume" -> { volume = data.toFloat(); players.values.forEach { it.setVolume(volume, volume) } }
+                "volume" -> { volume = data.toFloat(); (players.values + following.values).forEach { it.setVolume(volume, volume) } }
                 else -> error("no sound order \"$action\"")
             }
         } catch (e: Exception) {
@@ -194,6 +199,7 @@ object SessionSound {
 
     /** [seat]'s page is gone. */
     fun drop(seat: SessionVoice.Seat) {
+        follow(seat, null)
         players.remove(seat)?.release()
         seat.more = false
         if (turns.speaker === seat) rest() else turns.leave(seat)
@@ -209,9 +215,31 @@ object SessionSound {
     }
 
     private fun load(seat: SessionVoice.Seat, data: ByteArray) {
+        follow(seat, null)
+        over.remove(seat)
+        players.remove(seat)?.let(::letGo)
+        players[seat] = player(seat, data)
+    }
+
+    private fun letGo(p: MediaPlayer) { runCatching { if (p.isPlaying) p.pause() }; main.postDelayed({ p.release() }, DRAIN_MS) }
+
+    /** [next] begins without a gap when [seat]'s sentence is over; null: nothing does. */
+    private fun follow(seat: SessionVoice.Seat, next: MediaPlayer?) {
+        val old = if (next == null) following.remove(seat) else following.put(seat, next)
+        if (old == null && next == null) return
+        runCatching { players[seat]?.setNextMediaPlayer(next) }
+        old?.release()
+    }
+
+    private fun done(seat: SessionVoice.Seat, error: String? = null) {
+        val next = following.remove(seat)
+        if (next == null) { over.add(seat); rest() } else { players.put(seat, next)?.let(::letGo); if (error != null) next.start() }
+        ended(seat, error)
+    }
+
+    private fun player(seat: SessionVoice.Seat, data: ByteArray): MediaPlayer {
         val bytes = if (SessionVoice.call) CallSound.clearer(data) else data
-        players.remove(seat)?.let { p -> runCatching { if (p.isPlaying) p.pause() }; main.postDelayed({ p.release() }, DRAIN_MS) }
-        players[seat] = MediaPlayer().apply {
+        return MediaPlayer().apply {
             setAudioAttributes(attributes())
             setDataSource(object : MediaDataSource() {
                 override fun getSize() = bytes.size.toLong()
@@ -224,8 +252,8 @@ object SessionSound {
                 override fun close() {}
             })
             setVolume(volume, volume)
-            setOnCompletionListener { rest(); ended(seat, null) }
-            setOnErrorListener { _, what, extra -> rest(); ended(seat, "the phone could not play it ($what/$extra)"); true }
+            setOnCompletionListener { done(seat) }
+            setOnErrorListener { _, what, extra -> done(seat, "the phone could not play it ($what/$extra)"); true }
             prepare()
         }
     }

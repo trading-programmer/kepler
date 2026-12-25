@@ -1,6 +1,6 @@
-// The denoiser of assistant/voiceClean.js in a thread of its own: { id, samples, sampleRate } in, { id, samples } out.
+// The denoiser of assistant/voiceClean.js in a thread of its own: { id, wav } in, { id, wav } out.
 import { parentPort, workerData } from "node:worker_threads";
-import { loadSherpa } from "./sttLocal.js";
+import { loadSherpa, pcmFromWav, wavFromPcm } from "./sttLocal.js";
 import { cleaned } from "./voiceClean.js";
 
 const { OfflineSpeechDenoiser } = loadSherpa("A cleaned voice");
@@ -9,7 +9,9 @@ if (denoiser.sampleRate !== 16000) throw new Error(`the denoiser works at ${deno
 
 const denoise = (samples) => denoiser.run({ samples, sampleRate: 16000, enableExternalBuffer: false }).samples;
 
-parentPort.on("message", ({ id, samples, sampleRate }) => {
-  try { parentPort.postMessage({ id, samples: cleaned(samples, sampleRate, denoise) }); }
-  catch (e) { parentPort.postMessage({ id, error: e.message }); }
+parentPort.on("message", ({ id, wav }) => {
+  try {
+    const { samples, sampleRate } = pcmFromWav(Buffer.from(wav));
+    parentPort.postMessage({ id, wav: wavFromPcm(cleaned(samples, sampleRate, denoise), sampleRate) });
+  } catch (e) { parentPort.postMessage({ id, error: e.message }); }
 });

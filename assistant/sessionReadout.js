@@ -42,8 +42,8 @@ export function createReadout({ llm, speak, model }) {
 // A text's sentences, a short one with the next ("Ja."), a line's end one too; no cut inside "z. B." or "3. Januar".
 const MIN_SENTENCE = 25;
 // A paragraph for a voice heard while it speaks: at most so many characters (about 40 s), asked for so long before the one
-// before it is over. It begins with so many (about 6 s): what comes after a short sentence alone would come too late.
-const PARAGRAPH = 650, LEAD_MS = 4000, OPENING = 90;
+// before it is over.
+const PARAGRAPH = 650, LEAD_MS = 2200;
 export function sentencesOf(text) {
   const out = [];
   for (const s of text.split(/(?<=[.!?…:])(?<!(?:^|\s)(?:\p{L}|\d+)\.)\s+|\s*\n\s*/u)) {
@@ -91,7 +91,7 @@ export function createTalk({ ask, speak, inPieces = () => false }) {
   }
   // Words written to be heard (assistant/sayTool.js, assistant/heardAnswer.js), nothing summed up: spoken while they are
   // written. written: { text, ended } — all so far — whenever there is more of it. A voice heard while it speaks gets the
-  // first sentence, or two when it is short, at once and then, when that is nearly over, all that was written meanwhile as one paragraph: sentence by
+  // first sentence at once and then, when that is nearly over, all that was written meanwhile as one paragraph: sentence by
   // sentence it began each anew, now and then far too high.
   // turn: that of an answer said in more than one text. heard(text, ended) → { text, over }: what of it is said; over: nothing after it.
   async function* asWritten(written, { onText, speaker, turn = ++turns, heard = heardPart } = {}) {
@@ -101,9 +101,9 @@ export function createTalk({ ask, speak, inPieces = () => false }) {
       for (;;) {
         if (!done && !coming) { coming = Promise.resolve(texts.next()); coming.catch(() => {}); }
         const next = all.slice(n, done ? undefined : -1), spare = heardTill - Date.now() - LEAD_MS; // the last one may go on
-        const there = next.join(" ").length, now = next.length > 0 && (done || !inPieces(speaker) || (n === 0 ? there >= OPENING : spare <= 0 || there >= PARAGRAPH));
+        const now = next.length > 0 && (done || n === 0 || !inPieces(speaker) || spare <= 0 || next.join(" ").length >= PARAGRAPH);
         if (coming) {
-          const r = await Promise.race([coming, ...(now ? [new Promise((ok) => setImmediate(ok))] : n && next.length ? [new Promise((ok) => setTimeout(ok, spare))] : [])]);
+          const r = await Promise.race([coming, ...(now ? [new Promise((ok) => setImmediate(ok))] : next.length ? [new Promise((ok) => setTimeout(ok, spare))] : [])]);
           if (r) { // more of it: read before anything is said
             coming = null;
             if (r.done) { done = true; continue; }
@@ -115,9 +115,8 @@ export function createTalk({ ask, speak, inPieces = () => false }) {
           }
         }
         if (!now) { if (done) return; continue; }
-        const first = n === 0;
         let s = all[n++];
-        if (inPieces(speaker)) for (const more of next.slice(1)) { if (s.length + more.length >= PARAGRAPH || (first && s.length >= OPENING)) break; s += `${/[.!?…:,;]$/.test(s) ? "" : "."} ${more}`; n++; }
+        if (n > 1 && inPieces(speaker)) for (const more of next.slice(1)) { if (s.length + more.length >= PARAGRAPH) break; s += `${/[.!?…:,;]$/.test(s) ? "" : "."} ${more}`; n++; }
         onText?.(said);
         for await (const p of aloud(s, turn, speaker)) { heardTill = Math.max(heardTill, Date.now()) + playMs(Buffer.from(p.audio, "base64")); yield p; }
       }

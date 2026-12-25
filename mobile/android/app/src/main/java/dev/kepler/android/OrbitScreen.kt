@@ -687,6 +687,9 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
     /** Its sound: "load" a sentence (base64), "play", "pause", "volume" (0 to 1); its end comes to keplerOrbit.voiceEnded(). */
     @JavascriptInterface fun sound(action: String, data: String) = main.post { SessionSound.order(ctx.applicationContext, web.seat, action, data) }
 
+    /** The sentence after the one that plays (base64): it follows without a gap, voiceEnded() comes between the two. */
+    @JavascriptInterface fun soundNext(data: String) = main.post { SessionSound.order(ctx.applicationContext, web.seat, "next", data) }
+
     /** This page's session has more to say after the sentence that plays, or no more. */
     @JavascriptInterface fun more(on: Boolean) = main.post { SessionSound.more(web.seat, on) }
 

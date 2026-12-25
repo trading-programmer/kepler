@@ -42,6 +42,7 @@ BACK = 6            # so many pieces before the break, a second: what is older g
 MORE = {"de": " Ja."}
 WAIT_S = .1         # so much silence stays before the first word: the model likes to begin with nearly a second
 PAUSE_S = .55       # and so much of a pause: an example from a book makes them more than twice as long
+SPARE_S = 1.5       # with less than so much still to be heard, it does not wait for a pause to cut at
 END_S = .2          # silence after a text: a phone or its headphones swallow the last of a sound that just stops
 
 log = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -225,8 +226,7 @@ def wav(x, rate):
     return b.getvalue()
 
 def pause(x, rate, first=.5, quiet=.012, long=.2):
-    """Where to cut what is there: the middle of its last pause after `first` seconds, and whether that is a long one.
-    Before a g, k or t it is still for up to 0.15 s in the middle of a word: cut there, the word stumbles when it is played."""
+    """Where to cut what is there: the middle of its last pause after `first` seconds, and whether that is a long one."""
     n = int(rate * .01); still = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)) < quiet; end = len(still)
     while end > first * 100:
         if not still[end - 1]: end -= 1; continue
@@ -235,6 +235,12 @@ def pause(x, rate, first=.5, quiet=.012, long=.2):
         if end - a >= long * 100 and a > first * 100: return (a + end) // 2 * n, end - a > 20
         end = a
     return None
+
+
+def softest(x, rate):
+    """Without any pause: the softest moment of what is there but for its first second and the last tenth."""
+    n = int(rate * .01); e = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)); a, b = 100, len(e) - 10
+    return ((a + int(np.convolve(e[a:b], np.ones(3) / 3, "same").argmin())) * n + n // 2, False) if b - a >= 30 else None
 
 
 def brisk(x, rate, first, quiet=.005):
@@ -257,17 +263,22 @@ def main():
             else: jobs.put(j)
         os._exit(0)
     def speak(j):
-        v = j["voice"]; pace = v.get("pace") or 1; have, sent, hush = np.zeros(0, np.float32), 0, Quiet(rate)
+        v = j["voice"]; pace = v.get("pace") or 1; have, sent, hush, heard = np.zeros(0, np.float32), 0, Quiet(rate), 0.  # heard: until when there is something to hear
         def out(x, long):
+            nonlocal heard
             x = brisk(hush(x), rate, not sent)
             if pace != 1: x = slower(x, rate, pace); x = np.concatenate([x, np.zeros(int(rate * AIR_S), np.float32)]) if long and pace < 1 else x
-            w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w)
+            w = wav(x, rate); say({"id": j["id"], "bytes": len(w)}, w); heard = max(heard, time.time()) + len(x) / rate
+        def cut(x):
+            """A real pause; when the listener would soon hear nothing, any stillness, in a word too, and then the softest moment."""
+            if (at := pause(x, rate)) or heard - time.time() > SPARE_S: return at
+            return pause(x, rate, 1., long=.07) or softest(x, rate)
         steps = speech.speak(j["text"], voices.get(v), j.get("turn"), v.get("language"), out=lambda: sent, guide=v.get("guide") or GUIDE)
         for piece in steps:
             if j["id"] in stopped: steps.close(); return
             again = isinstance(piece, int); have = have[:piece] if again else np.concatenate([have, piece])
             # Before the word is said again, what stands goes out: long enough to be heard until then, cut in the shortest pause.
-            if (again or speech.end < DOUBT) and (cut := pause(have[sent:], rate, *((1.2, .012, .03) if again else ()))): out(have[sent:sent + cut[0]], cut[1]); sent += cut[0]
+            if (again or speech.end < DOUBT) and (at := pause(have[sent:], rate, 1.2, .012, .03) if again else cut(have[sent:])): out(have[sent:sent + at[0]], at[1]); sent += at[0]
         if len(have) > sent and (not sent or np.abs(have[sent:]).max() > .004): out(have[sent:], True)
         out(np.zeros(int(rate * END_S), np.float32), False)
     with torch.inference_mode():

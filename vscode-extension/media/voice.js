@@ -37,23 +37,29 @@
   let holder = null;
   let speaker = null; // the chat of this page that speaks now: its cut()
 
-  // What plays a sentence: load(base64), play() → rejects as an audio element's does, pause(), volume(0…1), unlock().
+  // What plays a sentence: load(base64), play() → rejects as an audio element's does, next(base64): the one after it, heard as
+  // soon as it is over (ended() comes between the two), pause(), volume(0…1), unlock().
   function pageSound(ended) {
-    const player = new Audio();
-    player.addEventListener("ended", () => ended(null));
+    let player = new Audio(), spare = new Audio(), ready = false; // ready: the spare one holds the next
+    const put = (into, audio) => {
+      const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+      if (into.src.startsWith("blob:")) URL.revokeObjectURL(into.src);
+      into.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
+    };
+    for (const p of [player, spare]) p.addEventListener("ended", () => {
+      if (ready) { [player, spare] = [spare, player]; ready = false; player.play().catch((e) => ended(e.message)); }
+      ended(null);
+    });
     return {
-      load(audio) {
-        const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-        if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-        player.src = URL.createObjectURL(new Blob([bytes], { type: audio.startsWith("UklGR") ? "audio/wav" : "audio/mpeg" }));
-      },
-      play: () => player.play(), pause: () => player.pause(), volume(v) { player.volume = v; },
-      unlock() { player.src = SILENCE; player.play().catch(() => {}); },
+      load(audio) { ready = false; put(player, audio); },
+      next(audio) { put(spare, audio); ready = true; },
+      play: () => player.play(), pause() { ready = false; player.pause(); }, volume(v) { player.volume = spare.volume = v; },
+      unlock() { for (const p of [player, spare]) { p.src = SILENCE; p.play().catch(() => {}); } },
     };
   }
   function appSound(ended) {
     const app = window.keplerApp;
-    return { load: (audio) => app.sound("load", audio), async play() { app.onVoiceEnded = ended; app.sound("play"); }, pause: () => app.sound("pause"), volume: (v) => app.sound("volume", v), hush: (on) => app.hush?.(on), more: (on) => app.more?.(on), unlock() {} };
+    return { load: (audio) => app.sound("load", audio), next: app.soundNext, async play() { app.onVoiceEnded = ended; app.sound("play"); }, pause: () => app.sound("pause"), volume: (v) => app.sound("volume", v), hush: (on) => app.hush?.(on), more: (on) => app.more?.(on), unlock() {} };
   }
 
   function mount({ el, pane, post, key, title, onSpeak, showError }) {
@@ -63,6 +69,7 @@
     const player = (window.keplerApp?.voice ? appSound : pageSound)((error) => { if (!playing) return; if (error) showError(`Voice: ${error}`); done(); });
     let mode = null, here = false, live = false;
     let queue = [], asked = null, clips = [], playing = false, held = false, spokeAt = 0, unlocked = false; // asked: the item being said; clips: its sentences to play
+    let ahead = null;   // the sentence the player has already, to follow the one that plays
     let waits = false;  // another voice is heard right now: this one is next
     let answerDue = false, saidTo = null; // the next text is the first after a message, never skipped; the item said last
     const begun = new Set(); // the turn's texts asked for while they were written: not again once they are whole
@@ -71,8 +78,9 @@
 
     // ── speaking ──
     let more = false; // as the app knows it: another Kepler's voice waits until this answer is through
-    function tellMore() { const now = !!(asked || clips.length || queue.length); if (now !== more) player.more?.(more = now); }
-    function next() { speakNext(); tellMore(); }
+    function tellMore() { const now = !!(asked || ahead || clips.length || queue.length); if (now !== more) player.more?.(more = now); }
+    function next() { speakNext(); feed(); tellMore(); }
+    function feed() { if (playing && !held && !ahead && clips.length) player.next?.(ahead = clips.shift()); }
     function speakNext() {
       if (teaching !== null || playing || (!clips.length && (asked || !queue.length))) { draw(); return; }
       if (clips.length) { play(clips.shift()); return; }
@@ -101,6 +109,7 @@
     }
     function start() {
       held = false;
+      feed();
       player.play().catch((e) => {
         if (e.name === "AbortError") return;
         held = true; // the page was loaded again and not clicked yet: Listen plays it
@@ -108,13 +117,15 @@
         draw();
       });
     }
-    function done() { spokeAt = Date.now(); playing = held = false; next(); }
+    function done() { spokeAt = Date.now(); if (ahead) ahead = null; else playing = held = false; next(); }
+    // The owner speaks: it stops where it is, and goes on there (start).
+    function hold() { held = true; player.pause(); if (ahead) clips.unshift(ahead); ahead = null; }
     function cut() {
       if (asked) post({ type: "talkStop" });
       if (playing) { player.pause(); spokeAt = Date.now(); }
       queue = [];
       clips = [];
-      asked = null;
+      asked = ahead = null;
       playing = held = false;
       tellMore();
       draw();
@@ -257,7 +268,7 @@
       player.volume(e.type === "maybe" ? LOW : 1);
       if (e.type === "maybe" || e.type === "echo") return;
       player.hush?.(e.type === "speech" || e.type === "text"); // the other sessions' voices too
-      if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) { held = true; player.pause(); } }
+      if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) hold(); }
       else if (e.type === "text") heard = e.text;
       else if (e.type === "error") showError(e.error);
       else {
