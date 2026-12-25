@@ -19,22 +19,29 @@ import java.io.IOException
  * What a Kepler has this phone do at once: a task comes as the answer to the request held open for its messages
  * (Feeds.instant, "Messages at once"), how it went goes back as POST /api/mobile/task.
  *
- *   play  the play key for one app ([PhoneTask.app], a package name): music goes on where it stopped, the app closed and
- *         the screen off or not
+ *   play, pause, next, previous  that key of a headset for one app ([PhoneTask.app], a package name); play goes on where
+ *                                the music stopped, the app closed and the screen off or not
  */
 object PhoneTasks {
     private const val TAG = "PhoneTasks"
     private const val PLAY_MS = 15_000L
+    private const val PAUSE_MS = 5_000L
     private const val LOOK_MS = 250L
-    // Sound for this many looks in a row is music, one of the app's own cues is shorter.
-    private const val HEARD = 4
+    // Sound for this many looks in a row is music, one of the app's own cues is shorter; as many without it are a pause.
+    private const val SURE = 4
     private const val TABLET_DP = 600
+    private val KEYS = mapOf(
+        "play" to KeyEvent.KEYCODE_MEDIA_PLAY,
+        "pause" to KeyEvent.KEYCODE_MEDIA_PAUSE,
+        "next" to KeyEvent.KEYCODE_MEDIA_NEXT,
+        "previous" to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+    )
 
     /** What the waiting request says about this device: its name (the one Spotify shows too), and the tasks it knows. */
     fun about(ctx: Context): Map<String, String> = mapOf(
         "device" to (android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME) ?: Build.MODEL),
         "tablet" to if (ctx.resources.configuration.smallestScreenWidthDp >= TABLET_DP) "1" else "0",
-        "can" to "play",
+        "can" to KEYS.keys.joinToString(","),
     )
 
     /** Does [task] and reports to [server]. On its own: the next wait begins meanwhile, a new network does not end it. */
@@ -44,10 +51,8 @@ object PhoneTasks {
             InstantService.awake(app) {
                 // Whatever goes wrong with a task is its report, not the app's end.
                 val error = try {
-                    when (task.kind) {
-                        "play" -> play(app, task.app)
-                        else -> "this version of the app does not know \"${task.kind}\""
-                    }
+                    val key = KEYS[task.kind]
+                    if (key == null) "this version of the app does not know \"${task.kind}\"" else press(app, key, task.app)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -70,27 +75,28 @@ object PhoneTasks {
         }
     }
 
-    // → null once music is heard, else why not. The key goes to the app by name: pressed as such it goes to whichever app
+    // → null once music is heard, or for a pause none any more, else why not. The key goes to the app by name: pressed as such it goes to whichever app
     // played last, and Android does not tell this one which that is.
-    private suspend fun play(ctx: Context, pkg: String): String? {
+    private suspend fun press(ctx: Context, code: Int, pkg: String): String? {
         val audio = ctx.getSystemService(AudioManager::class.java)
         val receiver = receiverOf(ctx, pkg) ?: return "$pkg is not installed on this phone"
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver).putExtra(Intent.EXTRA_KEY_EVENT, key(action)))
+            ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver).putExtra(Intent.EXTRA_KEY_EVENT, event(action, code)))
         }
-        var heard = 0
-        val until = SystemClock.elapsedRealtime() + PLAY_MS
+        val music = code != KeyEvent.KEYCODE_MEDIA_PAUSE
+        var sure = 0
+        val until = SystemClock.elapsedRealtime() + if (music) PLAY_MS else PAUSE_MS
         while (SystemClock.elapsedRealtime() < until) {
             delay(LOOK_MS)
-            heard = if (audio.isMusicActive) heard + 1 else 0
-            if (heard >= HEARD) return null
+            sure = if (audio.isMusicActive == music) sure + 1 else 0
+            if (sure >= SURE) return null
         }
-        return "$pkg got the play key, but no music was heard"
+        return if (music) "$pkg got the key, but no music was heard" else "$pkg got the pause key, but music is still heard"
     }
 
-    private fun key(action: Int): KeyEvent {
+    private fun event(action: Int, code: Int): KeyEvent {
         val now = SystemClock.uptimeMillis()
-        return KeyEvent(now, now, action, KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+        return KeyEvent(now, now, action, code, 0)
     }
 
     private fun receiverOf(ctx: Context, pkg: String): ComponentName? =

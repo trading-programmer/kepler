@@ -6,10 +6,11 @@ import express from "express";
 import createChatRouter from "../../api/chat.js";
 import createMobileRouter from "../../api/mobile.js";
 import { askPhone } from "../../assistant/phoneTasks.js";
+import "../../integrations/spotify/voice.js"; // the command loads it when it first needs it: here it would eat up the phone's wait
 
 const app = express();
 app.use(express.json());
-app.use("/api", createChatRouter({ cfg: {}, phoneWaitMs: 300 }), createMobileRouter());
+app.use("/api", createChatRouter({ cfg: {}, phoneWaitMs: 1500 }), createMobileRouter());
 const server = app.listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
 after(() => server.close());
@@ -21,7 +22,7 @@ const report = async (body) => {
 };
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const phone = { device: "Phone", tablet: "0", can: "play" }, tablet = { device: "Tablet", tablet: "1", can: "play" };
-const quick = { betweenMs: 30, reportMs: 200 };
+const quick = { betweenMs: 30, reportMs: 1500 };
 
 test("the waiting phone gets the task, its report ends it", async () => {
   const waiting = wait(phone);
@@ -79,7 +80,7 @@ test("the phone before the tablet, unless the tablet is named", async () => {
 });
 
 test("a phone between two requests gets the task with its next one; a newer request stands for the one before", async () => {
-  const asked = askPhone("play", {}, { betweenMs: 250, reportMs: 200 });
+  const asked = askPhone("play", {}, { betweenMs: 250, reportMs: 1500 });
   await tick();
   const waiting = wait(phone);
   await report({ id: (await waiting).task.id, ok: true });
@@ -107,8 +108,43 @@ test("\"play Spotify\" in its spoken forms starts it on the phone without a word
     const { matched, silent, toolsUsed } = await asked;
     assert.deepEqual({ matched, silent, toolsUsed }, { matched: true, silent: true, toolsUsed: ["startSpotifyOnPhone"] }, said);
   }
-  for (const said of ["Spiel Queen auf Spotify", "Was ist Spotify?", "Mach Spotify aus", "Stopp Spotify"]) assert.equal((await matchIntent(said, on)).matched, false, said);
+  for (const said of ["Spiel Queen auf Spotify", "Was ist Spotify?"]) assert.equal((await matchIntent(said, on)).matched, false, said);
   assert.equal((await matchIntent("Spiel Spotify", { active: () => false })).matched, false);
   const { matched, silent, reply } = await matchIntent("Spiel Spotify", on);
   assert.ok(matched && !silent && reply);
+});
+
+test("the player's buttons by voice reach the phone while no account is connected", async () => {
+  const { matchIntent } = await import("../../assistant/intentMatcher.js");
+  const { musicUsed, resetMusicForTests } = await import("../../integrations/spotify/voice.js");
+  const on = { active: (id) => id === "spotify" }, all = { ...phone, can: "play,pause,next,previous" };
+  const keys = {
+    pause: ["Pause.", "Musik aus", "Spotify Stopp!", "Musik stopp", "Stopp die Musik", "Mach mal bitte die Musik aus", "Spotify pausieren", "Halt die Musik an", "stop the music", "Pause please"],
+    play: ["Musik an", "Spiel weiter", "Musik weiter", "Mach die Musik wieder an", "resume"],
+    next: ["Nächstes Lied", "Nächster Song", "Das nächste Lied bitte", "Lied überspringen", "next song"],
+    previous: ["Lied zurück", "Letztes Lied", "Vorheriger Song", "ein Lied zurück", "previous track"],
+  };
+  for (const [key, lines] of Object.entries(keys)) for (const said of lines) {
+    const waiting = wait(all);
+    await tick(15);
+    const asked = matchIntent(said, on);
+    const { task } = await waiting;
+    assert.equal(task?.kind, key, said);
+    await report({ id: task.id, ok: true });
+    const { matched, silent } = await asked;
+    assert.deepEqual({ matched, silent }, { matched: true, silent: true }, said);
+  }
+  for (const said of ["Mach mal Pause mit dem Test", "Mach das Licht aus", "Wie heißt das nächste Lied?"]) assert.equal((await matchIntent(said, on)).matched, false, said);
+  // Words of any talk mean the music only a while after it was steered by voice.
+  resetMusicForTests();
+  for (const said of ["Weiter", "Zurück."]) assert.equal((await matchIntent(said, on)).matched, false, said);
+  musicUsed();
+  const waiting = wait(all);
+  await tick(15);
+  const asked = matchIntent("Weiter", on);
+  const { task } = await waiting;
+  assert.equal(task.kind, "play");
+  await report({ id: task.id, ok: false, error: "no music was heard" });
+  const failed = await asked;
+  assert.ok(failed.matched && !failed.silent && failed.reply);
 });

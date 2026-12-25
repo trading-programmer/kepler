@@ -3,8 +3,9 @@
 import { z } from "zod";
 import { isConnected as isSpotifyConnected } from "../../integrations/spotify/oauth.js";
 import { resolveTrack, searchPlaylists } from "../../integrations/spotify/search.js";
-import { resume as spotifyResume, pause as spotifyPause, skipNext as spotifyNext, skipPrevious as spotifyPrev, getDevices, getCurrentPlayback, playTracks, playContext } from "../../integrations/spotify/playback.js";
+import { resume as spotifyResume, getDevices, getCurrentPlayback, playTracks, playContext } from "../../integrations/spotify/playback.js";
 import { playOnPhone } from "../../integrations/spotify/phone.js";
+import { music } from "../../integrations/spotify/voice.js";
 import { createPlaylist, addTracksToPlaylist, replacePlaylistTracks, findMyPlaylistByName, listMyPlaylists, getPlaylistTracks } from "../../integrations/spotify/playlists.js";
 import { recommendTracks } from "../../integrations/spotify/recommender.js";
 import { KEPLER_PLAYLIST_TAG } from "../../integrations/spotify/discover.js";
@@ -20,26 +21,25 @@ function noDeviceMessage() {
 }
 
 async function handleSpotifyControl(args) {
-  if (!isSpotifyConnected()) return notConnectedMessage();
   const action = String(args?.action ?? "").toLowerCase();
   try {
     switch (action) {
       case "resume":
       case "play":
-        await spotifyResume();
+        await music("play");
         return "Spotify resumed.";
       case "pause":
       case "stop":
-        await spotifyPause();
+        await music("pause");
         return "Spotify paused.";
       case "next":
       case "skip":
-        await spotifyNext();
+        await music("next");
         return "Skipped to next track.";
       case "previous":
       case "prev":
       case "back":
-        await spotifyPrev();
+        await music("previous");
         return "Went back one track.";
       default:
         return `Unknown action: ${action}. Supported: play, pause, next, previous.`;
@@ -223,7 +223,7 @@ export default [
   {
     name: 'spotifyControl',
     fastLane: true,
-    description: "Control Spotify playback on the owner's active device: play/resume, pause, skip to next, or go back to previous track. Use for voice commands like 'resume Spotify', 'pause', 'next song', 'go back'.",
+    description: "Control Spotify playback on the owner's active device, or on their phone while no account is connected: play/resume, pause, skip to next, or go back to previous track. Use for voice commands like 'resume Spotify', 'pause', 'next song', 'go back'.",
     schema: {
       action: z.enum(["play", "pause", "next", "previous"]).describe("The playback action"),
     },
