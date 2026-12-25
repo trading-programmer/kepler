@@ -353,6 +353,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   }
   // What each said last, for those kept without it: one transcript after the other, from its end.
   (async () => {
+    await null; // the host is made while this module still loads: the transcripts' index further down is not there yet
     let read = 0;
     for (const k of [...kept.values()]) {
       if (k.provider !== "claude" || k.said) continue;
