@@ -32,7 +32,7 @@ function originOf(items) {
 }
 // The same for a tool the session calls now: it runs, or there were no call.
 const originNow = () => originOf(sessions.itemsAfter(sessions.list().find((m) => m.owner && m.status !== "ended").key, null));
-// The ownerTurn under way: a message sent meanwhile ends it with what it has, and goes on in its place.
+// The ownerTurn under way: a message the session takes in meanwhile ends it with what it has, and goes on in its place.
 let takeOver = null;
 const CONTINUED = { en: { on: "(continued with the next message)" }, de: { on: "(weiter mit der nächsten Nachricht)" } };
 
@@ -112,17 +112,17 @@ async function startOwnerSession(host, stateFile) {
 // it writes after the message until the turn's result — while onDelta hears the reply as it streams, onSaid that a sentence
 // said while it works (assistant/sayTool.js) stands whole in it, onTool each tool it calls and onPicture each picture it
 // shows (showPicture). A message sent while an earlier turn still runs goes into that turn (sessionHost send), so it takes the turn
-// over: the turn that was running ends with what it had (live 2026-12-05: the message waited for a second result that never
-// came, its stream showed nothing), and from when the session takes the message in, what it writes is this message's. Until
-// then it is the end of the one before: sent into an answer's last words, it got those as its own.
+// over once the session has taken it in: the turn that was running ends with what it had (live 2026-12-05: the message waited
+// for a second result that never came, its stream showed nothing), and what is written from then on is this message's. Until
+// then it is the end of the one before, and that one's to the last word: sent into an answer's last words, it got those as
+// its own, and later (2026-12-24) nobody got them.
 // Work that runs on past the reply — helpers, background commands, a turn let go after TURN_MS — becomes a helper job
 // (assistant/operator.js): its end is reported, not lost.
 // origin: where the owner gave it, "pc" or "phone": that end is reported there.
 // → { text, tools: [{ name, input }], pictures: [{ url, caption? }], sessionId }
 export async function ownerTurn({ text, images = [], context = null, origin = "pc", onDelta = () => {}, onSaid = () => {}, onTool = () => {}, onPicture = () => {} }, { host = sessions, stateFile = STATE_FILE, jobs = operator } = {}) {
   const key = await ensureOwnerSession({ host, stateFile });
-  takeOver?.();
-  working = text;
+  const before = takeOver;
   return new Promise((resolve, reject) => {
     let mine = null;                          // our message's item id
     const replies = new Map();                // text item id → its text, in order
@@ -145,11 +145,16 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
       if (meta?.sessionId) writeState(stateFile, { sessionId: meta.sessionId, lastTurnAt: new Date().toISOString() });
       return { text: [said, tail].filter(Boolean).join("\n\n"), tools, pictures, sessionId: meta?.sessionId ?? null };
     };
-    // A picture shown now is this turn's: a message that takes the turn over listens in its place.
-    const unlisten = listenForPictures((p) => {
-      pictures.push(p);
-      try { onPicture(p); } catch { /* display only */ }
-    });
+    // The session has the message: the turn before is over, and a picture shown now is this one's.
+    let unlisten = () => {};
+    const begin = () => {
+      before?.();
+      working = text;
+      unlisten = listenForPictures((p) => {
+        pictures.push(p);
+        try { onPicture(p); } catch { /* display only */ }
+      });
+    };
     const write = (id, piece) => {
       if (lastText !== null && lastText !== id) onDelta("\n\n");
       lastText = id;
@@ -163,6 +168,7 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
       if (queued.has(mine)) {
         if (event !== "item" || data?.id !== mine || data.queued) return;
         queued.delete(mine);
+        begin();
         // Taken in unseen, what was written since is its answer; else there is nothing yet (sessionHost itemsAfter).
         for (const item of host.itemsAfter(key, mine)) take(item);
         return;
@@ -200,6 +206,7 @@ export async function ownerTurn({ text, images = [], context = null, origin = "p
         context: context ? `<context>\n${context}\n</context>` : null,
       });
       asked = { id: mine, origin };
+      if (!queued.has(mine)) begin();
     } catch (e) {
       finish(() => reject(e));
     }
