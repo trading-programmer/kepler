@@ -24,8 +24,9 @@ import { createTurnEnd } from "./turnEnd.js";
 import { language } from "../core/identity.js";
 
 const FRAME_MS = (VAD_FRAME * 1000) / RATE; // 32
-export const END_MS = 1500;       // quiet for this long: the message is over …
-const OPEN_MS = 5000;             // … or this long, while the thought is not finished or nobody has said yet whether it is
+export const END_MS = 2000;       // quiet for this long: the message is over …
+const OPEN_MS = 30_000;           // … or this long in the middle of a thought: the owner goes on when they know how …
+const JUDGE_MS = 5000;            // … or this long while nobody has said which of the two it is
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking
 const PEEK_MS = 640;              // over Kepler's voice this much of it is recognized to tell the two apart, again with as much more …
 const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
@@ -152,14 +153,14 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
         tell(order ? { type: order } : { type: "sent", text });
       } catch (e) { tell({ type: "error", error: e.message }); }
     }
-    // judged is the text looked at, open whether something is missing from it: so it is until the answer comes, a second
-    // later as a rule.
-    const quietFor = () => (m.open ? OPEN_MS : endMs);
+    // judged is the text looked at, open whether something is missing from it, null until the answer comes, a second later
+    // as a rule.
+    const quietFor = () => (m.open === null ? JUDGE_MS : m.open ? OPEN_MS : endMs);
     const settled = () => { if (mic === m && m.heard && !m.pending && (m.silent >= quietFor() || command(m.text))) end(); };
     async function judge() {
       const { text } = m;
       if (!text || text === m.judged || command(text)) return;
-      Object.assign(m, { judged: text, open: true });
+      Object.assign(m, { judged: text, open: null });
       const done = await turnEnd.done(text).catch((e) => { console.warn(`[hands-free] whether it was all is not known: ${e.message}`); return null; });
       if (m.judged !== text) return;
       m.open = done === false;
@@ -208,6 +209,7 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
     let judged = null, carry = new Float32Array(0), told = false;
     const voiced = speechOf(vad), gate = owner.on() ? createOwnerGate({
       owns: owner.owns,
+      open: () => m.heard,
       out(frame, { speech, tag }) {
         if (mic !== m) return;
         judged = speech;

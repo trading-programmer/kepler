@@ -157,9 +157,9 @@ Wakeboard, weight word`. `voice.stt.phone`: who writes down what you dictate wit
 
 The headset beside a session's text field: **Talk** speaks the session's answers while it writes them; you
 type or dictate as before. The answer is written for it: what you hear first, word for word, and below a line what is only
-read (tables, code, sources) — ask for it to have that read out too. **Hands-free** keeps the microphone open: pause for a second and a half and what you said is
-sent, go on and that is the next message. Stopped in the middle of a thought, you have five seconds to go on: with Claude, Haiku reads
-at each pause whether something is missing (about $0.0002 a time). Speak over the voice and it stops; "Ruhe", "Stumm" or "Quiet" only cuts it off, "Stop" or "Abbrechen"
+read (tables, code, sources) — ask for it to have that read out too. **Hands-free** keeps the microphone open: pause for two seconds and what you said is sent,
+go on and that is the next message. Stopped in the middle of a thought, it waits until you go on, half a minute at most: with Claude,
+Haiku reads at each pause whether something is missing (about $0.0002 a time). Speak over the voice and it stops; "Ruhe", "Stumm" or "Quiet" only cuts it off, "Stop" or "Abbrechen"
 stops the turn. It needs a voice (`voice.tts.provider`) and, for hands-free, offline recognition (below), in the browser
 on the computer Kepler runs on or in the Android app — not in VS Code, whose panels get no microphone. It takes every
 voice near the microphone for yours, a television's too — until it knows yours: the person beside Hands-free asks you to

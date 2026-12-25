@@ -81,6 +81,15 @@ test("the gate: a television is silence, for as long as it talks; the owner is h
   assert.ok(tv <= 1280, `${tv} ms of the television`);
 });
 
+test("the gate: after a long pause a few words are the owner's only while what they say is still to go on", async () => {
+  for (const [open, heard] of [[true, 2880], [false, 2560]]) {
+    let ms = 0;
+    const gate = createOwnerGate({ owns: async (_, long, going) => going || long >= 1000, open: () => open, onError: (e) => { throw e; }, out: (_, o) => { if (o.speech) ms += MS; } });
+    for (const [long, level] of [[2560, ME], [4000, QUIET], [320, ME], [640, QUIET]]) for (let i = 0; i < long / MS; i++) { gate.push(speech(MS, level), level !== QUIET, i); await tick(); }
+    assert.equal(ms, heard, `open: ${open}`);
+  }
+});
+
 test("the gate: a model that fails is told, and everyone is heard", async () => {
   const errors = [], out = [];
   const gate = createOwnerGate({ owns: async () => { throw new Error("no model"); }, onError: (e) => errors.push(e.message), out: (f, o) => out.push(o.speech) });

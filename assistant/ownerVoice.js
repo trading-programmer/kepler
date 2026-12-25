@@ -25,7 +25,7 @@ const LEARN_MS = 12_000;           // speech, without the pauses, a print is mad
 const ONE_VOICE = 0.25;            // a quarter of the pieces' pairs less alike than this: two people talked
 const LEAST = [0.3, 0.45];         // what counts as the owner lies in here, by how alike their own pieces are
 const SHORT_MS = 800;              // shorter speech tells nothing about whose it is ("Ruhe" 0.08 to 0.22, a television's words the same) …
-const NEAR_DB = 2;                 // … but the owner is nearest: as loud as they are, but for this
+const NEAR_DB = 5;                 // … but the owner is nearest: as loud as they are, but for this (2 refused a third of what they said on another day)
 const GOING_DB = 9;                // while they talk they may drop this much: a sentence gets quieter towards its end
 const FAR = 0.5;                   // speech from farther off has to be this alike: a television's passed at 0.38 to 0.44 now and then
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -169,11 +169,12 @@ const NEXT_MS = LOOK_MS; // … the owner's own again after this much more
 const AGAIN_MS = 640;   // … someone else's after this much: the owner may talk into it
 const KEEP_MS = 800;    // of someone else's this much stays to be looked at again: the owner's first words are in it
 const PAUSE_MS = 320;   // a pause: what there is is looked at, however short
-const FORGET_MS = 1500; // quiet for this long: whoever speaks next may be anyone
+const FORGET_MS = 1500; // quiet for this long: whoever speaks next may be anyone, unless the owner is not done yet
 const ALONE_MS = 1000;  // speech this long tells by itself whose it is
 
-// owns(samples, ms, going) → whether it is the owner; out(frame, { speech, tag }): tag as pushed with it; onError(e).
-export function createOwnerGate({ owns, out, onError }) {
+// owns(samples, ms, going) → whether it is the owner; out(frame, { speech, tag }): tag as pushed with it; onError(e);
+// open(): whether what the owner says is still to go on, however long the pause.
+export function createOwnerGate({ owns, out, onError, open = () => false }) {
   // fresh: ms of speech not looked at; owner, other: whose the last was; said: the owner's last speech.
   let held = [], fresh = 0, silent = 0, owner = false, other = false, said = [], looking = false;
   const voiced = (frames) => frames.filter((f) => f.speech).length * FRAME_MS;
@@ -207,7 +208,7 @@ export function createOwnerGate({ owns, out, onError }) {
   return {
     push(frame, speech, tag) {
       silent = speech ? 0 : silent + FRAME_MS;
-      if (silent >= FORGET_MS) { owner = false; said = []; }
+      if (silent >= FORGET_MS && !open()) { owner = false; said = []; }
       if (!speech && !held.length) { out(frame, { speech, tag }); return; }
       held.push({ frame, speech, tag });
       if (speech) fresh += FRAME_MS;
