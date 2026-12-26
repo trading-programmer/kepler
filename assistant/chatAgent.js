@@ -332,7 +332,7 @@ export async function buildContext(question, ctx = {}) {
   if ((isDashboard || ctx.voice) && !ctx.systemPromptOverride) {
     for (const c of contributions("chatContext")) {
       try {
-        const text = await c.fn({ chatId: ctx.chatId, question, voice: !!ctx.voice });
+        const text = await c.fn({ chatId: ctx.chatId, question, voice: !!ctx.voice, readOnly: !!ctx.readOnly });
         if (text) pluginBlock += `\n\n${String(text).trim()}`;
       } catch (e) {
         console.warn(`[chat] plugin ${c.plugin}: its context block failed, left out: ${e.message}`);

@@ -46,5 +46,6 @@ export default async function activate(ctx) {
     });
     r.delete("/here", (_, res) => { forget(); res.json({ ok: true }); });
   });
-  ctx.chatContext(line);
+  // Not where another Kepler asks: what that one may know the phone tells it itself, by its own setting.
+  ctx.chatContext(({ readOnly }) => (readOnly ? null : line()));
 }

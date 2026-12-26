@@ -95,7 +95,8 @@ export function createContext(plugin) {
       contributions.tools.push({ condition: () => true, ...t });
     },
 
-    // A block for the chat's per-turn context: fn({ chatId, question, owner }) => string | null. Keep it cheap and short.
+    // A block for the chat's per-turn context: fn({ chatId, question, voice, readOnly }) => string | null. Keep it cheap and
+    // short. readOnly: the owner's other Kepler asks: leave out what is to stay on this computer.
     chatContext: (fn) => { needFn(fn, "chatContext()"); contributions.chatContext.push({ fn }); },
 
     // A player, for a bare "pause" or "go on" (assistant/playing.js): { key, label: () => string, playing: async () => true, false,

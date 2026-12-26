@@ -104,7 +104,8 @@ export default async function activate(ctx) {
     seen: undefined,                   // (args) => true where the owner sees what it did (a light): a room says nothing then
   });
 
-  ctx.chatContext(async ({ chatId, question }) => null);    // a few lines for the assistant's turn, or null
+  // A few lines for the assistant's turn, or null. readOnly: the owner's other Kepler asks, the answer leaves this computer.
+  ctx.chatContext(async ({ chatId, question, readOnly }) => null);
   // A player, for a bare "pause": the one that plays is paused, and the owner is asked when two do.
   ctx.playing({ key: "example", label: () => "Example", playing: async () => true /* false; null: cannot tell */, pause: async () => {}, resume: async () => {} });
   ctx.researchSource({ key: "example", label: "Example", search: async (query) => [{ title, text, url }] });

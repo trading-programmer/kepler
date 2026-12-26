@@ -3,6 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import Database from "better-sqlite3";
+import { fileURLToPath } from "node:url";
+import { buildContext } from "../../assistant/chatAgent.js";
+import { createServices } from "../../assistant/keplers/services.js";
+import { DASHBOARD_CHAT } from "../../assistant/memory.js";
+import { activatePlugins, contributions, discoverPlugins } from "../../core/plugins.js";
 import activate, { next, said } from "../../plugins/whereabouts/server.js";
 
 const clock = (iso) => iso.slice(11, 16), at = (t) => `2026-12-25T${t}:00.000Z`, now = Date.parse(at("18:10"));
@@ -33,7 +38,7 @@ async function plugin(t) {
   await new Promise((r) => server.once("listening", r));
   t.after(() => server.close());
   const send = async (method, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/here`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return [r.status, await r.json()]; };
-  return { db, send, line: () => line() };
+  return { db, send, line: () => line({}) };
 }
 
 test("one word is kept, the newest; switched off it is forgotten", async (t) => {
@@ -45,6 +50,21 @@ test("one word is kept, the newest; switched off it is forgotten", async (t) => 
   assert.equal(db.prepare("SELECT COUNT(*) n FROM whereabouts").get().n, 1);
   assert.deepEqual(await send("DELETE"), [200, { ok: true }]);
   assert.equal(line(), null);
+});
+
+test("another Kepler that asks here is not told where the owner is: what it may know their phone tells it itself", async () => {
+  for (const p of discoverPlugins({ builtinDir: fileURLToPath(new URL("../../plugins", import.meta.url)), installedDir: "none", pluginDirs: [] })) if (p.manifest.id !== "whereabouts") p.state = "disabled";
+  await activatePlugins();
+  let post;
+  contributions("routes").find((r) => r.plugin === "whereabouts").fn({ post: (_, fn) => { post = fn; }, delete() {} });
+  post({ body: { at: new Date().toISOString(), home: false, lat: 50.94131, lon: 6.95812, place: "Domkloster 4, Köln" } }, { json() {} });
+  const prompt = async (question, ctx) => (await buildContext(question, ctx)).fullPrompt;
+  assert.match(await prompt("where am I?", { chatId: DASHBOARD_CHAT }), /Domkloster 4/, "the owner here");
+  let there = null;
+  const services = createServices({ log: { warn() {}, error() {} }, call: async () => {}, remember() {}, notify() {}, note() {}, answer: async (question, ctx) => { there = await prompt(question, ctx); return { text: "I may not say.", toolDetails: [] }; } });
+  await services.ask({ text: "Where is Alex right now?" }, { from: { id: "work-id", name: "Work" }, signal: new AbortController().signal });
+  assert.ok(there, "its question was put together");
+  assert.doesNotMatch(there, /Domkloster|50\.9413|out since/);
 });
 
 test("a day without a word, and the last one is gone", async (t) => {
