@@ -23,6 +23,7 @@
   // When what happens, in seconds. HOLD: here it waits until the page can be uncovered.
   const USUAL = { rush: 0.75, rushed: 3.3, systems: 3.15, dawn: 3.5, hold: 5.0, back: 5.05, placed: 6.2, wave: 6.12, waved: 7.15, greet: 6.35, end: 9.2 };
   // The very first time, before the setup: slower, with words, and an Earth without a light.
+  const HOLD_MS = 3500; // so long it waits for the page's sessions
   const FIRST = { ...USUAL, hold: 11.4, back: 11.5, placed: 12.65, wave: 12.57, waved: 13.6, greet: 99, end: 13.9 }, FIRST_LIGHT = 8.3;
 
   const POINTS = `#version 300 es
@@ -328,7 +329,7 @@
       words.style.opacity = asleep ? 0.55 + 0.35 * Math.sin(performance.now() / 620) : s ? step(s.from, s.from + 0.45, T) * (1 - step(s.to - 0.4, s.to, T)) : 0;
     }
 
-    let asleep = wake !== null, over = null, raf = 0, T = 0, last = null, ended = false, sounds = false, held = false;
+    let asleep = wake !== null, over = null, raf = 0, T = 0, last = null, ended = false, sounds = false, held = false, holds = null;
     const done = new Promise((resolve) => { over = resolve; });
     function end() {
       if (ended) return;
@@ -340,27 +341,32 @@
       removeEventListener("pointerdown", skip, true);
       box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: T < AT.end - 0.1 ? 260 : 1 }).finished.finally(() => { box.remove(); gl.getExtension("WEBGL_lose_context")?.loseContext(); over(); });
     }
+    let woken = -Infinity;
     function skip(ev) {
+      // The browser's own keys and shortcuts stay its own.
+      if (ev?.type === "keydown" && (ev.ctrlKey || ev.metaKey || ev.altKey || /^(F\d+|Control|Shift|Alt|Meta|AltGraph|CapsLock)$/.test(ev.key))) return;
       ev?.preventDefault?.();
       ev?.stopPropagation?.();
-      if (asleep && ev?.key !== "Escape") { asleep = false; begin(); return; } // the click that wakes it, and lets it be heard
+      if (ev?.repeat) return;
+      if (asleep && ev?.key !== "Escape") { asleep = false; woken = performance.now(); begin(); return; } // the click that wakes it, and lets it be heard
+      if (performance.now() - woken < 1000) return; // a double click wakes it, too
       end();
     }
     function frame(t, dt) { T = t; const o = light(t, dt); hud(t, o); greet(t); speak(t); }
     // The sound first: whether it may play decides whose clock counts.
     function begin() {
       setTimeout(end, (AT.end + 8) * 1000); // whatever holds it up
-      Promise.race([heard ? heard.play() : false, new Promise((r) => setTimeout(r, 700, false))]).then((plays) => { sounds = plays; if (!raf) raf = requestAnimationFrame(tick); });
+      Promise.race([heard ? heard.play() : false, new Promise((r) => setTimeout(r, 3600, false))]).then((plays) => { sounds = plays; if (!raf) raf = requestAnimationFrame(tick); });
     }
     if (!still) {
-      addEventListener("keydown", skip, true);
-      addEventListener("pointerdown", skip, true);
       // Its programs compiled and drawn once while nothing is seen yet: that took a third of a second out of the first one.
       box.style.opacity = 0;
       light(1.5, 1 / 60);
       light(0, 10);
       gl.finish();
       box.style.opacity = 1;
+      addEventListener("keydown", skip, true);
+      addEventListener("pointerdown", skip, true);
       if (asleep) raf = requestAnimationFrame(tick); else begin();
     }
     function tick(ms) {
@@ -369,7 +375,7 @@
         const dt = last === null ? 1 / 60 : Math.min(0.05, (ms - last) / 1000), next = asleep ? Math.min(0.44, T + dt) : sounds && !held ? Math.max(T, heard.now()) : T + dt;
         if (last === null) began();
         last = ms;
-        const wait = next > AT.hold && T <= AT.hold && !ready();
+        const wait = next > AT.hold && T <= AT.hold && !ready() && (holds ??= ms) > ms - HOLD_MS;
         if (wait !== held && sounds) { if (wait) heard.hold(); else heard.on(); }
         held = wait;
         try { frame(wait ? T : next, dt); } catch (e) { console.error(`[boot] ${e.stack ?? e.message}`); end(); return; } // never a dark page that stays
@@ -379,7 +385,7 @@
   }
 
   // ── on the orbit's page: the first one after a start (assistant/boot.js put its story into the page) ──
-  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+  const hex = (c, or) => { if (c && !/^#[0-9a-f]{6}$/i.test(c)) console.warn(`[boot] a theme's colour is "${c}": #rrggbb, please`); return [1, 3, 5].map((i) => parseInt((/^#[0-9a-f]{6}$/i.test(c ?? "") ? c : or).slice(i, i + 2), 16) / 255); };
   // A theme without a shape of its own: a ball of even points, and its lights strewn over it.
   function ball() {
     const net = new Float32Array(9000 * 3), dots = new Float32Array(24000 * 3);
@@ -398,13 +404,16 @@
     return { net: flat.slice(0, Math.min(n, 20000) * 3), dots, free: true }; // no ball: nothing of it lies on a far side
   }
 
-  // Its sound: the bed (sky/boot.m4a, made to AT) and a tick for each system. Where the page may not play one by itself, none.
+  // Its sound: the bed (sky/boot.m4a, made to AT) and a tick for each system. Where the browser does not let the page play
+  // by itself, Kepler plays the bed on this computer's speakers (assistant/bootSound.js), and the clock counts from there.
+  const speakers = (play) => fetch("/api/orbit/boot/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ play }) }).then(async (r) => r.ok && (await r.json()).plays, () => false);
   function sound(systems, file = "boot.m4a", AT = USUAL) {
     const bed = new Audio(`/media/sky/${file}`);
-    let ctx = null;
+    let ctx = null, from0 = null, heldAt = 0; // from0: when the speakers began
     const every = Math.min(0.06, 1.35 / Math.max(1, systems));
     return {
       play: () => bed.play().then(() => {
+        if (AT === USUAL) speakers(false);
         ctx = new AudioContext();
         const from = ctx.currentTime - bed.currentTime;
         for (let i = 0; i < systems; i++) {
@@ -416,9 +425,15 @@
           o.start(at); o.stop(at + 0.15);
         }
         return true;
-      }, () => false),
-      now: () => bed.currentTime, hold: () => bed.pause(), on: () => bed.play().catch(() => {}),
-      end(fast) { if (!fast) return; const t = setInterval(() => { bed.volume = Math.max(0, bed.volume - 0.08); if (!bed.volume) { bed.pause(); ctx?.close(); clearInterval(t); } }, 25); },
+      }, async () => {
+        const plays = AT === USUAL && await speakers(true);
+        if (plays) from0 = performance.now();
+        return plays;
+      }),
+      now: () => (from0 === null ? bed.currentTime : (performance.now() - from0) / 1000),
+      hold: () => { if (from0 === null) bed.pause(); else heldAt = performance.now(); },
+      on: () => { if (from0 === null) bed.play().catch(() => {}); else from0 += performance.now() - heldAt; },
+      end(fast) { if (!fast) return; if (from0 !== null) { speakers(false); return; } const t = setInterval(() => { bed.volume = Math.max(0, bed.volume - 0.08); if (!bed.volume) { bed.pause(); ctx?.close(); clearInterval(t); } }, 25); },
     };
   }
 
@@ -453,7 +468,7 @@
       const film = play({
         host: document.body, lights, facts: story.facts, place, sound: heard, view: look ? { E: [0, 1, 0], N: [0, 0, 1], F: [1, 0, 0] } : window.KeplerGlobe.view(t),
         sun: Number.isFinite(up.r) ? Math.atan2(up.y, up.x) : -2.4, ready: () => sessions() !== null,
-        ...(look && { shape: look.points ? own(look.points()) : ball(), cold: hex(look.colors?.[0] ?? "#7cc8ff"), warm: hex(look.colors?.[1] ?? "#dfebfc") }),
+        ...(look && { shape: look.points ? own(look.points()) : ball(), cold: hex(look.colors?.[0], "#7cc8ff"), warm: hex(look.colors?.[1], "#dfebfc") }),
         story: { ...story, calls, line: () => { const n = sessions()?.need ?? 0; return story.lines[n === 0 ? "none" : n === 1 ? "one" : "more"].replace("{n}", n); } },
         fonts: { mono: css.getPropertyValue("--mono"), display: css.getPropertyValue("--display") }, began: light,
       });

@@ -8,6 +8,9 @@ import { prepareDataDir } from "./core/firstRun.js";
 
 loadSecrets();
 prepareDataDir();
+const { startedAgain, speakersSoon } = await import("./assistant/bootSound.js");
+startedAgain();
+speakersSoon();
 
 const { discoverPlugins, activatePlugins } = await import("./core/plugins.js");
 discoverPlugins();

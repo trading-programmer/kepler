@@ -4205,6 +4205,7 @@
     document.documentElement.classList.remove("t-loading");
     drawSessions(true);
   }
+  if (!window.KeplerBoot) try { sessionStorage.setItem("orbit-seen", "1"); } catch { /* storage off */ } // open already when Kepler starts anew: no film over it
   // The first orbit after a start: Kepler comes up over it (media/boot.js) while it loads underneath.
   window.KeplerBoot?.start({
     globe: () => $("oGlobe"),

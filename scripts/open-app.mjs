@@ -6,6 +6,7 @@
 //
 //   node scripts/open-app.mjs            PORT from the environment or .env, else 8081
 //   node scripts/open-app.mjs /setup     the setup wizard instead of the orbit
+//   node scripts/open-app.mjs / --running 8099   the Kepler that runs on this port asks for it (assistant/boot.js): only a window
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -28,8 +29,9 @@ function taskPort() {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-const asked = Number(process.env.PORT || 8081);
-const trayPort = taskPort();
+const running = process.argv[3] === "--running" ? Number(process.argv[4]) : null;
+const asked = running ?? Number(process.env.PORT || 8081);
+const trayPort = running ? null : taskPort();
 if (trayPort && trayPort !== asked) {
   console.log(`Kepler's tray runs it on port ${trayPort}, not ${asked} (PORT in .env or the environment): opening ${trayPort}.`);
 }
@@ -91,6 +93,7 @@ function openWindow() {
 }
 
 if (!(await answers())) {
+  if (running) process.exit(1); // it has ended meanwhile: not this one's to start
   start();
   console.log(`Waiting for Kepler on port ${port}…`);
   const until = Date.now() + 90_000;
@@ -102,4 +105,5 @@ if (!(await answers())) {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
+await fetch(`http://127.0.0.1:${port}/api/orbit/boot/opening`, { method: "POST", signal: AbortSignal.timeout(2000) }).catch(() => { /* an older Kepler: it opens none itself */ });
 openWindow();

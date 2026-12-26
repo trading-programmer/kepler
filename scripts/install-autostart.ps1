@@ -33,6 +33,8 @@ if ($Restart) {
   # The tray's own code afresh too, not only the server's.
   foreach ($t in Get-Trays) { Stop-Process -Id $t.ProcessId -Force }
   & $node (Join-Path $root 'scripts\stop.js') --any
+  # Read once by the server (assistant/bootSound.js startedAgain): no window opens for a restart.
+  Set-Content -Path (Join-Path $root 'data\.started-again') -Value (Get-Date -Format o) -Encoding ascii
   Start-ScheduledTask -TaskName $taskName
   'Kepler restarted, the tray with it'
   return

@@ -1,6 +1,7 @@
 /* media/boot.js: Kepler coming up, over the whole page. Dark from the first moment, before anything of the page is seen. */
 html[data-boot] { background: #000; }
-html[data-boot]::after { content: ""; position: fixed; inset: 0; z-index: 99999; background: #000; }
+html[data-boot]::after { content: ""; position: fixed; inset: 0; z-index: 99999; background: #000; pointer-events: none; animation: boot-lift .5s 6s forwards; } /* a script that did not load must not leave the page dark */
+@keyframes boot-lift { to { opacity: 0; } }
 .boot { position: fixed; inset: 0; z-index: 100000; overflow: hidden; cursor: none; }
 .boot canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .boot-hello { position: absolute; left: 50%; top: 21%; translate: -50% -50%; width: max-content; max-width: 90vw; padding: 70px 150px; text-align: center; opacity: 0; pointer-events: none; }

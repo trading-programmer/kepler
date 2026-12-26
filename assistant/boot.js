@@ -15,6 +15,7 @@ import { isSetUp } from "../core/setupState.js";
 import { KEPLER_VERSION } from "../core/version.js";
 import { repoNames } from "./atlas/git.js";
 import { borrowedLabel } from "./keplers/voice.js";
+import { bootSoundOn } from "./bootSound.js";
 import { orbitTheme } from "./orbitHost.js";
 import { openingFor, partOfDay } from "./screensaver.js";
 import { localTts } from "./ttsLocal.js";
@@ -26,7 +27,7 @@ const PHRASES = {
 };
 const OPEN_AFTER_MS = 5000; // an orbit that is open already asks for its page again within this, and none is opened
 
-const settings = () => { const s = getConfig().start ?? {}; return { sequence: s.sequence !== false, sound: s.sound !== false, openOrbit: s.openOrbit !== false }; };
+const settings = () => { const s = getConfig().start ?? {}; return { sequence: s.sequence !== false, openOrbit: s.openOrbit !== false }; };
 
 let shown = false, asked = false; // since this start: the sequence played, a browser wanted the orbit
 export const bootShown = () => { shown = true; };
@@ -41,10 +42,9 @@ function modelName(id) {
 
 // Who speaks, as it is told: { text, unit }, or null without a voice.
 function voice() {
-  const lent = borrowedLabel();
-  if (lent) return { text: lent, unit: "from another Kepler" };
-  const conf = ttsConfig();
+  const conf = ttsConfig(), lent = borrowedLabel();
   if (conf.provider === "none") return null;
+  if (lent) return { text: lent, unit: "from another Kepler" };
   if (conf.provider !== "local") return { text: conf.provider === "openai" ? conf.voice : "ElevenLabs", unit: conf.provider === "openai" ? "OpenAI" : "" };
   const v = localTts().voices().find((x) => x.id === conf.voice);
   return v ? { text: v.label, unit: v.live ? "live, on this computer" : "on this computer" } : null;
@@ -57,7 +57,7 @@ export function bootStory(now = new Date()) {
   if (shown || !s.sequence || !isSetUp()) return null;
   const onCopilot = cfg.llm?.chatProvider === "copilot", repos = repoNames(cfg.atlas?.repos ?? []).length, v = voice();
   return {
-    name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: s.sound && cfg.silentMode !== true,
+    name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: bootSoundOn(cfg),
     greeting: openingFor(partOfDay(now)).text, lines: Object.fromEntries(["none", "one", "more"].map((k) => [k, phrase(PHRASES, k, { n: "{n}" })])),
     theme: orbitTheme() === "earth" ? null : orbitTheme(),
     systems: activePlugins().map((p) => p.manifest.name),
@@ -68,17 +68,18 @@ export function bootStory(now = new Date()) {
 
 // The orbit in a window of its own once Kepler is up: only after a real start (not one of its own, KEPLER_AGAIN), with
 // somebody at the computer, and when no browser asks for it by itself.
-export function openOrbitSoon({ env = process.env, platform = process.platform, wait = OPEN_AFTER_MS, atPc = isAtPc, open = openApp } = {}) {
+export function openOrbitSoon({ env = process.env, platform = process.platform, port = 8081, wait = OPEN_AFTER_MS, atPc = isAtPc, open = openApp } = {}) {
   const screen = platform === "win32" || platform === "darwin" || !!(env.DISPLAY || env.WAYLAND_DISPLAY);
   if (!settings().openOrbit || env.KEPLER_NO_BROWSER || env.KEPLER_AGAIN || !screen) return null;
+  const there = platform === "linux" ? null : Promise.resolve(atPc()).catch(() => null); // asked now: the answer may take seconds
   return new Promise((resolve) => setTimeout(async () => {
-    const go = !asked && !(platform !== "linux" && (await atPc()) === false);
-    if (go) open();
+    const go = !asked && (await there) !== false;
+    if (go) open(port);
     resolve(go);
   }, wait));
 }
-function openApp() {
-  const child = spawn(process.execPath, [path.resolve("scripts", "open-app.mjs")], { stdio: "ignore", detached: true, windowsHide: true });
+function openApp(port) {
+  const child = spawn(process.execPath, [path.resolve("scripts", "open-app.mjs"), "/", "--running", String(port)], { stdio: "ignore", detached: true, windowsHide: true });
   child.on("error", (e) => console.warn(`[kepler] the orbit was not opened: ${e.message}`));
   child.unref();
 }

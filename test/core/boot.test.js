@@ -2,10 +2,14 @@
 // first orbit after a start alone, and Kepler opens that orbit itself only when nobody else does.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
 import { createOrbitPages } from "../../api/orbit.js";
 import { bootStory, openOrbitSoon, orbitAsked, _forgetForTests } from "../../assistant/boot.js";
+import { playSpeakers, readySpeakers, speakersSoon, startedAgain, _forgetSpeakersForTests } from "../../assistant/bootSound.js";
 
 const saved = structuredClone(getConfig()), cfg = getConfig();
 const app = express();
@@ -16,22 +20,23 @@ const page = async (query = "") => (await at(`/orbit${query}`)).text();
 
 beforeEach(() => {
   _forgetForTests();
-  Object.assign(cfg, { identity: { ownerName: "Alex </script> Morgan", assistantName: "Nova", language: "en" }, setup: { completedAt: "2026-01-01T00:00:00Z" }, start: {}, silentMode: false, model: "claude-opus-5-6", voice: { tts: { provider: "openai", voice: "nova" } }, atlas: { repos: ["web", { root: "/code", repos: ["api", "infra"] }] } });
+  _forgetSpeakersForTests();
+  Object.assign(cfg, { identity: { ownerName: "Alex </script> Morgan", assistantName: "Nova", language: "en" }, setup: { completedAt: "2026-01-01T00:00:00Z" }, start: {}, silentMode: true, model: "claude-opus-5-6", voice: { tts: { provider: "openai", voice: "nova" } }, atlas: { repos: ["web", { root: "/code", repos: ["api", "infra"] }] } });
   delete cfg.llm;
 });
 after(() => { server.close(); persistConfig(saved); });
 
 test("its story: names and numbers as they are, the owner greeted in their language", () => {
   const s = bootStory(new Date("2026-03-03T09:00:00"));
-  assert.deepEqual([s.name, s.mind, s.voice, s.atlas, s.sound], ["Nova", { text: "Opus 5.6", unit: "Claude" }, { text: "nova", unit: "OpenAI" }, 3, true]);
+  assert.deepEqual([s.name, s.mind, s.voice, s.atlas, s.sound], ["Nova", { text: "Opus 5.6", unit: "Claude" }, { text: "nova", unit: "OpenAI" }, 3, false], "no sound in silent mode");
   assert.match(s.version, /^\d+\.\d+\.\d+/);
   assert.ok(Number.isInteger(s.facts) && Array.isArray(s.systems));
   assert.match(s.greeting, /^\S.*, Alex\.$/);
   cfg.identity.language = "de";
   assert.equal(bootStory().lines.one, "Eine Session wartet auf dich.");
-  cfg.silentMode = true;
+  cfg.silentMode = false;
   cfg.voice.tts.provider = "none";
-  assert.deepEqual([bootStory().sound, "voice" in bootStory()], [false, false]);
+  assert.deepEqual([bootStory().sound, "voice" in bootStory()], [true, false]);
   cfg.start = { sequence: false };
   assert.equal(bootStory(), null, "switched off");
 });
@@ -43,6 +48,11 @@ test("the first orbit after a start gets it, dark from its first moment; once it
   assert.match(first, /<script nonce="[^"]+" src="\/media\/boot\.js">/);
   assert.match(await page(), /data-boot/, "loaded, but not played yet");
   for (const other of ["?look=1", "?transport=app"]) assert.doesNotMatch(await page(other), /data-boot|boot\.js/, other);
+  cfg.voice.tts.provider = "a parrot"; // a setting that is wrong costs the sequence, not the orbit
+  const plain = await at("/orbit");
+  assert.equal(plain.status, 200);
+  assert.doesNotMatch(await plain.text(), /data-boot/);
+  cfg.voice.tts.provider = "none";
   assert.equal((await at("/api/orbit/boot", { method: "POST" })).status, 200);
   assert.doesNotMatch(await page(), /data-boot|boot\.js/);
 });
@@ -60,4 +70,47 @@ test("the orbit is opened after a start, with somebody there, unless a browser a
   const waiting = soon();
   orbitAsked();
   assert.deepEqual([await waiting, opened], [false, 2], "one that was open asked for its page again");
+  _forgetForTests();
+  const other = soon({ port: 8099, open: (port) => { opened = port; } });
+  assert.deepEqual([await other, opened], [true, 8099], "the window is this Kepler's, not the one on the usual port");
+  _forgetForTests();
+  const beside = soon();
+  await at("/api/orbit/boot/opening", { method: "POST" });
+  assert.equal(await beside, false, "somebody opens one right now");
+});
+
+test("a restart through the tray counts as one of Kepler's own, an old mark no more", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kepler-again-")), "mark"), env = {};
+  startedAgain({ env, file });
+  assert.deepEqual(env, {});
+  fs.writeFileSync(file, "");
+  startedAgain({ env, file });
+  assert.deepEqual([env, fs.existsSync(file)], [{ KEPLER_AGAIN: "1" }, false]);
+  const late = {};
+  fs.writeFileSync(file, "");
+  startedAgain({ env: late, file, now: () => Date.now() + 3_600_000 });
+  assert.deepEqual([late, fs.existsSync(file)], [{}, false]);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test("a browser that lets no page play gets the sound from this computer's speakers, made ready once", async () => {
+  let made = 0, on = false, gone = false;
+  const player = () => { made++; return { play: async () => (on = true), stop: () => { on = false; gone = true; }, gone: () => gone }; };
+  assert.equal(await playSpeakers(true), false, "none is ready");
+  readySpeakers(player);
+  readySpeakers(player);
+  const ask = async (play) => (await at("/api/orbit/boot/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ play }) })).json();
+  assert.deepEqual([await ask(true), on, made], [{ plays: true }, true, 1]);
+  assert.deepEqual([await ask(false), on], [{ plays: false }, false]);
+  readySpeakers(player);
+  assert.equal(made, 2, "one that has ended is made anew");
+
+  let early = 0;
+  const soon = (env = {}) => speakersSoon({ env, ready: () => { early++; } });
+  soon(); // silent mode
+  cfg.silentMode = false;
+  for (const env of [{ KEPLER_AGAIN: "1" }, { KEPLER_NO_BROWSER: "1" }]) soon(env);
+  assert.equal(early, 0);
+  soon();
+  assert.equal(early, 1);
 });

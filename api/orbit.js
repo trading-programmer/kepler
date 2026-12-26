@@ -12,6 +12,7 @@
 // /api/orbit/pair).
 
 import express from "express";
+import { LOOPBACK } from "../core/access.js";
 import os from "node:os";
 import crypto from "node:crypto";
 import QRCode from "qrcode";
@@ -23,6 +24,7 @@ import { createOrbitHosts, orbitTheme, seed, startSettings } from "../assistant/
 import { createChannels } from "../assistant/orbitChannel.js";
 import { MEDIA, orbitPage, sessionPage } from "../assistant/orbitPages.js";
 import { bootShown, bootStory, orbitAsked } from "../assistant/boot.js";
+import { playSpeakers, readySpeakers } from "../assistant/bootSound.js";
 import { earthImage } from "../assistant/earth.js";
 import { earthMapImage, nightMapImage } from "../assistant/earthMap.js";
 import { createScreensaver } from "../assistant/screensaver.js";
@@ -165,10 +167,21 @@ export function createOrbitPages() {
   // ?look=1: a page that only looks, for the assistant's own pictures: no start sequence.
   router.get("/orbit", (req, res) => {
     const transport = req.query.transport === "app" ? "app" : "browser", watched = transport === "browser" && req.query.look === undefined;
-    if (watched) orbitAsked();
-    res.type("html").send(orbitPage({ transport, mediaUrl: "/media/", boot: watched ? bootStory() : null }));
+    const here = LOOPBACK.has(req.socket.remoteAddress);
+    if (watched && here) orbitAsked();
+    let boot = null;
+    try { if (watched) boot = bootStory(); } catch (e) { console.warn(`[boot] no start sequence: ${e.message}`); }
+    if (boot?.sound && here) readySpeakers();
+    res.type("html").send(orbitPage({ transport, mediaUrl: "/media/", boot }));
   });
   router.post("/api/orbit/boot", (req, res) => { bootShown(); res.json({ ok: true }); }); // it begins to play: once a start
+  // Somebody opens the orbit right now (scripts/open-app.mjs, whose browser may take its time): none is opened beside it.
+  router.post("/api/orbit/boot/opening", (req, res) => { if (LOOPBACK.has(req.socket.remoteAddress)) orbitAsked(); res.json({ ok: true }); });
+  // Its sound on this computer's speakers, for a page here whose browser does not let it play: { play } → { plays }.
+  router.post("/api/orbit/boot/sound", express.json(), async (req, res) => {
+    if (!LOOPBACK.has(req.socket.remoteAddress)) return res.status(403).json({ error: "only from this computer" });
+    res.json({ plays: await playSpeakers(req.body?.play === true) });
+  });
   router.get("/session", (req, res) => res.type("html").send(sessionPage({ transport: "browser", mediaUrl: "/media/" })));
   return router;
 }
