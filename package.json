@@ -5,7 +5,7 @@
   "description": "A personal engineering aide: an orbit of your Claude sessions, a knowledge net of what you and your code know, and plugins for the tools you work with.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "node scripts/start.mjs",
     "doctor": "node scripts/doctor.mjs",
     "kepler": "node runner.js",
     "test": "node --import ./test/setup.mjs --test --test-timeout=300000 \"test/**/*.test.js\" \"brain/modules/**/test/*.test.js\"",

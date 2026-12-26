@@ -311,7 +311,7 @@
     switch (m.type) {
       case "host:confirm": reply(await choose(m.text, m.detail, m.options.map((o) => ({ label: o, value: o })))); break;
       case "host:input": reply(await choose(m.prompt, null, [], { input: m.placeholder ?? "" })); break;
-      case "host:pickFolder": reply(await choose(m.placeholder, "A folder recent sessions worked in, or another path.", m.folders.map((f) => ({ label: f, value: f })), { input: "a folder path" })); break;
+      case "host:pickFolder": reply(await choose(m.placeholder, "A folder recent sessions worked in, one of your repositories, or another path.", m.folders.map((f) => ({ label: f, value: f })), { input: "a folder path" })); break;
       case "host:pickRepo": reply(await choose(m.placeholder, null, [...(m.auto ? [{ label: "Automatic (from the files it works on)", value: "auto" }] : []), ...m.repos.map((r) => ({ label: r, value: r }))], { input: "repo name" })); break;
       case "host:attach": toast("Attaching files works in VS Code — paste a screenshot instead."); reply([]); break; // the app picks photos itself (pickPhotos)
       case "host:notify":

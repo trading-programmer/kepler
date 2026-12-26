@@ -153,6 +153,8 @@ export async function pluginChoices(id, key) {
   if (!(p.manifest.settings ?? []).some((s) => s.key === key && (s.choices === true || s.choices === "auto"))) {
     throw Object.assign(new Error(`${id} offers no choices for ${key}`), { status: 400 });
   }
+  // Its npm packages not there yet: its module could not load — and would stay failed until a restart.
+  if (["missing", "installing"].includes(depsState(p))) return { choices: [], unavailable: "Its components are still being installed: the choices are there once that is done.", plugin: null };
   const mod = await import(pathToFileURL(path.resolve(p.dir, p.manifest.server ?? "server.js")).href);
   if (typeof mod.choices !== "function") throw new Error(`${p.manifest.server} exports no choices(key)`);
   const list = await mod.choices(key);

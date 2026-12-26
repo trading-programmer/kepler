@@ -19,6 +19,7 @@ import { isSetUp } from "../core/setupState.js";
 import { handlePluginMessage, joinBroadcasts, toEveryPage } from "./orbitPlugins.js";
 import { renameOver } from "../core/renameOver.js";
 import { mediaType } from "./mediaTool.js";
+import { listRepos } from "../git/repoRegistry.js";
 
 const who = () => assistantName();
 // The hosts' timers keep no process alive on their own (the HTTP server does that): a test ends when its server closes.
@@ -228,12 +229,14 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       return { type: "opDone", ok: false, error: e.message, drag: !!msg.drag };
     }
   }
-  // A new session in a folder the owner picks (the client's folders, else those recent Claude sessions ran in — not
+  // A new session in a folder the owner picks (the client's folders, else those recent Claude sessions ran in, then the
+  // repositories under the workspace's folders: with no session yet there was nothing to pick, only a path to type — not
   // Copilot's: its look starts a process and takes seconds), on the provider and settings last picked; null when none
   // is picked. Chrome is the session's own switch since (its settings panel, sessionHost setChrome).
   async function startNewSession(ui) {
     const recent = await api("/api/sessions/recent?providers=claude", { timeout: 20000 }).then((r) => r.sessions).catch(() => []);
-    const folders = [...new Set(recent.map((r) => r.cwd).filter(Boolean))].slice(0, 20);
+    const ran = [...new Set(recent.map((r) => r.cwd).filter(Boolean))].slice(0, 20), same = (p) => path.normalize(p).toLowerCase();
+    const folders = [...ran, ...listRepos().filter((r) => !r.worktreeOf && !ran.some((f) => same(f) === same(r.path))).map((r) => path.normalize(r.path))].slice(0, 30);
     const cwd = await ui.ask("pickFolder", { placeholder: "Where should the session work?", folders });
     if (!cwd) return null;
     const body = Object.assign(startSettings(), { cwd });

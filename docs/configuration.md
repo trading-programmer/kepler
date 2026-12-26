@@ -336,7 +336,7 @@ marketplace at another registry. Changes to plugins take effect after a restart.
 
 | | |
 |---|---|
-| `npm start` | the server in this terminal |
+| `npm start` | Kepler in this terminal; the setup's Start and a restart from the Marketplace bring it back there |
 | `npm run kepler` | server plus the voice companion (on Windows, where SoX exists), with a coloured log |
 | `npm run supervise` | server and voice restarted when they exit (what the Windows tray and `kepler.sh` run) |
 | `npm run stop` | ends the supervised Kepler: the tray's or `kepler.sh`'s |

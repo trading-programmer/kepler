@@ -718,7 +718,7 @@ test("a new session's folder picker offers the folders of Claude Code's recent s
   await c.next((g) => g.type === "orbit:sessions");
   await c.post({ type: "orbit:new" });
   const ask = await c.next((g) => g.type === "host:pickFolder");
-  assert.deepEqual(ask.folders, ["C:/Git/billing-service"]);
+  assert.deepEqual(ask.folders, ["C:/Git/billing-service"]); // no repository under this test's workspace
   assert.deepEqual(recentAsks, [{ providers: "claude" }]); // Copilot's look spawns its process and takes seconds
   await c.post({ type: "host:reply", rid: ask.rid, value: null }, { type: "host:bye" });
   c.close();

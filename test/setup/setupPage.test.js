@@ -9,6 +9,7 @@ import { STRINGS, CATEGORY_ORDER } from "../../setup/i18n.js";
 test("markdown: paragraphs, lists, code, bold and links", () => {
   assert.equal(markdown("Create a **token** in `Settings`.\n\n- one\n- two\n\n1. first\n2. second"),
     "<p>Create a <strong>token</strong> in <code>Settings</code>.</p>\n<ul><li>one</li><li>two</li></ul>\n<ol><li>first</li><li>second</li></ol>");
+  assert.equal(inline("under *API Token*, 2 * 3 * 4, **bold *and* more**, snake*case*here"), "under <em>API Token</em>, 2 * 3 * 4, <strong>bold <em>and</em> more</strong>, snake*case*here");
   assert.equal(markdown("```\na < b\n```"), "<pre><code>a &lt; b</code></pre>");
   assert.equal(inline("[docs](https://example.com/a?b=1&c=2)"), '<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">docs</a>');
   // A README's headings sit under the page's own: # and ## as h3, deeper as h4.

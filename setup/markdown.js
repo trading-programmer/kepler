@@ -1,13 +1,13 @@
 // A tiny markdown renderer for what plugins describe themselves with (plugin.json setup.steps, their README):
 // headings (# and ## as h3, deeper as h4 — the page has its own above them), paragraphs, bullet and numbered lists,
-// fenced code, `code`, **bold** and [links](https://…). Everything else is escaped, so its output is safe for innerHTML
+// fenced code, `code`, **bold**, *emphasis* and [links](https://…). Everything else is escaped, so its output is safe for innerHTML
 // whatever a manifest says. Links open in a new tab and only go to http(s) or this site.
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 const SAFE_URL = /^(https?:\/\/[^\s<>"'`]+|\/(?!\/)[^\s<>"'`]*)$/i;
-const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![\w*])/g;
 
 export function inline(text) {
   const raw = String(text);
@@ -17,6 +17,7 @@ export function inline(text) {
     out += escapeHtml(raw.slice(last, m.index));
     if (m[1] !== undefined) out += `<code>${escapeHtml(m[1])}</code>`;
     else if (m[2] !== undefined) out += `<strong>${inline(m[2])}</strong>`;
+    else if (m[5] !== undefined) out += `<em>${inline(m[5])}</em>`;
     else if (SAFE_URL.test(m[4])) out += `<a href="${escapeHtml(m[4])}" target="_blank" rel="noopener noreferrer">${escapeHtml(m[3])}</a>`;
     else out += escapeHtml(m[0]);
     last = m.index + m[0].length;

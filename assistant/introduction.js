@@ -91,7 +91,7 @@ const SCRIPT = {
     thanks: "Thank you, {owner}. I have a picture of you now. You can read and change your profile in the settings at any time.",
     skipped: "No problem. You can catch up on this whenever you like: the gear, then General, then Getting to know you.",
     ui: {
-      title: "Getting to know you", ready: "I'm ready when you are. Press Let's go below and I'll start.", next: "Next", back: "Back", skip: "Skip", later: "Later", send: "Send", typeHere: "Answer here…",
+      title: "Getting to know you", ready: "I'm ready when you are. Press Let's talk below and I'll start.", next: "Next", back: "Back", skip: "Skip", later: "Later", send: "Send", typeHere: "Answer here…",
       mic: "Speak", micStop: "Done speaking", listening: "Listening…", thinking: "Thinking…", question: "Question {n} of about 10",
       writeNow: "That's enough, write my profile", writing: "Writing your profile…", profileTitle: "Your profile",
       done: "Done", edit: "Edit", save: "Save", delete: "Delete profile", again: "Talk again", start: "Let's talk",

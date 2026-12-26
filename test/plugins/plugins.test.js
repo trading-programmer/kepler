@@ -222,6 +222,9 @@ test("a list setting's choices come from the plugin, active or not; only for set
   assert.deepEqual(await pluginChoices("picker", "teams"), { choices: [], unavailable: "connect the tracker first", plugin: "tracker" });
   await assert.rejects(pluginChoices("picker", "plain"), { status: 400 });
   await assert.rejects(pluginChoices("nobody", "folders"), { status: 404 });
+  // Its npm packages not there yet: it says so, instead of an error over a module that is still on its way.
+  fs.writeFileSync(path.join(getPlugin("picker").dir, "package.json"), JSON.stringify({ dependencies: { "not-there-yet": "1.0.0" } }));
+  assert.match((await pluginChoices("picker", "folders")).unavailable, /still being installed/);
 });
 
 test("a plugin's own npm dependencies: none, missing (not activated, install started) or ready", async () => {

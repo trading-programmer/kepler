@@ -15,6 +15,7 @@ import { firewallState, allowThroughFirewall } from "../core/firewall.js";
 import { serviceStatus, installService } from "../core/service.js";
 import { isSecretSet, secretStatus, setSecret } from "../core/secrets.js";
 import { pluginSummaries, pluginConfig, settingValue } from "../core/plugins.js";
+import { installsSettled } from "../core/pluginDeps.js";
 import { DEFAULT_ASSISTANT_NAME } from "../core/identity.js";
 import { KEPLER_VERSION } from "../core/version.js";
 import {
@@ -467,6 +468,7 @@ export default function createSetupRouter({
     console.log(supervised
       ? "[setup] complete: restarting into Kepler"
       : "[setup] complete: Kepler stops now; start it again (npm start) to run with the new setup");
+    await installsSettled(); // the page shows that it starts
     exit(supervised ? 42 : 0);
     return { ok: true, restart: supervised ? "auto" : "manual" };
   }));

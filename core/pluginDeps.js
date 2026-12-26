@@ -26,6 +26,15 @@ export function depsState(p) {
   return run?.state === "failed" ? "failed" : "missing";
 }
 
+// Until no install runs, at most ms: a restart in the middle of one left the plugin half there, and it needed another.
+export async function installsSettled(ms = 180_000) {
+  const running = [...installs.values()].filter((e) => e.state === "installing").map((e) => e.done);
+  if (!running.length) return;
+  let timer;
+  await Promise.race([Promise.all(running), new Promise((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+}
+
 export const depsError = (id) => installs.get(id)?.error ?? null;
 
 // npm install in the plugin's folder, in the background; resolves when it ends. One at a time per plugin. rebuild: the
@@ -34,7 +43,8 @@ export function installDeps(p, { rebuild = false } = {}) {
   const id = p.manifest.id;
   if (installs.get(id)?.state === "installing") return installs.get(id).done;
   if (rebuild && !p.builtin) throw new Error(`${id}: only a built-in plugin's components are repaired by running their install scripts`);
-  const args = rebuild ? ["rebuild"] : ["install", "--omit=dev", "--no-audit", "--no-fund", ...(p.builtin ? [] : ["--ignore-scripts"])];
+  // A built-in one by its lock file: "install" writes into it, and a changed file in the checkout stops the next git pull.
+  const args = rebuild ? ["rebuild"] : [p.builtin && fs.existsSync(path.join(p.dir, "package-lock.json")) ? "ci" : "install", "--omit=dev", "--no-audit", "--no-fund", ...(p.builtin ? [] : ["--ignore-scripts"])];
   const win = process.platform === "win32";
   console.log(`[plugins] ${id}: installing its components (npm ${args.join(" ")})…`);
   const entry = { state: "installing", error: null };
