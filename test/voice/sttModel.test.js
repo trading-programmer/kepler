@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createSttModel } from "../../assistant/sttModel.js";
+import { createPace, createSttModel } from "../../assistant/sttModel.js";
 
 mock.method(console, "log", () => {});
 mock.method(console, "warn", () => {});
@@ -54,7 +54,8 @@ test("absent, then downloaded with its progress, checked, and whole", async () =
   assert.throws(() => m.paths(), /not downloaded/);
   const running = m.download();
   assert.equal(m.download(), running, "a second click answers the download running");
-  assert.equal(m.status().state, "downloading");
+  const { state, quiet } = m.status();
+  assert.deepEqual([state, quiet], ["downloading", 0]);
   const s = await running;
   assert.equal(s.state, "ready");
   assert.equal(s.done, s.total);
@@ -66,6 +67,17 @@ test("absent, then downloaded with its progress, checked, and whole", async () =
   assert.ok(!fs.readdirSync(m.folder).some((f) => f.endsWith(".part")));
   assert.equal((await m.download()).state, "ready", "whole: nothing to do");
   assert.equal(asked.length, 4);
+});
+
+test("how a download goes: its speed over the last ten seconds, the time left at it, and for how long nothing has come", () => {
+  let t = 0;
+  const pace = createPace(() => t);
+  assert.deepEqual(pace.read(1000), { rate: null, left: null, quiet: 0 }, "no speed out of the first moments");
+  for (; t < 20_000; t += 500) pace.add(500);          // 1000 a second …
+  for (; t < 30_000; t += 500) pace.add(50);           // … then a tenth of it
+  assert.deepEqual(pace.read(1000), { rate: 95, left: 11, quiet: 0 });
+  t += 12_000;
+  assert.deepEqual(pace.read(1000), { rate: 0, left: null, quiet: 12 });
 });
 
 test("a file that is not the pinned one is not kept, and the download fails saying so", async () => {

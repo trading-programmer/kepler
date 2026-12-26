@@ -20,6 +20,7 @@ import { setSttProvider, sttProvider } from "../assistant/stt.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import { setTtsProvider, ttsConfig } from "../assistant/tts.js";
 import { localTts } from "../assistant/ttsLocal.js";
+import { dropWait, mustWait, settleWaits, voiceToSpeak, waitFor, waiting } from "../assistant/voiceWaits.js";
 
 // A plugin's manifest settings as schema entries (group "plugins", in its panel): config plugins.<id>.<key>, read
 // fresh by the plugin (ctx.settings()), so none waits for a restart. One kept at a path the schema has (a built-in
@@ -90,6 +91,7 @@ function settingsState(copilotModels = []) {
     // check is code: it stays here, as options do that are read when asked for.
     settings: entries.map(({ check, ...entry }) => ({ ...entry, ...(entry.options && { options: optionsOf(entry) }), value: effective(cfg, entry, byPath), isDefault: !lookup(cfg, entry.path).found })),
     restartPending: [...restartBase.keys()],
+    waits: waiting(), // path → value: chosen, and saved once its download is done
     models: KNOWN_MODELS,
     // [{ id, label, usage }] for the fields with copilot: true; empty without Copilot here.
     copilotModels,
@@ -191,7 +193,7 @@ export function connections(summaries = pluginSummaries()) {
   const speechWhy = cfg.voice?.tts?.provider === "local" ? localTts().problem(ttsConfig(cfg).voice) : null;
   const offlineWhy = !offline ? null : !offline.support.ok ? "not available on this computer" : offline.state !== "ready" ? "its model is not downloaded" : null;
   rows.push({
-    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)) && !offlineWhy && !speechWhy, open: "general",
+    id: "voice", kind: "core", label: "Voice", ok: [ttsKey, sttKey].every((env) => !env || isSecretSet(env)) && !offlineWhy && !speechWhy, open: "voice",
     detail: `${part("speaking", ttsName, ttsKey)}${speechWhy ? ` (${speechWhy})` : ""} · ${part("listening", sttName, sttKey)}${offlineWhy ? ` (${offlineWhy})` : ""}`,
   });
 
@@ -243,19 +245,27 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
     }
     try {
       const byPath = byPathOf(allEntries());
-      const errors = changeErrors(changes, byPath);
+      // wait: a voice choice whose download is not here yet is kept until it is (assistant/voiceWaits.js), not refused;
+      // speaking on this computer takes a voice that can.
+      const now = { ...changes }, later = req.body.wait === true ? Object.keys(now).filter((path) => mustWait(path, now[path])) : [];
+      for (const path of later) delete now[path];
+      const speaks = req.body.wait === true && now["voice.tts.provider"] === "local" ? voiceToSpeak() : null;
+      if (speaks) now["voice.tts.localVoice"] ??= speaks;
+      const errors = changeErrors(now, byPath);
       if (Object.keys(errors).length) return res.status(400).json({ error: "INVALID", errors });
-      applyChanges(changes, byPath);
+      if (Object.keys(now).length) applyChanges(now, byPath);
+      for (const path of Object.keys(now)) dropWait(path);
+      for (const path of later) waitFor(path, () => applyChanges({ [path]: changes[path], ...(path === "voice.tts.provider" && { "voice.tts.localVoice": voiceToSpeak() }) }, byPath));
       res.json(settingsState(await copilotFor([...byPath.values()])));
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
   });
 
-  // The offline speech model (Settings › General): its state, its download — answered at once, its progress read
+  // The offline speech model (Settings › Voice): its state, its download — answered at once, its progress read
   // here — and its removal, not while offline listening is the choice.
   router.get("/settings/stt-model", (req, res) => {
-    try { res.json(offlineStt().state()); } catch (e) { res.status(500).json({ error: e.message }); }
+    try { settleWaits(); res.json(offlineStt().state()); } catch (e) { res.status(500).json({ error: e.message }); }
   });
   router.post("/settings/stt-model", (req, res) => {
     try {
@@ -275,11 +285,11 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
     } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   });
 
-  // The offline voices (Settings › General): what is there and what can be downloaded — the phonemizer they need, with a
+  // The offline voices (Settings › Voice): what is there and what can be downloaded — the phonemizer they need, with a
   // starter voice or alone ({ voice }) — answered at once, the progress read here; a starter voice removed, not the one
   // that speaks.
   router.get("/settings/tts-voices", (req, res) => {
-    try { res.json(localTts().state()); } catch (e) { res.status(500).json({ error: e.message }); }
+    try { settleWaits(); res.json(localTts().state()); } catch (e) { res.status(500).json({ error: e.message }); }
   });
   router.post("/settings/tts-voices", (req, res) => {
     try {

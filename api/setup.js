@@ -30,6 +30,7 @@ import { agentModels } from "../assistant/agents/acp.js";
 import { STT_PROVIDERS } from "../assistant/stt.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import { localTts } from "../assistant/ttsLocal.js";
+import { dropWait, mustWait, settleWaits, voiceToSpeak, waitFor, waiting } from "../assistant/voiceWaits.js";
 
 const SETUP_DIR = fileURLToPath(new URL("../setup/", import.meta.url));
 const KEPLER_DIR = fileURLToPath(new URL("../", import.meta.url));
@@ -37,7 +38,7 @@ const KEPLER_DIR = fileURLToPath(new URL("../", import.meta.url));
 const BOOTED_AT = new Date().toISOString();
 
 const SECRETS = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "KEPLER_LAN_TOKEN"];
-const MARKABLE_STEPS = ["voice", "plugins", "phone", "vscode"];
+const MARKABLE_STEPS = ["voice", "listening", "plugins", "phone", "vscode"];
 const CLOUD_ENV = { CLAUDE_CODE_USE_BEDROCK: "Amazon Bedrock", CLAUDE_CODE_USE_VERTEX: "Google Vertex AI", CLAUDE_CODE_USE_FOUNDRY: "Microsoft Foundry" };
 
 // The Copilot CLI here: installed (its version) and who is signed in.
@@ -79,6 +80,10 @@ const CSP = [
 // section has no such key, since a section that does not exist yet is assigned whole, nulls and all.
 const cfgAt = (...keys) => keys.reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), getConfig());
 const settled = (current, next) => Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== null || current?.[k] !== undefined));
+
+// The two steps whose choice may have to wait for its download: kept by the server until it is there, not by the page.
+const WAITING = { voice: "voice.tts.provider", listening: "voice.stt.provider" };
+const waitingSteps = () => Object.keys(WAITING).filter((step) => waiting()[WAITING[step]] !== undefined);
 
 const stepMark = (id, extra = {}) => ({ setup: { steps: { [id]: { at: new Date().toISOString(), ...extra } } } });
 
@@ -136,8 +141,8 @@ export default function createSetupRouter({
 
   router.get("/api/setup/tools", handle((req) => checkTools({ fresh: req.query.fresh === "1", ...(runner ? { runner } : {}) })));
 
-  // The offline speech model for step 4: its state (polled while it downloads) and its download, answered at once.
-  router.get("/api/setup/stt-model", handle(() => offlineStt().state()));
+  // The offline speech model for step 5: its state (polled while it downloads) and its download, answered at once.
+  router.get("/api/setup/stt-model", handle(() => { settleWaits(); return offlineStt().state(); }));
   router.post("/api/setup/stt-model", handle(() => {
     const o = offlineStt(), s = o.support();
     if (!s.ok) throw Object.assign(new Error(s.detail), { status: 409 });
@@ -146,7 +151,7 @@ export default function createSetupRouter({
   }));
 
   // The offline voices for step 4, the same way: { voice } a starter voice, without one the phonemizer alone.
-  router.get("/api/setup/tts-voices", handle(() => localTts().state()));
+  router.get("/api/setup/tts-voices", handle(() => { settleWaits(); return localTts().state(); }));
   router.post("/api/setup/tts-voices", handle((req) => {
     const b = onlyKeys(req.body ?? {}, ["voice"]);
     const o = localTts(), s = o.support();
@@ -245,44 +250,69 @@ export default function createSetupRouter({
     return state();
   }));
 
-  // Step 4: speech out and in (optional).
+  // Step 4: who speaks (optional).
   router.put("/api/setup/voice", handle((req) => {
-    const b = onlyKeys(req.body, ["tts", "stt", "openaiKey", "elevenlabsKey"]);
-    const t = onlyKeys(b.tts ?? { provider: "none" }, ["provider", "voice", "model", "instructions"], "tts");
-    const s = onlyKeys(b.stt ?? { provider: "none" }, ["provider"], "stt");
-    const ttsProvider = oneOf(t.provider, "Speech output", ["openai", "elevenlabs", "local", "none"]);
-    const sttProvider = oneOf(s.provider, "Speech input", STT_PROVIDERS);
-    const offlineWhy = sttProvider === "local" ? offlineStt().problem() : null;
-    if (offlineWhy) throw badRequest(offlineWhy);
+    const b = onlyKeys(req.body, ["provider", "voice", "model", "instructions", "openaiKey", "elevenlabsKey", "wait"]);
+    const ttsProvider = oneOf(b.provider, "Speech output", ["openai", "elevenlabs", "local", "none"]);
+    if (b.wait === true && mustWait(WAITING.voice, ttsProvider)) {
+      waitFor(WAITING.voice, () => patchConfig({ voice: { tts: { provider: "local", localVoice: voiceToSpeak() } }, ...stepMark("voice") }));
+      return state();
+    }
     const openaiKey = b.openaiKey ? apiKey(b.openaiKey, "The OpenAI API key") : null;
     const elevenlabsKey = b.elevenlabsKey ? apiKey(b.elevenlabsKey, "The ElevenLabs API key") : null;
     // An offline voice has its own key: the other providers' voice stays as it is.
     const tts = ttsProvider === "local" ? { provider: ttsProvider } : { provider: ttsProvider, voice: null, model: null, instructions: null };
     if (ttsProvider === "openai") {
       const o = CATALOG.tts.openai;
-      tts.model = oneOf(t.model ?? o.models[0].id, "The OpenAI speech model", o.models.map((m) => m.id));
-      tts.voice = openaiVoice(t.voice ?? o.voice, tts.model);
-      tts.instructions = speechStyle(t.instructions, tts.model);
+      tts.model = oneOf(b.model ?? o.models[0].id, "The OpenAI speech model", o.models.map((m) => m.id));
+      tts.voice = openaiVoice(b.voice ?? o.voice, tts.model);
+      tts.instructions = speechStyle(b.instructions, tts.model);
     } else if (ttsProvider === "elevenlabs") {
-      tts.model = oneOf(t.model ?? CATALOG.tts.elevenlabs.models[0], "The ElevenLabs model", CATALOG.tts.elevenlabs.models);
-      tts.voice = text(t.voice, "The ElevenLabs voice id", { max: 40, required: true });
+      tts.model = oneOf(b.model ?? CATALOG.tts.elevenlabs.models[0], "The ElevenLabs model", CATALOG.tts.elevenlabs.models);
+      tts.voice = text(b.voice, "The ElevenLabs voice id", { max: 40, required: true });
       if (!/^[A-Za-z0-9]{8,40}$/.test(tts.voice)) throw badRequest("The ElevenLabs voice id is letters and digits (copy it from the voice's page)");
       if (!elevenlabsKey && !isSecretSet("ELEVENLABS_API_KEY")) throw badRequest("The ElevenLabs API key is needed for this choice");
     }
     if (ttsProvider === "local") {
-      const why = localTts().problem(t.voice);
+      tts.localVoice = b.voice || (b.wait === true ? voiceToSpeak() : null);
+      const why = localTts().problem(tts.localVoice);
       if (why) throw badRequest(why);
-      tts.localVoice = t.voice;
     }
-    if ((ttsProvider === "openai" || sttProvider === "openai") && !openaiKey && !isSecretSet("OPENAI_API_KEY")) throw badRequest("The OpenAI API key is needed for this choice");
+    if (ttsProvider === "openai" && !openaiKey && !isSecretSet("OPENAI_API_KEY")) throw badRequest("The OpenAI API key is needed for this choice");
     if (openaiKey) setSecret("OPENAI_API_KEY", openaiKey);
     if (elevenlabsKey) setSecret("ELEVENLABS_API_KEY", elevenlabsKey);
-    patchConfig({ voice: { tts: settled(cfgAt("voice", "tts"), tts), stt: { provider: sttProvider } }, ...stepMark("voice") });
+    patchConfig({ voice: { tts: settled(cfgAt("voice", "tts"), tts) }, ...stepMark("voice") });
+    dropWait(WAITING.voice);
     console.log("[setup] saved: voice");
     return state();
   }));
 
-  // Step 5: where the owner's code lives, the repos the atlas maps, the optional work-network check.
+  // Step 5: who listens (optional).
+  router.put("/api/setup/listening", handle((req) => {
+    const b = onlyKeys(req.body, ["provider", "openaiKey", "wait"]);
+    const provider = oneOf(b.provider, "Speech input", STT_PROVIDERS);
+    if (b.wait === true && mustWait(WAITING.listening, provider)) {
+      waitFor(WAITING.listening, () => patchConfig({ voice: { stt: { provider } }, ...stepMark("listening") }));
+      return state();
+    }
+    const offlineWhy = provider === "local" ? offlineStt().problem() : null;
+    if (offlineWhy) throw badRequest(offlineWhy);
+    const openaiKey = b.openaiKey ? apiKey(b.openaiKey, "The OpenAI API key") : null;
+    if (provider === "openai" && !openaiKey && !isSecretSet("OPENAI_API_KEY")) throw badRequest("The OpenAI API key is needed for this choice");
+    if (openaiKey) setSecret("OPENAI_API_KEY", openaiKey);
+    patchConfig({ voice: { stt: { provider } }, ...stepMark("listening") });
+    dropWait(WAITING.listening);
+    console.log("[setup] saved: listening");
+    return state();
+  }));
+
+  // Something else picked in a step whose choice still waits: the old one is not saved over it.
+  router.delete("/api/setup/wait/:step", handle((req) => {
+    dropWait(WAITING[oneOf(req.params.step, "step", Object.keys(WAITING))]);
+    return state();
+  }));
+
+  // Step 6: where the owner's code lives, the repos the atlas maps, the optional work-network check.
   router.put("/api/setup/code", handle((req) => {
     const b = onlyKeys(req.body, ["repoRoots", "atlasRepos", "workNetworkCheck"]);
     if (!Array.isArray(b.repoRoots ?? []) || (b.repoRoots ?? []).length > 20) throw badRequest("repoRoots must be a list of at most 20 folders");
@@ -307,7 +337,7 @@ export default function createSetupRouter({
     return state();
   }));
 
-  // Step 7: the address a paired phone reaches Kepler by, when it is not this PC's LAN address.
+  // Step 8: the address a paired phone reaches Kepler by, when it is not this PC's LAN address.
   router.put("/api/setup/phone", handle((req) => {
     const b = onlyKeys(req.body, ["publicUrl"]);
     const publicUrl = httpUrl(b.publicUrl, "The public address");
@@ -331,6 +361,7 @@ export default function createSetupRouter({
     const id = oneOf(req.params.id, "step", MARKABLE_STEPS);
     const b = onlyKeys(req.body ?? {}, ["skipped"]);
     if (b.skipped !== undefined && typeof b.skipped !== "boolean") throw badRequest("skipped must be true or false");
+    if (WAITING[id]) dropWait(WAITING[id]);
     patchConfig(stepMark(id, { skipped: b.skipped === true }));
     return state();
   }));
@@ -464,6 +495,7 @@ export default function createSetupRouter({
     if (!cfg.identity?.ownerName?.trim()) throw Object.assign(new Error("Your name is still missing (step 1)"), { status: 409 });
     const problem = await providersProblem(cfg, { copilot });
     if (problem) throw Object.assign(new Error(problem), { status: 409 });
+    if (waitingSteps().length) throw Object.assign(new Error(`Still waiting for a download: ${waitingSteps().join(", ")}`), { status: 409 }); // the restart would end it
     patchConfig({ setup: { completedAt: new Date().toISOString() } });
     console.log(supervised
       ? "[setup] complete: restarting into Kepler"
@@ -495,8 +527,10 @@ export function readState({ supervised }) {
     bootedAt: BOOTED_AT,
     version: KEPLER_VERSION,
     completedAt: cfg.setup?.completedAt ?? null,
+    waiting: waitingSteps(),
     supervised,
-    steps: { ...steps, ...(models ? { models } : {}) },
+    // A setup from before listening had a step of its own chose it in the voice step.
+    steps: { ...steps, ...(models ? { models } : {}), ...(!steps.listening && steps.voice && cfg.voice?.stt?.provider ? { listening: steps.voice } : {}) },
     identity: {
       ownerName: id.ownerName ?? "", assistantName: id.assistantName ?? "", language: id.language ?? null,
       timezone: id.timezone ?? "", location: id.location ?? null, about: id.about ?? "",

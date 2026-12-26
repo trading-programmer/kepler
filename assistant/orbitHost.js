@@ -990,21 +990,28 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       const d = await settingsRead("the embeddings", "/api/embeddings", "orbit:embeddings", onlyNew);
       if (d) reembedding = d.reembed?.state === "running";
     }
-    // The offline speech model's state: every 5 s while it downloads.
-    let sttDownloading = false;
+    // The offline speech model's state: every second while it downloads.
+    let sttDownloading = false, sttSoon = null;
     async function sttModelRead(onlyNew) {
       const d = await settingsRead("the offline speech model", "/api/settings/stt-model", "orbit:sttModel", onlyNew);
+      const ended = sttDownloading && d && d.state !== "downloading"; // a choice that waited for it is saved by now
       if (d) sttDownloading = d.state === "downloading";
+      if (ended) settingsRead("the settings", "/api/settings", "orbit:settings", false);
+      clearTimeout(sttSoon);
+      if (sttDownloading && settingsOpen) sttSoon = setTimeout(() => { if (shown && settingsOpen) sttModelRead(true); }, 1000);
     }
     // The offline voices, as often while one downloads. Another voice there: the settings again, whose Offline voice
     // offers it.
-    let ttsDownloading = false, ttsVoicesSeen = null;
+    let ttsDownloading = false, ttsVoicesSeen = null, ttsSoon = null;
     async function ttsVoicesRead(onlyNew) {
       const d = await settingsRead("the offline voices", "/api/settings/tts-voices", "orbit:ttsVoices", onlyNew);
       if (!d) return;
+      const loaded = ttsDownloading;
       ttsDownloading = [d.phonemizer, ...d.starters].some((x) => x.state === "downloading") || d.live.state === "installing" || d.live.support.ok === null;
+      clearTimeout(ttsSoon);
+      if (ttsDownloading && settingsOpen) ttsSoon = setTimeout(() => { if (shown && settingsOpen) ttsVoicesRead(true); }, 1000);
       const seen = JSON.stringify(d.voices);
-      if (ttsVoicesSeen !== null && seen !== ttsVoicesSeen) settingsRead("the settings", "/api/settings", "orbit:settings", false);
+      if ((ttsVoicesSeen !== null && seen !== ttsVoicesSeen) || (loaded && !ttsDownloading)) settingsRead("the settings", "/api/settings", "orbit:settings", false);
       ttsVoicesSeen = seen;
     }
     // The owner's other Keplers, sooner while a pairing waits for its two confirmations. Another one there, or another
@@ -1068,10 +1075,10 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     // A save: one after another, each answered with the whole state and the paths it saved — or, refused (one wrong
     // value refuses the lot), with why per setting. A switch that starts or stops a task: the tasks read again.
     let settingsSaving = Promise.resolve();
-    function settingsSave(changes) {
+    function settingsSave(changes, wait = false) {
       const paths = Object.keys(changes);
       settingsSaving = settingsSaving.then(async () => {
-        try { post({ type: "orbit:settings", data: await api("/api/settings", { method: "PATCH", body: { changes } }), saved: paths }); }
+        try { post({ type: "orbit:settings", data: await api("/api/settings", { method: "PATCH", body: { changes, wait } }), saved: paths }); }
         catch (e) {
           const invalid = e.status === 400 && e.body?.error === "INVALID";
           post({ type: "orbit:settingsError", paths, errors: invalid ? e.body.errors : Object.fromEntries(paths.map((p) => [p, `Not saved — ${e.message}`])) });
@@ -1657,7 +1664,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // phone's pairing code.
         case "orbit:settingsOpen": settingsOpen = true; settingsTicks = 0; settingsOpened(); break;
         case "orbit:settingsClose": settingsOpen = false; break;
-        case "orbit:settingsSave": settingsSave(msg.changes); break;
+        case "orbit:settingsSave": settingsSave(msg.changes, msg.wait === true); break;
         case "orbit:pluginPatch":
           pluginAction("patch", msg, (id) => api(`/api/plugins/${id}`, { method: "PATCH", body: { enabled: msg.enabled, settings: msg.settings, secrets: msg.secrets } }));
           break;

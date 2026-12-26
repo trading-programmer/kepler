@@ -36,15 +36,36 @@ const SPARE_BYTES = 100e6; // what the disk must keep free beyond the download
 
 const mb = (bytes) => `${Math.round(bytes / 1e6)} MB`;
 
+// How a download goes, for the one who waits for it: add(bytes) as they come; read(rest) → rate (bytes a second over the
+// last ten seconds, null before three are over: it only gathers speed), left (the seconds the rest takes at it) and quiet (the seconds since
+// something came).
+export function createPace(now = Date.now) {
+  const seen = [[now(), 0]];
+  let got = 0, last = now();
+  const forget = () => { while (seen.length > 1 && now() - seen[1][0] >= 10_000) seen.shift(); };
+  return {
+    add(n) {
+      got += n;
+      last = now();
+      if (last - seen.at(-1)[0] >= 250) { seen.push([last, got]); forget(); }
+    },
+    read(rest) {
+      forget();
+      const [since, had] = seen[0], ms = now() - since, rate = ms >= 3000 ? Math.round(((got - had) * 1000) / ms) : null;
+      return { rate, left: rate ? Math.ceil(rest / rate) : null, quiet: Math.floor((now() - last) / 1000) };
+    },
+  };
+}
+
 // dir: where models are kept; model: what to fetch (a test's own small one) — what it is called in messages, its log tag
 // and where the owner downloads it are the speech model's unless it says so; fetchImpl, stallMs: a test's own.
 export function createSttModel({ dir = path.resolve("data", "models"), model = PARAKEET, fetchImpl = fetch, stallMs = STALL_MS } = {}) {
-  const { what = "offline speech model", tag = "stt", from = "Settings › General › Offline speech recognition" } = model;
+  const { what = "offline speech model", tag = "stt", from = "Settings › Voice › Offline speech recognition" } = model;
   const folder = path.join(dir, model.folder);
   const specs = Object.values(model.files);
   const total = specs.reduce((n, s) => n + s.size, 0);
   const fileOf = (spec) => path.join(folder, spec.file);
-  let run = null; // the last download since start: { done, error, finished, promise }
+  let run = null; // the last download since start: { done, pace, error, finished, promise }
 
   // Whole: the marker of this revision, and every file there in its size (its sum was checked before the marker).
   function ready() {
@@ -57,7 +78,8 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
     return marker.revision === model.revision && specs.every((s) => fs.statSync(fileOf(s), { throwIfNoEntry: false })?.size === s.size);
   }
 
-  // { name, state: absent | downloading | ready | failed, done, total (bytes), error }
+  // { name, state: absent | downloading | ready | failed, done, total (bytes), error }, and while it downloads rate, left,
+  // quiet (createPace)
   function status() {
     const downloading = !!run && !run.finished;
     const whole = !downloading && ready();
@@ -67,6 +89,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
       done: downloading ? run.done : whole ? total : 0,
       total,
       error: downloading || whole ? null : run?.error ?? null,
+      ...(downloading && run.pace.read(total - run.done)),
     };
   }
 
@@ -146,7 +169,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
       else missing.push(spec);
     }
     await ensureSpace(missing.reduce((n, s) => n + s.size, 0));
-    for (const spec of missing) await fetchFile(spec, (n) => { r.done += n; });
+    for (const spec of missing) await fetchFile(spec, (n) => { r.done += n; r.pace.add(n); });
     const marker = { revision: model.revision, at: new Date().toISOString(), files: Object.fromEntries(specs.map((s) => [s.file, s.sha256])) };
     await fs.promises.writeFile(path.join(folder, MARKER), JSON.stringify(marker, null, 2));
   }
@@ -156,7 +179,7 @@ export function createSttModel({ dir = path.resolve("data", "models"), model = P
   function download() {
     if (run && !run.finished) return run.promise;
     if (ready()) return Promise.resolve(status());
-    const r = { done: 0, error: null, finished: false };
+    const r = { done: 0, pace: createPace(), error: null, finished: false };
     run = r;
     console.log(`[${tag}] downloading the ${what} (${mb(total)}) into ${folder}`);
     r.promise = fetchAll(r).then(

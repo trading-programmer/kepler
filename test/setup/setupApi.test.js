@@ -191,13 +191,19 @@ test("memory: each provider with what it needs", async () => {
 });
 
 test("voice: known voices and models only, the keys a choice needs", async () => {
-  assert.equal((await call("PUT", "/api/setup/voice", { tts: { provider: "openai", voice: "nobody" }, stt: { provider: "none" }, openaiKey: "sk-openai-test-0123456789" })).status, 400);
-  assert.equal((await call("PUT", "/api/setup/voice", { tts: { provider: "elevenlabs", voice: "abcdefgh12" }, stt: { provider: "none" } })).status, 400, "no ElevenLabs key");
-  assert.equal((await call("PUT", "/api/setup/voice", { tts: { provider: "none" }, stt: { provider: "openai" } })).status, 400, "no OpenAI key");
-  const r = await call("PUT", "/api/setup/voice", { tts: { provider: "openai", voice: "nova", model: "tts-1" }, stt: { provider: "openai" }, openaiKey: "sk-openai-test-0123456789" });
+  assert.equal((await call("PUT", "/api/setup/voice", { provider: "openai", voice: "nobody", openaiKey: "sk-openai-test-0123456789" })).status, 400);
+  assert.equal((await call("PUT", "/api/setup/voice", { provider: "elevenlabs", voice: "abcdefgh12" })).status, 400, "no ElevenLabs key");
+  assert.equal((await call("PUT", "/api/setup/listening", { provider: "openai" })).status, 400, "no OpenAI key");
+  let r = await call("PUT", "/api/setup/voice", { provider: "openai", voice: "nova", model: "tts-1", openaiKey: "sk-openai-test-0123456789" });
   assert.equal(r.status, 200);
+  assert.deepEqual([cfg.voice, !!r.data.steps.voice, r.data.steps.listening], [{ tts: { provider: "openai", voice: "nova", model: "tts-1" } }, true, undefined], "listening is a step of its own");
+  r = await call("PUT", "/api/setup/listening", { provider: "openai" });
+  assert.deepEqual([r.status, !!r.data.steps.listening], [200, true], "the key given for speaking serves listening too");
   assert.deepEqual(cfg.voice, { tts: { provider: "openai", voice: "nova", model: "tts-1" }, stt: { provider: "openai" } });
-  await call("PUT", "/api/setup/voice", { tts: { provider: "none" }, stt: { provider: "none" } });
+  delete cfg.setup.steps.listening;
+  assert.deepEqual((await call("GET", "/api/setup/state")).data.steps.listening, cfg.setup.steps.voice, "chosen in the voice step, before listening had its own");
+  await call("PUT", "/api/setup/voice", { provider: "none" });
+  await call("PUT", "/api/setup/listening", { provider: "none" });
   assert.deepEqual(cfg.voice, { tts: { provider: "none" }, stt: { provider: "none" } }, "switching off drops the old voice");
   delete process.env.OPENAI_API_KEY;
 });

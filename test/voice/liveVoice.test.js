@@ -2,6 +2,7 @@
 // computer, its steps in order, a scanner in the way, a failure that says why, and the voices that come along.
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,4 +62,27 @@ test("kept ready: started on mains alone, told to stay while it runs, and one th
   fails = false;
   await l.keep(18 * min);
   assert.deepEqual(did, ["warm", "stay", "warm", "warm"]);
+});
+
+test("while it is installed: how far the whole of it is, read off the disk while its installer says nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dir = path.join(root, "far"), GB = 1e9;
+  let free = 100 * GB, ran;
+  const running = new Promise((ok) => { ran = ok; });
+  const model = (m) => ({ status: () => ({ state: "absent", done: 0, total: 5 * GB }), download: async () => {}, folder: path.join(dir, m.folder) });
+  const spawnImpl = (cmd, args) => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); if (args[1] === "sync") ran(c); else setImmediate(() => c.emit("close", 0)); return c; };
+  const l = createLiveVoice({ dir, arch: "x64", platform: "linux", run: card("Card, 8192"), statfs: async () => ({ bavail: free / 1000, bsize: 1000 }), spawnImpl, modelImpl: ({ model: m }) => model(m), programImpl: () => ({ warm: async () => { throw new Error("no memory"); } }) });
+  const over = assert.rejects(l.install(), /no memory/), sync = await running;
+  const look = async () => { t.mock.timers.tick(1000); await new Promise(setImmediate); return l.status(); };
+  assert.deepEqual([l.status().state, l.status().step, l.status().done], ["installing", "packages", 0]);
+  free -= 4 * GB;
+  const half = await look();
+  assert.ok(half.done > 0 && half.done < half.total / 2, `${half.done} of ${half.total}`);
+  free += GB; // something else gave the disk back a bit
+  assert.equal((await look()).done, half.done, "never backwards");
+  free -= 50 * GB;
+  assert.ok((await look()).done < 4 * GB, "not done before the installer says so");
+  sync.emit("close", 0);
+  await over;
+  assert.equal(l.status().state, "failed");
 });

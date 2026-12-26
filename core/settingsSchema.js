@@ -23,7 +23,8 @@
 // - plugin: the plugin the key belongs to; Settings shows it in that plugin's panel (group "plugins").
 // - copilot: a model (or a select of models) that may also be one of Copilot's ("copilot:<id>", core/providers.js
 //   modelChoice), its code calling it through dispatchChat, callBrainLlm or startRun, which run it there.
-// - shownFor: { path, provider } — Settings shows the key only while the model setting at path is that provider's.
+// - shownFor: { path, provider } — Settings shows the key only while the model setting at path is that provider's;
+//   { path, is: [values] } — only while the setting at path has one of these values (OpenAI's voices while it speaks).
 
 import { getConfig } from "./config.js";
 import { COPILOT_MODEL } from "./providers.js";
@@ -46,7 +47,8 @@ const HAIKU = "claude-haiku-4-5-20251001";
 const SONNET = "claude-sonnet-5";
 
 export const GROUPS = [
-  { id: "general", label: "General", help: "Who you are, what the assistant is called, how it talks, which models answer and what a day may cost." },
+  { id: "general", label: "General", help: "Who you are, what the assistant is called, which models answer and what a day may cost." },
+  { id: "voice", label: "Voice", help: "How the assistant speaks and with which voice, and how it understands you when you talk." },
   { id: "brain", label: "Brain", help: "What the assistant does on its own: proactive checks and reflection." },
   { id: "workspace", label: "Workspace", help: "Where your code lives, its activity and the Git station's sync." },
   { id: "agents", label: "Agents & Sessions", help: "The sessions the assistant hosts, the runs it starts, its backlog and the operator." },
@@ -92,8 +94,6 @@ export const SETTINGS = [
       path: "identity.language", label: "Language", help: "The language the assistant answers and speaks in.", type: "select", default: "en",
       options: [{ value: "en", label: "English" }, { value: "de", label: "German" }],
     },
-    { path: "silentMode", label: "Silent mode", help: "The assistant speaks no answers or alerts, and stops mid-sentence when you switch it on.", type: "bool", default: false, via: "/silent" },
-    { path: "voice.fullDuplex", label: "Full-duplex voice (prototype)", help: "Push-to-talk becomes a conversation: your speech is transcribed while you speak, and pressing the key while Kepler thinks or speaks cuts in — the next answer knows only the part you actually heard.", type: "bool", default: false },
   ]),
   ...section("general", "Models", [
     {
@@ -126,28 +126,38 @@ export const SETTINGS = [
     { path: "mcpHub.register", label: "Register the shared MCP servers in Claude Code", help: "At each start Kepler writes the MCP servers it shares into Claude Code's user config and removes those it does not run. Off for a second Kepler on the same machine, a demo instance: it leaves those entries to the first.", type: "bool", default: true, advanced: true, restart: true },
     { path: "llm.userConfig", label: "Your Claude Code configuration in the chat", help: "Your own chat and voice turns get your MCP servers, your account's claude.ai connectors and the CLAUDE.md chain. Off for a demo or a shared screen: the assistant's own prompt and tools only.", type: "bool", default: true, advanced: true },
   ]),
-  ...section("general", "Voice", [
+
+  // ── Voice ──
+  ...section("voice", "Speaking", [
+    { path: "silentMode", label: "Silent mode", help: "The assistant speaks no answers or alerts, and stops mid-sentence when you switch it on.", type: "bool", default: false, via: "/silent" },
     {
-      path: "voice.tts.provider", label: "Speech", help: "Who speaks the assistant's answers: OpenAI, ElevenLabs, this computer (offline, with a voice picked below), or no voice at all.", type: "select", default: "openai",
+      path: "voice.tts.provider", label: "Speech", help: "Who speaks the assistant's answers: OpenAI, ElevenLabs, this computer (offline, with one of its voices below), or no voice at all.", type: "select", default: "openai",
       options: [{ value: "openai", label: "OpenAI" }, { value: "elevenlabs", label: "ElevenLabs" }, { value: "local", label: "This computer (offline)" }, { value: "none", label: "No voice" }],
       via: "/tts",
       check: (value, next) => (value === "local" ? localTts().problem(next("voice.tts.localVoice")) : null),
     },
     {
-      path: "voice.tts.localVoice", label: "Offline voice", help: "The voice this computer speaks with: one of those under Offline voices below.", type: "select", default: null,
+      path: "voice.tts.kepler", label: "Voice comes from", help: "Another Kepler speaks for this one: a computer with a graphics card for a live voice lends it to one without. While it is not there, this one speaks as Speech says.", type: "select", default: "own",
+      options: borrowable,
+      shownFor: { path: "keplers.enabled", is: [true] },
+    },
+    {
+      path: "voice.tts.localVoice", shownFor: { path: "voice.tts.provider", is: ["local"] }, label: "Offline voice", help: "The voice this computer speaks with: one of those under Offline voices below.", type: "select", default: null,
       options: () => localTts().choices(getConfig().voice?.tts?.localVoice).map((v) => ({ value: v.id, label: `${v.label} (${v.language})` })),
       check: (value, next) => (value === null && next("voice.tts.provider") !== "local" ? null : localTts().problem(value)),
     },
-    { path: "voice.tts.keepReady", label: "Keep the live voice ready", help: "A live voice is loaded when Kepler starts and stays on the graphics card, so the first answer after a long quiet comes in it too. It takes 2.5 GB of the card all the time; on battery it leaves after 20 quiet minutes and comes back on mains. Off: it is loaded when it is needed.", type: "bool", default: false },
+    { path: "voice.tts.keepReady", shownFor: { path: "voice.tts.provider", is: ["local"] }, label: "Keep the live voice ready", help: "A live voice is loaded when Kepler starts and stays on the graphics card, so the first answer after a long quiet comes in it too. It takes 2.5 GB of the card all the time; on battery it leaves after 20 quiet minutes and comes back on mains. Off: it is loaded when it is needed.", type: "bool", default: false },
     {
-      path: "voice.tts.pronunciations", label: "Pronunciation", help: "Names and foreign words the offline voice says wrong, each as written = as it should read it, in the spelling of the voice's language: Pipeline = Paiplein. OpenAI and ElevenLabs do without.", type: "list", default: [],
+      path: "voice.tts.pronunciations", shownFor: { path: "voice.tts.provider", is: ["local"] }, label: "Pronunciation", help: "Names and foreign words the offline voice says wrong, each as written = as it should read it, in the spelling of the voice's language: Pipeline = Paiplein. OpenAI and ElevenLabs do without.", type: "list", default: [],
       check: (value) => { const bad = value?.find((e) => !pronunciation(e)); return bad === undefined ? null : `"${bad}" needs the form written = spoken`; },
     },
-    { path: "voice.tts.voice", label: "Voice", help: "The voice's name (OpenAI: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse) or an ElevenLabs voice id.", type: "text", default: "fable" },
-    { path: "voice.tts.model", label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },
-    { path: "voice.tts.instructions", label: "Speaking style", help: "How the voice should sound, in your words (OpenAI gpt-4o-mini-tts only), e.g. calm, dry and quietly confident. Empty: its natural voice.", type: "textarea", default: "" },
+    { path: "voice.tts.voice", shownFor: { path: "voice.tts.provider", is: ["openai", "elevenlabs"] }, label: "Voice", help: "The voice's name (OpenAI: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse) or an ElevenLabs voice id.", type: "text", default: "fable" },
+    { path: "voice.tts.model", shownFor: { path: "voice.tts.provider", is: ["openai", "elevenlabs"] }, label: "Speech model", help: "The provider's speech model (OpenAI: gpt-4o-mini-tts, tts-1, tts-1-hd).", type: "text", default: "gpt-4o-mini-tts", advanced: true },
+    { path: "voice.tts.instructions", shownFor: { path: "voice.tts.provider", is: ["openai"] }, label: "Speaking style", help: "How the voice should sound, in your words (OpenAI gpt-4o-mini-tts only), e.g. calm, dry and quietly confident. Empty: its natural voice.", type: "textarea", default: "" },
+  ]),
+  ...section("voice", "Listening", [
     {
-      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, the phone app, live dictation): OpenAI, this computer (offline, once its model is downloaded below), or nobody.", type: "select", default: "openai",
+      path: "voice.stt.provider", label: "Listening", help: "Who turns your voice into text (push-to-talk, the phone app, live dictation): OpenAI, this computer (offline, with a model it downloads once), or nobody.", type: "select", default: "openai",
       options: [{ value: "openai", label: "OpenAI" }, { value: "local", label: "This computer (offline)" }, { value: "none", label: "Off" }],
       via: "/stt",
       // Offline only where the binding loads and the model is whole: picked before, every utterance would fail.
@@ -160,6 +170,7 @@ export const SETTINGS = [
     },
     { path: "voice.stt.segmentPauseMs", label: "Dictation pause (ms)", help: "Offline live dictation writes what you said at each pause this long. Shorter comes sooner but cuts sentences into pieces the recognizer guesses worse.", type: "number", min: 300, max: 3000, step: 50, default: 500, advanced: true },
     { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them. What it keeps getting wrong goes after the word: Wakeword = Wakeboard, weight word.", type: "list", default: [] },
+    { path: "voice.fullDuplex", label: "Full-duplex voice (prototype)", help: "Push-to-talk becomes a conversation: your speech is transcribed while you speak, and pressing the key while Kepler thinks or speaks cuts in — the next answer knows only the part you actually heard.", type: "bool", default: false },
   ]),
 
   // ── Brain ──
@@ -404,10 +415,6 @@ export const SETTINGS = [
     { path: "keplers.enabled", label: "Other Keplers", help: "Connects this Kepler with others of yours in the same network or over Tailscale, your work laptop's for example: they ask each other, pass on messages and lend each other their voice. Each one is paired by hand below. While it is on, other computers in your network can see this Kepler's name.", type: "bool", default: false, restart: true },
     { path: "keplers.name", label: "This Kepler's name", help: "What the others, and you when you talk, call this one: Home, Work. Empty: the computer's name.", type: "text", default: null },
     { path: "keplers.about", label: "What this Kepler is for", help: "One or two sentences the others go by when they decide whom to ask: my work laptop, with the team's repositories, Teams and Jira.", type: "textarea", default: "" },
-    {
-      path: "voice.tts.kepler", label: "Voice comes from", help: "Another Kepler speaks for this one: a computer with a graphics card for a live voice lends it to one without. While it is not there, this one speaks as set under General › Voice.", type: "select", default: "own",
-      options: borrowable,
-    },
   ]),
 
   // ── System ──

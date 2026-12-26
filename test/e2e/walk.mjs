@@ -55,7 +55,8 @@ async function setup() {
     await step("Models: the right key works", async (note) => { await b.fill("css:#f-models-apiKey", "sk-ant-api03-stand-in-00000000000000000000000000000000"); await b.press("Check key"); note(await b.until(`(document.querySelector("main") ?? document.body).innerText.match(/The key works[^\\n]*/)?.[0]`, { what: "a word that the key works" })); await onward("memory"); }, { must: true });
   }
   await step("Memory: without an account", async () => { await b.press("No account"); await onward("voice"); }, { must: true });
-  await step("Voice: skipped", async () => { await b.press("Skip"); await at("code"); }, { must: true });
+  await step("Voice: skipped", async () => { await b.press("Skip"); await at("listening"); await sleep(600); }, { must: true });
+  await step("Listening: skipped", async () => { await b.press("Skip"); await at("code"); }, { must: true });
   await step("Code: one repository", async (note) => {
     await b.until(`[...document.querySelectorAll("label")].some((l) => /hello/.test(l.innerText))`, { what: "the repository in the home folder" });
     await b.press("None");

@@ -38,8 +38,10 @@ let data = null;                          // GET /api/settings: { groups, settin
 let conns = null, bg = null;              // the connections, the background tasks: null until read
 let emb = null, reembedAsked = false;     // the embeddings' space and re-embed (GET /api/embeddings), a Re-embed on its way
 let stm = null, stmBusy = false, stmNote = null; // the offline speech model (GET /api/settings/stt-model), an action on its way, its refusal
-let stmWant = false; // Listening picked as this computer while its model is not there yet: saved once the download is done
+// The choices that need something downloaded. Picked before it is there, the server keeps them until it is (data.waits).
+const NEEDS_MODEL = { "voice.stt.provider": "local", "voice.stt.phone": "kepler" }, NEEDS = { "voice.tts.provider": "local", ...NEEDS_MODEL };
 let ttv = null, ttvBusy = false, ttvNote = null; // the offline voices (GET /api/settings/tts-voices), an action on its way, its refusal
+let ttvShown = false;                    // … shown though another voice speaks
 let ttvSample = null;                     // the voice whose sample is on its way or playing
 let kep = null, kepBusy = false, kepNote = null; // the other Keplers (GET /api/keplers), an action on its way, its refusal
 let kepFound = null, kepAddress = "";     // what the last search found, the address typed
@@ -81,13 +83,14 @@ const openHelp = new Set();               // … and the long helps read in full
 
 const entry = (path) => data.settings.find((e) => e.path === path);
 // What a row shows: the input while it is refused or on its way, else what the server runs on.
-const current = (e) => (failed.has(e.path) ? failed.get(e.path).value : pending.has(e.path) ? pending.get(e.path) : e.value);
+const current = (e) => (failed.has(e.path) ? failed.get(e.path).value : pending.has(e.path) ? pending.get(e.path) : data.waits?.[e.path] ?? e.value);
 const shows = (e) => advanced || !e.advanced;
 // A setting bound to a model's provider (shownFor: a budget in dollars or in Copilot's requests) is there only while the
 // model, as it stands on the page, runs there: one of Copilot's, or a Claude model while background work runs on Copilot
-// (assistant/runs.js — a plugin's rounds are background work).
+// (assistant/runs.js — a plugin's rounds are background work). Or bound to another setting's value (is: what only OpenAI's
+// voices know, while OpenAI speaks).
 const runsOn = (v) => (String(v ?? "").startsWith("copilot:") || current(entry("llm.backgroundProvider")) === "copilot" ? "copilot" : "claude");
-const fits = (e) => !e.shownFor || runsOn(current(entry(e.shownFor.path))) === e.shownFor.provider;
+const fits = ({ path, shownFor: f }) => !f || (path === "voice.tts.keepReady" && ttv?.live.state !== "ready" ? false : f.is ? f.is.includes(current(entry(f.path))) : runsOn(current(entry(f.path))) === f.provider);
 const matches = (e) => [e.label, e.help, e.path, e.section, e.plugin && pluginName(e.plugin)].some((x) => String(x ?? "").toLowerCase().includes(q));
 // A select's choices; the value the server has, when it is none of them (a hand-edited config, a model not listed),
 // too. A model left empty follows another (the review model, the main model): its first choice says so. Picked, it is
@@ -157,7 +160,9 @@ function row(e, mark) {
     : `<button type="button" class="st-reset" data-reset="${esc(p)}" title="Back to the default: ${esc(said(e.default).slice(0, 120))}" aria-label="Reset ${esc(e.label)}">↺</button>`;
   const tags = (e.restart ? `<span class="st-tag${due ? " due" : ""}" title="${due ? "Changed: it applies once the server restarts" : "Read as the server starts"}">after restart</span>` : "")
     + (e.advanced && (mark || (advanced && !touch)) ? '<span class="st-tag">advanced</span>' : "");
-  const label = `<div class="st-l"><div class="st-lt"><span title="${esc(p)}">${esc(e.label)}</span>${tags}</div>${helpOf(e)}</div>`;
+  const waits = !f && !pending.has(p) && data.waits?.[p] !== undefined
+    ? `<div class="st-until">${p === "voice.tts.provider" ? "Download a voice below: it speaks from then on" : "Holds once the download below is done"}. Until then: ${esc(choices(e).find((o) => o.value === e.value)?.label ?? e.value)}.</div>` : "";
+  const label = `<div class="st-l"><div class="st-lt"><span title="${esc(p)}">${esc(e.label)}</span>${tags}</div>${helpOf(e)}${waits}</div>`;
   return `<div class="st-row t-${e.type}${wide ? " wide" : ""}${f ? " bad" : ""}">${label}
     ${wide ? `<div class="st-c">${st}${reset}</div><div class="st-w">${control(e)}</div>` : `<div class="st-c">${st}${control(e)}${reset}</div>`}
     ${f ? `<div class="st-err">${esc(f.why)}</div>` : ""}</div>`;
@@ -219,25 +224,35 @@ function introSection() {
   return sec("Getting to know you", `<div class="st-pad"><p class="st-help">A conversation with ${esc(who)} about how you work and how you like to be talked to; from it ${esc(who)} writes your profile, which the chat, the voice, Teams drafts, the sessions and the morning edition follow. Skipped, ${esc(who)} stays neutral. You can talk again at any time, and read, change or delete the profile.</p>
     <div class="st-acts"><button type="button" class="btn sm primary" data-intro-start>Talk</button><button type="button" class="btn sm" data-intro-profile>Your profile</button></div></div>`);
 }
-// ── General: the offline speech model (assistant/sttModel.js) — downloaded here before Listening can be this computer,
+// ── Voice: a download, said so that nobody takes it for stuck: how much of how much, how fast and how long still, or that
+// nothing comes (assistant/sttModel.js createPace) ──
+const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+const lasts = (s) => (s < 60 ? `${Math.ceil(s / 5) * 5} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+function progress(d) {
+  const how = d.quiet >= 10 ? `nothing has come for ${d.quiet} s: is the network there?` : d.rate ? `${(d.rate / 1e6).toFixed(1)} MB/s, about ${lasts(d.left)} left` : "";
+  return `<progress class="st-prog" value="${d.done}" max="${d.total}" aria-label="Download"></progress>
+    <div class="st-pace${d.quiet >= 10 ? " quiet" : ""}"><b>${Math.floor((100 * d.done) / d.total)} %</b><span>${[`${size(d.done)} of ${size(d.total)}`, how].filter(Boolean).join(" · ")}</span></div>`;
+}
+// ── Voice: the offline speech model (assistant/sttModel.js) — downloaded here before Listening can be this computer,
 // removed once it is not ──
 function sttModelSection() {
-  if (!stm) return "";
+  const wanted = Object.entries(NEEDS_MODEL).some(([path, v]) => current(entry(path)) === v);
+  if (!stm || (!wanted && (stm.state === "absent" || stm.support?.ok !== true))) return "";
   const s = stm, mb = (b) => `${Math.round(b / 1e6)} MB`, ok = s.support?.ok === true;
   const inUse = current(entry("voice.stt.provider")) === "local";
   const [dot, head] = !ok ? ["missing", "Not available on this computer"]
     : s.state === "ready" ? ["ok", `Downloaded: ${mb(s.total)} on this computer`]
-    : s.state === "downloading" ? ["", `Downloading: ${mb(s.done)} of ${mb(s.total)}`]
+    : s.state === "downloading" ? ["", "Downloading"]
     : s.state === "failed" ? ["error", "The download failed"]
     : ["off", `Not downloaded (${mb(s.total)})`];
   const why = !ok ? s.support?.detail : s.state === "failed" ? s.error : null;
   const btn = !ok || s.state === "downloading" ? ""
     : s.state === "ready" ? `<button type="button" class="btn sm${armed.has("sttRemove") ? " primary" : ""}" data-stt-model="remove"${stmBusy || inUse ? " disabled" : ""} title="${inUse ? "Switch Listening to OpenAI or Off first" : "Delete the model's files"}">${armed.has("sttRemove") ? "Click again to remove" : "Remove"}</button>`
     : `<button type="button" class="btn sm primary" data-stt-model="download"${stmBusy ? " disabled" : ""}>${s.state === "failed" ? "Try again" : "Download"}</button>`;
-  const bar = s.state === "downloading" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : "";
+  const bar = s.state === "downloading" ? progress(s) : "";
   return sec("Offline speech recognition", `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(s.name)}</div>
-      <div class="st-help st-in">${esc(head)}. Listening on this computer instead of OpenAI: free, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. Downloaded, pick “This computer (offline)” under Voice › Listening. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
-      ${bar}${stmWant ? '<div class="st-help st-in">Listening switches to this computer once the download is done.</div>' : ""}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
+      <div class="st-help st-in">${esc(head)}. Free, about 670 MB to download once; in our test with German phone recordings about as accurate as OpenAI, and faster. The phone app's tap-to-talk sends AAC, which it reads with ffmpeg (on PATH).</div>
+      ${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}${stmNote ? `<div class="st-err st-in">${esc(stmNote)}</div>` : ""}</div>
     <div class="st-c">${btn}</div></div>`);
 }
 function sttModelAction(action) {
@@ -246,12 +261,12 @@ function sttModelAction(action) {
   post({ type: "orbit:sttModel", action });
   render();
 }
-// ── General: the offline voices (assistant/ttsLocal.js) — the starter voices and the phonemizer downloaded, a voice heard
+// ── Voice: the offline voices (assistant/ttsLocal.js) — the starter voices and the phonemizer downloaded, a voice heard
 // and picked; the owner's own ones are folders this only lists ──
 function ttsVoicesSection() {
-  if (!ttv) return "";
+  if (!ttv || !voicesShow()) return "";
   const s = { ...ttv, voices: ttv.voices.filter((v) => !v.live) }, mb = (b) => `${Math.round(b / 1e6)} MB`;
-  const intro = `<div class="st-pad"><p class="st-help">Speech on this computer instead of OpenAI or ElevenLabs: free, offline and quick. A voice of your own works too: train one with <a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noreferrer">Piper</a> or get one elsewhere, and put its .onnx and .onnx.json into a folder of their own in <code>${esc(s.folder)}</code>.</p></div>`;
+  const intro = `<div class="st-pad"><p class="st-help">Free, offline and quick. A voice of your own works too: train one with <a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noreferrer">Piper</a> or get one elsewhere, and put its .onnx and .onnx.json into a folder of their own in <code>${esc(s.folder)}</code>.</p></div>`;
   if (!s.support.ok) return sec("Offline voices", `${intro}<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot missing"></i>Not available on this computer</div><div class="st-err st-in">${esc(s.support.detail)}</div></div></div>`);
   const speaking = current(entry("voice.tts.provider")) === "local" ? current(entry("voice.tts.localVoice")) : null;
   const btn = (action, voice, label, { primary = false, off = ttvBusy, title = "" } = {}) => `<button type="button" class="btn sm${primary ? " primary" : ""}" data-tts="${action}" data-voice="${esc(voice)}"${off ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
@@ -260,8 +275,8 @@ function ttsVoicesSection() {
   // One that can be downloaded: how far it is, what went wrong, its button.
   const item = (m, voice, name, what) => {
     const loading = m.state === "downloading";
-    return line(loading ? "" : m.state === "failed" ? "error" : "off", name, `${what} ${loading ? `Downloading: ${mb(m.done)} of ${mb(m.total)}` : `Not downloaded (${mb(m.total)})`}.`, m.state === "failed" ? m.error : null,
-      loading ? `<progress class="st-prog" value="${m.done}" max="${m.total}" aria-label="Download"></progress>` : "", loading ? "" : `${voice ? btn("example", voice, ttvSample === voice ? "Playing…" : "Listen", { off: ttvSample !== null }) : ""}` + btn("download", voice, m.state === "failed" ? "Try again" : "Download", { primary: true }));
+    return line(loading ? "" : m.state === "failed" ? "error" : "off", name, `${what} ${loading ? "Downloading" : `Not downloaded (${mb(m.total)})`}.`, m.state === "failed" ? m.error : null,
+      loading ? progress(m) : "", loading ? "" : `${voice ? btn("example", voice, ttvSample === voice ? "Playing…" : "Listen", { off: ttvSample !== null }) : ""}` + btn("download", voice, m.state === "failed" ? "Try again" : "Download", { primary: true }));
   };
   const usable = s.phonemizer.state === "ready";
   const rows = s.voices.map((v) => (v.problem ? line("error", v.label, "This folder holds no voice that works.", v.problem, "", "")
@@ -280,10 +295,17 @@ function ttsAction(action, voice) {
 }
 const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language" });
 const languageOf = (code) => { try { return LANGUAGES.of(code); } catch { return code; } };
-// ── General: the live voices (assistant/liveVoice.js) — a large model on the owner's Nvidia card, installed here; the ones
+// ── Voice: the live voices (assistant/liveVoice.js) — a large model on the owner's Nvidia card, installed here; the ones
 // that come along ──
+const speaksHere = () => current(entry("voice.tts.provider")) === "local", voicesShow = () => speaksHere() || ttvShown;
+// Another voice speaks, but some of this computer's are still there: one line, which opens them (to remove them, say).
+function unusedVoicesSection() {
+  if (!ttv || voicesShow()) return "";
+  const names = [ttv.live.state === "ready" && "the live voices", ...ttv.voices.filter((v) => !v.live).map((v) => v.label)].filter(Boolean);
+  return names.length ? sec("On this computer", `<div class="st-row"><div class="st-l"><div class="st-help">Not in use now: ${esc(names.join(", "))}.</div></div><div class="st-c"><button type="button" class="btn sm" data-tts-show>Show</button></div></div>`) : "";
+}
 function liveVoicesSection() {
-  if (!ttv) return "";
+  if (!ttv || !voicesShow()) return "";
   const s = ttv.live, at = (html) => sec("Live voices", html), help = "Speech with a tone of its own, on this computer: a large model reads out of the text how a sentence is meant. It needs an Nvidia card with 6 GB and starts speaking within a second. Make one of your own in the Voice studio, in the orbit's rail.";
   const intro = `<div class="st-pad"><p class="st-help">${help}</p></div>`;
   const row = (dot, name, text, why, bar, acts) => `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ${dot}"></i>${esc(name)}</div><div class="st-help st-in">${esc(text)}</div>${bar}${why ? `<div class="st-err st-in">${esc(why)}</div>` : ""}</div><div class="st-c">${acts}</div></div>`;
@@ -293,8 +315,8 @@ function liveVoicesSection() {
   const heard = ttv.along.map((v) => row("off", v.label, `Comes along, speaks ${languageOf(v.language)}.`, null, "", btn(tts("example", v.id), ttvSample === v.id ? "Playing…" : "Listen", { off: ttvSample !== null }))).join("");
   if (s.support.ok === false && s.state !== "ready") return at(intro + row("missing", "Not available on this computer", s.support.detail, null, "", ""));
   if (s.state === "installing") {
-    const gb = (b) => (b / 1e9).toFixed(1), step = { packages: "Step 1 of 3: the packages (about 3.5 GB)", model: `Step 2 of 3: the model, ${gb(s.done)} of ${gb(s.total)} GB`, start: "Step 3 of 3: started once" }[s.step];
-    return at(intro + row("", "Installing", `${step}. It goes on while you do something else.${s.note ? ` ${s.note}` : ""}`, null, s.step === "model" ? `<progress class="st-prog" value="${s.done}" max="${s.total}" aria-label="Download"></progress>` : '<progress class="st-prog" aria-label="Installing"></progress>', "") + heard);
+    const step = { packages: "Step 1 of 3: its packages", model: "Step 2 of 3: the model", start: `Step 3 of 3: started once, which packs the model for your card. That takes a minute or two, ${lasts(s.seconds)} so far` }[s.step];
+    return at(intro + row("", "Installing", `${step}. It goes on while you do something else.`, null, `${s.step === "start" ? '<progress class="st-prog" aria-label="Starting"></progress>' : progress(s)}${s.note ? `<div class="st-now">${esc(s.note)}</div>` : ""}`, "") + heard);
   }
   if (s.state !== "ready") return at(intro + row(s.state === "failed" ? "error" : "off", s.support.detail, `Not installed. About ${s.neededGb} GB of disk space, 9 GB of it downloaded: the model VoxCPM2 (Apache-2.0) and its packages. A small offline voice for English or German comes with it, if you have none: it speaks while the large one loads (70 MB, its phonemizer under GPL-3.0).`, s.error, "", btn('data-live="install"', s.state === "failed" ? "Try again" : "Install", { primary: true, off: s.support.ok !== true })) + heard + (ttvNote ? `<div class="st-pad"><div class="st-err st-in">${esc(ttvNote)}</div></div>` : ""));
   const speaking = current(entry("voice.tts.provider")) === "local" ? current(entry("voice.tts.localVoice")) : null;
@@ -554,11 +576,12 @@ function bgSection() {
 function groupView(g) {
   const head = `<div class="st-gh">${touch ? "" : `<h2>${esc(g.label)}</h2>`}${g.help ? `<p>${esc(g.help)}</p>` : ""}</div>`;
   if (g.id === "plugins") return head + pluginsView();
-  const all = data.settings.filter((e) => e.group === g.id), hidden = all.filter((e) => !shows(e)).length;
-  const rows = sections(all.filter(shows));
-  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), touch ? "" : setupSection(), themeSection(), rows, liveVoicesSection(), ttsVoicesSection(), sttModelSection()]
+  const all = data.settings.filter((e) => e.group === g.id && fits(e)), hidden = all.filter((e) => !shows(e)).length;
+  const rows = sections(all.filter(shows)), of = (name) => sections(all.filter((e) => shows(e) && e.section === name));
+  const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), touch ? "" : setupSection(), themeSection(), rows]
+    : g.id === "voice" ? [of("Speaking"), liveVoicesSection(), ttsVoicesSection(), unusedVoicesSection(), of("Listening"), sttModelSection()]
     : g.id === "connections" ? [connectionsView(), rows]
-    : g.id === "remote" ? [sections(all.filter((e) => shows(e) && e.section !== "Other Keplers")), pairSection(), sections(all.filter((e) => shows(e) && e.section === "Other Keplers")), keplersSection()]
+    : g.id === "remote" ? [of("Address"), pairSection(), of("Other Keplers"), keplersSection()]
     : g.id === "system" ? [rows, bgSection()]
     : [rows];
   const inner = parts.join("");
@@ -592,6 +615,7 @@ const line = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 const ICONS = {
   device: line('<rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/><path d="M10.8 18.2h2.4"/>'),
   general: line('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/>'),
+  voice: line('<rect x="9" y="3.2" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.8M9 20.8h6"/>'),
   brain: line('<path d="M12 5.2a3 3 0 0 0-5.7 1.2A3.2 3.2 0 0 0 4.6 12a3.2 3.2 0 0 0 1.9 5.3A3 3 0 0 0 12 18.6zM12 5.2a3 3 0 0 1 5.7 1.2 3.2 3.2 0 0 1 1.7 5.6 3.2 3.2 0 0 1-1.9 5.3A3 3 0 0 1 12 18.6z"/>'),
   workspace: line('<path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l2 2.4h7.6a1.7 1.7 0 0 1 1.7 1.7v7.7a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"/>'),
   agents: line('<rect x="3.5" y="4.8" width="17" height="14.4" rx="2"/><path d="m7.5 9.5 2.8 2.5-2.8 2.5M12.8 14.8h3.7"/>'),
@@ -684,7 +708,7 @@ function save(path, value) {
   failed.delete(path);
   saved.delete(path);
   pending.set(path, value === null ? e.default : value);
-  post({ type: "orbit:settingsSave", changes: { [path]: value } });
+  post({ type: "orbit:settingsSave", changes: { [path]: value }, wait: NEEDS[path] === value });
   render();
 }
 // A field let go or Enter: saved when it says something else than the row did.
@@ -799,6 +823,7 @@ root.addEventListener("click", (ev) => {
   if (d.sttModel === "download") { sttModelAction("download"); return; }
   if (d.sttModel === "remove") { if (armedTwice("sttRemove")) sttModelAction("remove"); return; }
   if (d.live) { liveAction(d.live); return; }
+  if (d.ttsShow !== undefined) { ttvShown = true; render(); return; }
   if (d.tts) { if (d.tts !== "remove" || armedTwice(`ttsRemove:${d.voice}`)) ttsAction(d.tts, d.voice); return; }
   if (d.kep) { keplersAction(d); return; }
   if (b.hasAttribute("data-pair")) { pairBusy = true; pairing = null; post({ type: "orbit:pair" }); render(); return; }
@@ -819,21 +844,8 @@ root.addEventListener("change", (ev) => {
   if (touch) el.blur(); // the choice is made: news may draw again
   const e = entry(el.dataset.path);
   const o = choices(e).find((x) => String(x.value) === el.value);
-  // Offline listening picked before its model is there: the download starts (or runs on) and the choice is saved once
-  // the model is ready — sent now, the server refuses it, and the owner had to wait and pick it again (2026-12-21).
-  if (e.path === "voice.stt.provider" && o.value === "local" && stm?.support?.ok && stm.state !== "ready") {
-    if (["absent", "failed"].includes(stm.state)) sttModelAction("download");
-    stmWant = true;
-    stmNote = null;
-    render();
-    return;
-  }
-  // Offline speech picked before a voice was: the first one there, which its own row then shows.
-  if (e.path === "voice.tts.provider" && o.value === "local" && !current(entry("voice.tts.localVoice"))) {
-    const first = ttv?.voices.find((v) => !v.problem);
-    if (first) { useVoice(first.id); return; }
-  }
-  if (e.path === "voice.stt.provider") stmWant = false; // another choice drops the waiting one
+  // Offline listening picked before its model is there: the download starts too.
+  if (NEEDS_MODEL[e.path] === o.value && stm?.support?.ok && ["absent", "failed"].includes(stm.state)) sttModelAction("download");
   save(e.path, follows(e) && o.value === "" ? null : o.value);
 });
 root.addEventListener("keydown", (ev) => {
@@ -907,10 +919,7 @@ return {
   // The offline speech model's state, or why an action on it was refused (the state follows).
   sttModel(d, error) {
     if (d) { stm = d; stmBusy = false; }
-    if (error) { stmNote = error; stmBusy = false; stmWant = false; }
-    // the choice that waited for the download: saved now it is done, dropped when it failed
-    if (stmWant && stm?.state === "ready") { stmWant = false; save("voice.stt.provider", "local"); }
-    else if (stmWant && stm?.state === "failed") stmWant = false;
+    if (error) { stmNote = error; stmBusy = false; }
     news();
   },
   // The offline voices' state, or why an action on them was refused (the state follows).

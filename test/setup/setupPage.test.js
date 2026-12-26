@@ -28,7 +28,7 @@ test("markdown: everything else is escaped, unsafe links stay text", () => {
 test("the word tables: every key the page uses, German complete", () => {
   const src = fs.readFileSync(new URL("../../setup/app.js", import.meta.url), "utf-8");
   const used = new Set([...src.matchAll(/\bt\("([\w.]+)"/g)].map((m) => m[1]));
-  for (const step of ["identity", "models", "memory", "voice", "code", "plugins", "phone", "vscode", "done"]) used.add(`step.${step}`).add(`title.${step}`);
+  for (const step of ["identity", "models", "memory", "voice", "listening", "code", "plugins", "phone", "vscode", "done"]) used.add(`step.${step}`).add(`title.${step}`);
   for (const c of CATEGORY_ORDER) used.add(`cat.${c}`);
   for (const p of ["voyage", "openai", "ollama", "local"]) used.add(`provider.${p}`);
   for (const k of ["claudeCli", "git", "sox", "ffmpeg"]) used.add(`tool.${k}`);

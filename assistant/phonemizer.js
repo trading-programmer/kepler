@@ -9,7 +9,7 @@ import { gunzipSync } from "node:zlib";
 import { createSttModel } from "./sttModel.js";
 
 export const PIPER_PHONEMIZE = {
-  name: "piper-phonemize 1.6.1", what: "phonemizer", tag: "tts", from: "Settings › General › Offline voices",
+  name: "piper-phonemize 1.6.1", what: "phonemizer", tag: "tts", from: "Settings › Voice › Offline voices",
   folder: "piper-phonemize-1.6.1-npm", revision: "1.6.1",
   base: "https://registry.npmjs.org/piper-phonemize/-",
   files: { archive: { file: "piper-phonemize-1.6.1.tgz", size: 9_268_244, sha256: "eb2a3bd07b23038dcb7c57d85e11367448eec0fa7b9ad66b95a6572590d3d4bd" } },

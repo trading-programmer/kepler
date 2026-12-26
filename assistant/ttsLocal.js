@@ -190,10 +190,10 @@ export function createLocalTts({
     if (voice?.live) return voice.problem;
     const s = support();
     if (!s.ok) return s.detail;
-    if (!id) return "Pick an offline voice first (Settings › General › Offline voices)";
+    if (!id) return "Pick an offline voice first (Settings › Voice › Offline voices)";
     if (!voice) return `The offline voice "${id}" is not in ${dir}`;
     if (voice.problem) return `The offline voice "${id}" does not work: ${voice.problem}`;
-    return phonemizer.model.status().state === "ready" ? null : "The phonemizer is not downloaded yet (Settings › General › Offline voices)";
+    return phonemizer.model.status().state === "ready" ? null : "The phonemizer is not downloaded yet (Settings › Voice › Offline voices)";
   }
 
   // For the setup and Settings: what is there, what can be downloaded, and whether this computer can run it.

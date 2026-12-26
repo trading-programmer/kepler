@@ -10,11 +10,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSttModel } from "./sttModel.js";
+import { createPace, createSttModel } from "./sttModel.js";
 import { createVoiceProgram } from "./voiceProgram.js";
 
 const ENGINE = fileURLToPath(new URL("./voiceEngine/", import.meta.url));
-const FROM = "Settings › General › Live voices";
+const FROM = "Settings › Voice › Live voices";
 const MODEL_REVISION = "7936080b41163874f38610f46f438e2c0757f9fd";
 const MODEL = {
   name: "VoxCPM2", what: "live voices' model", tag: "tts", from: FROM, folder: "VoxCPM2", revision: MODEL_REVISION,
@@ -38,6 +38,9 @@ const PLATFORMS = {
 };
 export const NEEDED_GB = 13; // with everything unpacked
 const CARD_MB = 5_500;       // tried on one with 6 GB
+// The packages: what uv fetches, and what of the disk that takes unpacked. uv does not say how far it is; what the disk
+// has lost meanwhile does, near enough.
+const PACKAGES = 4e9, UNPACKED = 9e9, PACKAGES_QUIET_S = 90;
 const MARKER = "installed.json";
 const SYNC_TRIES = 12;
 const RESTART_MS = 15 * 60_000; // kept ready, one that did not start is left alone for so long
@@ -51,14 +54,14 @@ const firstLine = (s) => String(s ?? "").split(/\r?\n/).map((l) => l.trim()).fil
 
 // dir, platform, arch, and what runs and fetches: a test's own.
 export function createLiveVoice({
-  dir = path.resolve("data", "models", "live-voice"), platform = process.platform, arch = process.arch, run = execFile, spawnImpl = spawn, fetchImpl, programImpl = createVoiceProgram, waitMs = 3000, statfs = fs.promises.statfs,
+  dir = path.resolve("data", "models", "live-voice"), platform = process.platform, arch = process.arch, run = execFile, spawnImpl = spawn, fetchImpl, modelImpl = createSttModel, programImpl = createVoiceProgram, waitMs = 3000, statfs = fs.promises.statfs,
 } = {}) {
   const os = PLATFORMS[platform], at = (...p) => path.join(dir, ...p);
   const fetched = { dir, ...(fetchImpl && { fetchImpl }) };
-  const model = createSttModel({ ...fetched, model: MODEL }), uv = os && createSttModel({ ...fetched, model: os.uv });
+  const model = modelImpl({ ...fetched, model: MODEL }), uv = os && modelImpl({ ...fetched, model: os.uv });
   const revision = () => createHash("sha256").update(MODEL_REVISION).update(UV).update(fs.readFileSync(path.join(ENGINE, os.needs))).digest("hex").slice(0, 16);
   let card = null;     // { ok, name, detail }: this computer's Nvidia card, asked once; null while not asked
-  let going = null;    // the installation: { step, note, error, finished, promise }
+  let going = null;    // the installation: { step, since, fetched (of PACKAGES), pace, note, error, finished, promise }
   let program = null;
 
   // Whether it can run here. ok is null until the card has answered.
@@ -84,13 +87,22 @@ export function createLiveVoice({
     }
   }
 
-  // { state: absent | installing | ready | failed, step, note, done, total, error, neededGb, support }
+  // { state: absent | installing | ready | failed, step, note, done, total, error, neededGb, support }, and while it
+  // installs seconds (since the step began), rate, left, quiet (createPace). done and total are the whole installation's:
+  // the packages, then the model.
   function status() {
-    const m = model.status(), installing = !!going && !going.finished, loading = installing && going.step === "model";
+    const m = model.status(), installing = !!going && !going.finished, total = PACKAGES + m.total;
+    const done = !installing ? 0 : going.step === "packages" ? going.fetched : going.step === "model" ? PACKAGES + m.done : total;
     return {
       state: installing ? "installing" : ready() ? "ready" : going?.error ? "failed" : "absent", step: installing ? going.step : null, note: installing ? going.note : null,
-      done: loading ? m.done : 0, total: loading ? m.total : 0, error: installing ? null : going?.error ?? null, neededGb: NEEDED_GB, support: support(),
+      ...(installing && { seconds: Math.floor((Date.now() - going.since) / 1000), ...(going.step === "packages" ? packagesPace(total - done) : { rate: m.rate ?? null, left: m.left ?? null, quiet: m.quiet ?? 0 }) }),
+      done, total: installing ? total : 0, error: installing ? null : going?.error ?? null, neededGb: NEEDED_GB, support: support(),
     };
+  }
+  // The disk stands still now and then, uv unpacking or another program making room: only a long quiet counts.
+  function packagesPace(rest) {
+    const p = going.pace.read(rest);
+    return { ...p, quiet: p.quiet < PACKAGES_QUIET_S ? 0 : p.quiet };
   }
   // Why a live voice cannot speak now, or null.
   const problem = () => (ready() ? null : `The live voices are not installed yet (${FROM})`);
@@ -109,8 +121,8 @@ export function createLiveVoice({
     await fs.promises.mkdir(dir, { recursive: true });
     const { bavail, bsize } = await statfs(dir), free = (bavail * bsize) / 1e9;
     if (!fs.existsSync(at("env")) && free < NEEDED_GB + 1) throw new Error(`Not enough free disk space: about ${NEEDED_GB} GB needed, ${free.toFixed(0)} GB free in ${dir}`);
-    r.step = "packages";
-    r.note = "Fetching the installer";
+    const enter = (step, note = null) => Object.assign(r, { step, note, since: Date.now() });
+    enter("packages", "Fetching the installer");
     await uv.download();
     // Windows' own tar unpacks a zip; another one first on the PATH (Git's) does not.
     await command(r, platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar", ["-xf", path.join("uv", os.uv.files.archive.file), "-C", "uv"]);
@@ -120,16 +132,20 @@ export function createLiveVoice({
       "--default-index", "https://pypi.org/simple", "--index-strategy", "unsafe-best-match", path.join(ENGINE, os.needs)], env);
     // A virus scanner holds a file that was just written: "Access is denied (os error 5)", now and then over hundreds of
     // packages. What is there already is not fetched again.
-    for (let n = 1; ; n++) {
-      try { await sync(); break; } catch (e) { if (n === SYNC_TRIES || !/os error (5|32)\b/.test(e.message)) throw e; }
-      await new Promise((ok) => setTimeout(ok, waitMs));
-    }
+    const watch = setInterval(() => statfs(dir).then((s) => {
+      const now = Math.min(0.99, (bavail * bsize - s.bavail * s.bsize) / UNPACKED) * PACKAGES;
+      if (now > r.fetched) { r.pace.add(now - r.fetched); r.fetched = now; }
+    }, () => { /* the next look says it */ }), 1000);
+    try {
+      for (let n = 1; ; n++) {
+        try { await sync(); break; } catch (e) { if (n === SYNC_TRIES || !/os error (5|32)\b/.test(e.message)) throw e; }
+        await new Promise((ok) => setTimeout(ok, waitMs));
+      }
+    } finally { clearInterval(watch); }
     await fs.promises.rm(at("cache-uv"), { recursive: true, force: true });
-    r.step = "model";
-    r.note = null;
+    enter("model");
     await model.download();
-    r.step = "start";
-    r.note = "Starting it once: the model is packed for the card";
+    enter("start", "Starting it once: the model is packed for the card");
     await engine().warm();
     await fs.promises.writeFile(at(MARKER), JSON.stringify({ revision: revision(), at: new Date().toISOString() }));
   }
@@ -140,7 +156,7 @@ export function createLiveVoice({
     if (ready()) return Promise.resolve();
     const s = support();
     if (s.ok === false) return Promise.reject(Object.assign(new Error(s.detail), { status: 409 }));
-    const r = going = { step: "packages", note: null, error: null, finished: false };
+    const r = going = { step: "packages", since: Date.now(), fetched: 0, pace: createPace(), note: null, error: null, finished: false };
     console.log(`[tts] installing the live voices into ${dir}`);
     r.promise = installAll(r).then(
       () => { r.finished = true; console.log("[tts] the live voices are installed"); },

@@ -22,7 +22,7 @@ const TYPES = ["bool", "number", "text", "textarea", "select", "list", "repos", 
 const UNITS = ["min", "s", "h", "USD", "%", "MB", "requests"];
 
 test("the groups are the page's, in its order", () => {
-  assert.deepEqual(GROUPS.map((g) => g.id), ["general", "brain", "workspace", "agents", "knowledge", "plugins", "connections", "remote", "system"]);
+  assert.deepEqual(GROUPS.map((g) => g.id), ["general", "voice", "brain", "workspace", "agents", "knowledge", "plugins", "connections", "remote", "system"]);
   for (const g of GROUPS) assert.ok(g.label && g.help, g.id);
   assert.deepEqual(KNOWN_MODELS, ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "claude-fable-5-1"]);
 });
@@ -70,6 +70,14 @@ test("a via, a task and a defaultFrom each point at something real", () => {
     if (e.defaultFrom !== undefined) assert.equal(byPath.get(e.defaultFrom)?.type, e.type, `${e.path} follows ${e.defaultFrom}`);
   }
   assert.equal(byPath.get("silentMode").via, "/silent");
+});
+
+test("a key shown only beside another's value names a value it can have", () => {
+  const byPath = new Map(SETTINGS.map((e) => [e.path, e]));
+  for (const { path, shownFor } of SETTINGS.filter((e) => e.shownFor?.is)) {
+    const other = byPath.get(shownFor.path), can = other?.type === "bool" ? [true, false] : other?.options?.map((o) => o.value);
+    assert.ok(shownFor.is.length && shownFor.is.every((v) => can?.includes(v)), `${path}: ${shownFor.path} is ${shownFor.is}`);
+  }
 });
 
 test("the copies of other modules' values match them", () => {

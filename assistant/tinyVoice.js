@@ -34,7 +34,7 @@ const tiny = (id, label, speaker, { language, espeak, revision, repo, files }) =
   const base = `https://huggingface.co/${repo}/resolve/${revision}`, pinned = Object.fromEntries(Object.entries(files).map(([role, { at, ...f }]) => [role, at ? { ...f, url: `${base}/${at}` } : f]));
   return {
     id, label, language, license: "Apache-2.0", tiny: { speaker, espeak },
-    model: { name: label, what: `voice ${label}`, tag: "tts", from: "Settings › General › Offline voices", folder: id, revision, base, files: { ...pinned, ...RUNTIME } },
+    model: { name: label, what: `voice ${label}`, tag: "tts", from: "Settings › Voice › Offline voices", folder: id, revision, base, files: { ...pinned, ...RUNTIME } },
   };
 };
 // The first of a language stands in for a live voice of it (ttsLocal.js installLive).

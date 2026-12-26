@@ -1,4 +1,4 @@
-// The setup wizard's page. Nine steps on a rail; each saves to Kepler as it goes (api/setup.js), so the wizard can be
+// The setup wizard's page. Ten steps on a rail; each saves to Kepler as it goes (api/setup.js), so the wizard can be
 // left and resumed, and opened again later prefilled. What the owner typed but has not saved yet lives in `drafts`, so
 // a redraw (a check's result, the language switched) keeps it. Keys typed here go to the server once and are never
 // shown again: the state only says whether one is set.
@@ -6,8 +6,8 @@
 import { STRINGS, CATEGORY_ORDER } from "./i18n.js";
 import { markdown } from "./markdown.js";
 
-const STEPS = ["identity", "models", "memory", "voice", "code", "plugins", "phone", "vscode", "done"];
-const OPTIONAL = new Set(["voice", "plugins", "phone", "vscode"]);
+const STEPS = ["identity", "models", "memory", "voice", "listening", "code", "plugins", "phone", "vscode", "done"];
+const OPTIONAL = new Set(["voice", "listening", "plugins", "phone", "vscode"]);
 const LINKS = {
   anthropicKeys: "https://console.anthropic.com/settings/keys",
   voyage: "https://dash.voyageai.com/",
@@ -128,6 +128,12 @@ function render() {
   renderMain();
 }
 
+// Under an optional step's name: that it is optional, or how far its download is.
+function railNote(id) {
+  const m = downloads(id);
+  return m ? t("downloading", { percent: percent(m) }) : S.waiting.includes(id) ? t("downloadFailed") : t("optional");
+}
+
 function renderRail() {
   const rail = document.querySelector(".rail");
   rail.replaceChildren(...[
@@ -138,7 +144,7 @@ function renderRail() {
       return h("li", { class: cls || null },
         h("button", { type: "button", "aria-current": id === current ? "step" : null, onclick: () => go(id) },
           h("span", { class: "num", "aria-hidden": "true" }, st && !st.skipped ? "✓" : String(i + 1)),
-          h("span", { class: "label" }, t(`step.${id}`), OPTIONAL.has(id) ? h("span", { class: "opt" }, t("optional")) : null),
+          h("span", { class: "label" }, t(`step.${id}`), OPTIONAL.has(id) ? h("span", { class: "opt", id: `rail-${id}` }, railNote(id)) : null),
           st ? h("span", { class: "sr" }, ` (${st.skipped ? t("skippedSr") : t("doneSr")})`) : null));
     })),
     h("p", { class: "rail-foot" }, t("railFoot")),
@@ -578,7 +584,7 @@ function renderMemory() {
   footer());
 }
 
-// ── Step 4: voice ───────────────────────────────────────────────────────────
+// ── Step 4: how it speaks ───────────────────────────────────────────────────
 
 // Whether an OpenAI speech model takes a style instruction (and has the extra voices).
 const steerable = (model) => S.catalog.tts.openai.models.find((m) => m.id === model)?.steerable === true;
@@ -587,17 +593,23 @@ function voiceDraft() {
   const v = S.voice;
   const o = S.catalog.tts.openai;
   return drafts.voice ??= {
-    tts: v.tts.provider ?? "none",
+    tts: S.waiting.includes("voice") ? "local" : v.tts.provider ?? "none",
     oaVoice: v.tts.provider === "openai" && v.tts.voice ? v.tts.voice : o.voice,
     oaModel: v.tts.provider === "openai" && v.tts.model ? v.tts.model : o.models[0].id,
     oaStyle: v.tts.provider === "openai" && v.tts.instructions ? v.tts.instructions : "",
     elVoice: v.tts.provider === "elevenlabs" && v.tts.voice ? v.tts.voice : "",
     localVoice: v.tts.localVoice ?? "",
     elModel: v.tts.provider === "elevenlabs" && v.tts.model ? v.tts.model : S.catalog.tts.elevenlabs.models[0],
-    stt: v.stt.provider ?? "none",
     openaiKey: "", elevenlabsKey: "",
   };
 }
+const listeningDraft = () => (drafts.listening ??= { stt: S.waiting.includes("listening") ? "local" : S.voice.stt.provider ?? "none", openaiKey: "" });
+const openaiBody = (d) => (d.openaiKey.trim() ? { key: d.openaiKey.trim() } : {});
+const openaiKeyField = (d) => [
+  keyField(d, "openaiKey", { env: "OPENAI_API_KEY", label: t("openaiKey"), onCheck: () => runCheck(d, "openaiKey", "openai", openaiBody(d)) }),
+  h("p", { class: "help" }, link(LINKS.openai, t("openaiKeyLink"))),
+  check(d.openaiKeyCheck),
+];
 
 // "Listen": a short sample of the voice and model as chosen, played here; the result line says why when it fails.
 function listenButton(d, body) {
@@ -619,21 +631,56 @@ function listenButton(d, body) {
     d.listenCheck ? check(d.listenCheck) : null);
 }
 
-// The offline speech model: its state, read again every second while it downloads and the voice step shows; its
-// download starts on the server and goes on if the page is left.
+// What a step downloads right now, taken together: { done, total, rate, left, quiet }, or null.
+function downloads(step) {
+  const all = step === "voice" ? [ttsVoices?.phonemizer, ...(ttsVoices?.starters ?? [])] : step === "listening" ? [sttModel] : [], on = all.filter((m) => m?.state === "downloading");
+  if (!on.length) return null;
+  const sum = (k) => on.reduce((n, m) => n + (m[k] ?? 0), 0), rate = sum("rate");
+  return { done: sum("done"), total: sum("total"), rate, left: rate ? Math.ceil((sum("total") - sum("done")) / rate) : null, quiet: Math.min(...on.map((m) => m.quiet ?? 0)) };
+}
+const percent = (m) => Math.floor((100 * m.done) / m.total);
+// A download, said so that nobody takes it for stuck: how much of how much, how fast and how long still, or that nothing comes.
+function progress(m, name, named = false) {
+  const left = m.left < 60 ? t("seconds", { n: Math.ceil(m.left / 5) * 5 }) : t("minutes", { n: Math.ceil(m.left / 60) });
+  return h("div", { class: `load${m.quiet >= 10 ? " quiet" : ""}` },
+    h("div", { class: "load-head" }, h("span", {}, named ? name : ""), h("b", {}, `${percent(m)} %`)),
+    h("progress", { value: m.done, max: m.total, "aria-label": name }),
+    h("p", {}, [t("downloadedOf", { done: megabytes(m.done), total: megabytes(m.total) }),
+      m.quiet >= 10 ? t("downloadQuiet", { n: m.quiet }) : m.rate ? t("downloadPace", { rate: (m.rate / 1e6).toLocaleString(lang, { maximumFractionDigits: 1 }), left }) : null].filter(Boolean).join(" · ")));
+}
+// News of a step's download: its step and the summary draw them, the rail says how far it is. There at last, the server has
+// saved the choice that waited for it.
+async function downloadNews(step) {
+  if (S.waiting.includes(step) && !downloads(step)) {
+    try { S = await api("GET", "/api/setup/state"); } catch (e) { status = { kind: "error", text: e.message }; }
+    renderRail();
+  }
+  const note = document.getElementById(`rail-${step}`);
+  if (note) note.textContent = railNote(step);
+  if (current === step || current === "done") renderMain();
+}
+// Something else picked while the step's earlier choice still waits for its download: that one is dropped at once.
+const changesMind = (step) => async (v) => {
+  if (v === "local" || !S.waiting.includes(step)) return;
+  try { S = await api("DELETE", `/api/setup/wait/${step}`); } catch (e) { status = { kind: "error", text: e.message }; }
+  renderRail();
+  renderMain();
+};
+
+// The offline speech model: its state, read again every second while it downloads; its download starts on the server and
+// goes on if the page is left.
 async function loadSttModel() {
   try { sttModel = await api("GET", "/api/setup/stt-model"); } catch (e) { sttModel = { state: "failed", error: e.message, support: { ok: true } }; }
   watchSttModel();
-  renderMain();
 }
 function watchSttModel() {
   clearTimeout(sttModelTimer);
-  if (sttModel?.state === "downloading" && current === "voice") sttModelTimer = setTimeout(loadSttModel, 1000);
+  if (sttModel?.state === "downloading") sttModelTimer = setTimeout(loadSttModel, 1000);
+  downloadNews("listening");
 }
 async function downloadSttModel() {
   try { sttModel = await api("POST", "/api/setup/stt-model"); } catch (e) { sttModel = { ...sttModel, state: "failed", error: e.message }; }
   watchSttModel();
-  renderMain();
 }
 // The offline voices, the same way; the phonemizer comes with the first voice downloaded.
 async function readTtsVoices(voice) {
@@ -642,11 +689,11 @@ async function readTtsVoices(voice) {
   try { ttsVoices = await api(...req); } catch (e) { ttsVoices = { ...(ttsVoices ?? { phonemizer: { state: "failed" }, voices: [], starters: [] }), support: ttsVoices?.support ?? { ok: false, detail: e.message }, error: e.message }; }
   const loading = [ttsVoices.phonemizer, ...ttsVoices.starters].some((x) => x.state === "downloading");
   clearTimeout(ttsVoicesTimer);
-  if (loading && current === "voice") ttsVoicesTimer = setTimeout(readTtsVoices, 1000);
+  if (loading) ttsVoicesTimer = setTimeout(readTtsVoices, 1000);
   const d = voiceDraft(), usable = ttsVoices.voices.filter((v) => !v.problem), made = usable.find((v) => v.id.endsWith("-studio") && !had?.includes(v.id));
   if (had && made) d.localVoice = made.id; // made in the studio meanwhile
   if (!usable.some((v) => v.id === d.localVoice)) d.localVoice = (usable.find((v) => v.language.startsWith(lang)) ?? usable[0])?.id ?? "";
-  renderMain();
+  downloadNews("voice");
 }
 // A voice of the owner's own, on a computer that can speak with one: made in the studio's page beside this one. Back here
 // the list is read again.
@@ -672,22 +719,20 @@ function ttsVoicesBox(d) {
   if (!o) return h("div", { class: "box" }, h("p", { class: "check wait" }, t("checking")));
   if (!o.support.ok) return h("div", { class: "box" }, h("p", { class: "check fail", role: "status" }, t("offlineVoicesUnsupported", { detail: o.support.detail })));
   const usable = o.voices.filter((v) => !v.problem), ready = o.phonemizer.state === "ready";
-  const download = (m, voice, name) => (m.state === "downloading" ? [
-    h("progress", { value: m.done, max: m.total, "aria-label": name }),
-    h("p", { class: "check wait", role: "status" }, `${name}: ${t("offlineDownloading", { done: megabytes(m.done), total: megabytes(m.total) })}`),
-  ] : [
-    m.state === "failed" ? h("p", { class: "check fail", role: "status" }, `${name}: ${t("offlineFailed", { error: m.error })}`) : null,
-    h("button", { type: "button", class: "btn", onclick: () => readTtsVoices(voice) }, t("offlineVoiceDownload", { name, size: megabytes(m.total) })),
-  ]);
-  const missing = o.starters.filter((x) => x.state !== "ready").sort((a, b) => (b.language === lang) - (a.language === lang));
+  // What can be downloaded: what is on its way first, then what went wrong, then the buttons for the rest.
+  const missing = o.starters.filter((x) => x.state !== "ready").sort((a, b) => (b.language === lang) - (a.language === lang)).map((x) => ({ m: x, voice: x.id, name: `${x.label} (${x.language})` }));
+  if (!ready && (usable.length || ["downloading", "failed"].includes(o.phonemizer.state))) missing.unshift({ m: o.phonemizer, voice: null, name: t("phonemizer") });
+  const loading = missing.filter((x) => x.m.state === "downloading"), rest = missing.filter((x) => x.m.state !== "downloading");
   return h("div", { class: "box" },
     h("div", { class: "box-head" }, h("h2", {}, t("offlineVoices"))),
     o.error ? h("p", { class: "check fail", role: "status" }, o.error) : null,
     usable.length ? field({ key: "localVoice", label: t("voice"), control: select(d, "localVoice", usable.map((v) => ({ value: v.id, label: `${v.label} (${v.language})` }))) }) : null,
     localSpeaks(d) ? listenButton(d, () => ({ provider: "local", voice: d.localVoice })) : null,
     o.voices.filter((v) => v.problem).map((v) => h("p", { class: "check fail" }, `${v.label}: ${v.problem}`)),
-    !ready && (usable.length || ["downloading", "failed"].includes(o.phonemizer.state)) ? download(o.phonemizer, null, t("phonemizer")) : null,
-    missing.map((x) => download(x, x.id, `${x.label} (${x.language})`)),
+    loading.map((x) => progress(x.m, x.name, true)),
+    loading.length ? h("p", { class: "help" }, t("goOnMeanwhile")) : null,
+    rest.filter((x) => x.m.state === "failed").map((x) => h("p", { class: "check fail", role: "status" }, `${x.name}: ${t("offlineFailed", { error: x.m.error })}`)),
+    rest.length ? h("div", { class: "offers" }, rest.map((x) => h("button", { type: "button", class: "btn", onclick: () => readTtsVoices(x.voice) }, t("offlineVoiceDownload", { name: x.name, size: megabytes(x.m.total) })))) : null,
     ready ? null : h("p", { class: "help" }, t("phonemizerNote")),
     h("p", { class: "help" }, t("offlineVoicesOwn", { folder: o.folder })));
 }
@@ -701,8 +746,8 @@ function sttModelBox() {
     h("div", { class: "box-head" }, h("h2", {}, t("offlineModel"))),
     m.state === "ready" ? h("p", { class: "check ok", role: "status" }, t("offlineReady", { size: megabytes(m.total) }))
       : m.state === "downloading" ? [
-        h("progress", { value: m.done, max: m.total, "aria-label": t("offlineModel") }),
-        h("p", { class: "check wait", role: "status" }, t("offlineDownloading", { done: megabytes(m.done), total: megabytes(m.total) })),
+        progress(m, t("offlineModel")),
+        h("p", { class: "help" }, t("goOnMeanwhile")),
       ] : [
         m.error ? h("p", { class: "check fail", role: "status" }, t("offlineFailed", { error: m.error })) : null,
         h("button", { type: "button", class: "btn", onclick: downloadSttModel }, t("offlineDownload", { size: megabytes(m.total) })),
@@ -716,8 +761,6 @@ function renderVoice() {
   const d = voiceDraft();
   const o = S.catalog.tts.openai;
   const el = S.catalog.tts.elevenlabs;
-  const needsOpenAI = d.tts === "openai" || d.stt === "openai";
-  const oaBody = () => (d.openaiKey.trim() ? { key: d.openaiKey.trim() } : {});
   const elBody = () => (d.elevenlabsKey.trim() ? { key: d.elevenlabsKey.trim() } : {});
   const loadVoices = async () => {
     const r = await runCheck(d, "elevenlabsKey", "elevenlabs", elBody());
@@ -735,21 +778,22 @@ function renderVoice() {
     queueMicrotask(loadVoices);
   }
   return form(async () => {
-    if (needsOpenAI && !S.secrets.OPENAI_API_KEY && !d.openaiKey.trim()) return setStatus("error", t("openaiKeyNeeded"));
+    if (d.tts === "openai" && !S.secrets.OPENAI_API_KEY && !d.openaiKey.trim()) return setStatus("error", t("openaiKeyNeeded"));
     if (d.tts === "elevenlabs" && !S.secrets.ELEVENLABS_API_KEY && !d.elevenlabsKey.trim()) return setStatus("error", t("elevenKeyNeeded"));
     if (d.tts === "elevenlabs" && !d.elVoice.trim()) return setStatus("error", t("elevenVoiceNeeded"));
     if (d.tts === "local" && ttsVoices?.support.ok === false) return setStatus("error", t("offlineVoicesUnsupported", { detail: ttsVoices.support.detail }));
-    if (d.tts === "local" && !localSpeaks(d)) return setStatus("error", t("offlineVoiceWait"));
-    if (d.stt === "local" && sttModel?.support?.ok === false) return setStatus("error", t("offlineUnsupported", { detail: sttModel.support.detail }));
-    if (d.stt === "local" && sttModel?.state !== "ready") return setStatus("error", t("offlineWait"));
-    if (needsOpenAI && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", oaBody()))) return;
+    if (d.tts === "local" && !localSpeaks(d)) {
+      if (!downloads("voice")) return setStatus("error", t("offlineVoiceWait"));
+      return save(() => api("PUT", "/api/setup/voice", { provider: "local", wait: true }));
+    }
+    if (d.tts === "openai" && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", openaiBody(d)))) return;
     if (d.tts === "elevenlabs" && d.elevenlabsKey.trim() && !(await keyGate(d, "elevenlabsKey", "elevenlabs", elBody()))) return;
     const tts = d.tts === "openai" ? { provider: "openai", voice: d.oaVoice, model: d.oaModel, instructions: steerable(d.oaModel) ? d.oaStyle.trim() : undefined }
       : d.tts === "elevenlabs" ? { provider: "elevenlabs", voice: d.elVoice.trim(), model: d.elModel }
         : d.tts === "local" ? { provider: "local", voice: d.localVoice } : { provider: "none" };
     await save(() => api("PUT", "/api/setup/voice", {
-      tts, stt: { provider: d.stt },
-      openaiKey: needsOpenAI ? d.openaiKey.trim() || undefined : undefined,
+      ...tts,
+      openaiKey: d.tts === "openai" ? d.openaiKey.trim() || undefined : undefined,
       elevenlabsKey: d.tts === "elevenlabs" ? d.elevenlabsKey.trim() || undefined : undefined,
     }));
   },
@@ -759,7 +803,7 @@ function renderVoice() {
     { value: "elevenlabs", title: "ElevenLabs", body: t("ttsElevenBody", { price: usd(el.planFromUsdPerMonth) }) },
     { value: "local", title: t("offlineTitle"), body: t("ttsOfflineBody") },
     { value: "none", title: t("none"), body: t("ttsNoneBody") },
-  ]),
+  ], { onchange: changesMind("voice") }),
   d.tts === "local" ? [ttsVoicesBox(d), ownVoice()] : null,
   d.tts === "openai" ? h("div", { class: "grid2" },
     field({ key: "oaVoice", label: t("voice"), control: select(d, "oaVoice", o.voices.filter((v) => steerable(d.oaModel) || !o.steerableOnly.includes(v)).map((v) => ({ value: v, label: v }))) }),
@@ -767,7 +811,8 @@ function renderVoice() {
   d.tts === "openai" && steerable(d.oaModel)
     ? field({ key: "oaStyle", label: t("speakingStyle"), help: t("speakingStyleHelp"), control: textarea(d, "oaStyle", { rows: 2, placeholder: t("speakingStylePlaceholder") }) })
     : null,
-  d.tts === "openai" ? listenButton(d, () => ({ provider: "openai", voice: d.oaVoice, model: d.oaModel, instructions: steerable(d.oaModel) ? d.oaStyle.trim() : undefined, ...oaBody() })) : null,
+  d.tts === "openai" ? listenButton(d, () => ({ provider: "openai", voice: d.oaVoice, model: d.oaModel, instructions: steerable(d.oaModel) ? d.oaStyle.trim() : undefined, ...openaiBody(d) })) : null,
+  d.tts === "openai" ? openaiKeyField(d) : null,
   d.tts === "elevenlabs" ? [
     keyField(d, "elevenlabsKey", { env: "ELEVENLABS_API_KEY", label: t("elevenKey"), onCheck: loadVoices, checkLabel: t("checkAndLoadVoices") }),
     h("p", { class: "help" }, link(LINKS.elevenlabs, t("elevenKeyLink"))),
@@ -779,18 +824,30 @@ function renderVoice() {
       field({ key: "elModel", label: t("speechModel"), control: select(d, "elModel", el.models.map((m) => ({ value: m, label: m }))) })),
     listenButton(d, () => ({ provider: "elevenlabs", voice: d.elVoice.trim(), model: d.elModel, ...elBody() })),
   ] : null,
+  footer({ skip: true }));
+}
+
+// ── Step 5: how it hears you ────────────────────────────────────────────────
+
+function renderListening() {
+  const d = listeningDraft();
+  return form(async () => {
+    if (d.stt === "openai" && !S.secrets.OPENAI_API_KEY && !d.openaiKey.trim()) return setStatus("error", t("openaiKeyNeeded"));
+    if (d.stt === "local" && sttModel?.support?.ok === false) return setStatus("error", t("offlineUnsupported", { detail: sttModel.support.detail }));
+    if (d.stt === "local" && sttModel?.state === "downloading") return save(() => api("PUT", "/api/setup/listening", { provider: "local", wait: true }));
+    if (d.stt === "local" && sttModel?.state !== "ready") return setStatus("error", t("offlineWait"));
+    if (d.stt === "openai" && d.openaiKey.trim() && !(await keyGate(d, "openaiKey", "openai", openaiBody(d)))) return;
+    await save(() => api("PUT", "/api/setup/listening", { provider: d.stt, openaiKey: d.stt === "openai" ? d.openaiKey.trim() || undefined : undefined }));
+  },
+  h("p", { class: "lead" }, t("listeningLead")),
   // Picked, the offline model starts downloading at once: the owner reads on while it comes.
   choice(d, "stt", t("sttLabel"), [
     { value: "openai", title: t("whisperTitle"), body: t("sttOpenAIBody", { price: usd(S.catalog.stt.openai.usdPerMinute) }) },
     { value: "local", title: t("offlineTitle"), body: t("sttOfflineBody") },
     { value: "none", title: t("none"), body: t("sttNoneBody") },
-  ], { onchange: (v) => { if (v === "local" && sttModel?.support?.ok && ["absent", "failed"].includes(sttModel.state)) downloadSttModel(); } }),
+  ], { onchange: (v) => { changesMind("listening")(v); if (v === "local" && sttModel?.support?.ok && ["absent", "failed"].includes(sttModel.state)) downloadSttModel(); } }),
   d.stt === "local" ? sttModelBox() : null,
-  needsOpenAI ? [
-    keyField(d, "openaiKey", { env: "OPENAI_API_KEY", label: t("openaiKey"), onCheck: () => runCheck(d, "openaiKey", "openai", oaBody()) }),
-    h("p", { class: "help" }, link(LINKS.openai, t("openaiKeyLink"))),
-    check(d.openaiKeyCheck),
-  ] : null,
+  d.stt === "openai" ? openaiKeyField(d) : null,
   d.stt !== "none" ? h("div", { class: "box" },
     h("div", { class: "box-head" }, h("h2", {}, t("pushToTalk")), h("button", { type: "button", class: "ghost small", disabled: tools === "loading", onclick: () => loadTools(true) }, t("checkAgain"))),
     h("p", { class: "help" }, t("soxNote")),
@@ -798,7 +855,7 @@ function renderVoice() {
   footer({ skip: true }));
 }
 
-// ── Step 5: your code ───────────────────────────────────────────────────────
+// ── Step 6: your code ───────────────────────────────────────────────────────
 
 function codeDraft() {
   const c = S.code;
@@ -905,7 +962,7 @@ function renderCode() {
   footer());
 }
 
-// ── Step 6: plugins ─────────────────────────────────────────────────────────
+// ── Step 7: plugins ─────────────────────────────────────────────────────────
 
 function pluginsDraft() {
   return drafts.plugins ??= { values: {}, dirty: {}, secrets: {}, results: {}, saving: null, open: null, cat: "all", query: "" };
@@ -1285,7 +1342,7 @@ async function waitForBoot(boot) {
   }
 }
 
-// ── Step 7: phone ───────────────────────────────────────────────────────────
+// ── Step 8: phone ───────────────────────────────────────────────────────────
 
 function phoneDraft() {
   return drafts.phone ??= { publicUrl: S.phone.publicUrl, pair: null, pairing: false, tailscale: undefined };
@@ -1375,7 +1432,7 @@ function renderPhone() {
   footer({ skip: true, primary: t("continue") }));
 }
 
-// ── Step 8: VS Code ─────────────────────────────────────────────────────────
+// ── Step 9: VS Code ─────────────────────────────────────────────────────────
 
 function command(text) {
   return h("div", { class: "cmd" },
@@ -1441,7 +1498,7 @@ copilot mcp add kepler-knowledge -- node ${server}${url}`),
       : h("p", { class: "help" }, m.state === "registering" ? t("mcpRegistering") : t("checking")));
 }
 
-// ── Step 9: done ────────────────────────────────────────────────────────────
+// ── Step 10: done ───────────────────────────────────────────────────────────
 
 function summaryRows() {
   const id = S.identity;
@@ -1450,7 +1507,7 @@ function summaryRows() {
   const v = S.voice;
   const code = S.code;
   const on = S.plugins.filter((p) => p.enabled && p.state !== "unsupported");
-  const skippedOr = (step, text) => (S.steps[step]?.skipped ? t("skipped") : S.steps[step] ? text : t("notYet"));
+  const skippedOr = (step, text) => (S.waiting.includes(step) ? railNote(step) : S.steps[step]?.skipped ? t("skipped") : S.steps[step] ? text : t("notYet"));
   const daily = md.dailyUsd ?? S.defaults.dailyUsd;
   const requests = md.dailyRequests ?? S.defaults.dailyRequests;
   const used = new Set([md.chatProvider, md.backgroundProvider]);
@@ -1469,7 +1526,8 @@ function summaryRows() {
       ].filter(Boolean).join(" · ") : t("notYet"),
       cost: S.steps.models ? [used.has("claude") ? claudeCost : null, used.has("copilot") ? copilotCost : null].filter(Boolean).join(" · ") : "" },
     { step: "memory", what: t("step.memory"), value: S.steps.memory ? t(`provider.${m.provider}`) : t("notYetLocal"), cost: S.steps.memory ? memCost : t("costFree") },
-    { step: "voice", what: t("step.voice"), value: skippedOr("voice", [`${t("speaks")}: ${v.tts.provider && v.tts.provider !== "none" ? v.tts.provider === "local" ? `${t("offlineShort")}, ${v.tts.localVoice}` : `${v.tts.provider} (${v.tts.voice})` : t("off")}`, `${t("listens")}: ${v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")}`].join(" · ")), cost: [ttsCost, sttCost].filter(Boolean).join(" + ") },
+    { step: "voice", what: t("step.voice"), value: skippedOr("voice", `${v.tts.provider && v.tts.provider !== "none" ? v.tts.provider === "local" ? `${t("offlineShort")}, ${v.tts.localVoice}` : `${v.tts.provider} (${v.tts.voice})` : t("off")}`), cost: ttsCost ?? "" },
+    { step: "listening", what: t("step.listening"), value: skippedOr("listening", v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")), cost: sttCost ?? "" },
     { step: "code", what: t("step.code"), value: S.steps.code ? t("codeSummary", { roots: code.repoRoots.length, repos: code.atlasRepos.length }) : t("notYet"), cost: code.atlasRepos.length ? t("costAtlas") : "" },
     { step: "plugins", what: t("step.plugins"), value: on.length ? on.map((p) => p.name).join(", ") : t("none"), cost: on.map((p) => p.setup?.cost).filter(Boolean).join(" · ") },
     { step: "phone", what: t("step.phone"), value: S.secrets.KEPLER_LAN_TOKEN ? t("phoneReady") : skippedOr("phone", t("phoneNotPaired")), cost: "" },
@@ -1482,6 +1540,7 @@ function renderDone() {
   const missing = rows.filter((r) => r.required && !S.steps[r.step]);
   return form(async () => {
     if (missing.length) return setStatus("error", t("missingSteps", { steps: missing.map((r) => r.what).join(", ") }));
+    if (S.waiting.length) return setStatus("error", t("waitDownloads", { steps: S.waiting.map((id) => `${t(`step.${id}`)} (${railNote(id)})`).join(", ") }));
     busy = true;
     setStatus("info", t("starting"));
     let r;
@@ -1579,13 +1638,14 @@ function showStarting(mode) {
 }
 
 const RENDER = {
-  identity: renderIdentity, models: renderModels, memory: renderMemory, voice: renderVoice, code: renderCode,
+  identity: renderIdentity, models: renderModels, memory: renderMemory, voice: renderVoice, listening: renderListening, code: renderCode,
   plugins: renderPlugins, phone: renderPhone, vscode: renderVscode, done: renderDone,
 };
 
 const ON_ENTER = {
   models: () => { if (!tools) loadTools(); },
-  voice: () => { if (!tools) loadTools(); loadSttModel(); readTtsVoices(); },
+  voice: () => readTtsVoices(),
+  listening: () => { if (!tools) loadTools(); loadSttModel(); },
   code: () => { const d = codeDraft(); if (!d.scan && d.roots.size) scanRepos(d); },
 };
 
@@ -1600,8 +1660,11 @@ async function start() {
   }
   lang = S.identity.language ?? (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
   const wanted = location.hash.slice(1);
-  const resume = STEPS.find((id) => id !== "done" && !isDone(id)) ?? "done";
+  const resume = STEPS.find((id) => id !== "done" && !isDone(id) && !S.waiting.includes(id)) ?? "done";
   go(STEPS.includes(wanted) ? wanted : resume);
+  // Opened again while something still downloads for a step: how far it is.
+  if (S.waiting.includes("voice") && current !== "voice") readTtsVoices();
+  if (S.waiting.includes("listening") && current !== "listening") loadSttModel();
 }
 
 window.addEventListener("hashchange", () => {

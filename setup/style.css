@@ -72,6 +72,13 @@ h3 { margin: 0; font: 600 14.5px var(--sans); color: var(--ink); }
 .box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .box-head h2, .box-head h3 { margin: 0; }
 .box progress { display: block; width: 100%; margin: 8px 0 0; accent-color: var(--green); }
+.load { margin: 12px 0 0; font-size: 13px; }
+.load-head { display: flex; justify-content: space-between; gap: 12px; }
+.load b { font-variant-numeric: tabular-nums; }
+.load progress { margin-top: 4px; }
+.load p { margin: 4px 0 0; color: var(--mute); font-variant-numeric: tabular-nums; }
+.load.quiet p { color: var(--amber); }
+.offers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 details.box summary { cursor: pointer; font: 600 14.5px var(--sans); color: var(--said); }
 details.box[open] summary { margin-bottom: 6px; }
 

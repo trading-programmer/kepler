@@ -1,7 +1,7 @@
 // Offline listening through Kepler's own paths, on a fake binding and a small model downloaded by a fake fetch (no real
 // model, no network): assistant/stt.js picks the provider at every call and corrects to the configured vocabulary,
 // falling back to Whisper only as the guard says; Settings refuses "local" until the model is whole, downloads and
-// removes it, loads and lets go of the recognizer as the choice changes; the setup's voice step does the same.
+// removes it, loads and lets go of the recognizer as the choice changes; the setup's listening step does the same.
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -172,9 +172,9 @@ test("the model is removed only while it is not the choice", async () => {
   await assert.rejects(transcribe(wav()), /not downloaded/);
 });
 
-test("the setup's voice step: offline once the model is whole", async () => {
+test("the setup's listening step: offline once the model is whole", async () => {
   cfg.voice = { stt: { provider: "none" } };
-  const pick = () => call("PUT", "/api/setup/voice", { tts: { provider: "none" }, stt: { provider: "local" } });
+  const pick = () => call("PUT", "/api/setup/listening", { provider: "local" });
   let r = await pick();
   assert.equal(r.status, 400);
   assert.match(r.data.error, /not downloaded yet/);

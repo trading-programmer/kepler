@@ -175,7 +175,7 @@ single short word tells nothing about who said it: there the loudest voice count
 a folder in `data/voices/`; `voice.tts.localVoice` names it. A sentence of four seconds is ready in well under a second
 once the voice is loaded, which happens when it is picked or at start.
 
-**A voice to start with.** Settings › General › Offline voices (or the setup's voice step) downloads Lena or Paul (German,
+**A voice to start with.** Settings › Voice › Offline voices (or the setup's voice step) downloads Lena or Paul (German,
 [apptor-tiny-tts](https://huggingface.co/apptor/apptor-tiny-tts), 53 MB) or Grace or Jack (English,
 [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca), 36 MB). All four are synthetic, nobody's recording, licensed under
 Apache-2.0, and come from a pinned revision together with the ONNX Runtime they run on. The German ones say the usual
@@ -196,14 +196,14 @@ right to use. Kepler leaves your files as they are and keeps a copy with the met
 works says why in Settings.
 
 **Words it says wrong.** espeak-ng reads every word by the rules of the voice's language, so a German voice of your own
-says "Pipeline" the German way. `voice.tts.pronunciations` (Settings › General › Voice › Pronunciation) lists what it reads
+says "Pipeline" the German way. `voice.tts.pronunciations` (Settings › Voice › Pronunciation) lists what it reads
 instead: `["Pipeline = Paiplein", "Daily = Dehli"]`. Whole words only, upper or lower case; the chat keeps its spelling.
 
 ### Live voices
 
 The small offline voices read every sentence in much the same tone. A live voice is spoken by a large model (VoxCPM2 by
 openbmb, Apache-2.0) that reads the tone out of the text, on this computer. It needs Windows or Linux and an Nvidia card
-with 6 GB. Settings › General › Live voices installs it into `data/models/live-voice/`: about 9 GB to download, 13 GB on
+with 6 GB. Settings › Voice › Live voices installs it into `data/models/live-voice/`: about 9 GB to download, 13 GB on
 the disk — a Python of its own and pinned packages (through [uv](https://github.com/astral-sh/uv)) and the model. A few
 invented voices come along that belong to nobody: Clara and Ben in English and German, Mia in English.
 
@@ -232,7 +232,7 @@ sherpa-onnx's Node binding — `sherpa-onnx-node`, an optional dependency with b
 macOS (x64, arm64) and Linux (x64, arm64). Where it does not load, Settings and the setup say why (on macOS and Linux
 it may ask for its folder on `DYLD_LIBRARY_PATH` / `LD_LIBRARY_PATH`).
 
-The model is not in the repository. Settings › General › Offline speech recognition (or the setup's voice step, as
+The model is not in the repository. Settings › Voice › Offline speech recognition (or the setup's listening step, as
 soon as you pick it) downloads it, about 670 MB, file by file from a pinned Hugging Face revision into
 `data/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` — with Silero VAD v5 (MIT, 2 MB, from its own pinned
 revision) for live dictation — and keeps a file only when its size and SHA-256 are the pinned ones (a model downloaded

@@ -281,7 +281,7 @@ test("a starter voice is removed while another speaks; an own one is not removed
 
 test("the setup's voice step: an offline voice heard, then saved beside the other providers' voice", async () => {
   cfg.voice = { tts: { provider: "openai", voice: "fable" }, stt: { provider: "none" } };
-  const pick = (voice) => call("PUT", "/api/setup/voice", { tts: { provider: "local", voice }, stt: { provider: "none" } });
+  const pick = (voice) => call("PUT", "/api/setup/voice", { provider: "local", voice });
   assert.equal((await pick("starter")).status, 400);
   const heard = await call("POST", "/api/setup/voice/preview", { provider: "local", voice: "mine", language: "en" });
   assert.equal(heard.data.ok, true);
