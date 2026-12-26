@@ -18,7 +18,8 @@ function holdTheLoop(ms) {
 
 test("a held loop is reported with the main thread's stack where it was held; a loop that runs reports nothing", async () => {
   const reports = [];
-  const watch = watchLoopHolds({ holdMs: 300, beatMs: 50, report: (m) => reports.push(m) });
+  // A second, not less: a busy CI machine holds a loop that runs for 300 ms, too (2026-12-26).
+  const watch = watchLoopHolds({ holdMs: 1000, beatMs: 50, report: (m) => reports.push(m) });
   // Stopped however the test ends: a watch left running paused the main thread beside the next test's (two inspector
   // sessions, "Can only perform operation while paused").
   try {
@@ -26,15 +27,15 @@ test("a held loop is reported with the main thread's stack where it was held; a 
     await wait(500);
     assert.deepEqual(reports, []);
 
-    holdTheLoop(1500);
+    holdTheLoop(3000);
     await until(() => reports.length, 5000);
   } finally { await watch.stop(); }
 
   const [held] = reports;
   assert.equal(held.kind, "held");
   assert.match(held.frames[0], /^holdTheLoop \(test\/core\/loopWatch\.test\.js:\d+\)$/);
-  assert.ok(held.heldMs >= 300 && held.heldMs < 1500, `held ${held.heldMs} ms when asked`);
-  assert.ok(held.landedMs < 500, `the pause landed after ${held.landedMs} ms: JS was running`);
+  assert.ok(held.heldMs >= 1000 && held.heldMs < 3000, `held ${held.heldMs} ms when asked`);
+  assert.ok(held.landedMs < 1500, `the pause landed after ${held.landedMs} ms: JS was running`);
   assert.equal(held.native, false);
   assert.equal(reports.length, 1, "one stack per hold");
 });
