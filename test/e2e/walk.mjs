@@ -67,6 +67,15 @@ async function setup() {
   for (const id of QUICK ? [] : ids) await step(`Marketplace: ${id}`, async (note) => {
     const box = `document.getElementById("f-plugins-${id}-on")`;
     if (await b.js(`${box}.checked`)) { note("on from the start"); return; }
+    // Not for this system: it cannot be switched on, and its card says why.
+    if (await b.js(`${box}.disabled`)) {
+      const state = await b.js(`fetch("/api/plugins").then((r) => r.json()).then((d) => (d.plugins ?? d).find((p) => p.id === ${JSON.stringify(id)})?.state)`);
+      if (state !== "unsupported") throw new Error(`it cannot be switched on, though its state is "${state}"`);
+      const said = await b.js(`(() => { let e = ${box}; while (e && e.innerText.trim().split("\\n").length < 3) e = e.parentElement; return e?.innerText.replace(/\\s+/g, " ").trim() ?? ""; })()`);
+      if (!/not on this system/i.test(said)) throw new Error(`it cannot be switched on, and its card does not say why: "${said}"`);
+      note(`not for this system: ${said.slice(-60)}`);
+      return;
+    }
     await b.press(`css:#f-plugins-${id}-on`);
     // Switched on, it opens its own page where it has something to fill in.
     const opened = await b.until(`(() => { const back = [...document.querySelectorAll("a, button")].some((e) => /^← /.test(e.innerText.trim())); return back ? "page" : ${box}?.checked ? "list" : null; })()`, { what: `${id} switched on` });
