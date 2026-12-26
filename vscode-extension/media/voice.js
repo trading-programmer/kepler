@@ -120,7 +120,7 @@
     }
     function done() { spokeAt = Date.now(); if (ahead) ahead = null; else playing = held = false; next(); }
     // The owner speaks: it stops where it is, and goes on there (start).
-    function hold() { held = true; player.pause(); if (ahead) clips.unshift(ahead); ahead = null; }
+    function pause() { held = true; player.pause(); if (ahead) clips.unshift(ahead); ahead = null; }
     function cut() {
       if (asked) post({ type: "talkStop" });
       if (playing) { player.pause(); spokeAt = Date.now(); }
@@ -270,7 +270,7 @@
       player.volume(e.type === "maybe" ? LOW : 1);
       if (e.type === "maybe" || e.type === "echo") return;
       player.hush?.(e.type === "speech" || e.type === "text"); // the other sessions' voices too
-      if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) hold(); }
+      if (e.type === "speech") { hearing = true; heard = ""; if (playing && !held) pause(); }
       else if (e.type === "text") heard = e.text;
       else if (e.type === "error") showError(e.error);
       else {
