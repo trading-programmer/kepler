@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 # Only in the public repository, where GitHub-hosted runners are free: a private fork or mirror would pay for every
-# push, macOS at ten times the minutes.
+# push. macOS has a workflow of its own (macos.yml): GitHub had no Mac for 33 of 41 red runs in three days.
 jobs:
   test:
     name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22, 24]
     steps:
       - uses: actions/checkout@v4

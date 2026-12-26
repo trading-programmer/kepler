@@ -1,0 +1,27 @@
+name: macOS
+
+# Once a week and by hand (before a release), not on every push: GitHub often has no Mac free, ends the job after a quarter
+# of an hour without a step, and the whole run counts as failed.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (macos-latest, Node 24)
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=optional || npm ci --omit=optional
+      - run: npm ci --prefix plugins/swarm --ignore-scripts --no-audit --no-fund
+      - run: node scripts/check-plugins.mjs
+      - run: npm test
