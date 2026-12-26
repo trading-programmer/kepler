@@ -29,3 +29,6 @@ mobile/android/*.keystore
 
 # The live voices' engine (assistant/voiceEngine) as Python compiled it
 __pycache__/
+
+# The walk through a fresh Kepler (test/e2e): its pictures and report
+e2e-out/

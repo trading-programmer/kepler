@@ -1,0 +1,43 @@
+name: A new user's first hour
+
+# A Kepler nobody set up, clicked through in a real browser: the setup, every plugin, every view, a question, a session
+# (test/e2e/walk.mjs), with Claude, with Copilot and with both. They are stand-ins on the same machine: no key and no
+# account is needed. At night and by hand,
+# not on every push. The pictures and the report hang on the run.
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: Walk (${{ matrix.os }}, ${{ matrix.mind }})
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        mind: [claude, copilot, both]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # As the README says, with the optional packages: the Claude Code CLI is one.
+      - run: npm ci || npm ci
+      - run: node test/e2e/walk.mjs --mind ${{ matrix.mind }}
+      - run: cat e2e-out/report.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-${{ matrix.os }}-${{ matrix.mind }}
+          path: e2e-out
+          retention-days: 14
