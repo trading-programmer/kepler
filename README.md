@@ -13,7 +13,9 @@
 Kepler is an open-source AI assistant that you put together yourself: give it a name, plug in the tools you use, and
 talk to it. It runs on your own machine.
 
-https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48
+[![An assistant called Jarvis is put together plugin by plugin, builds a hologram of a house, and a coding session is talked to](docs/screenshots/film.gif)](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48)
+
+<sub>[Watch the film](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48): one minute, with sound.</sub>
 
 ```bash
 git clone https://github.com/trading-programmer/kepler && cd kepler
