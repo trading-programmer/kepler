@@ -131,5 +131,5 @@
     return sunScreen(t);
   }
 
-  window.KeplerGlobe = { noonLon, declination, sunScreen, readMap, draw };
+  window.KeplerGlobe = { noonLon, declination, view, sunScreen, readMap, draw };
 })();

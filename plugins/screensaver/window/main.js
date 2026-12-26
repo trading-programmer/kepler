@@ -3,7 +3,7 @@
 // key or a click ends it — the mouse moving does not: a mouse jiggler would end it at once. Not a lock: whoever
 // presses a key is in. At its end the windows go at once; then the greeting (POST /api/orbit/screensaver/ended: its
 // text and speech) plays from here — whether or not the voice companion runs — with the playback reported to
-// /api/voice/playing so the orbit's bust speaks along; then the app quits.
+// /api/voice/playing so the orbit's mascot speaks along; then the app quits.
 import { app, BrowserWindow, screen } from "electron";
 import { execFile } from "node:child_process";
 

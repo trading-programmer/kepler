@@ -1,7 +1,7 @@
 // assistant/orbitHost.js — the host side of the orbit and of a session tab, in the server, so VS Code, a browser and the
 // phone app show the same pages, each through one channel (api/orbit.js): the sessions' stream for the orbit, a chat's
 // stream per pane, the polls (the cockpit, the plugins' parts while their plugin runs, the backlog), the team's stream,
-// the assistant's state for its bust, the plugins' own messages (assistant/orbitPlugins.js) and every action. What only
+// the assistant's state for its mascot, the plugins' own messages (assistant/orbitPlugins.js) and every action. What only
 // the client can do — ask the owner (a confirm, a pick, a line of text, files to attach), open a file or a link (a link
 // starting with "/" is the server's own: the client resolves it against the server's address), the clipboard, a new
 // tab, its own commands — the host asks the client for: ui.ask(type, …) answered by a host:reply, ui.tell(type, …)
@@ -165,7 +165,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     }
   }
 
-  // ── The assistant's state (/api/state) for its bust: one read for every orbit, at the rate the fastest shown one wants;
+  // ── The assistant's state (/api/state) for its mascot: one read for every orbit, at the rate the fastest shown one wants;
   // a host hears only of a change, and of the last state when it shows again. Unreachable: { mode: "offline" }. ──
   const stateFeed = (() => {
     const subs = new Set();
@@ -1153,7 +1153,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       }
     }
     const holoStop = () => { if (holoFeed) { holoFeed.abort(); holoFeed = null; } };
-    // The assistant's state for its bust (idle, thinking, speaking, …): every 800 ms while the orbit shows, only when it
+    // The assistant's state for its mascot (idle, thinking, speaking, …): every 800 ms while the orbit shows, only when it
     // changed.
     const stateSub = stateFeed.subscribe(800, (s) => post({ type: "orbit:jstate", state: s }));
     // Teams (api/teamsTab.js, plugin teams): the orbit's station — the chats every 20 s while the orbit shows, the open

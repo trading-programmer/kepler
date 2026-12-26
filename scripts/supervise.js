@@ -61,7 +61,8 @@ function start(name) {
   k.startedAt = Date.now();
   k.backoffMs ??= 1000;
   // KEPLER_SUPERVISED: the server knows an exit (42, a restart request) brings it back — the setup wizard's Start relies on it.
-  k.child = spawn(process.execPath, [k.script], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KEPLER_SUPERVISED: '1' } });
+  k.child = spawn(process.execPath, [k.script], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KEPLER_SUPERVISED: '1', ...(k.again && { KEPLER_AGAIN: '1' }) } });
+  k.again = true; // from the second time on: no window opens for it (assistant/boot.js)
   writePids();
   log(`[supervisor] ${name} started (pid ${k.child.pid})`);
   for (const [stream, err] of [[k.child.stdout, false], [k.child.stderr, true]]) {

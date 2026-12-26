@@ -95,6 +95,11 @@ export const SETTINGS = [
       options: [{ value: "en", label: "English" }, { value: "de", label: "German" }],
     },
   ]),
+  ...section("general", "Start", [
+    { path: "start.openOrbit", label: "Open the orbit", help: "Once Kepler has started, the orbit opens in a window of its own, unless one is open already or nobody is at the computer.", type: "bool", default: true },
+    { path: "start.sequence", label: "Start sequence", help: "The first orbit opened after a start begins with Kepler coming up: what it remembers becomes the lights of the Earth, its systems come on. Any key or click ends it.", type: "bool", default: true },
+    { path: "start.sound", label: "With sound", help: "The start sequence is heard, too; not in silent mode, and only where the browser lets a page play sound by itself.", type: "bool", default: true, shownFor: { path: "start.sequence", is: [true] } },
+  ]),
   ...section("general", "Models", [
     {
       path: "llm.chatProvider", label: "Chat runs on", help: "Who answers what you start yourself and every chat (yours in the orbit and by voice, colleagues' in Teams), buttons, the holodeck. On Copilot the chat reaches Kepler's tools over MCP. A new session starts on it too, unless you pick the other.", type: "select", default: "claude",

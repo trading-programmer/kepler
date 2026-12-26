@@ -38,6 +38,11 @@ export const STRINGS = {
     copied: "Copied",
     copyFailed: "Select and copy",
 
+    helloWake: "Click to wake Kepler",
+    hello1: "Hello.",
+    hello2: "I am Kepler.",
+    hello3: "This is everything I know about you.",
+    hello4: "Your name will be the first light.",
     "step.identity": "You",
     "step.models": "Models",
     "step.memory": "Memory",
@@ -422,6 +427,11 @@ export const STRINGS = {
     copied: "Kopiert",
     copyFailed: "Markieren und kopieren",
 
+    helloWake: "Klick, um Kepler zu wecken",
+    hello1: "Hallo.",
+    hello2: "Ich bin Kepler.",
+    hello3: "Das hier ist alles, was ich über dich weiß.",
+    hello4: "Dein Name wird das erste Licht.",
     "step.identity": "Du",
     "step.models": "Modelle",
     "step.memory": "Gedächtnis",

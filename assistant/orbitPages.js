@@ -32,7 +32,8 @@ export function pluginTags(ui, nonce) {
 
 // A template filled: its media at mediaUrl, the client for its transport ("browser": the channel itself; "app": the
 // same, plus the phone app's bridge and its touch views), the plugins' UI last (their text is never a placeholder).
-function fill(template, { page, transport, mediaUrl, files, ui }) {
+// boot: the start sequence's story (assistant/boot.js) for the first orbit after a start: the page begins dark, media/boot.js plays.
+function fill(template, { page, transport, mediaUrl, files, ui, boot = null }) {
   if (!TRANSPORTS.has(transport)) throw new Error(`no transport "${transport}"`);
   const nonce = crypto.randomBytes(16).toString("base64url");
   let html = template.split("{{cspSource}}").join("'self'").split("{{nonce}}").join(nonce);
@@ -46,6 +47,10 @@ function fill(template, { page, transport, mediaUrl, files, ui }) {
   // load it).
   if (transport === "app") html = html.replace("</head>", `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<link rel="stylesheet" href="${mediaUrl}touch.css">\n</head>`);
   html = html.replace("<head>", `<head>\n<script nonce="${nonce}" src="${mediaUrl}host-client.js" data-page="${page}" data-transport="${transport}"></script>`);
+  if (boot) {
+    const story = JSON.stringify(boot).replace(/</g, "\\u003c");
+    html = html.replace("<html ", "<html data-boot ").replace("</head>", () => `<link rel="stylesheet" href="${mediaUrl}boot.css">\n<script type="application/json" id="bootStory">${story}</script>\n<script nonce="${nonce}" src="${mediaUrl}boot.js"></script>\n</head>`);
+  }
   if (ui) {
     const tags = pluginTags(ui, nonce);
     html = html.split("{{pluginStyles}}").join(tags.styles).split("{{pluginScripts}}").join(tags.scripts);
@@ -54,12 +59,12 @@ function fill(template, { page, transport, mediaUrl, files, ui }) {
 }
 
 // ui: the plugins' scripts and styles (core/plugins.js pluginUi; a test's own).
-export function orbitPage({ transport, mediaUrl, ui = pluginUi() }) {
+export function orbitPage({ transport, mediaUrl, ui = pluginUi(), boot = null }) {
   const chat = read("session.html");
   const style = /<style>([\s\S]*?)<\/style>/.exec(chat)[1];
   const markup = /<!--chat-->([\s\S]*?)<!--\/chat-->/.exec(chat)[1];
   const html = read("orbit.html").split("{{chatStyle}}").join(style).split("{{chatMarkup}}").join(markup);
-  return fill(html, { page: "orbit", transport, mediaUrl, files: ORBIT_FILES, ui });
+  return fill(html, { page: "orbit", transport, mediaUrl, files: ORBIT_FILES, ui, boot });
 }
 
 export const sessionPage = ({ transport, mediaUrl }) => fill(read("session.html"), { page: "session", transport, mediaUrl, files: SESSION_FILES, ui: null });

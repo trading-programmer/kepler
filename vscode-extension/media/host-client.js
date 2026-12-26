@@ -165,7 +165,7 @@
       dictation: heard,
     };
     // At rest nothing moves in the app: in a WebView any running animation composites the whole view at 60 fps (the
-    // bust's breath alone kept a tablet's CPU busy). Each runs once and stays where it ended.
+    // figure's breath alone kept a tablet's CPU busy). Each runs once and stays where it ended.
     document.head.append(Object.assign(document.createElement("style"), { textContent: "*, *::before, *::after { animation-iteration-count: 1 !important; }" }));
     document.addEventListener("DOMContentLoaded", fieldMic); // this script runs in the head: no body yet
   }

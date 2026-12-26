@@ -225,6 +225,7 @@ KeplerOrbit.registerTheme({
     globe.append(el);
     return () => el.remove();             // taking it off again: leave the page as it was
   },
+  start: { colors: ["#7cc8ff", "#ffbe78"], points: () => [[0, 0, 1]] },  // optional: how Kepler comes up with this theme
 });
 ```
 
@@ -233,6 +234,10 @@ and its Sun are hidden and the globe is not drawn. Settings › General › Look
 running plugin's themes to pick from. The pick is one for every client — the PC, the phone, the tablet — and kept
 while the plugin is off (the Earth shows then). `screensaver` is a script the screensaver loads instead of drawing the
 Earth: it has the black page to itself (put what it draws before `#warm`, the night filter), `KeplerOrbit` is not there.
+
+Before the first orbit after a start, Kepler comes up: what it remembers gathers as points of light and becomes the
+Earth, or with a theme a plain ball in the orbit's blue. `start` makes that the theme's own: `colors` for the light and for
+the memories, `points` for a shape of up to a few thousand `[x, y, z]` within 1 of the centre (seen from +x, z up).
 
 ## Publishing to the marketplace
 

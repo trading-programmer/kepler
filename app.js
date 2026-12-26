@@ -13,6 +13,7 @@ import { createOrbitPages } from "./api/orbit.js";
 import createSetupRouter from "./api/setup.js";
 import { startBackgroundTasks, stopBackgroundTasks } from "./background.js";
 import { cleanupOrphanedTtsFiles, prewarmTts } from "./assistant/tts.js";
+import { openOrbitSoon } from "./assistant/boot.js";
 import { prewarmChat } from "./assistant/chatAgent.js";
 import { prewarmStt } from "./assistant/stt.js";
 import { serveToolsMcp } from "./assistant/toolsMcp.js";
@@ -147,6 +148,7 @@ const server = app.listen(PORT, () => {
   prewarmChat().catch(e => console.warn("[kepler] chat prewarm failed:", e.message));
   prewarmStt(); // the offline recognizer, when it is the choice: its failure is logged, the server runs on
   prewarmTts(); // the offline voice, the same way
+  openOrbitSoon()?.then((opened) => { if (opened) console.log("[kepler] the orbit is opened"); }).catch((e) => console.warn("[kepler] the orbit was not opened:", e.message));
 });
 
 // The line to the owner's other Keplers (assistant/keplers/) is the one WebSocket here. It has its own proof of who

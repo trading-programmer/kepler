@@ -59,6 +59,8 @@ function start() {
   }).unref();
 }
 
+// The start sequence is heard without a click first; a browser that runs already keeps its own rule.
+const SOUND = "--autoplay-policy=no-user-gesture-required";
 // The browsers that open a URL as an app window, where this system keeps them.
 function appBrowsers() {
   const home = os.homedir();
@@ -69,15 +71,15 @@ function appBrowsers() {
       path.join(pf, "Google", "Chrome", "Application", "chrome.exe"), path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
       path.join(local, "Google", "Chrome", "Application", "chrome.exe"),
       path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"), path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-    ].filter((f) => fs.existsSync(f)).map((exe) => ({ cmd: exe, args: [`--app=${url}`] }));
+    ].filter((f) => fs.existsSync(f)).map((exe) => ({ cmd: exe, args: [`--app=${url}`, SOUND] }));
   }
   if (process.platform === "darwin") {
     return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"]
       .flatMap((name) => [`/Applications/${name}.app`, path.join(home, "Applications", `${name}.app`)])
-      .filter((app) => fs.existsSync(app)).map((app) => ({ cmd: "open", args: ["-na", app, "--args", `--app=${url}`] }));
+      .filter((app) => fs.existsSync(app)).map((app) => ({ cmd: "open", args: ["-na", app, "--args", `--app=${url}`, SOUND] }));
   }
   return ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]
-    .filter((bin) => spawnSync("which", [bin], { stdio: "ignore" }).status === 0).map((bin) => ({ cmd: bin, args: [`--app=${url}`] }));
+    .filter((bin) => spawnSync("which", [bin], { stdio: "ignore" }).status === 0).map((bin) => ({ cmd: bin, args: [`--app=${url}`, SOUND] }));
 }
 
 function openWindow() {

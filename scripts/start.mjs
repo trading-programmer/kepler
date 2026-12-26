@@ -10,15 +10,16 @@ const RESTART = 42;
 
 export function keepRunning({ script = "server.js", cwd = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), stdio = "inherit", say = console.log } = {}) {
   let child, ending = false; // told to end between Kepler's wish to start again and its exit: that is the end
-  const start = () => { child = spawn(process.execPath, [script], { cwd, stdio, env: { ...process.env, KEPLER_SUPERVISED: "1" } }); return child; };
+  // KEPLER_AGAIN: started again, not by the owner: no window opens for it (assistant/boot.js).
+  const start = (again = {}) => { child = spawn(process.execPath, [script], { cwd, stdio, env: { ...process.env, KEPLER_SUPERVISED: "1", ...again } }); return child; };
   // Ctrl+C reaches both, the terminal sends it: Kepler ends its own way, and this with it. The others come only here.
   process.on("SIGINT", () => { ending = true; });
   for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => { ending = true; child.kill(signal); });
   return new Promise((resolve, reject) => {
-    const run = () => start().on("error", reject).on("exit", (code, signal) => {
+    const run = (again) => start(again).on("error", reject).on("exit", (code, signal) => {
       if (code !== RESTART || ending) { resolve(code === RESTART ? 0 : code ?? (signal ? 1 : 0)); return; }
       say("[kepler] starting again");
-      run();
+      run({ KEPLER_AGAIN: "1" });
     });
     run();
   });

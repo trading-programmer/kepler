@@ -830,18 +830,18 @@
   .o-tbtn { position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 10px; display: grid; place-items: center; color: #9AA6FF; }
   .o-tbtn.on { box-shadow: 0 0 0 2px var(--ice); }
   .o-tbtn.bl { color: #6FD6D0; } .o-tbtn.oc { color: var(--green); } .o-tbtn.kn { color: var(--ice); } .o-tbtn.rs { color: var(--ice); } .o-tbtn.nw { color: var(--ice); } .o-tbtn.mk-t { color: var(--ice); }
-  /* Kepler himself, rising over the planet's rim at the bottom right (the knowledge net's bust, without the net) */
-  .o-bust { position: absolute; right: 6px; bottom: 0; width: 220px; height: 240px; z-index: 6; }
+  /* Kepler himself, rising over the planet's rim at the bottom right (the knowledge net's figure, without the net) */
+  .o-mascot { position: absolute; right: 6px; bottom: 0; width: 220px; height: 240px; z-index: 6; }
   .o-kepler { display: block; width: 100%; height: 100%; cursor: pointer; }
   .o-kepler:focus-visible { outline: 1px solid var(--ice-edge); outline-offset: -4px; border-radius: 14px; }
   /* At rest (idle, do not disturb, offline) he is one frame (orbit.js keplerFrame) that breathes in scale: the compositor's. */
   .o-kepler.rest { transform-origin: 50% 45%; animation: jbreath 2.1s ease-in-out infinite alternate; }
   @keyframes jbreath { from { scale: .99; } to { scale: 1.01; } }
-  .stage.list .o-bust { display: none; }
+  .stage.list .o-mascot { display: none; }
   .stage.zoomed .o-aside { padding-bottom: 100px; } /* the column's last card scrolls clear of him */
 
   /* Kepler himself, to talk to (orbit.js): a bar on the planet below the rim, between the day's hours and his
-     bust, over a zoomed chat's free strip too; his thread folds open above it. Glass as the column's cards; nothing moves
+     mascot, over a zoomed chat's free strip too; his thread folds open above it. Glass as the column's cards; nothing moves
      at rest (the mic's pulse runs only while it records). Over the stage's sheets, under its pops. */
   .o-ask { position: absolute; z-index: 7; left: 50%; bottom: 12px; translate: -50% 0; width: min(640px, calc(100% - 480px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
   .o-ask > * { pointer-events: auto; }
@@ -905,7 +905,7 @@
 
   /* The cockpit (an ultrawide screen, "like a huge desktop" — no fixed columns): from 21:9 and 3000 px on every panel is
      a window over the sky
-     (media/desk.js) — each chat, Teams, the Backlog, On-call, Kepler's widgets, the stations, his bust — and
+     (media/desk.js) — each chat, Teams, the Backlog, On-call, Kepler's widgets, the stations, his mascot — and
      the orbit a band of its own among them (--wl, --wr: the stage left and right of it; orbit.js sets them). */
   .stage.cockpit { --wl: clamp(380px, 22%, 1150px); --wr: clamp(560px, 28%, 1450px); }
   /* A desktop screen (orbit.js desktopQ: the PC from 1200 px, short of the cockpit): the rail on the left, the widgets'
@@ -928,7 +928,7 @@
     background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 62%, transparent); border-left: 1px solid var(--line); }
   .stage.desktop :is(.o-home, .o-jbtn) { display: none; } /* the orbit is always there; the column too */
   .stage.desktop .o-stations { left: calc(var(--wl) + 22px); }
-  .stage.desktop .o-bust { right: calc(var(--wr) + 6px); bottom: 30px; } /* clear of the horizon's rim */
+  .stage.desktop .o-mascot { right: calc(var(--wr) + 6px); bottom: 30px; } /* clear of the horizon's rim */
   /* Raised a little: room for the chat input under its rim (the planet's fill reaches 40 px below the svg). */
   .stage.desktop .o-horizon { bottom: 14px; }
   /* Centred on the stage (left: 50% as everywhere), under the horizon's apex, which spans the whole stage. */
@@ -979,7 +979,7 @@
   .stage.desktop :is(.go, .sy-every) ~ .o-pop { margin-left: 4px; }
   .stage.desktop .o-pop:hover { color: var(--ice); background: var(--ice-soft); }
   .stage.cockpit .o-stations { cursor: grab; }
-  .stage.cockpit .o-bust { right: auto; bottom: auto; }
+  .stage.cockpit .o-mascot { right: auto; bottom: auto; }
   /* The orbit's band: its grip at the top, its edges to size it; the rest lets the orbit through. */
   .dw-orbit { display: none; }
   .stage.cockpit .dw-orbit { display: block; top: 0; bottom: 0; z-index: 3; pointer-events: none; border: 1px dashed transparent; border-width: 0 1px; }
@@ -1049,7 +1049,7 @@
     <canvas class="o-sky" id="oSky" aria-hidden="true" data-desk="{{skyDesk}}" data-wide="{{skyWide}}" data-phone="{{skyPhone}}"></canvas>
     <svg class="o-rings" id="oRings" aria-hidden="true"></svg>
     <svg class="o-horizon" id="oHorizon" aria-label="Today's meetings"></svg>
-    <div class="o-bust" id="oBust"><canvas class="o-kepler" id="oKepler" role="button" tabindex="0" aria-label="The assistant: the watchdog and its questions" data-name-label="{name}: the watchdog and its questions"></canvas></div>
+    <div class="o-mascot" id="oMascot"><canvas class="o-kepler" id="oKepler" role="button" tabindex="0" aria-label="The assistant: the watchdog and its questions" data-name-label="{name}: the watchdog and its questions"></canvas></div>
     <div class="o-stations">
       <button type="button" class="o-station" id="oStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Teams</span><span class="o-badge" hidden></span></button>
       <button type="button" class="o-station bl" id="oBlStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 2.5h3v11h-3zM6.5 2.5h3v8h-3zM10.5 2.5h3v5h-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Backlog</span><span class="o-n"></span></button>

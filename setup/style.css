@@ -306,3 +306,6 @@ pre code { background: none; padding: 0; overflow-wrap: normal; }
 .choice-groups { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 
 .linkish { align-self: flex-start; padding: 0; margin: 4px 0 0; background: none; border: 0; color: var(--ice); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+/* "Loading…" only when it takes long: before the first hello nothing is to flash up */
+#main > .panel:has(> .dim) { visibility: hidden; animation: late 0s .8s forwards; }
+@keyframes late { to { visibility: visible; } }

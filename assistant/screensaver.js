@@ -173,7 +173,7 @@ export function facts({ since, now, sessions, cockpit, oncall, teams }) {
   const hour = hourOf(now);
   return {
     localTime: new Date(now).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: timezone() }),
-    partOfDay: hour < 5 ? "night" : hour < 11 ? "morning" : hour < 14 ? "noon" : hour < 18 ? "afternoon" : hour < 23 ? "evening" : "night",
+    partOfDay: partOfDay(now),
     awayMinutes: since === null ? null : Math.round((now - since) / 60_000),
     teamsDirect: fresh.filter((c) => !c.isGroup).map((c) => c.contactName || c.title).slice(0, 4),
     teamsGroups: fresh.filter((c) => c.isGroup).length,
@@ -184,6 +184,10 @@ export function facts({ since, now, sessions, cockpit, oncall, teams }) {
   };
 }
 
+export function partOfDay(now) {
+  const hour = hourOf(now);
+  return hour < 5 ? "night" : hour < 11 ? "morning" : hour < 14 ? "noon" : hour < 18 ? "afternoon" : hour < 23 ? "evening" : "night";
+}
 // The greeting opens with a salutation for the time of day, set here — left to the model it opened with the state of
 // things — and the model writes what follows it. Alternatives are separated by "|"; one is picked at random.
 const SALUTATIONS = {

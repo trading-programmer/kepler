@@ -1367,7 +1367,7 @@
     // 07:00 to 20:00, wider for an earlier or later meeting, and for now (in the evening "now" had no place on it).
     const from = Math.max(0, Math.min(7, Math.floor(hours(now)), ...today.map((m) => Math.floor(hours(m.s)))));
     const to = Math.min(24, Math.max(20, Math.ceil(hours(now)), ...today.map((m) => Math.ceil(hours(m.e)))));
-    // The day ends before Kepler at the bottom right (the owner's bust stands on the rim there).
+    // The day ends before Kepler at the bottom right (the mascot stands on the rim there).
     const x0 = W * 0.05, x1 = Math.min(W * 0.95, W - (jcan.offsetWidth ? jcan.offsetWidth + 20 : 0));
     const xOf = (t) => x0 + ((x1 - x0) * (Math.min(to, Math.max(from, hours(t))) - from)) / (to - from);
     const along = (xa, xb) => { let p = ""; for (let x = xa; x < xb; x += 3) p += `${p ? "L" : "M"}${x.toFixed(1)} ${rimY(x).toFixed(1)}`; return `${p}L${xb.toFixed(1)} ${rimY(xb).toFixed(1)}`; };
@@ -1386,7 +1386,7 @@
       const xa = xOf(m.s), xb = Math.max(xa + 4, xOf(m.e));
       const state = m.e <= now ? "past" : m.s <= now ? "now" : m.s - now <= 15 * 60000 ? "soon" : "later";
       out += `<path class="meet ${state}" d="${along(xa, xb)}"><title>${esc(`${hm(m.s)}–${hm(m.e)} ${m.subject}${m.location ? ` · ${m.location}` : ""}`)}</title></path>`;
-      // A label ends where the day ends: a late meeting's ran into Kepler's bust.
+      // A label ends where the day ends: a late meeting's ran into the mascot.
       const text = `${hm(m.s)} ${cut(m.subject, 28)}`, w = text.length * 6.2, lx = Math.max(x0, Math.min(xa, x1 - w));
       const row = rows.findIndex((end) => end < lx - 8);
       if (row < 0) continue;
@@ -3291,7 +3291,7 @@
   document.addEventListener("visibilitychange", () => stage.classList.toggle("away", !visible || document.hidden));
 
   // ── still (the owner: no fan for a pretty background): 15 s without the owner's pointer or keys and without a change of state
-  // (drawCards, the owner's bust's mode), every animation on the stage rests (orbit.html .stage.still); the next one wakes it ──
+  // (drawCards, the mascot's mode), every animation on the stage rests (orbit.html .stage.still); the next one wakes it ──
   let stillTimer = 0, stateWas = "";
   function stir() {
     if (stage.classList.contains("still")) stage.classList.remove("still");
@@ -3581,7 +3581,7 @@
   }
 
   // ── the desk (the cockpit "like a huge desktop", media/desk.js): each chat, Teams, the Backlog,
-  // On-call, each of Kepler's widgets, the stations, the owner's bust and the orbit's band a window — moved, sized and
+  // On-call, each of Kepler's widgets, the stations, the mascot and the orbit's band a window — moved, sized and
   // on top as he leaves them. Kepler keeps the layout (data/orbit-host.json, orbit:deskSave) with the chats and stations
   // open: the next page opens them again (a chat only while its session runs — after a restart they sleep, and a click
   // wakes them, not a reload). The first time, every window stands where the cockpit's columns stood. ──
@@ -3634,7 +3634,7 @@
     },
   });
   desk.add("stations", document.querySelector(".o-stations"), { resize: false, home: () => ({ x: wingL(sw()) + 22, y: 16, w: null, h: null }) });
-  desk.add("kepler", $("oBust"), {
+  desk.add("kepler", $("oMascot"), {
     min: [120, 130], placed: () => keplerNow(), // drawn at its new size
     // At first on the planet's rim (112 px over it, as the cockpit had the owner, stood too high).
     home: () => { const W = sw(); return { x: W - wingR(W) - 226, y: Math.max(0, sh() - 280), w: 220, h: 240 }; },
@@ -3829,7 +3829,7 @@
   }
 
   // Onto a desk (the stage grew past 1200 px or onto the ultrawide, or the page loaded so): what the zoom showed is a
-  // window now. The orbit's band, the stations' bar and the owner's bust are windows on the cockpit only: a desktop
+  // window now. The orbit's band, the stations' bar and the mascot are windows on the cockpit only: a desktop
   // screen keeps them where the orbit has them, between the rail and the column.
   function deskEnter() {
     restored = true; // the desk opens what it kept itself
@@ -3918,7 +3918,7 @@
     drawAside();
     reportChrome();
     // Once after the setup, on the PC: the assistant introduces itself and gets to know the owner (unless done or skipped).
-    if (setUp && !device && !introAsked) { introAsked = true; intro.start({ auto: true }).catch((e) => console.warn("[intro]", e.message)); }
+    if (setUp && !device && !introAsked) { introAsked = true; Promise.resolve(window.KeplerBoot?.over).then(() => intro.start({ auto: true })).catch((e) => console.warn("[intro]", e.message)); }
   }
   // The page's own words that name the assistant: data-name-text, -label, -placeholder with "{name}" in them.
   function nameUi() {
@@ -3978,6 +3978,7 @@
   // General (media/settings.js themeSection). A theme this page cannot show (its plugin off, or switched on after the
   // page loaded its scripts) leaves the Earth. Under a theme the globe is not drawn (drawGlobe). ──
   const themeLooks = new Map(); // "<plugin>/<theme>" → apply({ stage, globe }) → undo()
+  const themeStarts = new Map(); // "<plugin>/<theme>" → what the start sequence shows for it, or null
   let themesDeclared = [], themeKept = "earth", themeShown = { key: "earth", undo: null };
   // What Settings lists: the Earth and every running plugin's themes, ready once this page has their look.
   const themeChoice = () => ({
@@ -4157,12 +4158,14 @@
       deskRestore();
       return { open: () => zoomPluginStation(k), refresh: () => { if (device) { drawTouch(); drawAside(); } } };
     },
-    // { plugin, id, apply({ stage, globe }) → undo() }: the look of a theme the plugin's manifest lists (themes); the
-    // stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's styles
-    registerTheme({ plugin, id, apply }) {
+    // { plugin, id, apply({ stage, globe }) → undo(), start? }: the look of a theme the plugin's manifest lists (themes);
+    // the stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's styles. start: what the start
+    // sequence shows instead of the Earth (media/boot.js) — { colors: [cold, warm] as #rrggbb, points() → [[x, y, z], …] }.
+    registerTheme({ plugin, id, apply, start = null }) {
       keyOf(plugin, id, "registerTheme");
       if (typeof apply !== "function") throw new Error("KeplerOrbit.registerTheme needs apply({ stage, globe }) → undo()");
       themeLooks.set(`${plugin}/${id}`, apply);
+      themeStarts.set(`${plugin}/${id}`, start);
       drawTheme();
     },
   });
@@ -4202,6 +4205,13 @@
     document.documentElement.classList.remove("t-loading");
     drawSessions(true);
   }
+  // The first orbit after a start: Kepler comes up over it (media/boot.js) while it loads underneath.
+  window.KeplerBoot?.start({
+    globe: () => $("oGlobe"),
+    theme: (key) => (themeLooks.has(key) ? themeStarts.get(key) ?? {} : null),
+    sessions: () => (sessionsIn ? { all: sessions.length, need: sessions.filter((s) => s.kind !== "ask" && ringOf(s) === 0).length } : null),
+    today: () => (cockpit ? (cockpit.today ?? []).filter((m) => !m.isAllDay).length : null),
+  });
   vscode.postMessage({ type: "orbit:ready" });
   if (!device) vscode.postMessage({ type: "orbit:earthMapWanted" }); // the turning globe, on the PC only (drawGlobe)
   if (!device) vscode.postMessage({ type: "orbit:systemWanted" }); // the System widget, on the PC only (systemWidget)

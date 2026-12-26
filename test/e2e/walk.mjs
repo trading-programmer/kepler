@@ -42,7 +42,14 @@ const leftovers = () => b.js(`(() => { const t = document.body.innerText; return
 const onward = async (hash) => { await b.press("Save and continue"); await at(hash); await sleep(600); };
 
 async function setup() {
-  await step("Opens on the setup", async () => { await b.goto(k.base); await b.until("location.pathname === '/setup' && location.hash === '#identity'", { what: "the setup's first step" }); }, { must: true });
+  await step("Opens on the setup", async () => { await b.goto(k.base); await b.until("location.pathname === '/setup' && !!document.querySelector('.boot')", { what: "the setup, asleep" }); }, { must: true });
+  await step("The first hello: woken, heard, skipped", async (note) => {
+    await b.press("css:.boot");
+    note(await b.until(`(() => { const w = document.querySelector(".boot-say:not(.wake)"); return w?.textContent && w.style.opacity > .3 ? w.textContent : null; })()`, { what: "its first word" }));
+    await b.press("css:.boot");
+    await b.until("!document.querySelector('.boot') && location.hash === '#identity'", { what: "the setup's first step" });
+    await sleep(600);
+  }, { must: true });
   await step("You: a name", async () => { await b.fill("css:#f-identity-ownerName", "Sam Rivera"); await b.fill("css:#f-identity-assistantName", "Nova"); await onward("models"); }, { must: true });
   if (MIND !== "claude") await step(`Models: Copilot for ${MIND === "both" ? "the background" : "everything"}`, async (note) => {
     await b.until("/sam-rivera/.test(document.body.innerText)", { what: "Copilot's account" });
@@ -109,6 +116,14 @@ async function firstUse() {
     for (const p of list) (by[p.state] ??= []).push(p.id + (p.error ? ` (${p.error})` : ""));
     for (const [state, ids] of Object.entries(by)) note(`${state}: ${ids.join(", ")}`);
   }, { must: true });
+  await step("Start sequence: it plays, a click ends it", async (note) => {
+    await b.until("!!document.querySelector('.boot') && !document.documentElement.hasAttribute('data-boot')", { what: "the start sequence", ms: 20_000 });
+    await sleep(1500);
+    await b.picture(path.join(OUT, "start-sequence.jpg"));
+    await b.press("css:.boot");
+    await b.until("!document.querySelector('.boot')", { what: "the orbit uncovered" });
+    if (await b.js("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip')")) note("the introduction was already there under it");
+  });
   await step("Introduction: skipped", async (note) => { await b.until("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip' && e.getBoundingClientRect().width > 0)", { what: "the introduction" }); note(await b.js("document.querySelector('.ki, .intro, [class*=intro]')?.innerText.replace(/\\s+/g, ' ').slice(0, 200) ?? ''")); await b.press("Skip"); await sleep(1500); for (const x of await leftovers()) note(x); }, { must: true });
   const views = await b.js("[...document.querySelectorAll('.o-tbtn, #oSettings')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.getAttribute('aria-label') || e.title)");
   for (const name of QUICK ? [] : views) await step(`View: ${name}`, async (note) => {

@@ -22,6 +22,7 @@ import { requestOrigin } from "../core/access.js";
 import { createOrbitHosts, orbitTheme, seed, startSettings } from "../assistant/orbitHost.js";
 import { createChannels } from "../assistant/orbitChannel.js";
 import { MEDIA, orbitPage, sessionPage } from "../assistant/orbitPages.js";
+import { bootShown, bootStory, orbitAsked } from "../assistant/boot.js";
 import { earthImage } from "../assistant/earth.js";
 import { earthMapImage, nightMapImage } from "../assistant/earthMap.js";
 import { createScreensaver } from "../assistant/screensaver.js";
@@ -161,7 +162,13 @@ export function createOrbitPages() {
   const router = express.Router();
   router.use("/media", express.static(MEDIA));
   // The phone app asks for transport=app: the same page, with the app's own bridge for what only the phone can do.
-  router.get("/orbit", (req, res) => res.type("html").send(orbitPage({ transport: req.query.transport === "app" ? "app" : "browser", mediaUrl: "/media/" })));
+  // ?look=1: a page that only looks, for the assistant's own pictures: no start sequence.
+  router.get("/orbit", (req, res) => {
+    const transport = req.query.transport === "app" ? "app" : "browser", watched = transport === "browser" && req.query.look === undefined;
+    if (watched) orbitAsked();
+    res.type("html").send(orbitPage({ transport, mediaUrl: "/media/", boot: watched ? bootStory() : null }));
+  });
+  router.post("/api/orbit/boot", (req, res) => { bootShown(); res.json({ ok: true }); }); // it begins to play: once a start
   router.get("/session", (req, res) => res.type("html").send(sessionPage({ transport: "browser", mediaUrl: "/media/" })));
   return router;
 }

@@ -342,3 +342,9 @@ marketplace at another registry. Changes to plugins take effect after a restart.
 | `npm run stop` | ends the supervised Kepler: the tray's or `kepler.sh`'s |
 | `npm run autostart` | Windows: a logon task with a tray icon |
 | `PORT=8099 npm start` | another port |
+
+**Coming up.** Once Kepler has started, the orbit opens in a window of its own (`start.openOrbit`), unless one is open
+already, nobody is at the computer, or Kepler only started again by itself. The first orbit after a start begins with the
+start sequence (`start.sequence`): what Kepler remembers gathers as the lights of the Earth at night, its systems come on.
+Any key or click ends it. Its sound (`start.sound`) rests in silent mode, and plays only where the browser lets a page play
+one by itself.

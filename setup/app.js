@@ -1651,6 +1651,26 @@ const ON_ENTER = {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
+// Nobody has told Kepler anything yet: it wakes, says hello and shows an Earth without a light (media/boot.js), once a tab.
+// The globe ends as the small light beside its name, the page uncovered from there.
+async function firstHello() {
+  let been = null;
+  try { been = sessionStorage.getItem("hello"); sessionStorage.setItem("hello", "1"); } catch { /* storage off */ }
+  if (been || S.completedAt || Object.keys(S.steps).length || !window.KeplerBoot) return;
+  const css = getComputedStyle(document.documentElement);
+  document.documentElement.setAttribute("data-boot", "");
+  current = "identity";
+  render(); // the page underneath, for the light to find its place in
+  const orb = document.querySelector(".orb").getBoundingClientRect();
+  setTimeout(() => document.documentElement.removeAttribute("data-boot"), 400); // the film covers it by now, or there is none
+  try {
+    await window.KeplerBoot.hello({
+      place: () => ({ x: orb.x + orb.width / 2, y: orb.y + orb.height / 2, r: orb.width / 2 }),
+      words: { wake: t("helloWake"), say: [t("hello1"), t("hello2"), t("hello3"), t("hello4")] }, fonts: { display: css.getPropertyValue("--display"), mono: css.getPropertyValue("--mono") },
+    });
+  } catch (e) { console.error("[setup] the first hello:", e); document.querySelector(".boot")?.remove(); }
+}
+
 async function start() {
   try {
     S = await api("GET", "/api/setup/state");
@@ -1659,6 +1679,7 @@ async function start() {
     return;
   }
   lang = S.identity.language ?? (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
+  await firstHello();
   const wanted = location.hash.slice(1);
   const resume = STEPS.find((id) => id !== "done" && !isDone(id) && !S.waiting.includes(id)) ?? "done";
   go(STEPS.includes(wanted) ? wanted : resume);

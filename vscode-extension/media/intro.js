@@ -1,5 +1,5 @@
 // Getting to know the owner, in the orbit (assistant/introduction.js on the server): the assistant appears large — its
-// bust with a HUD (media/figure.js) flies in from its corner —, introduces itself, shows the orbit with a spotlight on each part,
+// mascot with a HUD (media/figure.js) flies in from its corner —, introduces itself, shows the orbit with a spotlight on each part,
 // then talks with the owner: its questions spoken (where text-to-speech is set up) and shown, the owner's answers
 // spoken (tap the microphone or Space, speak, tap again: the dictation the bar uses) or typed. At the end it writes
 // the profile and shows it. The same overlay shows the profile later (Settings › General): read, edit, delete, talk
@@ -40,7 +40,7 @@ function mountIntro({ post, avatar }) {
     for (const b of w) sum += ((b - 128) / 128) ** 2;
     return Math.sqrt(sum / w.length);
   };
-  // What the figure does now: the bust (avatar.js) and the HUD's state line read it.
+  // What the figure does now: the mascot (avatar.js) and the HUD's state line read it.
   let figureMode = "idle", hudView = null;
   function setMode(mode, text) { figureMode = mode; avatar?.setState(text ? { mode, text } : { mode }); }
 
@@ -137,9 +137,9 @@ function mountIntro({ post, avatar }) {
   const nextBtn = (show) => { const b = el.querySelector("[data-ki=next]"); b.hidden = !show; if (show) b.focus(); };
   let advance = null; // what Next does now
 
-  // ── the entrance: from the bust's corner to the centre ──
+  // ── the entrance: from the mascot's corner to the centre ──
   async function entrance() {
-    const f = el.querySelector(".ki-figure"), from = document.getElementById("oBust")?.getBoundingClientRect();
+    const f = el.querySelector(".ki-figure"), from = document.getElementById("oMascot")?.getBoundingClientRect();
     if (from?.width) {
       const S = f.offsetWidth;
       f.style.transition = "none";
