@@ -1162,7 +1162,7 @@ test("a chat whose text streamed on while hidden hears it is current when it sho
   const at = streamAsks.length;
   host.visible(false); // a text streams in: its stream stays
   host.visible(true);
-  assert.deepEqual(got.filter((m) => m.type === "current").map((m) => [m.key, m.pane]), [["k1", 0]]);
+  assert.deepEqual(got.filter((m) => m.type === "current").map((m) => [m.key, m.pane, m.rev]), [["k1", 0, 8]], "with the last it sent, for a page that did not get all of it");
   assert.equal(streamAsks.length, at, "no stream started again");
 });
 

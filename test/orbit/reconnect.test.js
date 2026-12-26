@@ -1,6 +1,6 @@
 // A page whose connection breaks while a session speaks (assistant/orbitChannel.js, media/host-client.js): what went into the
 // dead stream comes again, once, and what the page sent that did not get through goes out again. The rest of what a page
-// shows it catches up on by itself.
+// shows it asks for itself, once it hears how far the session is.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -106,6 +106,18 @@ test("what never gets through is given up and said, and does not hold up the res
   page.post({ type: "send", text: "again" });
   await tick(40);
   assert.deepEqual(page.handled(), ["again"]);
+});
+
+test("a chat that hears it is current asks for what went into the dead stream, and is live again", () => {
+  const src = fs.readFileSync(new URL("../../vscode-extension/media/session.js", import.meta.url), "utf8");
+  const part = src.slice(src.indexOf('case "current":'), src.indexOf('case "gone":', src.indexOf('case "current":')));
+  const hears = (rev, m) => {
+    const did = [], s = { rev, offline: true, lacks: () => did.push("asks"), syncEnd: () => did.push("bar ends"), drawMeta() {}, m };
+    vm.runInNewContext(`switch ("current") { ${part} }`, s);
+    return [did, s.offline];
+  };
+  assert.deepEqual(hears(7, { rev: 7 }), [["bar ends"], false]);
+  assert.deepEqual(hears(5, { rev: 7 }), [["asks"], false], "an answer it never got");
 });
 
 test("a dictation that breaks off keeps the words that stand there", () => {

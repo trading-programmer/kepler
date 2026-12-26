@@ -1413,8 +1413,9 @@ function mountChat(root, pane) {
         break;
       // A streaming text or thought grows: the chat, and the diff's live flow (its thought as it is thought).
       case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); diffs.onItem(it); } break; }
-      // Its stream ran on while the page was away (assistant/orbitHost.js show): what it sent is all there is.
-      case "current": syncEnd(); break;
+      // Its stream ran on while the page was away (assistant/orbitHost.js show): what it sent up to rev is all there is, and
+      // some of it may have gone into a connection that was dead already.
+      case "current": offline = false; if (m.rev > rev) lacks(); else syncEnd(); drawMeta(); break;
       case "gone": meta = { ...meta, status: "gone" }; stale = false; syncEnd(); drawMeta(); break;
       case "offline": offline = true; syncEnd(); drawMeta(); break;
       // The tab (or the orbit around this chat) hidden or shown again (extension.js).

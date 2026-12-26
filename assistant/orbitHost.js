@@ -333,13 +333,14 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     const speaks = () => !!voice && !!current?.voice && current.voiceAt === voice;
     // Hidden, no stream; shown again, it reconnects and starts with a snapshot. Shown while its stream still runs — a
     // text streamed in as the page went away, or the page's hidden never got here, or said again (the app says visible
-    // once more after a load) — the page catching up (media/session.js: its bar) hears "current" once the snapshot went
-    // what came since went down before it, in order. A snapshot still on its way is that word itself.
+    // once more after a load) — the page catching up (media/session.js: its bar) hears "current" once the snapshot went:
+    // what came since went down before it, in order — unless into a stream that was dead already (a network that changed),
+    // so with the rev of the last item sent: a page that is behind asks. A snapshot still on its way is that word itself.
     function show(on) {
       const was = visible;
       visible = on;
       if (!on) { if (was && !streaming.size && !speaks()) stop(); return; }
-      if (ctrl) { if (snapped) post({ type: "current", key: current.key }); }
+      if (ctrl) { if (snapped) post({ type: "current", key: current.key, rev: have.rev }); }
       else if (!was) connect();
     }
 
