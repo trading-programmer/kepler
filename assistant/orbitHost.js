@@ -1078,7 +1078,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     function settingsSave(changes, wait = false) {
       const paths = Object.keys(changes);
       settingsSaving = settingsSaving.then(async () => {
-        try { post({ type: "orbit:settings", data: await api("/api/settings", { method: "PATCH", body: { changes, wait } }), saved: paths }); }
+        try { post({ type: "orbit:settings", data: await api("/api/settings", { method: "PATCH", body: { changes, ...(wait && { wait }) } }), saved: paths }); }
         catch (e) {
           const invalid = e.status === 400 && e.body?.error === "INVALID";
           post({ type: "orbit:settingsError", paths, errors: invalid ? e.body.errors : Object.fromEntries(paths.map((p) => [p, `Not saved — ${e.message}`])) });
