@@ -435,7 +435,7 @@ private class Offers(ctx: Context) {
 data class Place(val server: String, val station: String)
 
 private const val OLD_MS = 12_000L
-private const val YOUNG_MS = 15_000L
+private const val YOUNG_MS = 50_000L // the server's ask for the Teams chats may take 45 s
 private const val PLACE_MS = 30_000L
 private const val ASK_MS = 6_000L
 
@@ -451,6 +451,7 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     var loaded by mutableStateOf(false)
         private set
     private val offers = Offers(ctx)
+    private val handler = Handler(Looper.getMainLooper())
     var chrome by mutableStateOf(offers.of(server))
         private set
     // Where the page said it is (chrome): a place it went to by itself is not sent back to it.
@@ -523,6 +524,8 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     internal fun loading() {
         broken = false
         arrived = false
+        loadedAt = 0L
+        handler.removeCallbacks(again)
         asking?.cancel()
         asking = CoroutineScope(Dispatchers.Main).launch {
             try { withTimeout(ASK_MS) { Server.ping(server) } } catch (e: IOException) { silent(e.message) } catch (e: TimeoutCancellationException) { silent(null) }
@@ -569,11 +572,21 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     // What the page says of itself: its place, a detail or not, the bar's counts.
     internal fun chrome(w: OrbitWeb, json: String) {
         if (w !== web) return
-        val said = runCatching { chromeOf(json) }.getOrNull() ?: return
+        says(runCatching { chromeOf(json) }.getOrNull() ?: return)
+    }
+
+    // What it said last, looked at again once it is no longer young: a Teams that is gone goes then.
+    private val again = Runnable { heard?.let { if (web != null) says(it) } }
+    private var heard: OrbitChrome? = null
+
+    private fun says(said: OrbitChrome) {
+        heard = said
         // A page just loaded has not read its Teams and backlog yet: what it had last stands till then.
         val had = offers.of(server)
         val young = loadedAt == 0L || SystemClock.elapsedRealtime() - loadedAt < YOUNG_MS
         val c = if (young) said.copy(teams = said.teams || had.teams, backlog = said.backlog || had.backlog) else said
+        handler.removeCallbacks(again)
+        if (c.teams != said.teams || c.backlog != said.backlog) handler.postDelayed(again, YOUNG_MS + 2_000)
         chrome = c
         fromPage = c.dest
         if (!c.locked) offers.keep(server, c)
@@ -598,6 +611,7 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     /** The page gone (the activity's end, a new server): its WebView destroyed. */
     internal fun close() {
         asking?.cancel()
+        handler.removeCallbacks(again)
         web?.let { w -> w.dictation.cancel(); w.gone = true; if (!w.view.isAttachedToWindow) w.destroy() }
         web = null
     }

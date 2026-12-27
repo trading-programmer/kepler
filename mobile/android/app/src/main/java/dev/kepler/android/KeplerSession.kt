@@ -248,7 +248,7 @@ object KeplerSession {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                historyAsked = false
+                if (of == shownOf) historyAsked = false
                 Log.w(TAG, "conversation history not loaded", e)
             }
         }
