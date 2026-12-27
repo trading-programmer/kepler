@@ -29,11 +29,22 @@ no cloud relay, no push service, no account.
   do-not-disturb tiles.
 - **Wake word (optional)** — hands-free activation with an openWakeWord model you import yourself.
 
+## Install
+
+1. On the phone, open [kepler-android.apk](https://github.com/trading-programmer/kepler/releases/latest/download/kepler-android.apk) (it comes with
+   every [release](https://github.com/trading-programmer/kepler/releases)).
+2. Android asks once whether your browser may install apps: the app is not in the Play Store.
+3. Open it and scan the QR code from Kepler's Settings › Phone & remote ([Pair with your server](#pair-with-your-server)).
+
+An update goes over the installed app and keeps its settings. The download is for 64-bit ARM phones, which nearly all of the
+last years are; for another one, build it yourself. An app you built is signed with your own key: remove it before you
+install the download, and pair again.
+
 ## Requirements
 
 - Android 8.0 (API 26) or newer.
 - A running Kepler server reachable from the phone, and its access token.
-- To build: JDK 17 and the Android SDK (platform 35, build tools 35.0.0). Android Studio brings both.
+- To build it yourself: JDK 17 and the Android SDK (platform 35, build tools 35.0.0). Android Studio brings both.
 - QR pairing uses Google's code scanner (Google Play services; no account or API key). On devices without Play
   services, enter the address and token by hand.
 

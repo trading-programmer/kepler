@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -38,6 +40,10 @@ fun requiredEnv(name: String): String =
     System.getenv(name)?.takeIf { it.isNotBlank() }
         ?: throw GradleException("KEPLER_KEYSTORE_PATH is set, but $name is missing")
 
+// The app carries Kepler's own version (package.json): 0.9.0 is code 900, so each release goes over the one before.
+val keplerVersion = (JsonSlurper().parse(rootProject.file("../../package.json")) as Map<*, *>)["version"] as String
+val keplerVersionCode = keplerVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+
 android {
     namespace = "dev.kepler.android"
     compileSdk = 35
@@ -47,8 +53,8 @@ android {
         applicationId = "dev.kepler.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = keplerVersionCode
+        versionName = keplerVersion
     }
 
     signingConfigs {
@@ -65,6 +71,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            ndk { abiFilters += "arm64-v8a" } // the phones of the last years; the others' speech libraries would triple the download
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }

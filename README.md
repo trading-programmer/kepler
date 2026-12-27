@@ -25,7 +25,7 @@ npm install && npm start   # the setup wizard opens in your browser
 You need Node.js 22+, git, and either Claude (an API key or a cloud provider) or GitHub Copilot. More under
 [Quick start](#quick-start).
 
-> Status: **0.8, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
+> Status: **0.9, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges. Windows is the most tested platform. Contributions are welcome.
 
 ## Build yours
@@ -80,7 +80,10 @@ app shows what each one is doing, and tells you when one needs you.
 - **All your computers:** pair the Kepler at home and the one at work, and their sessions stand in one list.
 
 The app talks straight to your own Kepler: no account, no cloud in between. Away from home it reaches your PC
-over [Tailscale](https://tailscale.com) or your own HTTPS address. [How to get it and pair it](mobile/android/README.md).
+over [Tailscale](https://tailscale.com) or your own HTTPS address.
+
+**[Download the app](https://github.com/trading-programmer/kepler/releases/latest/download/kepler-android.apk)** and scan the QR code from
+Settings › Phone & remote ([step by step](mobile/android/README.md#install)).
 
 ## Build with us
 
@@ -180,7 +183,7 @@ prints your keys. For a bug report, `npm run doctor -- --json` gives the same re
 
 **Other ways to use it**
 
-- **Phone:** build the Android app in [`mobile/android`](mobile/android/README.md) and scan the QR code from Settings.
+- **Phone:** [download the Android app](https://github.com/trading-programmer/kepler/releases/latest/download/kepler-android.apk) and scan the QR code from Settings ([step by step](mobile/android/README.md#install)).
 - **VS Code:** install the extension from `vscode-extension/` and open *Kepler: Orbit*.
 - **In its own window:** start `Kepler.bat` (Windows) or `./kepler.sh` (macOS, Linux).
 - **In the background (Windows):** `npm run autostart` starts Kepler at logon, with an icon in the tray.
