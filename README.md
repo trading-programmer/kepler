@@ -50,12 +50,12 @@ or a terminal, and Kepler runs sessions on GitHub Copilot beside them. The ones 
 the sessions Kepler runs, you can:
 
 - answer a question or allow a command on the card, or [from your phone](#on-your-phone)
-- see a diff of everything a turn changed
+- see what it changed and why, step by step, each with its diff and whether the tests ran
 - ask your assistant how a session is doing, or have it pass on new work
 - talk with the session itself, hands-free, in a voice of its own if you like
   ([what that needs](docs/configuration.md#talking-with-a-session))
 
-![Four coding sessions at work; one asks to run a migration, it is allowed on its card, then its chat and the diff of its turn](docs/screenshots/orbit-hero.gif)
+![Three coding sessions; one asks to run a migration, it is allowed on its card, then its chat, and beside it what it changed: each step with its reason, its diff and the tests](docs/screenshots/orbit-hero.gif)
 
 **It can live on several computers.** Pair the Kepler at home with the one on your work laptop. They ask each other what
 only one of them can know, and pass on messages.
