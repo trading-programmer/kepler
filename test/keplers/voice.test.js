@@ -16,10 +16,10 @@ beforeEach(() => {
   other = { connected: true, asked: [], play: async function* () { yield* theirs.map((b) => b.toString("base64")); } };
   _useLocalTtsForTests({ parts: async function* ({ text }) { said.push(text); yield mine; }, synthesize: async ({ text }) => { said.push(text); return mine; }, inPieces: () => false, problem: () => null, choices: () => [{ id: "small", label: "Small", language: "de" }] });
   useKeplers({
-    all: () => [{ id: "work-id", name: "Work", connected: other.connected, about: { speaks: true, pieces: true, voices: [{ id: "tony", label: "Tony", language: "de" }] } }],
+    all: () => [{ id: "work-id", name: "Work", connected: other.connected, about: { speaks: true, pieces: true, voices: [{ id: "ben", label: "Ben", language: "de" }] } }],
     stream: (id, does, input, opts) => { other.asked.push({ id, does, input, opts }); return other.play(input); },
   });
-  getConfig().voice = { tts: { provider: "local", localVoice: "small", kepler: "work-id:tony" } };
+  getConfig().voice = { tts: { provider: "local", localVoice: "small", kepler: "work-id:ben" } };
 });
 afterEach(() => { delete getConfig().voice; useKeplers(null); _useLocalTtsForTests(null); });
 const pieces = (what) => Array.fromAsync(synthesizeParts(what));
@@ -27,13 +27,13 @@ const pieces = (what) => Array.fromAsync(synthesizeParts(what));
 test("the other Kepler speaks, piece by piece or as one", async () => {
   assert.deepEqual(await pieces({ text: "hello", turn: "a" }), theirs);
   const { opts, ...asked } = other.asked[0];
-  assert.deepEqual(asked, { id: "work-id", does: "voice", input: { text: "hello", voice: "tony", turn: "a" } });
+  assert.deepEqual(asked, { id: "work-id", does: "voice", input: { text: "hello", voice: "ben", turn: "a" } });
   assert.ok(opts.firstMs <= 10_000);
   const one = await synthesize({ text: "hello" });
   assert.equal(one.length, 44 + 2 * 30, "both pieces in one WAV");
   assert.equal(speaksInPieces(), true);
   assert.deepEqual(said, []);
-  assert.deepEqual(borrowable().map((o) => o.value), ["own", "work-id", "work-id:tony"]);
+  assert.deepEqual(borrowable().map((o) => o.value), ["own", "work-id", "work-id:ben"]);
 });
 
 test("not there: this one speaks, and goes on with that answer in its own voice", async () => {
@@ -91,13 +91,13 @@ test("a session's own voice, a voice lent to another, and no voice at all stay h
 test("one session has another Kepler's voice while this one speaks for the rest, and the other way round", async () => {
   getConfig().voice.tts.kepler = "own";
   const lent = speakers().voices.at(-1);
-  assert.deepEqual(lent, { id: "kepler:work-id:tony", label: "Tony (Work)", language: "de" });
+  assert.deepEqual(lent, { id: "kepler:work-id:ben", label: "Ben (Work)", language: "de" });
   assert.deepEqual(speakers({ own: true }).voices.map((v) => v.id), ["small"], "what is lent is not lent on");
   assert.deepEqual(await pieces({ text: "hello", speaker: lent.id }), theirs);
   assert.equal(speaksInPieces(lent.id), true);
   assert.deepEqual(await pieces({ text: "and the rest" }), [mine]);
-  getConfig().voice.tts.kepler = "work-id:tony";
-  assert.equal(speakers().standard, "Work: Tony");
+  getConfig().voice.tts.kepler = "work-id:ben";
+  assert.equal(speakers().standard, "Work: Ben");
   assert.deepEqual(await pieces({ text: "in my own", speaker: "small" }), [mine]);
   other.connected = false;
   assert.deepEqual(await pieces({ text: "away", speaker: lent.id }), [mine]);

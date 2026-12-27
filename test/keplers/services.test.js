@@ -86,7 +86,7 @@ test("the owner's word from another Kepler is in the chat and never read out, ho
 test("the voice goes out piece by piece, never through a third Kepler, and ends when nobody listens", async () => {
   const asked = [], parts = [], stop = new AbortController();
   const { s } = setup({ speak: async function* (w) { asked.push(w); yield Buffer.from("a"); yield Buffer.from("b"); stop.abort(); yield Buffer.from("c"); } });
-  await s.voice({ text: "hello", turn: "t1", voice: "tony" }, { signal: stop.signal, part: (p) => parts.push(Buffer.from(p, "base64").toString()), from });
-  assert.deepEqual(asked, [{ text: "hello", own: true, quiet: true, turn: "home-id:t1", speaker: "tony" }]);
+  await s.voice({ text: "hello", turn: "t1", voice: "ben" }, { signal: stop.signal, part: (p) => parts.push(Buffer.from(p, "base64").toString()), from });
+  assert.deepEqual(asked, [{ text: "hello", own: true, quiet: true, turn: "home-id:t1", speaker: "ben" }]);
   assert.deepEqual(parts, ["a", "b"]);
 });

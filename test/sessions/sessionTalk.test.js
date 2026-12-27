@@ -170,7 +170,7 @@ test("put through: it says something and works on, or nothing at all; a question
 
 test("a session on the other Kepler: asked, told and talked to there, in the voice it has there", async () => {
   const far = fakeHost(["Dot"]), there = talkOf(far), calls = [];
-  far.all[0].speaker = "kepler:me:natalie";
+  far.all[0].speaker = "kepler:me:mia";
   const net = {
     all: () => [{ id: "s", name: "Study", connected: true }, { id: "off", name: "Attic", connected: false }],
     call: async (id, does, input) => { calls.push(does); return does === "sessions" ? { sessions: sessionsOf(far) } : there.serve[does](input, {}); },
@@ -192,7 +192,7 @@ test("a session on the other Kepler: asked, told and talked to there, in the voi
   far.say("Dot", "item", { id: "t", kind: "text", heard: true, text: "It does." });
   far.say("Dot", "item", { id: "r", kind: "result", ok: true });
   assert.deepEqual(await said, { text: "It does.", more: false });
-  assert.deepEqual(lines, [{ session: "Dot", kepler: "Study", speaker: "natalie", lasting: false }], "it borrows its voice from here");
+  assert.deepEqual(lines, [{ session: "Dot", kepler: "Study", speaker: "mia", lasting: false }], "it borrows its voice from here");
   assert.deepEqual([...new Set(calls)], ["sessions", "sessionTell"]);
 });
 
