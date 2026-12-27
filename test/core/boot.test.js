@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
+import { replaceCalendarWindow } from "../../core/db.js";
+import { timezone } from "../../core/identity.js";
 import { createOrbitPages } from "../../api/orbit.js";
 import { bootStory, openOrbitSoon, orbitAsked, _forgetForTests } from "../../assistant/boot.js";
 import { playSpeakers, readySpeakers, speakersSoon, startedAgain, _forgetSpeakersForTests } from "../../assistant/bootSound.js";
@@ -39,6 +41,19 @@ test("its story: names and numbers as they are, the owner greeted in their langu
   assert.deepEqual([bootStory().sound, "voice" in bootStory()], [true, false]);
   cfg.start = { sequence: false };
   assert.equal(bootStory(), null, "switched off");
+});
+
+test("it comes without its sound into a meeting and into the quiet hours", (t) => {
+  cfg.silentMode = false;
+  const near = (min) => new Date(Date.now() + min * 60_000).toISOString(), window = { fromIso: near(-60), toIso: near(60) };
+  t.after(() => { replaceCalendarWindow({ ...window, events: [] }); delete cfg.brainProactive; });
+  assert.equal(bootStory().sound, true);
+  replaceCalendarWindow({ ...window, events: [{ id: "m1", subject: "Planning", startAt: near(-10), endAt: near(20), isAllDay: false, responseStatus: "accepted" }] });
+  assert.equal(bootStory().sound, false, "in a meeting");
+  replaceCalendarWindow({ ...window, events: [] });
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: timezone(), hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  cfg.brainProactive = { muteWindow: { startHour: hour, endHour: (hour + 2) % 24 } };
+  assert.equal(bootStory().sound, false, "in the quiet hours");
 });
 
 test("the first orbit after a start gets it, dark from its first moment; once it played, none does", async () => {

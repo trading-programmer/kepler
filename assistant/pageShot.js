@@ -85,6 +85,15 @@ export function capturePage({ exe, profile, url, width = SHOT_WIDTH, height = SH
   });
 }
 
+// Kepler's own orbit as a page that only looks (api/orbit.js ?look=1). As any other it would be the first after a start: the
+// start sequence in the picture, its sound on the speakers — at night, with nobody there — and none left for the owner.
+function looking(href) {
+  const u = new URL(href);
+  if (u.pathname !== "/orbit" || u.searchParams.has("look")) return href;
+  u.searchParams.set("look", "1");
+  return u.href;
+}
+
 /** The tool's work: the URL checked, a browser of its own, the picture; capture is the browser's part (a test's stand-in). */
 export async function shootPage({ url, width, height, fullPage, selector, waitMs, prepare } = {}, { browser = findChromium, capture = capturePage } = {}) {
   const href = checkPageUrl(url);
@@ -92,7 +101,7 @@ export async function shootPage({ url, width, height, fullPage, selector, waitMs
   const exe = browser();
   const dir = drawingDir("kepler-shot-");
   try {
-    const { at, ...shot } = await capture({ exe, profile: dir, url: href, width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0, ...(prepare && { prepare }) });
+    const { at, ...shot } = await capture({ exe, profile: dir, url: looking(href), width: w, height: h, fullPage: !!fullPage, selector: selector || null, waitMs: Number(waitMs) || 0, ...(prepare && { prepare }) });
     // Where the page ended: a redirect off this computer was photographed but is not shown (a login page out there).
     if (at) try { checkPageUrl(at); } catch { throw new Error(`it redirected to ${at}, off this computer`); }
     return { url: href, ...shot };

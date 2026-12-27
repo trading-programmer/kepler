@@ -16,7 +16,9 @@ import { KEPLER_VERSION } from "../core/version.js";
 import { repoNames } from "./atlas/git.js";
 import { borrowedLabel } from "./keplers/voice.js";
 import { bootSoundOn } from "./bootSound.js";
+import { inMeetingNow } from "./calendarSync.js";
 import { orbitTheme } from "./orbitHost.js";
+import { inMuteWindow } from "./proactiveDispatcher.js";
 import { openingFor, partOfDay } from "./screensaver.js";
 import { localTts } from "./ttsLocal.js";
 import { ttsConfig } from "./tts.js";
@@ -57,7 +59,7 @@ export function bootStory(now = new Date()) {
   if (shown || !s.sequence || !isSetUp()) return null;
   const onCopilot = cfg.llm?.chatProvider === "copilot", repos = repoNames(cfg.atlas?.repos ?? []).length, v = voice();
   return {
-    name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: bootSoundOn(cfg),
+    name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: bootSoundOn(cfg) && !inMuteWindow(cfg) && !inMeetingNow(),
     greeting: openingFor(partOfDay(now)).text, lines: Object.fromEntries(["none", "one", "more"].map((k) => [k, phrase(PHRASES, k, { n: "{n}" })])),
     theme: orbitTheme() === "earth" ? null : orbitTheme(),
     systems: activePlugins().map((p) => p.manifest.name),

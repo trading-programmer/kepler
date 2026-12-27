@@ -49,6 +49,14 @@ test("the window's size kept in bounds, the options passed on, the profile remov
   assert.equal(shots(), before);
 });
 
+test("Kepler's own orbit is looked at without a trace: no start sequence in the picture, nor its sound in the room", async () => {
+  const asked = [], capture = async ({ url }) => { asked.push(url); return { data: Buffer.from("x"), mime: "image/png", width: 1, height: 1, title: "" }; };
+  const shoot = (url) => shootPage({ url }, { browser: () => "browser", capture });
+  assert.equal((await shoot("http://127.0.0.1:8081/orbit")).url, "http://127.0.0.1:8081/orbit", "named as it was asked for: before and after stand side by side");
+  for (const url of ["http://localhost:8099/orbit?transport=app#teams", "http://127.0.0.1:8081/orbit?look=1", "http://127.0.0.1:8081/session?key=k1", "http://localhost:3000/orbits"]) await shoot(url);
+  assert.deepEqual(asked, ["http://127.0.0.1:8081/orbit?look=1", "http://localhost:8099/orbit?transport=app&look=1#teams", "http://127.0.0.1:8081/orbit?look=1", "http://127.0.0.1:8081/session?key=k1", "http://localhost:3000/orbits"]);
+});
+
 test("a page outside is refused before any browser starts; a browser that fails is said with the page's address", async () => {
   let started = 0;
   const browser = () => { started++; return "edge"; };
