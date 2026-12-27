@@ -9,7 +9,6 @@ import vm from "node:vm";
 import express from "express";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "whose-")), PROJECT = path.join(HOME, ".claude", "projects", "C--Work-billing");
-fs.mkdirSync(PROJECT, { recursive: true });
 process.env.HOME = process.env.USERPROFILE = HOME; // where the transcripts are looked for (assistant/sessionHost.js)
 const { default: createSessionsRouter } = await import("../../api/sessions.js"), { ingest } = await import("../../assistant/deck.js"), { getConfig } = await import("../../core/config.js");
 getConfig().sessions = { ...getConfig().sessions, userConfig: true };
@@ -29,6 +28,12 @@ async function listed() {
   cut.abort();
   return JSON.parse(/data: (.*)/.exec(text)[1]).sessions;
 }
+
+test("a fresh computer: Claude Code has written no transcript yet, and the list comes all the same", async () => {
+  hook("first-1");
+  assert.ok(Array.isArray(await listed()));
+  fs.mkdirSync(PROJECT, { recursive: true });
+});
 
 test("a run a program started is not in the list; the panel's and the terminal's are", async () => {
   for (const [id, by] of [["panel-1", "claude-vscode"], ["term-1", "cli"], ["job-1", "sdk-cli"], ["job-2", "sdk-ts"]]) { transcript(id, by); hook(id); }

@@ -92,7 +92,7 @@ export default function createSessionsRouter() {
   const stays = () => Object.assign(new Error(`${assistantName()}'s own session stays`), { status: 400 });
   router.delete("/sessions/dormant/:sessionId", handle((req) => { if (dormant().some((k) => k.owner && k.sessionId === req.params.sessionId)) throw stays(); forget(req.params.sessionId); return { ok: true }; }));
   // A card laid aside in an orbit ({ hidden: { key: its lastAt in ms } }): away on every device until it moves on.
-  router.post("/sessions/archive", handle((req) => { archive(req.body?.sessionId, req.body?.on); pushOrbits(); return { ok: true }; }));
+  router.post("/sessions/archive", handle((req) => { if ([...list(), ...dormant()].some((s) => s.owner && s.sessionId === req.body?.sessionId)) throw stays(); archive(req.body?.sessionId, req.body?.on); pushOrbits(); return { ok: true }; }));
   router.post("/sessions/hide", handle((req) => { hide(req.body?.hidden); pushOrbits(); return { ok: true }; }));
   router.delete("/sessions/hide", handle(() => { unhideAll(); pushOrbits(); return { ok: true }; }));
 
