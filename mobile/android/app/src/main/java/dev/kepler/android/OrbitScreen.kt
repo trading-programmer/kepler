@@ -230,7 +230,9 @@ fun rememberOrbits(
     // (chrome): a place the page went to by itself (a session opened) is not sent back to it. The tab tapped again: back
     // to its first screen.
     val page = orbits.pageFor(dest, self?.id)
-    LaunchedEffect(orbits, page, page.web, dest, reselect) { if (dest != Tab.Assistant.dest && page.web != null) orbits.show(page, dest, reselect) }
+    LaunchedEffect(orbits, page, page.web, dest, reselect) {
+        if (dest == Tab.Assistant.dest) orbits.reselected = reselect else if (page.web != null) orbits.show(page, dest, reselect)
+    }
     return orbits
 }
 
@@ -298,17 +300,21 @@ class Orbits internal constructor(
     // The main page first: it is what the owner waits for.
     private fun startGuests() { if (started && main.loaded) guests.forEach { it.start() } }
 
-    /** Back to the main page: a guest's goes to its list. */
+    /** Back to the main page: the one in front goes to its list. */
     internal fun toMain() {
         if (front === main) return
-        front.go("sessions")
+        front.go(Tab.Sessions.dest)
         front = main
         placed = null
     }
 
+    /** A guest in front that is on Teams or the backlog (its settings closed again, say) has that tab. */
+    internal fun place(guest: Orbit) { if (guest === front && guest.fromPage != Tab.Sessions.dest) placed = guest }
+
     /**
      * Whose page has the tab [dest], the app being on the Kepler [id]: the sessions of all are the main one's; Teams and the
-     * backlog are that Kepler's, or, when it has none, the first's that does.
+     * backlog are that Kepler's, or, when it has none, the first's that does. One that sleeps or still loads counts with
+     * what it had last ([Offers]).
      */
     internal fun pageFor(dest: String, id: String?): Orbit {
         if (dest == Tab.Sessions.dest || dest == Tab.Assistant.dest) return main
@@ -316,19 +322,19 @@ class Orbits internal constructor(
         return if (chosen.chrome.offers(dest)) chosen else pages.firstOrNull { it.chrome.offers(dest) } ?: chosen
     }
 
-    private var reselected = 0
+    // The taps on the tab that shows already, as many as were heard: the voice tab's count, too.
+    internal var reselected = 0
 
     /** The app's tab [dest], on [page]; [reselect] counts the taps on the tab that shows already. */
     internal fun show(page: Orbit, dest: String, reselect: Int) {
         val again = reselect != reselected
         reselected = reselect
-        // A page that went there by itself, into a detail (a session opened from the backlog): the app's tab only follows.
-        if (!again && front.fromPage == dest && front.chrome.detail) { if (front === placed && page === main) placed = null; return }
-        if (front !== page) toMain()
-        val moved = front !== page
+        val step = moveTo(dest, again, front === page, front.fromPage, front.chrome.detail, page.fromPage)
+        if (step.follow) { if (page === main) placed = null; return }
+        if (step.leave) front.go(Tab.Sessions.dest)
         front = page
         placed = page.takeIf { it !== main }
-        if (again || moved || dest != page.fromPage) page.go(dest)
+        if (step.go) page.go(dest)
     }
 
     /** What [page] says of itself, for the app: only the page with the tab moves the tab. */
@@ -403,10 +409,33 @@ class Orbits internal constructor(
     }
 }
 
+/**
+ * What the app's tab does to the pages: [follow], nothing — the one in front went there by itself, into a detail (a session
+ * opened from the backlog) —; [leave], the one in front goes back to its list, so it says no other tab later; [go], the
+ * tab's page is told it.
+ */
+internal data class TabMove(val follow: Boolean, val leave: Boolean, val go: Boolean)
+
+/** [same]: the tab's page is in front already, which is at [frontAt], in a [detail] or not; the tab's page is at [pageAt]. */
+internal fun moveTo(dest: String, again: Boolean, same: Boolean, frontAt: String?, detail: Boolean, pageAt: String?): TabMove =
+    if (!again && detail && frontAt == dest && (same || dest == Tab.Sessions.dest)) TabMove(follow = true, leave = false, go = false)
+    else TabMove(follow = false, leave = !same, go = again || !same || dest != pageAt)
+
+/** What each Kepler had last, by its address: the bar stands from the start, and one asleep keeps its tabs. */
+private class Offers(ctx: Context) {
+    private val kept = ctx.applicationContext.getSharedPreferences("orbit_offers", Context.MODE_PRIVATE)
+    fun of(server: ServerConfig) = kept.getStringSet(server.url, emptySet()).orEmpty().let { OrbitChrome(teams = "teams" in it, backlog = "backlog" in it) }
+    fun keep(server: ServerConfig, c: OrbitChrome) {
+        val has = listOf("teams", "backlog").filter { c.offers(it) }.toSet()
+        if (kept.getStringSet(server.url, null) != has) kept.edit().putStringSet(server.url, has).apply()
+    }
+}
+
 /** What a message's tap opens: a plugin's [station] in the page of the Kepler [server]. */
 data class Place(val server: String, val station: String)
 
 private const val OLD_MS = 12_000L
+private const val YOUNG_MS = 15_000L
 private const val PLACE_MS = 30_000L
 private const val ASK_MS = 6_000L
 
@@ -421,7 +450,8 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
         private set
     var loaded by mutableStateOf(false)
         private set
-    var chrome by mutableStateOf(OrbitChrome())
+    private val offers = Offers(ctx)
+    var chrome by mutableStateOf(offers.of(server))
         private set
     // Where the page said it is (chrome): a place it went to by itself is not sent back to it.
     internal var fromPage: String? = null
@@ -539,10 +569,15 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     // What the page says of itself: its place, a detail or not, the bar's counts.
     internal fun chrome(w: OrbitWeb, json: String) {
         if (w !== web) return
-        val c = runCatching { chromeOf(json) }.getOrNull() ?: return
+        val said = runCatching { chromeOf(json) }.getOrNull() ?: return
+        // A page just loaded has not read its Teams and backlog yet: what it had last stands till then.
+        val had = offers.of(server)
+        val young = loadedAt == 0L || SystemClock.elapsedRealtime() - loadedAt < YOUNG_MS
+        val c = if (young) said.copy(teams = said.teams || had.teams, backlog = said.backlog || had.backlog) else said
         chrome = c
         fromPage = c.dest
-        if (kepler != null) orbits.front(this, c.front)
+        if (!c.locked) offers.keep(server, c)
+        if (kepler != null) { orbits.place(this); orbits.front(this, c.front) }
         orbits.said(this)
     }
 

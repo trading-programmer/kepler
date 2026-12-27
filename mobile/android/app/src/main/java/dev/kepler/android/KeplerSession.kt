@@ -240,10 +240,11 @@ object KeplerSession {
     fun loadHistory() {
         if (historyAsked || _transcript.value.isNotEmpty()) return
         historyAsked = true
+        val of = shownOf
         scope.launch {
             try {
                 val entries = historyEntries(Server.get(Server.config(app), "/api/chat/history", mapOf("chatId" to VoiceStreamClient.CHAT_ID)))
-                if (_transcript.value.isEmpty()) _transcript.value = entries
+                if (_transcript.value.isEmpty() && of == shownOf) _transcript.value = entries // not under another Kepler chosen meanwhile
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -260,10 +261,11 @@ object KeplerSession {
      */
     fun syncHistory() {
         if (!historyAsked || _transcript.value.isEmpty() || busy || answerJob != null || _phase.value != Phase.Idle) return
+        val of = shownOf
         scope.launch {
             try {
                 val fresh = historyEntries(Server.get(Server.config(app), "/api/chat/history", mapOf("chatId" to VoiceStreamClient.CHAT_ID)))
-                if (busy || answerJob != null || _phase.value != Phase.Idle) return@launch
+                if (busy || answerJob != null || _phase.value != Phase.Idle || of != shownOf) return@launch
                 val theirs = fresh.filter { !it.fromOwner }.map { it.text }
                 val ours = _transcript.value.filter { !it.fromOwner }.map { it.text }
                 val n = minOf(theirs.size, ours.size)

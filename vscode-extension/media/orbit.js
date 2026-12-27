@@ -3377,7 +3377,7 @@
   function drawTouchHead() {
     if (!touchHead) return;
     const gear = `<button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`;
-    if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${gear}`); return; }
+    if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${many.name() ? `<span class="t-say">${esc(many.name())}</span><i class="t-gap"></i>` : ""}${gear}`); return; } // with several Keplers, whose
     // The sessions: what the owner looks for first, in words; the archive a button beside it, its way back in it.
     const n = archivedN(), wait = [...known, ...assistants].filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
     const asked = wait.length ? 0 : many.on() ? many.asks() : asks.length + (cockpit?.offer ? 1 : 0);

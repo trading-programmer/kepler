@@ -153,12 +153,14 @@ fun Modifier.faceGestures(faces: List<Face>, fan: FaceFan, label: String, onTap:
                 val down = awaitFirstDown()
                 val quick = try {
                     withTimeout(HOLD_MS) {
-                        while (true) { val e = awaitPointerEvent(); if (e.changes.none { it.pressed }) return@withTimeout true }
-                        @Suppress("UNREACHABLE_CODE") true
+                        var ended: Boolean? = null
+                        while (ended == null) { val e = awaitPointerEvent(); if (e.changes.none { it.pressed }) ended = e.changes.none { it.isConsumed } }
+                        ended
                     }
-                } catch (_: PointerEventTimeoutCancellationException) { false }
-                if (quick || now.size < 2) {
-                    if (!quick) while (awaitPointerEvent().changes.any { it.pressed }) Unit
+                } catch (_: PointerEventTimeoutCancellationException) { null }
+                if (quick == false) return@awaitEachGesture // taken away (the system's own gesture): no tap
+                if (quick == true || now.size < 2) {
+                    if (quick == null) while (awaitPointerEvent().changes.any { it.pressed }) Unit
                     if (now.size > 1 && down.uptimeMillis - tapped < DOUBLE_MS) { tapped = 0; double() } else { tapped = down.uptimeMillis; tap() }
                     return@awaitEachGesture
                 }
@@ -168,11 +170,11 @@ fun Modifier.faceGestures(faces: List<Face>, fan: FaceFan, label: String, onTap:
                 while (true) {
                     val e = awaitPointerEvent()
                     val c = e.changes.first()
+                    if (!c.pressed) { if (c.isConsumed) { fan.over = null; fan.open = false }; break } // taken away: none is chosen
                     c.consume()
                     val was = fan.over
                     fan.over = Faces.at(fan.bounds.top + c.position.y, fan.bounds.center.y, first, step, now.size)
                     if (fan.over != null && fan.over != was) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (!c.pressed) break
                 }
                 fan.over?.let { fan.open = false; choose(now[it].id) } // on none: they stay, for a tap
                 fan.over = null

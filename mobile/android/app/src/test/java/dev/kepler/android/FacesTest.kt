@@ -33,6 +33,18 @@ class FacesTest {
     }
 
     @Test
+    fun anotherKeplersPageComesForTheTabAndTheOneBeforeGoesToItsList() {
+        // From one Kepler's backlog to the other's, whatever is open there.
+        assertEquals(TabMove(follow = false, leave = true, go = true), moveTo("backlog", false, same = false, frontAt = "backlog", detail = false, pageAt = "sessions"))
+        assertEquals(TabMove(follow = false, leave = true, go = true), moveTo("teams", false, same = false, frontAt = "teams", detail = true, pageAt = "sessions"))
+        // A session opened from the backlog of a guest: the app's tab follows, its chat stays.
+        assertEquals(TabMove(follow = true, leave = false, go = false), moveTo("sessions", false, same = false, frontAt = "sessions", detail = true, pageAt = "sessions"))
+        // The tab tapped again leaves the detail; back on a tab nothing was changed on, nothing is asked.
+        assertEquals(TabMove(follow = false, leave = false, go = true), moveTo("teams", true, same = true, frontAt = "teams", detail = true, pageAt = "teams"))
+        assertEquals(TabMove(follow = false, leave = false, go = false), moveTo("teams", false, same = true, frontAt = "teams", detail = false, pageAt = "teams"))
+    }
+
+    @Test
     fun aTabIsThereWhereAKeplerHasWhatItShows() {
         val c = OrbitChrome(teams = false, backlog = true)
         assertEquals(listOf("Sessions", "Backlog", "Assistant"), Tab.entries.filter { it.offeredBy(c) }.map { it.name })
