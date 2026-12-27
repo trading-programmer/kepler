@@ -70,7 +70,7 @@ test("each step knows what it changed: an edit, a script's files, a commit; one 
   const again = { ...s, rounds: open().load("sid") };
   assert.deepEqual(rounds.steps(again).map((x) => x.id), ["e1", "b1", "b3", "w1", null]);
   assert.equal(rounds.seen(again), "2026-12-27T10:00:00.000Z");
-  assert.equal(rounds.steps(again, r.endedAt).length, 0, "nothing after the last one");
+  assert.equal(rounds.steps(again, rounds.steps(s).at(-1).at).length, 0, "nothing after the last one");
 });
 
 test("a command waits for the state after the one before it; a failed one's changes count as well", async () => {
