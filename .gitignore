@@ -32,3 +32,6 @@ __pycache__/
 
 # The walk through a fresh Kepler (test/e2e): its pictures and report
 e2e-out/
+
+# PowerShell writes its module cache here when the user folder it is given has no AppData\Local
+/Microsoft/
