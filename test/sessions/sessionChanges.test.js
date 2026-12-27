@@ -89,6 +89,12 @@ test("a change's check is the first that went well after it, before the turn end
   assert.deepEqual(changesOf({ steps, items }).groups.map((g) => [g.id, g.check?.id, g.check?.ok, g.check?.tests ?? null]), [["k1", "c2", true, 2], ["k2", "s2", false, null], ["k0", "gone", true, 3], ["k8", undefined, undefined, null]]);
 });
 
+test("a file that holds secrets by its name is marked, and its lines are not counted", async () => {
+  const read = changesOf({ steps: [step("s1", "k1", APP, [file("conf/.env", "1", "2", null, null)]), step("s2", "k1", APP, [file("conf/.env", "2", "3", null, null)])] });
+  const total = await count(read, () => assert.fail("nothing to count"));
+  assert.deepEqual([read.groups[0].files[0].secret, total.files.map((f) => [f.path, f.secret, f.adds])], [true, [["conf/.env", true, null]]]);
+});
+
 test("the lines are counted once: a file changed twice from its first state to its last, one put back not at all", async () => {
   const asked = [], read = changesOf({ steps: [
     step("s1", "k1", APP, [file("a.js", "1", "2", 5, 1), file("b.js", "1", "2", 7)]), step("s2", "k1", APP, [file("a.js", "2", "3", 5)]),

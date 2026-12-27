@@ -12,8 +12,9 @@
 // repos rather than being one, for the repos the command names — and for the state after the command before it, so no
 // change is taken for the next one's. The start costs the prompt nothing (the snapshot runs while Claude reads and thinks).
 //   Whose a change is (ownerOf): an edit's is the file it names, nothing else; a command's what changed since it began; what
-// changed before that, while the model thought, is nobody's — or that of a command still running in the background. Work
-// goes on after a round, too: a sub-agent or a command in the background has its steps, told with the round begun last.
+// changed before that, while the model thought, is nobody's — or that of another command still at work, a sub-agent's. A
+// command in the background gets what is left when it ends by itself: while it runs (a dev server, all day) nothing tells
+// its changes from the owner's. Work goes on after a round, too, told with the round begun last.
 //   Kept per session id in data/session-rounds.json for two weeks (the snapshot store is pruned after that); a round
 // from before Kepler hosted the session has no snapshot and is not listed.
 
@@ -21,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createSnapshots, samePath, isBinary, TEXT_MAX } from "./roundSnapshot.js";
 import { renameOverAsync } from "../core/renameOver.js";
+import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
 const FILE = path.resolve("data/session-rounds.json");
 const KEEP_MS = 14 * 86_400_000;
@@ -141,16 +143,21 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
 
   // A round starts (send, with the session idle; or a turn the session starts on its own, its prompt none — the host
   // anchors it on the turn's first item): its number, their prompt, the state of the session's repo. What changed since
-  // the last round is not the session's — unless a command of its own still runs in the background: then it goes on.
+  // the last round is not the session's: measured anew — or, with a command of its own still at work, set down as nobody's.
   function begin(s, { promptId, prompt }) {
     s.rounds ??= [];
     const r = { n: (s.rounds.at(-1)?.n ?? 0) + 1, promptId, prompt: String(prompt ?? "").slice(0, 400), startedAt: new Date().toISOString(), endedAt: null, steps: [] };
     const t = trackOf(s);
-    if (![...t.touches.values()].some((x) => x.running)) { t.repos = []; t.pending = new Map(); }
-    t.byCommand = 0;
-    t.own = r.ready = repoIn(t, s.cwd).catch(() => null);
     s.rounds.push(r);
     s.round = r;
+    if (![...t.touches.values()].some((x) => x.running)) { t.repos = []; t.pending = new Map(); }
+    else {
+      const repos = t.repos;
+      t.commands++; // the round's first call waits for it, an edit too
+      queue(t, () => settle(s, null, repos, Date.now(), () => null)).catch((e) => console.warn(`[rounds] what changed between two rounds was not read: ${e.message}`)).finally(() => { t.commands--; });
+    }
+    t.byCommand = 0;
+    t.own = r.ready = repoIn(t, s.cwd).catch(() => null);
     return r;
   }
 
@@ -183,12 +190,12 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     if (typeof f !== "string" || !f) return;
     const file = path.resolve(cwd || s.cwd, f), x = await repoIn(t, file);
     // Its content now: what tells a change of a file no repo knows (outside of any, or ignored).
-    t.touches.set(id, { at: Date.now(), repos: x ? [x] : [], file, was: await snap.keepLoose(file), running: true });
+    t.touches.set(id, { at: Date.now(), repos: x ? [x] : [], file, was: await snap.keepLoose(file, { keep: !SECRET_PATH.test(file) }), running: true });
   }
 
   // What a repo has now that its last state had not: { files, made }, null for nothing. With the HEAD moved, only what the
-  // session itself brought there: its own commits' files (written since its first round, put there by this step — an amend
-  // or a rebase writes them anew), what stands uncommitted, and what a dropped commit took back. A pull's, a switch's, a
+  // session itself brought there: its own commits' files (written in this step, or in one before and put there anew: an
+  // amend, a rebase, a pick), what stands uncommitted, and what a dropped commit took back. A pull's, a switch's, a
   // merge's files are git's.
   async function moved(s, x, since) {
     if (!x.last) return null; // its start could not be read: nothing to measure from
@@ -196,8 +203,8 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     if (st.tree === was.tree && st.head === was.head) return null;
     let files = await snap.diff(x.root, was.tree, st.tree), made = [];
     if (st.head !== was.head && st.head) {
-      const born = Date.parse(s.rounds[0].startedAt);
-      made = (await snap.commits(x.root, was.head, st.head)).filter((c) => !c.merge && c.put >= since - 2000 && c.at >= born - 2000);
+      const mine = new Set(steps(s).flatMap((step) => (step.repos ?? []).flatMap((r) => (r.made ?? []).map((c) => c.at))));
+      made = (await snap.commits(x.root, was.head, st.head)).filter((c) => !c.merge && c.put >= since - 2000 && (c.at >= since - 2000 || mine.has(c.at)));
       const own = new Set(made.flatMap((c) => c.files));
       for (const f of await snap.diff(x.root, `${st.head}^{tree}`, st.tree)) { own.add(f.path); if (f.from) own.add(f.from); }
       const known = new Map(); // a file the session changed before → the states it had
@@ -215,15 +222,15 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     const st = fs.statSync(file, { throwIfNoEntry: false });
     return st ? Math.max(st.mtimeMs, st.ctimeMs) : null;
   }
-  // Whose a change is: the edit's that names the file, this command's if it began before, that of a command still running
-  // in the background, else nobody's.
+  // Whose a change is: the edit's that names the file, this command's if it began before, that of another command still at
+  // work (a sub-agent's), else nobody's.
   function ownerOf(t, id, file) {
-    const k = samePath(file), now = t.touches.get(id), at = touchedAt(file);
+    const k = samePath(file), now = t.touches.get(id), at = touchedAt(file), since = (x) => at === null || at >= x.at - 20;
     const edits = [...t.touches].filter(([, x]) => x.file && !x.over && samePath(x.file) === k);
     if (now?.file && samePath(now.file) === k) return id;
     if (edits.length) return edits.at(-1)[0];
-    if (now?.command && (at === null || at >= now.at - 20)) return id;
-    return [...t.touches].filter(([, x]) => x.background && x.running && (at === null || at >= x.at - 20)).at(-1)?.[0] ?? null;
+    if (now?.command && since(now)) return id;
+    return [...t.touches].filter(([k2, x]) => k2 !== id && x.command && x.running && !x.background && since(x)).at(-1)?.[0] ?? null;
   }
 
   // What changed up to now, as steps of whose it is; id: the call that ends here, null: a round's end. why(id): what a call
@@ -246,10 +253,11 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
       }
       if (m.made.length && touch?.command) inRepo(stepOf(id, why(id)), x.root).made = m.made.map(({ sha, subject, at: written }) => ({ sha, subject, at: written }));
     }
-    // An edit no repo saw: a file outside of any, or one its repo ignores.
-    if (touch?.file && !touch.told && (!touch.repos.length || await snap.ignores(touch.repos[0].root, touch.file))) {
-      const a = touch.was, b = await snap.keepLoose(touch.file);
-      if (a !== b) stepOf(id, why(id)).loose = [{ path: touch.file, from: null, status: !a ? "A" : !b ? "D" : "M", a, b, ...(await snap.pairs(await snap.store(), [[a, b]]))[0] }];
+    // An edit no repo saw: a file outside of any, one its repo ignores, one that holds secrets — of which only that it changed.
+    const secret = touch?.file && SECRET_PATH.test(touch.file);
+    if (touch?.file && !touch.told && (!touch.repos.length || secret || await snap.ignores(touch.repos[0].root, touch.file))) {
+      const a = touch.was, b = await snap.keepLoose(touch.file, { keep: !secret });
+      if (a !== b) stepOf(id, why(id)).loose = [{ path: touch.file, from: null, status: !a ? "A" : !b ? "D" : "M", a, b, ...(secret ? { adds: null, dels: null } : (await snap.pairs(await snap.store(), [[a, b]]))[0]) }];
     }
     if (touch?.file) touch.over = true;
     const steps_ = [...out.values()];
@@ -267,15 +275,17 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
   // measured here, the rest when it ends (taskEnded).
   function after(s, id, why, { background = false } = {}) {
     const t = trackOf(s), touch = t.touches.get(id);
-    if (!touch) return Promise.resolve([]);
+    if (!touch || touch.done) return Promise.resolve([]);
+    touch.done = true; // told twice: by the hook, and by its result in the chat, which a call refused or broken off has alone
     touch.running = touch.background ||= background; // sent there while it ran, too
     if (touch.command) t.commands++;
     return queue(t, () => settle(s, id, touch.repos, touch.at, why)).finally(() => { if (touch.command) t.commands--; });
   }
-  // A command that ran in the background ended.
-  function taskEnded(s, id, why) {
+  // A command that ran in the background ended: by itself, or stopped — then what it changed cannot be told any more.
+  function taskEnded(s, id, why, { stopped = false } = {}) {
     const t = trackOf(s), touch = t.touches.get(id);
     if (!touch?.command) return Promise.resolve([]);
+    if (stopped) { touch.running = false; return Promise.resolve([]); }
     return queue(t, () => settle(s, id, touch.repos, touch.at, why)).finally(() => { touch.running = false; });
   }
 

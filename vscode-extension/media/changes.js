@@ -17,7 +17,7 @@
   const LINES = 160, BARS = 90, GROUPS_AT_ONCE = 40, FRESH_MS = 2600;
   const parts = (p) => { const s = String(p).replace(/\\/g, "/"), i = s.lastIndexOf("/"); return { dir: i > 0 ? s.slice(0, i) : "", name: s.slice(i + 1) }; };
   // What came and went; a call that only moved files says how many.
-  const lines = (f) => (f.adds == null ? '<span class="cg-bin">binary</span>' : `${f.adds ? `<span class="cg-a">+${f.adds}</span>` : ""}${f.dels ? `<span class="cg-d">−${f.dels}</span>` : ""}`)
+  const lines = (f) => (f.adds == null ? `<span class="cg-bin">${f.secret ? "changed" : "binary"}</span>` : `${f.adds ? `<span class="cg-a">+${f.adds}</span>` : ""}${f.dels ? `<span class="cg-d">−${f.dels}</span>` : ""}`)
     || (typeof f.files === "number" ? `<span class="cg-a">${f.files} file${f.files === 1 ? "" : "s"}</span>` : "");
   const idOf = (f) => `${f.root ?? ""}|${f.path}`, sides = (f) => `${f.a ?? ""}:${f.b ?? ""}`;
 
@@ -198,9 +198,9 @@
       const g = data.groups.at(-1), f = g?.files.filter((x) => (x.adds ?? 0) + (x.dels ?? 0) > 0).at(-1);
       if (f) open.set(`${g.id}|${idOf(f)}`, { by: "live", expanded: new Set(), rows: working ? 24 : LINES });
     }
-    function drawList() {
+    const drawList = () => still(drawCards);
+    function drawCards() {
       list.querySelector(".cg-wait")?.remove();
-      const stays = held(), top = stays?.getBoundingClientRect().top;
       const groups = [...data.groups].reverse(), have = new Set(groups.map((g) => g.id)), repos = new Set(data.total.files.map((f) => f.root));
       for (const [id, c] of cards) if (!have.has(id)) { c.node.remove(); cards.delete(id); }
       let before = null;
@@ -231,18 +231,24 @@
       if (!groups.length) list.innerHTML = `<p class="cg-empty">Nothing changed${data.range === "day" ? " today" : " yet"}.</p>`; else list.querySelector(".cg-empty")?.remove();
       const o = data.others, on = othersEl.querySelector("details")?.open;
       othersEl.innerHTML = o.length ? `<details${on ? " open" : ""}><summary>${o.length} more file${o.length === 1 ? "" : "s"} changed meanwhile, not by a step of this session</summary>${o.map((f) => `<div class="cg-other"><b>${esc(parts(f.path).name)}</b><small>${esc([f.repo, parts(f.path).dir].filter(Boolean).join(" · "))}</small><span class="cg-n">${lines(f)}</span></div>`).join("")}</details>` : "";
+    }
+    // Whatever comes or grows above it, what the owner reads stays where it is.
+    function still(work) {
+      const stays = held(), top = stays?.getBoundingClientRect().top;
+      work();
       if (stays?.isConnected) feed.scrollTop += stays.getBoundingClientRect().top - top;
     }
-    // The card at the top of the view, once the owner scrolled or opened something: it does not move when others come.
+    // The card in the middle of the view, once the owner scrolled or opened something.
     function held() {
       if (!hands && feed.scrollTop <= 8) return null;
-      const y = feed.getBoundingClientRect().top;
-      return [...list.querySelectorAll(".cg-card")].find((c) => c.getBoundingClientRect().bottom > y + 4) ?? null;
+      const r = feed.getBoundingClientRect(), y = r.top + r.height * .4, all = [...list.querySelectorAll(".cg-card")];
+      return all.find((c) => c.getBoundingClientRect().bottom > y) ?? all.at(-1) ?? null;
     }
     const boxOf = (g, f) => cards.get(g.id)?.node.querySelector(`[data-file="${CSS.escape(idOf(f))}"] .cg-code`);
     function drawCode(g, f) {
-      const box = boxOf(g, f), o = open.get(`${g.id}|${idOf(f)}`), t = read(f);
+      const box = boxOf(g, f), o = open.get(`${g.id}|${idOf(f)}`), t = f.secret ? null : read(f);
       if (!box || !o) return;
+      if (f.secret) { box.innerHTML = '<p class="cg-wait">Not shown here: by its name it holds secrets.</p>'; return; }
       if (!t) { if (!box.childElementCount) box.innerHTML = '<p class="cg-wait">…</p>'; return; }
       if (t.error || t.binary || t.large) { box.innerHTML = `<p class="cg-wait${t.error ? " bad" : ""}">${t.error ? esc(t.error) : t.binary ? "A binary file." : "Too large to show."}</p>`; return; }
       t.model ??= window.KeplerDiff.compare(t.before, t.after, f.path);
@@ -339,7 +345,7 @@
       if (m.type === "changedFile") {
         const s = String(m.req).slice(5);
         texts.set(s, m.data);
-        for (const g of data?.groups ?? []) for (const f of g.files) if (sides(f) === s && open.has(`${g.id}|${idOf(f)}`)) drawCode(g, f);
+        still(() => { for (const g of data?.groups ?? []) for (const f of g.files) if (sides(f) === s && open.has(`${g.id}|${idOf(f)}`)) drawCode(g, f); });
         return;
       }
       if (m.req !== asked) return;

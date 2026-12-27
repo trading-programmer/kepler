@@ -515,6 +515,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       } else if (m.type === "user" && b.type === "tool_result") {
         const call = a.calls.find((c) => c.id === b.tool_use_id);
         if (call) { call.state = b.is_error ? "error" : "done"; changed = true; }
+        callEnded(s, b.tool_use_id);
       }
     }
     if (changed) showAgent(s, tool);
@@ -527,7 +528,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (m.subtype === "task_notification") s.notice = { text: m.summary ?? null, at: Date.now() };
     const toolUseId = m.tool_use_id ?? s.tasks.get(m.task_id);
     if (toolUseId && (m.subtype === "task_notification" || TASK_END[m.patch?.status])) {
-      rounds.taskEnded(s, toolUseId, (call) => whyOf(s.items, call)).then((made) => tellSteps(s, made)).catch((e) => console.warn(`[rounds] what a task in the background changed was not read: ${e.message}`));
+      const stopped = ["killed", "stopped"].includes(m.status ?? m.patch?.status);
+      rounds.taskEnded(s, toolUseId, (call) => whyOf(s.items, call), { stopped }).then((made) => tellSteps(s, made)).catch((e) => console.warn(`[rounds] what a task in the background changed was not read: ${e.message}`));
     }
     const tool = agentOf(s, toolUseId);
     if (!tool) { onToolTask(s, toolUseId, m); return; }
@@ -805,6 +807,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         }
         const shot = tool && SHOT_TOOL.test(tool.name) ? shotFile(s, tool.id, b.content) : null;
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
+        callEnded(s, b.tool_use_id);
         if (tool?.name === MEDIA_TOOL && !b.is_error) keepMedia(s, tool.id, tool.input.files);
       }
     } else if (m.type === "result") {
@@ -851,6 +854,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     });
     r?.closing.then(() => tellChanges(s));
   }
+  // Its result in the chat ends a call too: one refused or broken off has no hook after it.
+  const callEnded = (s, id) => { afterTool(s, id).catch((e) => console.warn(`[rounds] after a call: ${e.message}`)); };
   const afterTool = async (s, id) => tellSteps(s, await rounds.after(s, id, (call) => whyOf(s.items, call), { background: !!itemOf(s, id)?.task?.background }));
   // Steps made: one state may tell of several calls that ended close together.
   async function tellSteps(s, made) {

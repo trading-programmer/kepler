@@ -7,6 +7,7 @@
 
 import path from "node:path";
 import { EDITS, COMMANDS } from "./sessionRounds.js";
+import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
 // A command that checks: tests, a build, types, a linter.
 const CHECK = /\b(npm (test|t|run (test|build|typecheck|lint|check))\b|node\b[^|&;\n]*\s--(test|check)\b|npx (tsc|vitest|jest|playwright|eslint)|dotnet (build|test)|pytest|vitest|jest|tsc\b|cargo (build|test|check|clippy)|go (build|test|vet)|mvn\b|gradlew?\b|terraform (validate|plan)|bicep build)/;
@@ -89,7 +90,7 @@ export function changesOf({ steps, items = [], common = (root) => root }) {
   const put = (files, root, f, once) => {
     const key = `${root ?? ""}|${f.path}`, was = files.get(key) ?? (f.from && files.get(`${root ?? ""}|${f.from}`));
     if (f.from) files.delete(`${root ?? ""}|${f.from}`);
-    const now = { root, repo: root ? path.basename(root) : null, path: f.path, from: f.from ?? null, status: f.status, a: f.a, b: f.b, adds: f.adds, dels: f.dels, also: [], apart: false };
+    const now = { root, repo: root ? path.basename(root) : null, path: f.path, from: f.from ?? null, status: f.status, a: f.a, b: f.b, adds: f.adds, dels: f.dels, also: [], apart: false, ...(SECRET_PATH.test(f.path) && { secret: true }) };
     if (was) Object.assign(now, { a: was.a, adds: null, dels: null, apart: true, also: was.also, status: !was.a ? "A" : !f.b ? "D" : "M" });
     if (now.a === now.b) files.delete(key); else { files.set(key, now); once?.(now); }
   };
@@ -142,14 +143,14 @@ export function changesOf({ steps, items = [], common = (root) => root }) {
 export async function count({ groups, others }, pairs) {
   const ask = new Map(), net = new Map();
   const want = (root, a, b, into) => { const k = root ?? ""; if (!ask.has(k)) ask.set(k, []); ask.get(k).push({ a, b, into }); };
-  for (const f of [...groups.flatMap((g) => g.files), ...others]) if (f.apart) want(f.root, f.a, f.b, f);
+  for (const f of [...groups.flatMap((g) => g.files), ...others]) if (f.apart && !f.secret) want(f.root, f.a, f.b, f);
   for (const g of groups) for (const f of g.files) {
     const key = `${f.root ?? ""}|${f.path}`, was = net.get(key) ?? (f.from && net.get(`${f.root ?? ""}|${f.from}`));
     if (f.from) net.delete(`${f.root ?? ""}|${f.from}`);
-    if (!was) net.set(key, { root: f.root, repo: f.repo, path: f.path, a: f.a, b: f.b, adds: f.adds, dels: f.dels, one: f });
+    if (!was) net.set(key, { root: f.root, repo: f.repo, path: f.path, a: f.a, b: f.b, adds: f.adds, dels: f.dels, ...(f.secret && { secret: true }), one: f });
     else net.set(key, { ...was, path: f.path, b: f.b, adds: null, dels: null, one: null });
   }
-  for (const [k, f] of net) { if (f.a === f.b) net.delete(k); else if (!f.one) want(f.root, f.a, f.b, f); }
+  for (const [k, f] of net) { if (f.a === f.b) net.delete(k); else if (!f.one && !f.secret) want(f.root, f.a, f.b, f); }
   await Promise.all([...ask].map(async ([k, list]) => {
     const got = await pairs(k || null, list.map((x) => [x.a, x.b]));
     list.forEach((x, i) => Object.assign(x.into, got[i]));

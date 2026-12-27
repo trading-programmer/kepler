@@ -17,13 +17,15 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
+import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // An untracked file larger than this is left out of a state (a dump, an archive left lying): hashing it costs more than
-// its diff could show.
+// its diff could show. So is one that holds secrets by its name (.env, a key): its content is not kept here.
 const UNTRACKED_MAX = 5 << 20;
-// A state read whole again after this long: it keeps its files' contents from being pruned (two weeks unused).
-const WHOLE_MS = 3 * 86_400_000;
+// A state read whole again after this long: git marks what it holds as used again, or prune would take it. A step is told
+// for two weeks, and what it was measured from may be as old as that before it: prune waits so much longer.
+const WHOLE_MS = 3 * 86_400_000, PRUNE = "18.days.ago";
 // A side larger than this is shown by its numbers only.
 export const TEXT_MAX = 2 << 20;
 
@@ -118,7 +120,7 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   async function take(root) {
     // Its HEAD comes along (v2's header): a git process of its own would cost as much again.
     const st = (await git(root, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"])).toString("utf8");
-    const looks = new Map(); // a changed file → its status, time and size
+    const looks = new Map(), left = new Set(); // a changed file → its status, time and size; the untracked ones left out
     let head = null;
     for (const e of st.split("\0")) {
       if (e.startsWith("# branch.oid ")) { const oid = e.slice(13); if (/^[0-9a-f]+$/.test(oid)) head = oid; continue; }
@@ -126,13 +128,13 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
       const p = /^(?:1 (?:\S+ ){7}|u (?:\S+ ){9}|\? )([^]+)$/.exec(e)?.[1];
       if (!p || p.endsWith("/")) continue;
       const on = fs.statSync(path.join(root, p), { throwIfNoEntry: false });
-      if (e.startsWith("? ") && (!on || on.size > UNTRACKED_MAX)) continue;
+      if (e.startsWith("? ") && (!on || on.size > UNTRACKED_MAX || SECRET_PATH.test(p))) { left.add(p); continue; }
       looks.set(p, `${e}:${on?.mtimeMs}:${on?.size}`);
     }
     // Asked after every command, and most change nothing: the last state again, for one git run instead of four. Else only
     // what looks different since then is read, laid over that state: a repo with a thousand files uncommitted has them read once.
     const k = samePath(root), had = known.get(k), same = !!had && had.state.head === head && Date.now() - had.full < WHOLE_MS;
-    const moved = same ? [...new Set([...had.looks.keys(), ...looks.keys()])].filter((p) => had.looks.get(p) !== looks.get(p)) : [...looks.keys()];
+    const moved = same ? [...new Set([...had.looks.keys(), ...looks.keys()])].filter((p) => had.looks.get(p) !== looks.get(p) && !left.has(p)) : [...looks.keys()];
     if (same && !moved.length) return { ...had.state, at: new Date().toISOString() };
     const whole = () => build(root, head, [...looks.keys()], head);
     // Laid over a state whose objects are gone from the store: whole.
@@ -167,19 +169,20 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
     return storeReady;
   }
   // A file's content as a blob of the store (written as git writes a loose object); null: there is no such file.
-  async function keepLoose(abs) {
+  async function keepLoose(abs, { keep = true } = {}) {
     let buf;
     try { buf = await fs.promises.readFile(abs); } catch (e) { if (e.code === "ENOENT" || e.code === "EISDIR") return null; throw e; }
     if (buf.length > TEXT_MAX) buf = Buffer.from(`(${buf.length} bytes — too large to keep)\n`);
     const raw = Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf]);
     const sha = createHash("sha1").update(raw).digest("hex");
+    if (!keep) return sha; // only whether it changed: a file that holds secrets
     const dir = path.join(await store(), "objects", sha.slice(0, 2)), file = path.join(dir, sha.slice(2));
     if (!fs.existsSync(file)) {
       await fs.promises.mkdir(dir, { recursive: true });
       const tmp = `${file}.${randomUUID()}.tmp`;
       await fs.promises.writeFile(tmp, zlib.deflateSync(raw));
       await fs.promises.rename(tmp, file).catch((e) => { if (!fs.existsSync(file)) throw e; });
-    }
+    } else await fs.promises.utimes(file, new Date(), new Date()).catch(() => {}); // used again: not pruned with the old ones
     return sha;
   }
   // What changed from tree a to tree b: [{ path, from (a rename's old path), status A M D R T, a, b (blobs; null
@@ -252,7 +255,7 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   }
 
   // What the store holds from before the rounds kept (two weeks): unreferenced, so prune takes what is older.
-  const prune = () => (fs.existsSync(path.join(storeDir, "HEAD")) ? git(storeDir, ["prune", "--expire=14.days.ago"]).then(() => true) : Promise.resolve(false));
+  const prune = () => (fs.existsSync(path.join(storeDir, "HEAD")) ? git(storeDir, ["prune", `--expire=${PRUNE}`]).then(() => true) : Promise.resolve(false));
 
   return { repoOf, commonOf, state, keepLoose, diff, blobs, pairs, commits, dropped, ignores, store, prune };
 }
