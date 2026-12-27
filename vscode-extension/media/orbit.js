@@ -3365,6 +3365,7 @@
     if (!device) return;
     const detail = detailOf(), dest = destOf();
     document.documentElement.classList.toggle("t-detail", detail);
+    document.documentElement.classList.toggle("t-place", dest !== "sessions"); // touch.css .t-guest
     if (detail) wanted = false; // it is here
     const state = { dest, detail, front: detail || wanted || dialogs > 0, locked: !setUp, teams: teamsChats.length > 0, backlog: blOn, badges: { sessions: needN, teams: teamsNeed() } };
     const json = JSON.stringify(state);

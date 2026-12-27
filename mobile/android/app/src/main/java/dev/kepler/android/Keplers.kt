@@ -14,10 +14,16 @@ import kotlinx.coroutines.launch
 object Keplers {
     private const val TAG = "Keplers"
 
+    /** The one the app was on before (a double tap on the bar's face goes back to it); null since the app started. */
+    @Volatile var before: String? = null
+        private set
+
     /** Makes [id] the active Kepler. */
     suspend fun activate(ctx: Context, id: String) {
         val app = ctx.applicationContext
-        if (Settings.activeServer(app).first()?.id == id) return
+        val was = Settings.activeServer(app).first()?.id
+        if (was == id) return
+        before = was
         Settings.setActiveServer(app, id)
         switched(app)
     }
@@ -65,7 +71,7 @@ object Keplers {
         DeckStore.reset()
         TrainingStore.reset()
         StatusStore.reload(app)
-        KeplerSession.switched()
+        Settings.activeServer(app).first()?.id?.let { Feeds.seen(it); KeplerSession.switched(it) }
         // The listener reads its server when it starts.
         if (WakeWordService.isRunning && !WakeTest.running) {
             WakeWordService.stop(app)

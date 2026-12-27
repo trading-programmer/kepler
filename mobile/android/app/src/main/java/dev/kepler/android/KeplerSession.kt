@@ -213,12 +213,23 @@ object KeplerSession {
         _subtitles.value = emptyList()
     }
 
-    /** Another Kepler is active: its conversation replaces this one's. */
-    fun switched() {
+    // The conversations of the Keplers the app was on, by id: back on one, its own stands there at once.
+    private val kept = mutableMapOf<String, List<TranscriptEntry>>()
+    private var shownOf: String? = null
+
+    /** Another Kepler, [id], is active: its conversation replaces this one's. */
+    fun switched(id: String) {
+        shownOf?.let { kept[it] = _transcript.value }
+        shownOf = id
         clearSession()
-        historyAsked = false
-        loadHistory()
+        val had = kept[id].orEmpty()
+        _transcript.value = had
+        historyAsked = had.isNotEmpty()
+        if (had.isEmpty()) loadHistory() else syncHistory()
     }
+
+    /** Whose conversation the app starts with. */
+    fun startsWith(id: String) { shownOf = shownOf ?: id }
 
     // The phone's conversation and the orbit's are one (VoiceStreamClient.CHAT_ID): after a restart the app shows what
     // was said before, here or on the PC.

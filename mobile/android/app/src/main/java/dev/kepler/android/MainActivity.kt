@@ -50,7 +50,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Adjust
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
@@ -123,23 +122,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The app's places: talking to the assistant, and the orbit's — the server's sessions, Teams, the backlog,
- *  one page (OrbitScreen) that the bar leads. The knowledge training is in
+/** The app's places, as the bar has them: the orbit's — the sessions, Teams, the backlog, pages (OrbitScreen) that the bar
+ *  leads — and, last, talking to the assistant: the face of the Kepler the app is on. The knowledge training is in
  *  the settings. */
 enum class Tab(@StringRes val label: Int) {
-    Assistant(R.string.app_name), Sessions(R.string.tab_sessions), Teams(R.string.tab_teams),
-    Backlog(R.string.tab_backlog);
+    Sessions(R.string.tab_sessions), Teams(R.string.tab_teams), Backlog(R.string.tab_backlog), Assistant(R.string.app_name);
 
     /** The orbit page's place for this tab (media/orbit.js keplerTouch.go). */
     val dest: String get() = name.lowercase()
 }
 
-/** Whether the server has what the tab shows (the page's chrome): Teams chats, a backlog; the rest always. */
-fun Tab.offeredBy(c: OrbitChrome): Boolean = when (this) {
-    Tab.Teams -> c.teams
-    Tab.Backlog -> c.backlog
-    else -> true
-}
+/** Whether any Kepler has what the tab shows (Orbits.chrome). */
+fun Tab.offeredBy(c: OrbitChrome): Boolean = c.offers(dest)
 
 class MainActivity : ComponentActivity() {
 
@@ -431,6 +425,7 @@ fun AppScreen(
     val keplers by remember { Settings.servers(ctx) }.collectAsState(initial = emptyList())
     val activeKepler by remember { Settings.activeServer(ctx) }.collectAsState(initial = null)
     val keplerScope = rememberCoroutineScope()
+    LaunchedEffect(activeKepler?.id) { activeKepler?.let { KeplerSession.startsWith(it.id) } }
 
     // Wall clock: every second on the desk display, on each full minute otherwise —
     // the meeting countdown / "Now · until" line and its expiry follow this tick.
@@ -447,6 +442,13 @@ fun AppScreen(
     // A tab tapped again.
     var reselect by remember { mutableIntStateOf(0) }
     val select: (Tab) -> Unit = { t -> if (t == tab) reselect++ else setTab(t) }
+    // The bar's face: whose the app is, the others unfolded from it. Another one chosen counts for the tab that shows, too.
+    val news by Feeds.news.collectAsState()
+    val faces = remember(keplers, news) { Faces.of(keplers, news) }
+    val fan = remember { FaceFan() }
+    val choose: (String) -> Unit = { id -> keplerScope.launch { Keplers.activate(ctx, id) } }
+    val me = FaceTab(faces, activeKepler?.id, fan, choose) { Faces.other(faces, activeKepler?.id, Keplers.before)?.let(choose) }
+    BackHandler(enabled = fan.open) { fan.open = false }
     // A pairing link opened from outside: the settings, prefilled.
     LaunchedEffect(pairLink) { if (pairLink != null) showSettings = true }
     // The orbit's page, kept over the layouts below (OrbitScreen rememberOrbits): what it says of itself (where it is,
@@ -553,9 +555,6 @@ fun AppScreen(
                     figure = { FigureBox(phase, onAvatarBox = { avatarBox = it }) },
                     state = stateLine(phase, online, wakeState, wakeActive),
                     title = activeKepler?.label ?: stringResource(R.string.app_name),
-                    keplers = keplers,
-                    activeId = activeKepler?.id,
-                    onChoose = { id -> keplerScope.launch { Keplers.activate(ctx, id) } },
                 ) {
                     // Straight to the server's assistant session, or its quick front desk first.
                     val directLabel = stringResource(if (direct) R.string.direct_on else R.string.direct_off)
@@ -609,7 +608,7 @@ fun AppScreen(
             val tabs = Tab.entries.filter { it.offeredBy(chrome) }
             if (wide) {
                 Row(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                    if (!chrome.locked) NavRail(tabs, tab, chrome.badges, onSelect = select)
+                    if (!chrome.locked) NavRail(tabs, tab, chrome.badges, me, onSelect = select)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (nativeTop) topBar()
                         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -620,9 +619,10 @@ fun AppScreen(
                     if (nativeTop) topBar()
                     Box(Modifier.weight(1f).fillMaxWidth()) { content() }
                     // The keyboard needs the room (the voice tab's text field, a sheet's field).
-                    if (bar && !WindowInsets.isImeVisible) NavBar(tabs, tab, chrome.badges, onSelect = select)
+                    if (bar && !WindowInsets.isImeVisible) NavBar(tabs, tab, chrome.badges, me, onSelect = select)
                 }
             }
+            FaceFanLayer(faces, activeKepler?.id, fan, choose)
         }
     }
 
@@ -666,13 +666,8 @@ private fun TopBar(
     figure: @Composable () -> Unit,
     state: Pair<String, Color>?,
     title: String,
-    keplers: List<SavedServer>,
-    activeId: String?,
-    onChoose: (String) -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    // With more than one Kepler, the title is the switcher: the active one's name, a tap lists the others.
-    var choosing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -680,31 +675,7 @@ private fun TopBar(
         figure()
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Box {
-                Row(
-                    Modifier.clickable(enabled = keplers.size > 1) { choosing = true },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(title, color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1)
-                    if (keplers.size > 1) Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.kepler_switch), tint = JColors.Said, modifier = Modifier.size(20.dp))
-                }
-                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = JColors.Sheet) {
-                    for (k in keplers) {
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(k.label, color = if (k.id == activeId) JColors.Ice else JColors.Ink, fontSize = 15.sp)
-                                    Text(k.url.substringAfter("://"), color = JColors.Mute, fontSize = 11.sp, fontFamily = JFonts.Mono, maxLines = 1)
-                                }
-                            },
-                            onClick = {
-                                choosing = false
-                                if (k.id != activeId) onChoose(k.id)
-                            },
-                        )
-                    }
-                }
-            }
+            Text(title, color = JColors.Ink, fontFamily = JFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             state?.let { MonoLabel(it.first, color = it.second, size = 10.sp, spacing = 0.16f) }
         }
         actions()
@@ -712,18 +683,42 @@ private fun TopBar(
 }
 
 @Composable
-private fun NavBar(tabs: List<Tab>, tab: Tab, badges: Map<String, Int>, onSelect: (Tab) -> Unit) {
+private fun NavBar(tabs: List<Tab>, tab: Tab, badges: Map<String, Int>, me: FaceTab, onSelect: (Tab) -> Unit) {
     Column(Modifier.fillMaxWidth().background(JColors.Bg2)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(JColors.Line))
         Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (t in tabs) NavItem(TAB_ICON.getValue(t), stringResource(t.label), tab == t, badges[t.dest] ?: 0) { onSelect(t) }
+            for (t in tabs) {
+                if (t == Tab.Assistant) FaceItem(me, tab == t, Modifier.weight(1f).fillMaxHeight()) { onSelect(t) }
+                else NavItem(TAB_ICON.getValue(t), stringResource(t.label), tab == t, badges[t.dest] ?: 0) { onSelect(t) }
+            }
         }
     }
 }
 
-/** Each tab's icon: the voice, the orbit's sessions, Teams, the board. */
+/** What the bar's face needs: the Keplers, the one the app is on, the others unfolded, what choosing one and going back do. */
+private class FaceTab(val faces: List<Face>, val active: String?, val fan: FaceFan, val choose: (String) -> Unit, val back: () -> Unit)
+
+/** The Kepler tab: the face and the name of the one the app is on (KeplerFaces.kt faceGestures). */
+@Composable
+private fun FaceItem(me: FaceTab, selected: Boolean, modifier: Modifier, onTap: () -> Unit) {
+    val face = me.faces.firstOrNull { it.id == me.active } ?: Face("", stringResource(R.string.app_name), JColors.Ice)
+    val hold = if (me.faces.size > 1) stringResource(R.string.kepler_switch) else null
+    Column(
+        modifier.faceGestures(me.faces, me.fan, listOfNotNull(face.name, hold).joinToString(", "), onTap, me.back, me.choose),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        BarFace(face, selected, me.faces.sumOf { if (it.id == me.active) 0 else it.news })
+        Spacer(Modifier.height(1.dp))
+        Text(
+            face.name, color = if (selected) JColors.Ink else JColors.Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** Each other tab's icon: the orbit's sessions, Teams, the board. */
 private val TAB_ICON = mapOf(
-    Tab.Assistant to Icons.Outlined.Adjust, Tab.Sessions to Icons.Outlined.Public, Tab.Teams to Icons.Outlined.Forum,
+    Tab.Sessions to Icons.Outlined.Public, Tab.Teams to Icons.Outlined.Forum,
     Tab.Backlog to Icons.Outlined.ViewKanban,
 )
 
@@ -732,14 +727,16 @@ val WIDE = 840.dp
 
 /** The tabs on a tablet: a rail down the left edge. */
 @Composable
-private fun NavRail(tabs: List<Tab>, tab: Tab, badges: Map<String, Int>, onSelect: (Tab) -> Unit) {
+private fun NavRail(tabs: List<Tab>, tab: Tab, badges: Map<String, Int>, me: FaceTab, onSelect: (Tab) -> Unit) {
     Row(Modifier.fillMaxHeight()) {
         Column(
             Modifier.fillMaxHeight().width(88.dp).background(JColors.Bg2).padding(top = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for (t in tabs) RailItem(TAB_ICON.getValue(t), stringResource(t.label), tab == t, badges[t.dest] ?: 0) { onSelect(t) }
+            for (t in tabs.filter { it != Tab.Assistant }) RailItem(TAB_ICON.getValue(t), stringResource(t.label), tab == t, badges[t.dest] ?: 0) { onSelect(t) }
+            Spacer(Modifier.weight(1f)) // the face at the foot: the others unfold above it
+            FaceItem(me, tab == Tab.Assistant, Modifier.width(76.dp).padding(bottom = 14.dp)) { onSelect(Tab.Assistant) }
         }
         Box(Modifier.fillMaxHeight().width(1.dp).background(JColors.Line))
     }

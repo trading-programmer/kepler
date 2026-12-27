@@ -102,8 +102,9 @@ html[data-device] [aria-checked=true] .t-sw { background: var(--ice); }
 html[data-device] [aria-checked=true] .t-sw::after { translate: 20px 0; background: #06101C; }
 html[data-device] .t-kn { display: grid; gap: 10px; }
 html[data-device] .t-kn button { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 16px; border-radius: 14px; font: 600 16px var(--display); }
-/* the page of another Kepler (a guest): its list never shows, only what it was opened for */
-html.t-guest .o-orbit, html.t-guest .obar, html.t-guest .t-fab { visibility: hidden; }
+/* the page of another Kepler (a guest): its list never shows, only what it was opened for; Teams and the backlog are whole
+   there, once the app is on that Kepler (t-place) */
+html.t-guest .o-orbit, html.t-guest:not(.t-place) .obar, html.t-guest .t-fab { visibility: hidden; }
 html.t-guest .stage:not(.zoomed)::after { content: "Opening…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--mute); font: 500 14px var(--sans); }
 html.t-guest .chat .where::before { content: var(--guest); color: #C59CFF; }
 /* Kepler's chips: red pipelines, what he asks, the knowledge questions */

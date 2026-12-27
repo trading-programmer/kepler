@@ -77,9 +77,11 @@ Tap **Test connection** (it calls `GET /api/ping`), then **Save**.
 ### More than one Kepler
 
 The app can be paired with several Keplers, a home one and a work one, say. Add another under Settings → Add a Kepler
-(the same way: its QR code or address and token; the same address again only updates its token). One is active, the
-main one: the voice, Teams, the Backlog, the deck and the wake word are its, and the title on the voice tab
-switches between them (Settings → Keplers too).
+(the same way: its QR code or address and token; the same address again only updates its token). The app is on
+one of them: the voice, the deck and the wake word are its, and Teams and the Backlog show its own. The last tab wears its
+face and its name. Hold it and the others unfold above it: drag to one and let go, or tap it; the tab you are on stays.
+A double tap goes back to the one before. A number on the face counts what the others wrote meanwhile. The bar is the same
+whichever Kepler the app is on: Teams and the Backlog are there when any of them has one.
 
 The Sessions tab shows the sessions of all of them in one list, what needs you first. Each Kepler has its colour and a
 line on top with its budgets and what is wrong there; a tap on it opens its sheet (the VPN, the numbers, its name on this

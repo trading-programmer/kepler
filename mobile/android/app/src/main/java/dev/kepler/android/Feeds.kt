@@ -12,7 +12,11 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,6 +67,11 @@ object Feeds {
         status(ctx)
         others(ctx)
     }
+
+    private val _news = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** How many messages came from each Kepler while the app was on another one (the bar's face counts them). */
+    val news: StateFlow<Map<String, Int>> = _news.asStateFlow()
+    fun seen(id: String) = _news.update { it - id }
 
     /** The Keplers not shown: their new questions and proactive messages as notifications. */
     suspend fun others(ctx: Context) {
@@ -145,8 +154,9 @@ object Feeds {
      * reports work ordered from the phone. [server]: the Kepler it came from (null: the active one).
      */
     suspend fun show(ctx: Context, item: ProactiveItem, server: SavedServer? = null) {
-        if (PhoneDnd.on.value) return
         val from = server ?: Settings.activeServer(ctx).first() ?: return
+        if (from.id != Settings.activeServer(ctx).first()?.id) _news.update { it + (from.id to (it[from.id] ?: 0) + 1) }
+        if (PhoneDnd.on.value) return
         val message = item.message.trim()
         val title = titled(ctx, from, ctx.getString(if (item.severity == "high") R.string.notif_title_important else R.string.app_name))
         val link = onlyLink(message)

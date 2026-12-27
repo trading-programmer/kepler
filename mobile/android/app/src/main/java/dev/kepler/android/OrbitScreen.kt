@@ -102,7 +102,8 @@ import java.io.IOException
  *
  * The page belongs to the activity, not to a layout: [rememberOrbits] keeps it, [OrbitTab] places it wherever the layout
  * puts the orbit's tabs — rotation, the desk display and the tablet's rail move its WebView, never rebuild it. The pages
- * of the other Keplers lie behind the main one's ([Orbits]).
+ * of the other Keplers lie behind the main one's ([Orbits]); on Teams and the backlog the page of the Kepler the app is
+ * on shows.
  */
 @Composable
 fun OrbitTab(orbits: Orbits, shown: Boolean) {
@@ -114,7 +115,7 @@ fun OrbitTab(orbits: Orbits, shown: Boolean) {
     }
     Box(Modifier.fillMaxSize()) {
         for (orbit in listOf(orbits.main) + orbits.guests) key(orbit) { OrbitPage(orbit, shown && orbit === front) }
-        if (shown && front === orbits.main) {
+        if (shown && (front === orbits.main || front === orbits.placed)) {
             val error = front.error
             when {
                 error != null -> OrbitMessage(error, retry = { front.reload() }, settings = { front.settings() })
@@ -166,10 +167,11 @@ internal class OrbitNow(
 )
 
 /**
- * The orbit pages of this activity, outside its layouts: [self]'s, the main Kepler's — [server] is its address —, and
- * one for each other Kepler of [keplers]. The main one's is made as soon as the app shows, behind the voice tab too
- * (hidden, the page told so — it shows the moment a tab is tapped). A new [server] makes a new page. [shown]: an orbit
- * tab on screen (not the voice tab, not the desk display). [onChrome]: what the page says of itself.
+ * The orbit pages of this activity, outside its layouts: one for each Kepler of [keplers]. The main one carries the list
+ * of all their sessions: the one the app was on as it opened, as long as it is paired; made as soon as the app shows,
+ * behind the voice tab too (hidden, the page told so — it shows the moment a tab is tapped). [self]: the Kepler the app is
+ * on now — [server] is its address —, whose Teams and backlog show; another one chosen builds no page anew. [shown]: an
+ * orbit tab on screen (not the voice tab, not the desk display). [onChrome]: what the pages say of themselves.
  */
 @Composable
 fun rememberOrbits(
@@ -192,17 +194,18 @@ fun rememberOrbits(
         picker.launch(intent)
     }
     val now = rememberUpdatedState(OrbitNow(dest, shown, onChrome, onSettings, choose))
+    var host by remember { mutableStateOf(server) }
+    LaunchedEffect(keplers, server) { if (keplers.isNotEmpty() && keplers.none { it.config == host }) host = server }
     // The main Kepler not reachable as the app opens (asleep): another one's page shows the list until it answers.
-    var standIn by remember(server) { mutableStateOf<SavedServer?>(null) }
-    val tried = remember(server) { mutableSetOf<String>() }
-    val others by rememberUpdatedState(keplers.filter { it.config != server })
-    val orbits = remember(server, standIn) {
-        Orbits(ctx, standIn?.config ?: server, now, standsIn = standIn != null,
+    var standIn by remember(host) { mutableStateOf<SavedServer?>(null) }
+    val tried = remember(host) { mutableSetOf<String>() }
+    val others by rememberUpdatedState(keplers.filter { it.config != host })
+    val orbits = remember(host, standIn) {
+        Orbits(ctx, standIn?.config ?: host, now, standsIn = standIn != null,
             onLost = { standIn?.let { tried += it.id }; standIn = others.firstOrNull { it.id !in tried } },
             onMainBack = { tried.clear(); standIn = null })
     }
-    val orbit = orbits.main
-    LaunchedEffect(orbits, self, keplers) { if (self?.config == server) orbits.paired(standIn ?: self, self, keplers) }
+    LaunchedEffect(orbits, keplers) { keplers.firstOrNull { it.config == host }?.let { orbits.paired(standIn ?: it, it, keplers) } }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, orbits) {
         val observer = LifecycleEventObserver { _, ev ->
@@ -223,16 +226,11 @@ fun rememberOrbits(
         orbits.pace()
         while (shown) { delay(RETRY_MS); orbits.retry() }
     }
-    val web = orbit.web
-    // The app's tab says where the page goes (keplerTouch.go), the page says where it is (chrome): a place the page went
-    // to by itself (a session opened) is not sent back to it. The tab tapped again: back to its first screen.
-    LaunchedEffect(web, dest, reselect) {
-        if (web != null && (reselect != orbit.reselected || dest != orbit.fromPage)) {
-            orbits.toMain()
-            web.view.evaluateJavascript("window.keplerTouch && keplerTouch.go('$dest')", null)
-        }
-        orbit.reselected = reselect
-    }
+    // The app's tab and its Kepler say which page shows and where it goes (keplerTouch.go), the page says where it is
+    // (chrome): a place the page went to by itself (a session opened) is not sent back to it. The tab tapped again: back
+    // to its first screen.
+    val page = orbits.pageFor(dest, self?.id)
+    LaunchedEffect(orbits, page, page.web, dest, reselect) { if (dest != Tab.Assistant.dest && page.web != null) orbits.show(page, dest, reselect) }
     return orbits
 }
 
@@ -244,8 +242,8 @@ private const val RETRY_MS = 30_000L
  * all; what the owner taps on one of a guest's goes back to its page ([act]), which comes to the front for a chat, a
  * sheet or a dialog and goes behind again when that is over. Its sessions' voice is its page's too (SessionVoice.Seat).
  * A guest that cannot be reached only takes its own sessions off the list; when it is the active Kepler as the app opens,
- * another one's page stands in for it ([standsIn], [onLost]) until it is back ([onMainBack]), with the sessions alone:
- * the other tabs are the active one's. Main thread only.
+ * another one's page stands in for it ([standsIn], [onLost]) until it is back ([onMainBack]). Teams and the backlog are
+ * each Kepler's own: the page of the one the app is on comes to the front for them ([pageFor], [placed]). Main thread only.
  */
 class Orbits internal constructor(
     private val ctx: Context, server: ServerConfig, private val now: State<OrbitNow>,
@@ -256,8 +254,21 @@ class Orbits internal constructor(
         private set
     var front by mutableStateOf(main)
         private set
-    /** What the app's bar follows: the main page's word; a guest in front is a detail. */
-    val chrome get() = if (front === main) main.chrome else main.chrome.copy(detail = true)
+    /** The guest whose Teams or backlog shows, the app being on its Kepler; null: the main page has the tab. */
+    var placed by mutableStateOf<Orbit?>(null)
+        private set
+    private val pages get() = listOf(main) + guests
+    /**
+     * What the app's bar follows: the word of the page with the tab; a guest in front of the list is a detail. A tab is
+     * there when any Kepler has what it shows, Teams' count is all of theirs.
+     */
+    val chrome: OrbitChrome get() {
+        val c = placed?.chrome ?: if (front === main) main.chrome else main.chrome.copy(detail = true)
+        return c.copy(
+            locked = main.chrome.locked, teams = pages.any { it.chrome.teams }, backlog = pages.any { it.chrome.backlog },
+            badges = main.chrome.badges + ("teams" to pages.sumOf { it.chrome.badges["teams"] ?: 0 }),
+        )
+    }
     private var self: SavedServer? = null
     private var active: SavedServer? = null
     private var started = false
@@ -273,7 +284,7 @@ class Orbits internal constructor(
             was.firstOrNull { it.kepler?.id == s.id && it.kepler?.config == s.config }?.also { it.kepler = s } ?: Orbit(ctx, s.config, now, this, s)
         }
         was.filter { it !in guests }.forEach { it.close() }
-        if (front !== main && front !in guests) front = main
+        if (front !== main && front !in guests) { front = main; placed = null }
         startGuests()
         tell()
     }
@@ -287,12 +298,41 @@ class Orbits internal constructor(
     // The main page first: it is what the owner waits for.
     private fun startGuests() { if (started && main.loaded) guests.forEach { it.start() } }
 
-    /** Back to the main page (another tab, the tab tapped again): a guest's goes to its list. */
+    /** Back to the main page: a guest's goes to its list. */
     internal fun toMain() {
         if (front === main) return
-        front.web?.view?.evaluateJavascript("window.keplerTouch && keplerTouch.go('sessions')", null)
+        front.go("sessions")
         front = main
+        placed = null
     }
+
+    /**
+     * Whose page has the tab [dest], the app being on the Kepler [id]: the sessions of all are the main one's; Teams and the
+     * backlog are that Kepler's, or, when it has none, the first's that does.
+     */
+    internal fun pageFor(dest: String, id: String?): Orbit {
+        if (dest == Tab.Sessions.dest || dest == Tab.Assistant.dest) return main
+        val chosen = if (self?.id == id) main else guests.firstOrNull { it.kepler?.id == id } ?: main
+        return if (chosen.chrome.offers(dest)) chosen else pages.firstOrNull { it.chrome.offers(dest) } ?: chosen
+    }
+
+    private var reselected = 0
+
+    /** The app's tab [dest], on [page]; [reselect] counts the taps on the tab that shows already. */
+    internal fun show(page: Orbit, dest: String, reselect: Int) {
+        val again = reselect != reselected
+        reselected = reselect
+        // A page that went there by itself, into a detail (a session opened from the backlog): the app's tab only follows.
+        if (!again && front.fromPage == dest && front.chrome.detail) { if (front === placed && page === main) placed = null; return }
+        if (front !== page) toMain()
+        val moved = front !== page
+        front = page
+        placed = page.takeIf { it !== main }
+        if (again || moved || dest != page.fromPage) page.go(dest)
+    }
+
+    /** What [page] says of itself, for the app: only the page with the tab moves the tab. */
+    internal fun said(page: Orbit) = now.value.onChrome(if (page === front || page === placed) chrome else chrome.copy(dest = now.value.dest))
 
     internal fun loaded(orbit: Orbit) {
         if (orbit === main) { told = null; startGuests() }
@@ -302,6 +342,7 @@ class Orbits internal constructor(
 
     /** A guest's page wants to be seen, or no more. */
     internal fun front(guest: Orbit, on: Boolean) {
+        if (guest === placed) return // it has the tab, detail or not
         if (on && guest in guests) front = guest else if (!on && front === guest) front = main
     }
 
@@ -384,8 +425,6 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
         private set
     // Where the page said it is (chrome): a place it went to by itself is not sent back to it.
     internal var fromPage: String? = null
-    // The last tab tapped again that the page went back for.
-    internal var reselected = 0
     // The app in front (ON_START to ON_STOP).
     private var started = false
     // This load failed; or it worked. An error stays until one did.
@@ -411,7 +450,8 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
         .build().toString()
     private val origin = originOf(Uri.parse(server.url))
 
-    internal val dest get() = if (kepler == null) now.value.dest else "sessions"
+    internal val dest get() = if (if (kepler == null) orbits.placed == null else orbits.placed === this) now.value.dest else "sessions"
+    internal fun go(dest: String) { web?.view?.evaluateJavascript("window.keplerTouch && keplerTouch.go('$dest')", null) }
     internal fun choose(callback: ValueCallback<Array<Uri>>, intent: Intent) = now.value.choose(callback, intent)
     fun settings() = now.value.onSettings()
 
@@ -478,7 +518,7 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
         loaded = true
         loadedAt = SystemClock.elapsedRealtime()
         fromPage = null
-        w.view.evaluateJavascript("window.keplerTouch && keplerTouch.go('$dest')", null)
+        go(dest)
         w.view.evaluateJavascript("window.keplerOrbit && keplerOrbit.visible(${w.live == true})", null)
         orbits.loaded(this)
     }
@@ -499,12 +539,11 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
     // What the page says of itself: its place, a detail or not, the bar's counts.
     internal fun chrome(w: OrbitWeb, json: String) {
         if (w !== web) return
-        val said = runCatching { chromeOf(json) }.getOrNull() ?: return
-        val c = if (kepler == null && orbits.standsIn) said.copy(teams = false, backlog = false) else said
+        val c = runCatching { chromeOf(json) }.getOrNull() ?: return
         chrome = c
-        if (kepler != null) { orbits.front(this, c.front); return }
         fromPage = c.dest
-        now.value.onChrome(c)
+        if (kepler != null) orbits.front(this, c.front)
+        orbits.said(this)
     }
 
     // A WebView whose renderer went can do nothing more: out of its layout and destroyed at once, a new one in its place.
@@ -539,7 +578,10 @@ class Orbit internal constructor(internal val ctx: Context, private val server: 
  * to the page), whether a guest's page is to come to the front ([Orbits]), the bar's counts, whether Kepler's setup is not finished yet (locked: the page waits, no tabs), and
  * what this server has: Teams chats, a backlog (their tabs only then).
  */
-data class OrbitChrome(val dest: String = "sessions", val detail: Boolean = false, val front: Boolean = false, val locked: Boolean = false, val teams: Boolean = false, val backlog: Boolean = false, val badges: Map<String, Int> = emptyMap())
+data class OrbitChrome(val dest: String = "sessions", val detail: Boolean = false, val front: Boolean = false, val locked: Boolean = false, val teams: Boolean = false, val backlog: Boolean = false, val badges: Map<String, Int> = emptyMap()) {
+    /** Whether this Kepler has what the tab [dest] shows: Teams chats, a backlog; the rest always. */
+    fun offers(dest: String) = when (dest) { "teams" -> teams; "backlog" -> backlog; else -> true }
+}
 
 private fun chromeOf(json: String): OrbitChrome {
     val o = Json.parseToJsonElement(json).jsonObject
