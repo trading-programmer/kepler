@@ -49,6 +49,7 @@ html[data-device] .t-kp em.amber { color: var(--amber); border-color: var(--ambe
 html[data-device] .t-kp em.ice { color: var(--ice-hi); border-color: var(--ice-edge); background: var(--ice-soft); }
 html[data-device] .t-chips .t-kr { width: auto; min-height: 38px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 99px; background: rgba(10,14,24,.8); }
 html[data-device] .t-chips .t-ku { display: none; }
+html[data-device] .t-chips .t-kbusy { flex: none; margin: 0; min-height: 38px; max-width: none; font-size: 13px; white-space: nowrap; }
 html[data-device] .t-chips .t-kp { grid-row: 1; flex-direction: row; }
 /* its sheet, and where a new session goes */
 html[data-device] .o-sheet:has(.t-bh) { gap: 12px; padding-top: 0; border: 1px solid var(--edge); background: linear-gradient(#121A2E, #0C1221 45%); transition: transform .2s cubic-bezier(.2,.8,.3,1); }

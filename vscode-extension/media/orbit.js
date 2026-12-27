@@ -427,7 +427,7 @@
       drawAside();
       drawRail();
     }
-    if (turned && many.several()) drawCards(); // a card names its Kepler only off the list
+    if (turned && device) drawCards(); // a card says other things in the list than off it
     // Under a chat only the form above follows (the chat's own layout depends on it): the orbit there is blurred, and
     // its cards wait for zoomOut (drawCards draws none meanwhile).
     if (under()) return;
@@ -1151,7 +1151,7 @@
         if (jmode !== was) { jsettle = performance.now() + SETTLE_MS; stir(); keplerNow(); }
         break;
       }
-      case "orbit:offline": offline = true; many.tell(); $("oOff").hidden = false; listSyncEnd(); break;
+      case "orbit:offline": offline = true; drawTouch(); $("oOff").hidden = false; listSyncEnd(); break;
       // The page in front again (media/host-client.js): the list waits for Kepler's.
       case "resumed": listSyncStart(); break;
       case "orbit:error": $("oOff").textContent = m.error; $("oOff").hidden = false; setTimeout(() => { $("oOff").hidden = true; $("oOff").textContent = offText(); }, 8000); break;
@@ -3385,8 +3385,9 @@
     if (!touchChips) return;
     const listed = stage.classList.contains("list");
     touchFind.hidden = !archiveOn;
-    setHTML(touchChips, listed ? "" : many.rows());
-    touchChips.hidden = listed;
+    if (listed) for (const k of many.keplers()) { const sec = secs.get(k.id); if (sec) setHTML(sec.head, many.head(k)); }
+    touchChips.hidden = listed || !!many.guest; // a guest's own list never shows (touch.css .t-guest)
+    setHTML(touchChips, touchChips.hidden ? "" : many.rows());
     if (sheetKind === "box") many.drawBox(sheet);
   }
   // What the owner tapped on this Kepler in the main one's list (media/keplers.js): done here, on a page that comes to the
@@ -3411,6 +3412,7 @@
     else if (a.do === "settings") { want(); zoomSettings(); }
     else if (a.do === "sheet") { openKeplerSheet(); reportChrome(); }
     else if (a.do === "vpn") vpnLogin();
+    else if (a.do === "signin") teamsSignIn();
     else if (a.do === "unhide") vscode.postMessage({ type: "orbit:unhide" });
   }
   // This Kepler as its line and its sheet show it (media/keplers.js), here or on the phone's main Kepler.
@@ -3420,7 +3422,7 @@
     const vpn = vpnView(vpnState);
     return {
       sessions: all.map(labelled), gauges, offline, hidden: hiddenN, reserve: reserve ? reserveLabel(reserve) : null, vpn: vpn && { cls: vpn.cls, text: vpn.text },
-      red: cockpit?.github?.length ?? 0, asks: asks.length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: !!signIn, lines: stationLines(), settings: true,
+      red: cockpit?.github?.length ?? 0, asks: asks.length + (cockpit?.offer ? 1 : 0), forOwner: questions?.forOwner ?? 0, signIn: signIn && { code: signIn.code }, lines: stationLines(), settings: true,
     };
   }
   if (device) {
@@ -3537,8 +3539,8 @@
       if (plus) { const own = many.start(plus.dataset.tn); if (own) act(own); } else if (b) many.openBox(b.dataset.tk);
     });
     touchChips.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-tk]");
-      if (chip) many.openBox(chip.dataset.tk);
+      const chip = e.target.closest("[data-tk]"), at = chip?.dataset.tst;
+      if (at) { const own = many.station(chip.dataset.tk, at); if (own) act(own); } else if (chip) many.openBox(chip.dataset.tk);
     });
     touchHead.after(touchChips);
     touchTop.append(touchFind);
@@ -3937,6 +3939,7 @@
     drawSetup();
     drawRail();
     drawAside();
+    drawTouch();
     reportChrome();
     // Once after the setup, on the PC: the assistant introduces itself and gets to know the owner (unless done or skipped).
     if (setUp && !device && !introAsked) { introAsked = true; Promise.resolve(window.KeplerBoot?.over).then(() => intro.start({ auto: true })).catch((e) => console.warn("[intro]", e.message)); }

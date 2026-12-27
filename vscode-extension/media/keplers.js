@@ -19,7 +19,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
   window.KeplerMany = ({ app, who, esc, own, redraw, sheet }) => {
     const guest = app?.guest ?? ""; // its name, on a guest's page
     // This one alone, from the start: the app names it, and the others, once the page is there (take).
-    let list = app ? [{ id: "own", get name() { return who(); }, i: 0, main: true, place: 0, color: HUES[0] }] : [], only = null, told = "", timer = 0, box = null; // box: what the sheet shows, a Kepler's id or "new"
+    let list = app ? [{ id: "own", unnamed: true, get name() { return who(); }, i: 0, main: true, place: 0, color: HUES[0] }] : [], only = null, told = "", timer = 0, box = null; // box: what the sheet shows, a Kepler's id or "new"
 
     const pill = ([tone, text]) => `<em class="${tone}">${esc(text)}</em>`;
     const data = (k) => (k.i ? k.data : own());
@@ -40,6 +40,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
     }
     const several = () => list.length > 1;
     const there = (k) => !data(k)?.offline && (!k.i || k.state === "on");
+    const busy = (k) => (there(k) ? data(k)?.lines ?? [] : []).filter((l) => l.busy).map((l) => `<button type="button" class="t-kbusy" data-tk="${esc(k.id)}" data-tst="${esc(l.id)}"><i></i>${esc(l.busy)}</button>`).join("");
     // The phone's list (orbit.js layoutAreas): an area per Kepler, this its head — its assistant, its quotas, what is wrong there (a tap: its
     // sheet, the VPN too: off is no trouble by itself) — and a new session on it.
     const head = (k) => {
@@ -50,14 +51,14 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
         + `<span class="t-kq">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span${g.percent >= 80 ? ' class="hot"' : ""}>${esc(g.label)} <b>${g.percent}%</b><u style="--p: ${g.percent}%"></u></span>`).join("")}</span>`
         + `${wrong.length ? `<span class="t-kw">${wrong.map(pill).join("")}</span>` : ""}</button>`
         + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`
-        + (there(k) ? data(k)?.lines ?? [] : []).filter((l) => l.busy).map((l) => `<button type="button" class="t-kbusy" data-tk="${esc(k.id)}" data-tst="${esc(l.id)}"><i></i>${esc(l.busy)}</button>`).join("");
+        + busy(k);
     };
     // Where the owner starts one: here ({ do }), or on that Kepler's page (null).
     const send = (k, act) => { if (!k.i) return act; app.toGuest(k.id, act); return null; };
     const start = (id) => send(list.find((x) => x.id === id), { do: "new" });
     const rows = () => list.map((k) => `<button type="button" class="t-kr${only === k.id ? " on" : ""}" data-tk="${esc(k.id)}" style="--k: ${k.color}"><i></i><b>${esc(k.name)}${k.main && several() ? "<small>main</small>" : ""}</b>`
       + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
-      + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`).join("");
+      + `<span class="t-kp">${troubles(k).slice(0, several() ? 2 : undefined).map(pill).join("")}</span></button>${busy(k)}`).join("");
 
     const ICONS = { vpn: "M12 3l7 3v5c0 4.6-2.9 8-7 10-4.1-2-7-5.4-7-10V6zM9 12l2 2 4-4", budget: "M4 7h16v11H4zM4 11h16M15 15h2", waits: "M12 4v9M12 17.5v.5M4 20h16L12 3z", voice: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4", plugin: "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3",
       settings: "M4 7h9M19 7h1M4 17h2M12 17h8M16 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4", hidden: "M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6M4 4l16 16", only: "M4 6h16M7 12h10M10 18h4", pen: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3" };
@@ -75,12 +76,12 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       const k = list.find((x) => x.id === box), d = data(k), up = there(k) && d, his = up ? d.sessions?.find((s) => s.owner) : null;
       const works = up ? (d.sessions ?? []).filter((s) => !s.owner && s.status === "working").length : 0;
       const state = k.state === "off" || d?.offline ? "Not reachable" : k.state === "old" ? "Needs an update" : !d ? "Connecting…" : works ? `${works} working` : "Nothing at work";
-      const waits = up ? [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · ") : "";
+      const waits = up ? [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn === true && "Teams sign-in"].filter(Boolean).join(" · ") : "";
       return `<div class="t-bh" style="--k: ${k.color}"><button type="button" class="t-grab" data-sheet="close" aria-label="Close"></button>${his ? window.keplerAssistantButton(his, { esc, key: k.i ? `${k.id}|${his.key}` : his.key }) : '<i class="t-kd"></i>'}`
-        + (renaming ? `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">` : `<div><h2>${esc(k.name)}</h2><small>${esc([k.main && several() && "Main Kepler", state].filter(Boolean).join(" · "))}</small></div><button type="button" class="t-bp" data-kpen aria-label="Change its name on this phone">${icon("pen")}</button>`) + "</div>"
+        + (renaming ? `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">` : `<div><h2>${esc(k.name)}</h2><small>${esc([k.main && several() && "Main Kepler", state].filter(Boolean).join(" · "))}</small></div>${k.unnamed ? "" : `<button type="button" class="t-bp" data-kpen aria-label="Change its name on this phone">${icon("pen")}</button>`}`) + "</div>"
         + (k.state === "off" || d?.offline ? `<p>${esc(k.error || "Asleep, or without a network.")}</p>` : k.state === "old" ? "<p>It answers, but it is too old for the shared list: update Kepler there.</p>" : "")
         + (!up ? "" : (d.gauges.length ? `<div class="t-bq" style="--n: ${d.gauges.length}">${d.gauges.map(tile).join("")}</div>` : "")
-          + block([waits && row("waits", "Waiting there", waits, "sheet", { tone: "amber" }), d.reserve && row("budget", "Budget", d.reserve.replace(/^Budget spent · /, ""), null, { tone: "amber" }), d.vpn && (d.vpn.cls === "off" ? row("vpn", "VPN", "Connect", "vpn", { says: "it is not connected" }) : row("vpn", "VPN", d.vpn.text.replace(/^VPN · /, ""), null))])
+          + block([d.signIn?.code && row("waits", "Teams sign-in", d.signIn.code, "signin", { tone: "amber", says: "copies the code and opens Microsoft's page" }), waits && row("waits", "Waiting there", waits, "sheet", { tone: "amber" }), d.reserve && row("budget", "Budget", d.reserve.replace(/^Budget spent · /, ""), null, { tone: "amber" }), d.vpn && (d.vpn.cls === "off" ? row("vpn", "VPN", "Connect", "vpn", { says: "it is not connected" }) : row("vpn", "VPN", d.vpn.text.replace(/^VPN · /, ""), null))])
           + block([...(d.lines ?? []).map((l) => row(/voice/i.test(l.id) ? "voice" : "plugin", l.title, l.note, `station:${l.id}`, { says: l.button })), d.settings && row("settings", "Settings", "", "settings")])
           + block([several() && `<button type="button" class="t-br" role="switch" aria-checked="${only === k.id}" data-kdo="only"><i>${icon("only")}</i><span>Only show its sessions</span><b class="t-sw"></b></button>`, d.hidden && row("hidden", "Hidden sessions", `${d.hidden}`, "unhide", { says: "show them again" })]));
     }
@@ -99,7 +100,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       merge(sessions) {
         if (!list.length) return sessions;
         return list.filter((k) => !only || k.id === only)
-          .flatMap((k) => (!k.i ? (own().offline ? [] : sessions.map((s) => ({ ...s, of: k }))) : there(k) ? k.data.sessions.map((s) => ({ ...s, key: `${k.id}|${s.key}`, ownKey: s.key, of: k })) : []));
+          .flatMap((k) => (!k.i ? (own().offline && several() ? [] : sessions.map((s) => ({ ...s, of: k }))) : there(k) ? k.data.sessions.map((s) => ({ ...s, key: `${k.id}|${s.key}`, ownKey: s.key, of: k })) : []));
       },
       away: (s) => !!s.of?.i,
       send: (s, act) => app.toGuest(s.of.id, act),

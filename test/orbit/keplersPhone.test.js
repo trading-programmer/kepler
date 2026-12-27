@@ -112,6 +112,36 @@ test("one Kepler has its area like several have, from the start; what only tells
   assert.deepEqual(plain(mount(null).keplers()), [], "outside of the app there is no such list");
 });
 
+test("one Kepler alone: its list stays when the server is away, its tablet chip says all, and the pen waits for the app's name", () => {
+  const sheets = [], window = {}, off = { ...data("Making Anna's voice, 2 of 6"), offline: true };
+  vm.runInNewContext(CODE, { window, setTimeout, clearTimeout });
+  let own = off;
+  const many = window.KeplerMany({ app: { guest: "", toGuest() {} }, who: () => "Juno", esc: String, own: () => own, redraw() {}, sheet: (html) => sheets.push(html) }), other = { id: "b", name: "Milo", state: "on", data: data(null) };
+  assert.equal(many.merge([{ key: "s" }]).length, 1);
+  own = { ...off, offline: false, vpn: { cls: "off", text: "VPN" }, red: 1, asks: 1, signIn: { code: "ABCD1234" } };
+  many.openBox("own");
+  assert.doesNotMatch(sheets.at(-1), /data-kpen/);
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [] });
+  many.openBox("a");
+  assert.match(sheets.at(-1), /data-kpen/);
+  assert.match(many.rows(), /VPN off.*1 red.*Teams sign-in.*asks 1.*class="t-kbusy" data-tk="a" data-tst="plugin:voice-studio:studio"/s);
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [other] });
+  own = off;
+  assert.equal(many.merge([{ key: "s" }]).length, 0, "beside another one that is there, the one away has none");
+});
+
+test("the Teams sign-in has a line of its own with the code, here and on another Kepler; an older one only says so", () => {
+  const { many, sent, sheets } = phone(), kepler = (id, signIn) => ({ id, name: id, state: "on", data: { ...data(null), signIn } });
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [kepler("b", { code: "ABCD1234" }), kepler("c", true)] });
+  many.openBox("b");
+  assert.match(sheets.at(-1), /data-kdo="signin" aria-label="Teams sign-in, ABCD1234, copies the code/);
+  assert.doesNotMatch(sheets.at(-1), /Waiting there/);
+  many.click(tap("signin"));
+  assert.deepEqual(plain(sent), [["b", { do: "signin" }]]);
+  many.openBox("c");
+  assert.match(sheets.at(-1), /Waiting there<\/span><em>Teams sign-in/);
+});
+
 // One page draws both: a class of the sheet that the chat has too gives its button there the sheet's look.
 test("the classes of a Kepler's sheet are none of the chat's", () => {
   const read = (f) => fs.readFileSync(new URL(`../../vscode-extension/media/${f}`, import.meta.url), "utf8");
