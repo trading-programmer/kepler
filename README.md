@@ -14,8 +14,7 @@ Kepler is an open-source AI assistant that you put together yourself: give it a 
 talk to it, at your PC or [from your phone](#on-your-phone). It runs on your own machine, on **Claude or GitHub Copilot**.
 
 [![A film: late at the office a man says "Take over", Kepler rises from the laptop as a small being of light and answers "Go. I've got this", one tap on the phone in the street, and he is home in time](docs/screenshots/film.webp)](https://github.com/user-attachments/assets/decda195-a1af-404e-a454-446b9a7db61e)
-
-<sub>[Watch the film](https://github.com/user-attachments/assets/decda195-a1af-404e-a454-446b9a7db61e): half a minute, with sound. And [what it can do](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48), in one minute.</sub>
+<br><sub>[Watch the film](https://github.com/user-attachments/assets/decda195-a1af-404e-a454-446b9a7db61e): half a minute, with sound. And [what it can do](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48), in one minute.</sub>
 
 ```bash
 git clone https://github.com/trading-programmer/kepler && cd kepler
