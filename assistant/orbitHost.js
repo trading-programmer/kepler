@@ -573,7 +573,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: msg.type, req: msg.req ?? null, data: { key: of, error: e.message } }));
           break;
         }
-        case "changesSeen": call("/api/sessions/" + key() + "/changes/seen", { method: "POST", body: { at: msg.at } }); break;
+        // Of the session it names: the page tells it as another one comes into its place.
+        case "changesSeen": call("/api/sessions/" + encodeURIComponent(msg.key) + "/changes/seen", { method: "POST", body: { at: msg.at } }); break;
       }
     }
 

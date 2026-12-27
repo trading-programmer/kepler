@@ -208,12 +208,19 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
     }
     return got;
   }
-  // The commits from one HEAD to another, newest first (20 at most), each with when it was made (ms) and whether it merges.
+  // The commits from one HEAD to another, newest first (20 at most): when each was written (at, ms: a rebase, an amend and a
+  // pick keep it) and when it was put there (put), whether it merges, the files it names.
   async function commits(root, from, to) {
     if (!from || !to || from === to) return [];
-    const out = await git(root, ["log", "--format=%h%x00%s%x00%ct%x00%p", "-n", "20", `${from}..${to}`]).then((b) => b.toString("utf8"), () => "");
-    return out.split("\n").filter(Boolean).map((l) => { const [sha, subject, at, parents] = l.split("\0"); return { sha, subject, at: Number(at) * 1000, merge: parents.includes(" ") }; });
+    const out = await git(root, ["-c", "core.quotepath=false", "log", "--format=%x01%h%x00%s%x00%at%x00%ct%x00%p", "--name-only", "-n", "20", `${from}..${to}`]).then((b) => b.toString("utf8"), () => "");
+    return out.split("\x01").filter(Boolean).map((c) => {
+      const [head, ...names] = c.split("\n"), [sha, subject, at, put, parents] = head.split("\0");
+      return { sha, subject, at: Number(at) * 1000, put: Number(put) * 1000, merge: parents.includes(" "), files: names.filter(Boolean) };
+    });
   }
+  // Whether a commit is on no branch any more (a reset dropped it), and whether the repo ignores a file.
+  const dropped = (root, sha) => git(root, ["for-each-ref", "--count=1", "--contains", sha, "refs/heads", "refs/remotes", "refs/tags"]).then((b) => !text(b));
+  const ignores = (root, file) => git(root, ["check-ignore", "-q", "--", file]).then(() => true, () => false);
   // The lines added and removed between pairs of blobs ([a, b], null: not there) → [{ adds, dels }], a binary's null: each
   // pair one file of two trees made for it, so any number of them is three git runs.
   async function pairs(root, list) {
@@ -229,5 +236,5 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   // What the store holds from before the rounds kept (two weeks): unreferenced, so prune takes what is older.
   const prune = () => (fs.existsSync(path.join(storeDir, "HEAD")) ? git(storeDir, ["prune", "--expire=14.days.ago"]).then(() => true) : Promise.resolve(false));
 
-  return { repoOf, commonOf, state, keepLoose, diff, blobs, pairs, commits, store, prune };
+  return { repoOf, commonOf, state, keepLoose, diff, blobs, pairs, commits, dropped, ignores, store, prune };
 }

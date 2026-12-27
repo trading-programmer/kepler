@@ -34,7 +34,9 @@ const why = (id) => ({ key: `w-${id}`, words: `why ${id}`, label: id, item: id }
 async function call(rounds, s, id, tool, input, cwd, does) {
   await rounds.before(s, tool, input, cwd, id);
   does?.();
-  return rounds.after(s, id, tool, why);
+  const steps = await rounds.after(s, id, why);
+  assert.ok(steps.length < 2, "one call at a time: one step");
+  return steps[0] ?? null;
 }
 const short = (step) => step && [step.id, ...step.repos.flatMap((r) => r.files.map((f) => `${path.basename(r.root)}/${f.path} ${f.status} +${f.adds} -${f.dels}`))];
 
@@ -76,11 +78,11 @@ test("a command waits for the state after the one before it; a failed one's chan
   rounds.begin(s, { promptId: "p1", prompt: "two scripts" });
   await rounds.before(s, "Bash", { command: "one" }, repo, "b1");
   fs.writeFileSync(path.join(repo, "one.txt"), "1\n");
-  const first = rounds.after(s, "b1", "Bash", why); // nobody waits for it …
+  const first = rounds.after(s, "b1", why); // nobody waits for it …
   await rounds.before(s, "Bash", { command: "two" }, repo, "b2"); // … but the next command
   fs.writeFileSync(path.join(repo, "two.txt"), "2\n");
-  const second = await rounds.after(s, "b2", "Bash", why);
-  assert.deepEqual([short(await first), short(second)], [["b1", "app/one.txt A +1 -0"], ["b2", "app/two.txt A +1 -0"]]);
+  const second = await rounds.after(s, "b2", why);
+  assert.deepEqual([short((await first)[0]), short(second[0])], [["b1", "app/one.txt A +1 -0"], ["b2", "app/two.txt A +1 -0"]]);
 });
 
 test("what git brings is no change of the session's: a merge of a branch forward, a switch; its own work in the same command is", async () => {
@@ -97,21 +99,106 @@ test("what git brings is no change of the session's: a merge of a branch forward
   assert.deepEqual(short(mixed), ["b2", "app/README.md M +1 -0"]);
 });
 
+// A checkout with a remote whose main went on: one commit of a colleague's in it.
+function behind(at, folder) {
+  const repo = at("app"), up = path.join(folder, "up.git"), other = path.join(folder, "other");
+  git(folder, "clone", "-q", "--bare", repo, up);
+  git(repo, "remote", "add", "origin", up);
+  git(folder, "clone", "-q", up, other);
+  fs.writeFileSync(path.join(other, "theirs.js"), "1\n2\n");
+  git(other, "add", ".");
+  git(other, "-c", "user.name=C", "-c", "user.email=c@example.com", "commit", "-qm", "Theirs");
+  git(other, "push", "-q", "origin", "main");
+  return repo;
+}
+test("a rebase onto a colleague's work counts the session's own files only, an older commit moved along none; its commit stands once", async () => {
+  const { open, at, folder } = fleet(["app"]), repo = behind(at, folder);
+  fs.writeFileSync(path.join(repo, "old.js"), "old\n");
+  git(repo, "add", ".");
+  execFileSync("git", ["commit", "-qm", "Mine, last week"], { cwd: repo, env: { ...process.env, GIT_AUTHOR_DATE: "2026-12-01T10:00:00Z" } });
+  const rounds = open(), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  await rounds.begin(s, { promptId: "p1", prompt: "rebase" }).ready;
+  await new Promise((r) => setTimeout(r, 1100)); // a commit's time is in seconds
+  const both = await call(rounds, s, "b1", "Bash", { command: "commit && pull --rebase" }, repo, () => {
+    fs.appendFileSync(path.join(repo, "README.md"), "more\n");
+    git(repo, "commit", "-qam", "Mine, now");
+    git(repo, "pull", "-q", "--rebase", "origin", "main");
+  });
+  assert.deepEqual([short(both), both.repos[0].made.map((c) => c.subject)], [["b1", "app/README.md M +1 -0"], ["Mine, now"]]);
+  const amend = await call(rounds, s, "b2", "Bash", { command: "git commit --amend" }, repo, () => git(repo, "commit", "-q", "--amend", "-m", "Mine, better said"));
+  assert.deepEqual([amend.repos[0].files, amend.repos[0].made.map((c) => [c.subject, c.at === both.repos[0].made[0].at])], [[], [["Mine, better said", true]]]);
+});
+
+test("a commit dropped again takes its change back; a branch left keeps it", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] }, file = path.join(repo, "README.md");
+  rounds.begin(s, { promptId: "p1", prompt: "try it" });
+  await call(rounds, s, "e1", "Edit", { file_path: file }, repo, () => fs.writeFileSync(file, "# app\nx\n"));
+  await call(rounds, s, "b1", "Bash", { command: "git switch -c topic && git commit" }, repo, () => { git(repo, "switch", "-qc", "topic"); git(repo, "commit", "-qam", "X"); });
+  assert.equal(await call(rounds, s, "b2", "Bash", { command: "git switch main" }, repo, () => git(repo, "switch", "-q", "main")), null);
+  assert.equal(await call(rounds, s, "b3", "Bash", { command: "git switch topic" }, repo, () => git(repo, "switch", "-q", "topic")), null);
+  assert.deepEqual(short(await call(rounds, s, "b4", "Bash", { command: "git reset --hard HEAD~1" }, repo, () => git(repo, "reset", "-q", "--hard", "HEAD~1"))), ["b4", "app/README.md M +0 -1"]);
+});
+
+test("whose a change is: an edit's the file it names, even when two end together; what changed before a command began is nobody's", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] }, p = (n) => path.join(repo, n);
+  await rounds.begin(s, { promptId: "p1", prompt: "go" }).ready;
+  for (const [id, n] of [["e1", "a.txt"], ["e2", "b.txt"]]) await rounds.before(s, "Write", { file_path: p(n) }, repo, id);
+  for (const n of ["a.txt", "b.txt", "editor.txt"]) fs.writeFileSync(p(n), "1\n");
+  const [one, two] = await Promise.all([rounds.after(s, "e1", why), rounds.after(s, "e2", why)]);
+  assert.deepEqual([one.map(short), two], [[["e1", "app/a.txt A +1 -0"], ["e2", "app/b.txt A +1 -0"], [null, "app/editor.txt A +1 -0"]], []]);
+  fs.appendFileSync(p("editor.txt"), "2\n"); // while the model thinks
+  await new Promise((r) => setTimeout(r, 60));
+  await rounds.before(s, "Bash", { command: "gen" }, repo, "b1");
+  await new Promise((r) => setTimeout(r, 40));
+  fs.writeFileSync(p("gen.txt"), "made\n");
+  fs.renameSync(p("a.txt"), p("moved.txt")); // its time of writing stays the old one
+  assert.deepEqual((await rounds.after(s, "b1", why)).map(short), [[null, "app/editor.txt M +1 -0"], ["b1", "app/gen.txt A +1 -0", "app/moved.txt R +0 -0"]]);
+});
+
+test("work goes on after the round: a sub-agent's edit, a command in the background until it ends", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] }, p = (n) => path.join(repo, n);
+  let r = rounds.begin(s, { promptId: "p1", prompt: "build beside" });
+  assert.equal(await call(rounds, s, "bg", "Bash", { command: "build", run_in_background: true }, repo), null, "nothing yet");
+  rounds.end(s);
+  await r.closing;
+  assert.deepEqual(short(await call(rounds, s, "a1", "Edit", { file_path: p("README.md") }, repo, () => fs.writeFileSync(p("README.md"), "# App\n"))), ["a1", "app/README.md M +1 -1"]);
+  r = rounds.begin(s, { promptId: "p2", prompt: "meanwhile" });
+  fs.writeFileSync(p("built.js"), "1\n");
+  await rounds.before(s, "Write", { file_path: p("mine.js") }, repo, "e1");
+  fs.writeFileSync(p("mine.js"), "1\n");
+  assert.deepEqual((await rounds.after(s, "e1", why)).map(short), [["bg", "app/built.js A +1 -0"], ["e1", "app/mine.js A +1 -0"]]);
+  fs.appendFileSync(p("built.js"), "2\n");
+  assert.deepEqual((await rounds.taskEnded(s, "bg", why)).map(short), [["bg", "app/built.js M +1 -0"]]);
+  assert.deepEqual(rounds.steps(s).map(short), [["a1", "app/README.md M +1 -1"], ["bg", "app/built.js A +1 -0"], ["e1", "app/mine.js A +1 -0"], ["bg", "app/built.js M +1 -0"]]);
+  assert.deepEqual(await rounds.taskEnded(s, "nope", why), []);
+});
+
+test("an edit of a file its repo ignores counts all the same; a round a restart cut off keeps its steps", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  fs.writeFileSync(path.join(repo, ".gitignore"), "data/\n");
+  fs.mkdirSync(path.join(repo, "data"));
+  rounds.begin(s, { promptId: "p1", prompt: "the plugin in data" });
+  const file = path.join(repo, "data", "p.js"), step = await call(rounds, s, "w1", "Write", { file_path: file }, repo, () => fs.writeFileSync(file, "1\n2\n"));
+  assert.deepEqual([step.repos, step.loose.map((f) => [f.path, f.status, f.adds, f.dels])], [[], [[file, "A", 2, 0]]]);
+  const again = open().load("sid");
+  assert.deepEqual([again.length, again[0].steps.map((x) => x.id), again[0].endedAt], [1, ["w1"], step.at]);
+});
+
 test("a folder of repos: an edit's repo and the repos a command names are kept before they change; a command naming none is measured in the repo the session works in most", async () => {
   const { folder, open, at } = fleet(["alpha", "beta", "gamma"]), rounds = open({ fallback: () => at("gamma") }), s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
   const r = rounds.begin(s, { promptId: "p1", prompt: "fix the fleet" });
   assert.equal(await r.ready, null); // the folder is no repo
   assert.deepEqual(short(await call(rounds, s, "e1", "Edit", { file_path: at("alpha", "README.md") }, folder, () => fs.writeFileSync(at("alpha", "README.md"), "# alpha\nedited\n"))), ["e1", "alpha/README.md M +1 -0"]);
-  fs.writeFileSync(at("beta", "early.txt"), "before the command named beta\n"); // before its state: not the session's
+  fs.writeFileSync(at("beta", "early.txt"), "before the command named beta\n"); // before its state: not even nobody's
   assert.deepEqual(short(await call(rounds, s, "c1", "PowerShell", { command: "Set-Location beta; Set-Content notes.txt 'new'" }, folder, () => fs.writeFileSync(at("beta", "notes.txt"), "new\n"))), ["c1", "beta/notes.txt A +1 -0"]);
   assert.deepEqual(short(await call(rounds, s, "c2", "Bash", { command: "npm test" }, folder, () => fs.writeFileSync(at("gamma", "out.txt"), "by the tests\n"))), ["c2", "gamma/out.txt A +1 -0"]);
 });
 
 test("a folder of repos: a round takes at most four repos for its commands", async () => {
   const names = ["r1", "r2", "r3", "r4", "r5"], { folder, open } = fleet(names), rounds = open(), s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
-  const r = rounds.begin(s, { promptId: "p1", prompt: "status everywhere" });
+  rounds.begin(s, { promptId: "p1", prompt: "status everywhere" });
   await rounds.before(s, "Bash", { command: names.map((n) => `git -C ${n} status`).join(" && ") }, folder, "b1");
-  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["r1", "r2", "r3", "r4"]);
+  assert.deepEqual(s.track.repos.map((x) => path.basename(x.root)).sort(), ["r1", "r2", "r3", "r4"]);
 });
 
 test("a command's paths: whole ones, the folders it goes into, relative ones with a folder — not a URL, not a flag", () => {
@@ -225,7 +312,7 @@ test("a session without hooks (Copilot): told when a call starts and ends; what 
   await r.ready;
   fs.writeFileSync(path.join(repo, "README.md"), "# app\nedited\n");
   fs.writeFileSync(path.join(repo, "other.txt"), "x\n");
-  rounds.end(s, (file) => (file === path.join(repo, "README.md") ? why("e1") : null));
+  rounds.end(s, (file) => (file === path.join(repo, "README.md") ? why("e1") : null), why);
   await r.closing;
   assert.deepEqual(rounds.steps(s).map((x) => [x.id, x.why?.words ?? null, x.repos[0].files.map((f) => f.path)]), [["e1", "why e1", ["README.md"]], [null, null, ["other.txt"]]]);
 });

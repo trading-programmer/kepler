@@ -52,7 +52,8 @@
         <div class="cg-range"><button type="button" class="cg-pick" aria-haspopup="menu" aria-expanded="false"></button><div class="cg-menu" role="menu" hidden>${Object.entries(RANGES).map(([k, t]) => `<button type="button" role="menuitemradio" data-range="${k}">${t}</button>`).join("")}</div></div>
         <span class="cg-sum"></span>${touch ? "" : '<button type="button" class="cg-x" data-close title="Close (Esc)" aria-label="Close">×</button>'}</header>
       <div class="cg-sky" aria-hidden="true"></div>
-      <main class="cg-feed" tabindex="-1"><div class="cg-now"></div><div class="cg-list"></div><div class="cg-others"></div></main>`;
+      <div class="cg-now"></div>
+      <main class="cg-feed" tabindex="-1"><div class="cg-list"></div><div class="cg-others"></div></main>`;
     chat.append(el);
     const $ = (s) => el.querySelector(s), sky = $(".cg-sky"), feed = $(".cg-feed"), list = $(".cg-list"), nowEl = $(".cg-now"), othersEl = $(".cg-others"), menu = $(".cg-menu"), pick = $(".cg-pick");
 
@@ -199,6 +200,7 @@
     }
     function drawList() {
       list.querySelector(".cg-wait")?.remove();
+      const stays = held(), top = stays?.getBoundingClientRect().top;
       const groups = [...data.groups].reverse(), have = new Set(groups.map((g) => g.id)), repos = new Set(data.total.files.map((f) => f.root));
       for (const [id, c] of cards) if (!have.has(id)) { c.node.remove(); cards.delete(id); }
       let before = null;
@@ -219,20 +221,29 @@
         c.sign = sign;
         c.node.classList.toggle("now", i === 0 && working);
         c.node.classList.toggle("slim", !g.files.length);
+        // An open file keeps its code until the new one is here.
+        const codes = new Map([...c.node.querySelectorAll(".cg-file.open")].map((n) => [n.dataset.file, n.querySelector(".cg-code")]));
         c.node.innerHTML = groupHTML(g);
-        for (const f of g.files) if (open.has(`${g.id}|${idOf(f)}`)) drawCode(g, f);
+        for (const f of g.files) if (open.has(`${g.id}|${idOf(f)}`)) { if (codes.has(idOf(f))) boxOf(g, f).replaceWith(codes.get(idOf(f))); drawCode(g, f); }
       });
       list.querySelector(".cg-more")?.remove();
       if (groups.length > shown) list.insertAdjacentHTML("beforeend", `<button type="button" class="cg-more">${groups.length - shown} earlier</button>`);
       if (!groups.length) list.innerHTML = `<p class="cg-empty">Nothing changed${data.range === "day" ? " today" : " yet"}.</p>`; else list.querySelector(".cg-empty")?.remove();
       const o = data.others, on = othersEl.querySelector("details")?.open;
       othersEl.innerHTML = o.length ? `<details${on ? " open" : ""}><summary>${o.length} more file${o.length === 1 ? "" : "s"} changed meanwhile, not by a step of this session</summary>${o.map((f) => `<div class="cg-other"><b>${esc(parts(f.path).name)}</b><small>${esc([f.repo, parts(f.path).dir].filter(Boolean).join(" · "))}</small><span class="cg-n">${lines(f)}</span></div>`).join("")}</details>` : "";
+      if (stays?.isConnected) feed.scrollTop += stays.getBoundingClientRect().top - top;
+    }
+    // The card at the top of the view, once the owner scrolled or opened something: it does not move when others come.
+    function held() {
+      if (!hands && feed.scrollTop <= 8) return null;
+      const y = feed.getBoundingClientRect().top;
+      return [...list.querySelectorAll(".cg-card")].find((c) => c.getBoundingClientRect().bottom > y + 4) ?? null;
     }
     const boxOf = (g, f) => cards.get(g.id)?.node.querySelector(`[data-file="${CSS.escape(idOf(f))}"] .cg-code`);
     function drawCode(g, f) {
       const box = boxOf(g, f), o = open.get(`${g.id}|${idOf(f)}`), t = read(f);
       if (!box || !o) return;
-      if (!t) { box.innerHTML = '<p class="cg-wait">…</p>'; return; }
+      if (!t) { if (!box.childElementCount) box.innerHTML = '<p class="cg-wait">…</p>'; return; }
       if (t.error || t.binary || t.large) { box.innerHTML = `<p class="cg-wait${t.error ? " bad" : ""}">${t.error ? esc(t.error) : t.binary ? "A binary file." : "Too large to show."}</p>`; return; }
       t.model ??= window.KeplerDiff.compare(t.before, t.after, f.path);
       box.innerHTML = `<div class="cg-diff${two ? " two" : ""}${working && !o.drawn ? " in" : ""}"></div><div class="cg-act"><button type="button" data-about>Ask about this</button><button type="button" data-jump="${esc(g.steps.at(-1).id)}">In chat ↗</button>${touch || f.status === "D" ? "" : '<button type="button" data-file-open>Open the file</button>'}</div>`;
@@ -246,6 +257,7 @@
       let i = all.length - 1;
       while (i >= 0 && !(all[i].kind === "tool" && all[i].state === "running" && WORKS.has(all[i].name))) { if (all[i].kind === "user") i = 0; i--; }
       const it = all[i], html = it ? `<i class="ag-spin"></i><span>${esc(it.input?.description || `${it.name} ${parts(it.input?.file_path ?? it.input?.command ?? "").name}`.slice(0, 120))}</span>` : "";
+      nowEl.hidden = !working; // its line is there as long as the session works, so nothing moves with each step
       if (nowEl.innerHTML !== html) nowEl.innerHTML = html;
     }
 
@@ -312,8 +324,7 @@
       toggleMenu(false);
       if (docked) undock();
       clearTimeout(timer);
-      const last = data?.groups.at(-1)?.at;
-      if (last && !(data.seen >= last)) post({ type: "changesSeen", at: last });
+      if (data?.at && !(data.seen >= data.at)) post({ type: "changesSeen", key, at: data.at });
       reset();
       onShow(false);
     }
@@ -335,6 +346,7 @@
       if (m.data.error) { list.innerHTML = `<p class="cg-wait bad">${esc(m.data.error)}</p>`; cards.clear(); return; }
       const was = new Map((data?.total.files ?? []).map((f) => [idOf(f), `${f.adds}:${f.dels}`]));
       data = m.data;
+      range = data.range; // nothing new, and it showed all of it: that stays, the next step does not take it away
       if (told) for (const f of data.total.files) if (was.get(idOf(f)) !== `${f.adds}:${f.dels}`) fresh.set(idOf(f), Date.now());
       const want = target;
       target = null;

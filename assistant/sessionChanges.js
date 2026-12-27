@@ -84,7 +84,7 @@ export function changesOf({ steps, items = [], common = (root) => root }) {
     return g;
   }
 
-  const made = new Map(); // a repository → the commits' subjects made in it so far, by checkout
+  const made = new Map(); // a repository → its commits so far: { root, at, commit }
   const told = new Map(); // a repository's file → where it was told last: { root, file }
   const put = (files, root, f, once) => {
     const key = `${root ?? ""}|${f.path}`, was = files.get(key) ?? (f.from && files.get(`${root ?? ""}|${f.from}`));
@@ -95,11 +95,19 @@ export function changesOf({ steps, items = [], common = (root) => root }) {
   };
   for (const step of steps) {
     for (const r of step.repos ?? []) {
-      const repo = common(r.root), subjects = made.get(repo) ?? made.set(repo, new Map()).get(repo);
-      // Commits made in another checkout before, picked over: the same change again.
-      const again = r.made?.length && r.made.every((c) => subjects.has(c.subject) && subjects.get(c.subject) !== r.root);
-      for (const c of r.made ?? []) if (!subjects.has(c.subject)) subjects.set(c.subject, r.root);
-      if (step.why && r.made?.length && !again) groupOf(step).commits.push(...r.made.map((c) => ({ ...c, repo: path.basename(r.root) })));
+      const repo = common(r.root), known = made.get(repo) ?? made.set(repo, []).get(repo), had = known.length;
+      // A commit is the same one by when it was written: picked over into another checkout it is the same change again, put
+      // anew in its own (an amend, a rebase) it takes its old one's place.
+      let again = !!r.made?.length;
+      for (const c of r.made ?? []) {
+        const like = known.slice(0, had).filter((k) => k.at === c.at), was = like.find((k) => k.commit.subject === c.subject) ?? (like.length === 1 ? like[0] : null);
+        if (was && was.root !== r.root) continue;
+        again = false;
+        if (was) { Object.assign(was.commit, { sha: c.sha, subject: c.subject }); continue; }
+        const commit = { sha: c.sha, subject: c.subject, repo: path.basename(r.root) };
+        known.push({ root: r.root, at: c.at, commit });
+        if (step.why) groupOf(step).commits.push(commit);
+      }
       for (const f of r.files) {
         const key = `${repo}|${f.path}`, before = told.get(key);
         if (before && before.root !== r.root && (again || before.b === f.b)) {

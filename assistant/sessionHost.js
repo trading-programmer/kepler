@@ -526,6 +526,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // A task's end may wake the model (selfStart): what it said names that turn's round.
     if (m.subtype === "task_notification") s.notice = { text: m.summary ?? null, at: Date.now() };
     const toolUseId = m.tool_use_id ?? s.tasks.get(m.task_id);
+    if (toolUseId && (m.subtype === "task_notification" || TASK_END[m.patch?.status])) {
+      rounds.taskEnded(s, toolUseId, (call) => whyOf(s.items, call)).then((made) => tellSteps(s, made)).catch((e) => console.warn(`[rounds] what a task in the background changed was not read: ${e.message}`));
+    }
     const tool = agentOf(s, toolUseId);
     if (!tool) { onToolTask(s, toolUseId, m); return; }
     const a = tool.agent;
@@ -841,20 +844,22 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // whoever follows the session: its numbers on the call's row, the session's own in its meta.
   const beginRound = (s, prompt) => rounds.begin(s, prompt);
   function endRound(s) {
-    const from = s.round?.promptId, r = rounds.end(s, (file) => whyOfFile(s.items, from, s.cwd, file), async (ended) => {
+    const from = s.round?.promptId, r = rounds.end(s, (file) => whyOfFile(s.items, from, s.cwd, file), (call) => whyOf(s.items, call), async (ended) => {
       // What checked them, or that nothing did, kept with them (assistant/sessionChanges.js).
       const by = new Map(ended.steps.map((x) => [x.why?.item, x]));
       for (const g of changesOf({ steps: ended.steps, items: s.items }).groups) by.get(g.steps.at(-1).id).check = g.check;
     });
     r?.closing.then(() => tellChanges(s));
   }
-  async function afterTool(s, { tool_use_id: id, tool_name: tool }) {
-    const step = await rounds.after(s, id, tool, (call) => whyOf(s.items, call));
-    if (!step) return;
-    markChanged(s, step);
-    const it = itemOf(s, id);
-    if (it) upsert(s, it);
-    await tellChanges(s);
+  const afterTool = async (s, id) => tellSteps(s, await rounds.after(s, id, (call) => whyOf(s.items, call), { background: !!itemOf(s, id)?.task?.background }));
+  // Steps made: one state may tell of several calls that ended close together.
+  async function tellSteps(s, made) {
+    for (const step of made) {
+      markChanged(s, step);
+      const it = step.id && itemOf(s, step.id);
+      if (it) upsert(s, it);
+    }
+    if (made.length) await tellChanges(s);
   }
   // A provider without hooks (Copilot) says of its calls when they start and end, and waits for neither.
   function toolTold(s, { id, name, input, state }) {
@@ -863,12 +868,14 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (state === "running" || was === "ended") return;
     const before = s.told.get(id);
     s.told.set(id, "ended");
-    before.then(() => afterTool(s, { tool_use_id: id, tool_name: name })).catch((e) => console.warn(`[rounds] after ${name}: ${e.message}`));
+    before.then(() => afterTool(s, id)).catch((e) => console.warn(`[rounds] after ${name}: ${e.message}`));
   }
   // The numbers of what a call changed, on its item: a resumed session's come from the steps kept.
   function markChanged(s, step) {
     const files = [...(step.repos ?? []).flatMap((r) => r.files), ...(step.loose ?? [])], sum = (k) => files.reduce((n, f) => n + (f[k] ?? 0), 0);
-    if (step.id && files.length) s.changed.set(step.id, { files: files.length, adds: sum("adds"), dels: sum("dels") });
+    if (!step.id || !files.length) return;
+    const was = s.changed.get(step.id) ?? { files: 0, adds: 0, dels: 0 }; // a command in the background: at its launch, and at its end
+    s.changed.set(step.id, { files: was.files + files.length, adds: was.adds + sum("adds"), dels: was.dels + sum("dels") });
   }
   // What the session's button says: what is new since the owner last looked, else all of it.
   async function tellChanges(s) {
@@ -1058,7 +1065,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
           }] }],
           // After it, what it changed: read beside the session, which waits for nothing.
           ...Object.fromEntries(["PostToolUse", "PostToolUseFailure"].map((event) => [event, [{ hooks: [async (input) => {
-            afterTool(s, input).catch((e) => console.warn(`[rounds] after ${input.tool_name}: ${e.message}`));
+            afterTool(s, input.tool_use_id).catch((e) => console.warn(`[rounds] after ${input.tool_name}: ${e.message}`));
             return {};
           }] }]])),
         },
@@ -1534,7 +1541,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const steps = rounds.steps(s, since), roots = [...new Set(steps.flatMap((x) => (x.repos ?? []).map((r) => r.root)))];
     // A checkout whose folder is gone shares nothing any more.
     const commons = new Map(await Promise.all(roots.map(async (root) => [root, await rounds.commonOf(root).catch(() => root)])));
-    const read = changesOf({ steps, items: s.items, common: (root) => commons.get(root) });
+    const read = { ...changesOf({ steps, items: s.items, common: (root) => commons.get(root) }), at: steps.at(-1)?.at ?? null }; // at: up to when it tells
     // A state pruned meanwhile: its lines are not counted, the list still stands.
     const total = await count(read, (root, list) => pairsOf(root, list).catch((e) => { console.warn(`[rounds] the lines changed in ${root} were not counted: ${e.message}`); return list.map(() => ({ adds: null, dels: null })); }));
     return { ...read, total };

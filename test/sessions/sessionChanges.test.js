@@ -7,7 +7,7 @@ import { titleOf, checkOf, whyOf, whyOfFile, changesOf, count } from "../../assi
 
 const APP = path.resolve("/src/app"), LIVE = path.resolve("/src/live"), common = () => "/src/app/.git";
 const file = (p, a, b, adds = 1, dels = 0) => ({ path: p, from: null, status: a ? (b ? "M" : "D") : "A", a, b, adds, dels });
-const step = (id, key, root, files, made) => ({ id, at: `2026-12-27T10:0${id.slice(1)}:00.000Z`, why: key && { key, words: `Words of ${key}.`, label: `does ${id}`, item: id }, repos: [{ root, files, ...(made && { made: made.map((subject, i) => ({ sha: `${id}${i}`, subject })) }) }] });
+const step = (id, key, root, files, made) => ({ id, at: `2026-12-27T10:0${id.slice(1)}:00.000Z`, why: key && { key, words: `Words of ${key}.`, label: `does ${id}`, item: id }, repos: [{ root, files, ...(made && { made: made.map(([subject, at], i) => ({ sha: `${id}${i}`, subject, at })) }) }] });
 const bash = (id, command, result = "", state = "done") => ({ id, kind: "tool", name: "Bash", input: { command }, state, result });
 
 test("a reason is the last sentences of the last paragraph, as many as fit a line, without the colon that led on", () => {
@@ -55,13 +55,18 @@ test("steps under the same words are one change, a file several of them touched 
 
 test("the same change in another checkout is told once: a commit picked over, a file copied; what differs there is a change of its own", () => {
   const { groups } = changesOf({ common, steps: [
-    step("s1", "k1", APP, [file("a.js", "1", "2")]), step("s2", "k1", APP, [], ["Fix a"]),
-    step("s3", "k2", LIVE, [file("a.js", "x1", "x2")], ["Fix a"]),
+    step("s1", "k1", APP, [file("a.js", "1", "2")]), step("s2", "k1", APP, [], [["Fix a", 5]]),
+    step("s3", "k2", LIVE, [file("a.js", "x1", "x2")], [["Fix a", 5]]),
     step("s4", "k3", APP, [file("b.js", "3", "4")]), step("s5", "k3", LIVE, [file("b.js", "3", "4"), file("only.js", null, "9")]),
   ] });
   assert.deepEqual(groups.map((g) => [g.id, g.files.map((f) => [f.path, f.repo, f.also]), g.commits.map((c) => c.subject)]), [
     ["k1", [["a.js", "app", ["live"]]], ["Fix a"]], ["k3", [["b.js", "app", ["live"]], ["only.js", "live", []]], []],
   ]);
+});
+
+test("a commit written anew stands once, as it is now: an amend by its time alone, two of one second by their words", () => {
+  const { groups } = changesOf({ steps: [step("s1", "k1", APP, [file("a.js", "1", "2")], [["Fix a", 5], ["Fix b", 5], ["Fix c", 9]]), step("s2", "k2", APP, [file("b.js", "1", "2")], [["Fix b", 5], ["Fix c, better said", 9], ["New", 12]])] });
+  assert.deepEqual(groups.map((g) => g.commits.map((c) => [c.sha, c.subject])), [[["s10", "Fix a"], ["s20", "Fix b"], ["s21", "Fix c, better said"]], [["s22", "New"]]]);
 });
 
 test("nobody's changes are a list of their own; a file outside a repo belongs to its step, a throwaway one to none", () => {

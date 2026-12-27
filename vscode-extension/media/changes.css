@@ -1,6 +1,6 @@
 /* media/changes.css — what a session changed (media/changes.js): beside the chat, or over it. What came glows ice, what went
    is a ghost in amber (red is the theme's for errors only), what moved is striped. Everything under .cg. */
-.cg { position: absolute; inset: 0; z-index: 40; display: grid; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden;
+.cg { position: absolute; inset: 0; z-index: 40; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden;
   background: linear-gradient(180deg, #0B1120, #070A13); font: 13px/1.5 var(--sans); color: var(--ink);
   --add: rgba(124, 200, 255, .09); --add-ink: #D3EAFC; --add-mark: rgba(124, 200, 255, .30); --del: rgba(255, 184, 107, .06); --del-ink: rgba(255, 213, 170, .68); --del-mark: rgba(255, 184, 107, .24); }
 .cg.enter { animation: cg-in .22s cubic-bezier(.2, .8, .2, 1); }
@@ -34,6 +34,7 @@
 .cg-sum small { margin-right: 10px; font: 500 12px var(--sans); color: var(--mute); }
 .cg .cg-x { font-size: 19px; line-height: 1; color: var(--dim); } .cg .cg-x:hover { color: var(--ink); }
 
+.cg-top { grid-row: 1; } .cg-sky { grid-row: 2; } .cg-now { grid-row: 3; }
 /* Every file a bar, by folder: up what came, down what went. */
 .cg-sky { position: relative; display: flex; gap: clamp(8px, 3%, 30px); height: 172px; margin: 2px 22px 0; padding: 22px 0 10px; border-bottom: 1px solid var(--line); }
 .cg-dist { position: relative; flex: var(--n) 1 0; min-width: 0; max-width: max(calc(var(--n) * 46px), 58px); display: flex; gap: min(6px, calc(100% / var(--n) / 5)); padding-bottom: 20px; }
@@ -49,9 +50,9 @@
 .cg-bar:hover > span, .cg-sky:not(:hover) .cg-bar.named > span { opacity: 1; }
 .cg-dist:first-child .cg-bar:first-of-type > span { left: 0; translate: 0 0; } .cg-dist:last-child .cg-bar:last-child > span { left: auto; right: 0; translate: 0 0; }
 
-.cg-feed { overflow: auto; padding: 14px 22px 30px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(200, 215, 255, .18) transparent; }
-.cg-now { display: flex; align-items: center; gap: 9px; font: 500 12px var(--mono); color: var(--mute); }
-.cg-now:not(:empty) { padding: 0 4px 12px; } .cg-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-feed { grid-row: 4; overflow: auto; overflow-anchor: none; padding: 14px 22px 30px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(200, 215, 255, .18) transparent; }
+.cg-now { display: flex; align-items: center; gap: 9px; height: 34px; padding: 8px 26px 0; font: 500 12px var(--mono); color: var(--mute); }
+.cg.touch .cg-now { padding: 8px 18px 0; } .cg-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cg-card { position: relative; margin-bottom: 11px; border: 1px solid var(--line); border-radius: 15px; background: rgba(15, 21, 38, .72); overflow: clip; scroll-margin-top: 8px; }
 .cg-card.now { border-color: var(--ice-edge); box-shadow: 0 0 34px rgba(92, 200, 255, .08); }
 .cg-card.slim { border: 0; background: none; box-shadow: none; } .cg-card.slim .cg-commit { padding: 2px 4px 4px; border: 0; }
