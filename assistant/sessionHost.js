@@ -1906,6 +1906,12 @@ function entrypointOf(sessionId, dirs) {
   if (e) entrypoints.set(sessionId, e); // none yet (no prompt so far): looked at again next time
   return e;
 }
+// Who began a Claude Code session: cli, claude-vscode …, sdk-cli for `claude -p`, sdk-ts for a program with the Agent SDK; null while its
+// transcript does not say so yet.
+export function madeBy(sessionId) {
+  let all = null;
+  return entrypointOf(sessionId, () => (all ??= fs.readdirSync(PROJECTS)));
+}
 // A compaction's numbers for a resumed session (loadHistory): getSessionMessages hands the boundary over as a bare
 // system entry, its subtype and compactMetadata dropped (SDK 0.3.317). Its line in the transcript, by uuid; null when
 // it is not there.

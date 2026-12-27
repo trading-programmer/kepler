@@ -57,8 +57,9 @@ See Claude Code's documentation on third-party integrations for the full list an
 With `assistant.session.enabled` your own chat with the assistant — the orbit's chat bar, the phone's typed messages
 and push-to-talk — is one Claude Code session that never ends: every tool Claude Code has (files, shell, the web,
 sub-agents) plus Kepler's own, the persona added to Claude Code's prompt, one conversation across days that Claude Code
-compacts when it fills. It is a hosted session like the orbit's (parked when idle, woken by the next message) and shows
-among them, always under the assistant's name and marked `assistant`: it is the assistant's, not one of yours.
+compacts when it fills. It is a hosted session like the orbit's (parked when idle, woken by the next message), but not one
+of yours: it stands in no list and cannot be ended, archived or forgotten. The round button with the assistant's initial opens it:
+in the orbit's chat bar, on the phone in the head of the list, with several Keplers in front of each one's name.
 
 In front of it a **front desk** on the fast model answers first: a quick fact, the calendar, a timer, the music — the
 tools marked `fastLane` (a plugin marks its own). Anything more it hands over with the `handOver` tool and one bridge

@@ -139,6 +139,12 @@ html.t-many[data-device] .t-top:not(:has(> :not([hidden], .o-core))) { display: 
 html[data-device] .t-sec { flex: none; border-radius: 18px; background: #0B0F1A; overflow: hidden; }
 html[data-device] .t-sec:last-of-type { margin-bottom: 14px; }
 html[data-device] .t-sech { display: flex; align-items: flex-start; padding-right: 3px; }
+/* the assistant's own session, before the Kepler's name: a thumb's size round a small sign */
+html[data-device] .o-own { width: 32px; height: 32px; font-size: 15px; }
+html[data-device] .o-own::after { content: ""; position: absolute; inset: -9px; }
+html[data-device] .t-sech > .o-own { margin: 9px 0 9px 14px; }
+html[data-device] .o-own + .t-kh { padding-left: 12px; }
+html[data-device] .t-own { margin: 0 10px 0 4px; }
 html[data-device] .t-kh { flex: 1; min-width: 0; min-height: 50px; padding: 0 0 0 14px; border: 0; background: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; text-align: left; }
 html[data-device] .t-kh > b { flex: 1; min-width: 0; font: 600 17.5px/50px var(--display); color: var(--k); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .t-kq { flex: none; display: flex; gap: 12px; font: 400 12px/1 var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; }

@@ -93,6 +93,11 @@
   // The archive (assistant/orbitArchive.js): `known` is every session, `sessions` those of the side shown — the active ones or
   // the archived.
   let known = [], archiveOn = false, archiveFind = "";
+  // The assistant's own session (assistant/ownerSession.js) is none of the owner's: no card, nothing to end, archive or forget. It has
+  // a button of its own (assistantButton): in the ask bar, on touch in the head of the list, of several Keplers in each one's.
+  let assistants = [];
+  const assistantButton = (s, cls = "") => window.keplerAssistantButton(s, { esc, cls, state: stateOf(s) });
+  const openAssistant = (key) => { const s = assistants.find((x) => x.key === key); if (s) open(s, null); };
   // The repo the owner says a session belongs to (a click on its repo: a session may run in one repo and work for
   // another): session id → repo name, over the one Kepler read off.
   let labels = vscode.getState()?.orbit?.labels ?? {};
@@ -125,7 +130,7 @@
   const LABEL = { waiting: "Needs you", working: "Working", idle: "Idle", ended: "Ended", dormant: "Asleep", asks: "Asks you" };
   // By seat: a card keeps its place and its number key whatever its state.
   const ordered = () => shown().sort((a, b) => seatOf(a) - seatOf(b));
-  const byKey = (k) => sessions.find((s) => s.key === k) ?? null;
+  const byKey = (k) => sessions.find((s) => s.key === k) ?? assistants.find((s) => s.key === k) ?? null;
   // What the zoom shows when it is no session's chat: a station's pane (Teams, the Backlog, On-call).
   const PLUG_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11.5v2"/></svg>';
   const GIT_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.6-3.5 2.3-6 4"/></svg>';
@@ -149,8 +154,7 @@
   function cardHTML(s, n) {
     const st = stateOf(s);
     // kepler: Kepler drives it for the owner (a task he gave by voice or chat, assistant/operator.js).
-    // assistant: the assistant's own session, not one of the owner's (assistant/ownerSession.js).
-    const flags = [s.kind === "panel" ? "panel" : null, s.owner ? "assistant" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
+    const flags = [s.kind === "panel" ? "panel" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
     let mid = "";
     if (s.ask) {
       mid = `<div class="o-q">${esc(s.ask.question)}</div>${inAreas() && s.ask.detail ? `<div class="o-cmd">${esc(s.ask.detail)}</div>` : ""}<div class="o-opts">${s.ask.options
@@ -744,7 +748,7 @@
     const when = (s) => { const st = stateOf(s), t = Date.parse(s.since ?? s.lastAt); return !t ? "" : st === "working" ? dur(now - t).replace(/ \d+s$/, "") : ago(now - t).replace(" ago", "").replace(" min", "m").replace(" h", "h").replace(" d", "d"); };
     const row = (s) => `<button type="button" class="t-row ${stateOf(s)}${s.key === focused ? " on" : ""}" data-key="${esc(s.key)}" style="--c: ${tintOf(s)}"><i></i>`
       + `<span class="t-rt"><b>${esc(titleOf(s))}</b><small>${esc(stateOf(s) === "working" && s.tail ? s.tail : [placeOf(s), s.kind === "panel" ? "in the panel" : null].filter(Boolean).join(" · "))}</small></span><span class="t-ra">${esc(when(s))}</span></button>`;
-    return '<div class="t-lhead"><button type="button" class="t-orbit" data-home>Orbit</button><b>Sessions</b><button type="button" class="t-add" data-new aria-label="New session">+</button></div>'
+    return '<div class="t-lhead"><button type="button" class="t-orbit" data-home>Orbit</button><b>Sessions</b>' + assistants.map((s) => assistantButton(s, "t-own")).join("") + '<button type="button" class="t-add" data-new aria-label="New session">+</button></div>'
       + ["Needs you", "Working", "Idle", "Asleep"].map((name, g) => { const xs = order.filter((s) => groupOf(s) === g); return xs.length ? `<div class="t-lgh">${name}</div>${xs.map(row).join("")}` : ""; }).join("");
   }
   rail.addEventListener("click", (e) => {
@@ -752,6 +756,7 @@
     if (!b) return;
     if (b.hasAttribute("data-new")) { $("oNew").click(); return; }
     if (b.hasAttribute("data-home")) { zoomOut(); return; }
+    if (b.dataset.assistant) { if (b.dataset.assistant !== focused) openAssistant(b.dataset.assistant); return; }
     if (device === "tablet" && b.dataset.key) { const s = byKey(b.dataset.key); if (s && s.key !== focused) open(s, null); return; }
     if (b.hasAttribute("data-aside")) { focusEl.classList.toggle("aside-open"); return; }
     if (b.hasAttribute("data-teams")) { if (focused !== "teams") zoomTeams(); return; }
@@ -786,6 +791,7 @@
   // × on a card: Kepler's session ends (the extension asks first while it works or waits), a dormant one is forgotten,
   // one of the panel's Kepler hides on every device until it moves on — each leaves with Kepler's next list.
   function remove(s) {
+    if (s.owner) return;
     if (many.away(s)) { many.send(s, { do: "remove", key: s.ownKey }); return; }
     if (s.kind === "kepler") { vscode.postMessage({ type: "orbit:end", key: s.key, busy: s.status === "working" || s.status === "waiting" }); return; }
     if (s.kind === "dormant") { slots.get(s.key)?.card.classList.add("leaving"); vscode.postMessage({ type: "orbit:forget", sessionId: s.sessionId }); return; }
@@ -809,7 +815,10 @@
     // A waiting Teams chat is no card (Andre, 2026-12-01: "not every message should pop up in the orbit"): the Teams
     // station's badge counts them, its head names them. On touch what Kepler asks is in the owner's chips.
     everything = device ? [...all] : [...all, ...askCards()];
-    known = many.merge(everything.map(labelled));
+    const merged = many.merge(everything.map(labelled));
+    assistants = merged.filter((s) => s.owner);
+    known = merged.filter((s) => !s.owner);
+    drawAsker();
     const find = archiveOn ? archiveFind.trim().toLowerCase() : "";
     sessions = known.filter((s) => !!s.archived === archiveOn && (!find || `${titleOf(s)} ${s.repo ?? ""}`.toLowerCase().includes(find)));
     if (seatAll(sessions)) save();
@@ -831,7 +840,13 @@
   });
 
   // ── the bar, the centre, the keys ──
-  const nextWaiting = () => ordered().find((s) => stateOf(s) === "waiting");
+  const nextWaiting = () => [...ordered(), ...assistants].find((s) => stateOf(s) === "waiting");
+  function drawAsker() {
+    const s = device ? null : assistants[0];
+    setHTML($("oAkOwn"), s ? assistantButton(s) : "");
+    $("oAsk").classList.toggle("owns", !!s);
+  }
+  $("oAkOwn").addEventListener("click", (e) => { const b = e.target.closest("[data-assistant]"); if (b) openAssistant(b.dataset.assistant); });
   // The next one that needs the owner: a session, else what Kepler needs of the owner (an on-call alert, a report).
   const openNext = () => { const s = nextWaiting(); if (s) open(s, slots.get(s.key)?.card); else if (keplerNeeds() || (device && stationLines().length)) openKeplerSheet(); };
   $("oCore").addEventListener("click", openNext);
@@ -971,7 +986,7 @@
   // A session whose voice is on here is heard in the orbit too, its chat behind it. After a load — Kepler started again —
   // no chat has it: it is given to the first one again, unseen, as soon as the session is there under its new key. The host
   // says so too (orbit:hear): out of sight the page gets no list.
-  function voiceBack(from = sessions.filter((s) => s.kind === "kepler")) {
+  function voiceBack(from = [...sessions, ...assistants].filter((s) => s.kind === "kepler")) {
     const chat = window.keplerChats?.[0];
     if (docked() || !focusEl.hidden || !chat) return;
     const here = from.filter((s) => s.voice && s.voiceAt === chat.voiceClient && s.status !== "ended");
@@ -3337,12 +3352,12 @@
     const gear = `<button type="button" class="t-ic" data-tsettings aria-label="Settings">${GEAR}</button>`;
     if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${gear}`); return; }
     // The sessions: what the owner looks for first, in words; the archive a button beside it, its way back in it.
-    const n = archivedN(), wait = known.filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
+    const n = archivedN(), wait = [...known, ...assistants].filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
     const asked = wait.length ? 0 : many.on() ? many.asks() : asks.length + (cockpit?.offer ? 1 : 0);
     const says = wait.length === 1 ? `<b>${esc(titleOf(wait[0]))}</b> needs you` : wait.length ? `${wait.length} need you` : asked ? `${esc(Who())} asks you` : "Nothing needs you";
     setHTML(touchHead, archiveOn
       ? `<button type="button" class="t-back" data-tarc="false" aria-label="Back to the active sessions"></button><h1 class="t-title now">Archive</h1><span class="t-say">${n} session${n === 1 ? "" : "s"}</span><i class="t-gap"></i>${gear}`
-      : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i><button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
+      : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i>${many.on() && stage.classList.contains("list") ? "" : assistants.map((s) => assistantButton(s, "t-own")).join("")}<button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
   }
   // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, an on-call alert too, the pipelines, the knowledge).
   function drawTouch() {
@@ -3378,7 +3393,7 @@
     reportChrome();
   }
   function act(a) {
-    const s = a.key ? known.find((x) => x.key === a.key) : null;
+    const s = a.key ? [...known, ...assistants].find((x) => x.key === a.key) : null;
     if (a.key && !s) return; // gone meanwhile: the next list says so
     if (a.do === "open") { want(); open(s, null); }
     else if (a.do === "new") { want(); vscode.postMessage({ type: "orbit:new" }); }
@@ -3465,7 +3480,7 @@
       if (!s) return null;
       const label = s.kind === "kepler" ? "End" : s.kind === "dormant" ? "Forget" : s.kind === "panel" ? "Hide" : null;
       if (!label) return null;
-      const rests = (s.kind === "kepler" || s.kind === "dormant") && ringOf(s) === 2 && s.sessionId && !s.owner; // what works or asks stays
+      const rests = (s.kind === "kepler" || s.kind === "dormant") && ringOf(s) === 2 && s.sessionId; // what works or asks stays
       return [...(rests ? [{ label: s.archived ? "Restore" : "Archive", tone: "ice", run: () => setArchived(s, !s.archived) }] : []),
         { label, tone: s.kind === "kepler" ? "red" : "dim", run: () => remove(s) }];
     });
@@ -3495,6 +3510,8 @@
     document.querySelector(".obar").prepend(touchHead);
     touchHead.addEventListener("click", (e) => {
       if (e.target.closest("[data-tsettings]")) zoomSettings();
+      const own = e.target.closest("[data-assistant]");
+      if (own) openAssistant(own.dataset.assistant);
       const side = e.target.closest("[data-tarc]");
       if (side) showArchive(side.dataset.tarc === "true");
     });
@@ -3508,6 +3525,8 @@
     touchFind.addEventListener("input", () => { archiveFind = touchFind.value; show(); });
     orbit.addEventListener("click", (e) => {
       const plus = e.target.closest("[data-tn]"), b = e.target.closest(".t-sech [data-tk]"), at = b?.dataset.tst;
+      const his = e.target.closest("[data-assistant]");
+      if (his) { openAssistant(his.dataset.assistant); return; }
       if (at) { const own = many.station(b.dataset.tk, at); if (own) act(own); return; }
       if (plus) { const own = many.start(plus.dataset.tn); if (own) act(own); } else if (b) many.openBox(b.dataset.tk);
     });

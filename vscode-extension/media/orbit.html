@@ -855,6 +855,15 @@
   .ak-row { display: flex; align-items: flex-end; gap: 8px; }
   .ak-orb { flex: none; align-self: center; width: 11px; height: 11px; opacity: .75; }
   .o-ask.busy .ak-orb { opacity: 1; box-shadow: 0 0 14px var(--ice-hi); } /* he answers */
+  /* the assistant's own session: his initial, round, where one talks to him */
+  .o-own { --own: var(--k, var(--ice)); position: relative; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; font: 600 14px/1 var(--display); color: var(--on-ice); background: var(--own); outline: 1.5px solid color-mix(in srgb, var(--own) 42%, transparent); outline-offset: 2px; }
+  .o-own:is(:hover, :focus-visible) { outline-color: var(--own); }
+  .o-own i { position: absolute; right: -2px; top: -2px; width: 10px; height: 10px; box-sizing: content-box; border-radius: 50%; background: var(--green); border: 2px solid #0A0E18; }
+  .o-own.waiting i { background: var(--amber); }
+  .ak-own:empty { display: none; }
+  .o-ask.owns .ak-orb { display: none; }
+  .o-ask.owns .ak-bar { padding-left: 9px; }
+  .o-ask.busy .o-own { outline-color: var(--own); box-shadow: 0 0 18px var(--own); }
   .o-ask textarea#oAkMsg { flex: 1; min-width: 0; min-height: 30px; max-height: 132px; padding: 5px 0; font: 13.5px/20px var(--sans); overflow-y: auto; }
   .ak-tray { padding-top: 4px; }
   .ak-new { align-self: center; flex: none; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ice-hi); font: 500 10.5px var(--mono); white-space: nowrap; }
@@ -1127,7 +1136,7 @@
       <div class="ak-bar" id="oAkBar">
         <div class="tl-tray ak-tray" id="oAkTray" hidden></div>
         <div class="ak-row">
-          <span class="o-orb ak-orb" aria-hidden="true"></span>
+          <span class="o-orb ak-orb" aria-hidden="true"></span><span class="ak-own" id="oAkOwn"></span>
           <textarea id="oAkMsg" rows="1" placeholder="Ask… (Ctrl+Space)" aria-label="Ask the assistant" data-name-placeholder="Ask {name}… (Ctrl+Space)" data-name-label="Ask {name}"></textarea>
           <span class="ak-new" id="oAkNew" hidden></span>
           <button type="button" id="oAkMic" class="icon mic ak-mic" title="Dictate: the words appear as you speak" aria-label="Dictate">

@@ -6,6 +6,11 @@
 //
 // KeplerMany({ app, esc, own, redraw, sheet }) → own(): what this Kepler shows of itself (orbit.js overview); redraw():
 // the list again; sheet(html, label): a sheet, null closes it.
+// The way to the assistant's own session: its initial, what it is at as a dot. s: that session, as the list has it.
+window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.key }) => {
+  const name = s.title || "The assistant", at = { working: "at work", waiting: "waits for you" }[state] ?? "";
+  return `<button type="button" class="o-own ${state}${cls ? ` ${cls}` : ""}" data-assistant="${esc(key)}" title="${esc(name)}'s own session${at ? `: ${at}` : ""}" aria-label="${esc(name)}'s own session${at ? `, ${at}` : ""}">${esc(name.slice(0, 1).toUpperCase())}${at ? "<i></i>" : ""}</button>`;
+};
 (() => {
   const HUES = ["#7CC8FF", "#F28FB8", "#6FD6D0", "#C59CFF", "#E6D08A"]; // by id: a Kepler keeps its colour and its place, whichever is the main one
   const TELL_MS = 400;
@@ -32,11 +37,13 @@
       ].filter(Boolean);
     }
     const there = (k) => !data(k)?.offline && (!k.i || k.state === "on");
-    // The phone's list (orbit.js layoutAreas): an area per Kepler, this its head — its quotas, what is wrong there (a tap: its
+    // The phone's list (orbit.js layoutAreas): an area per Kepler, this its head — its assistant, its quotas, what is wrong there (a tap: its
     // sheet, the VPN too: off is no trouble by itself) — and a new session on it.
     const head = (k) => {
+      const his = there(k) ? data(k)?.sessions?.find((s) => s.owner) : null;
       const wrong = troubles(k).filter(([, text]) => !text.startsWith("VPN")).slice(0, 3);
-      return `<button type="button" class="t-kh" data-tk="${esc(k.id)}"><b>${esc(k.name)}</b>`
+      return (his ? window.keplerAssistantButton(his, { esc, key: k.i ? `${k.id}|${his.key}` : his.key }) : "")
+        + `<button type="button" class="t-kh" data-tk="${esc(k.id)}"><b>${esc(k.name)}</b>`
         + `<span class="t-kq">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span${g.percent >= 80 ? ' class="hot"' : ""}>${esc(g.label)} <b>${g.percent}%</b><u style="--p: ${g.percent}%"></u></span>`).join("")}</span>`
         + `${wrong.length ? `<span class="t-kw">${wrong.map(pill).join("")}</span>` : ""}</button>`
         + `<button type="button" class="t-kplus" data-tn="${esc(k.id)}" aria-label="New session on ${esc(k.name)}"${there(k) ? "" : " disabled"}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`

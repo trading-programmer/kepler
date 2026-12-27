@@ -1278,6 +1278,7 @@ function mountChat(root, pane) {
     const busy = status === "working" || status === "waiting";
     $("stop").hidden = !busy || !live;
     drawHint();
+    $("end").hidden = !!m.owner; // the assistant's own is kept for good
     msg.disabled = $("send").disabled = $("cfg").disabled = $("attach").disabled = $("end").disabled = !live;
     if (!live) showPop(false);
     talk.setMeta(meta, live);

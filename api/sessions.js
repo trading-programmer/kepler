@@ -1,5 +1,5 @@
 import express from "express";
-import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
+import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
 import { drawRound } from "../assistant/roundSketch.js";
 import { forOwner } from "../assistant/claudeReserve.js";
 import { chatModel } from "../core/llm.js";
@@ -17,6 +17,7 @@ import { agentQuota } from "../assistant/agents/quota.js";
 import { hide, unhidden, unhideAll } from "../assistant/orbitHidden.js";
 import { archive, withArchive } from "../assistant/orbitArchive.js";
 import { jobOf } from "../assistant/operator.js";
+import { assistantName } from "../core/identity.js";
 import { claudeReserve } from "../assistant/claudeReserve.js";
 import { getConfig } from "../core/config.js";
 
@@ -87,7 +88,9 @@ export default function createSessionsRouter() {
     return wake(sessionId);
   }));
 
-  router.delete("/sessions/dormant/:sessionId", handle((req) => { forget(req.params.sessionId); return { ok: true }; }));
+  // The assistant's own session is kept for good (assistant/ownerSession.js): no list offers to end it, and nothing else does it by mistake.
+  const stays = () => Object.assign(new Error(`${assistantName()}'s own session stays`), { status: 400 });
+  router.delete("/sessions/dormant/:sessionId", handle((req) => { if (dormant().some((k) => k.owner && k.sessionId === req.params.sessionId)) throw stays(); forget(req.params.sessionId); return { ok: true }; }));
   // A card laid aside in an orbit ({ hidden: { key: its lastAt in ms } }): away on every device until it moves on.
   router.post("/sessions/archive", handle((req) => { archive(req.body?.sessionId, req.body?.on); pushOrbits(); return { ok: true }; }));
   router.post("/sessions/hide", handle((req) => { hide(req.body?.hidden); pushOrbits(); return { ok: true }; }));
@@ -132,13 +135,22 @@ export default function createSessionsRouter() {
       options: d.card.options ?? [], help: d.card.help ?? null, createdAt: d.lastAt,
     }));
   }
+  // A run some program started (claude -p, the Agent SDK: its transcript says so) is nobody's session to open: neither shown nor to be taken
+  // over. Its hooks tell of it a moment before its transcript does, so one just begun waits for that.
+  const JUST_MS = 20_000, begun = new Map(); // session id → when its hooks first told of it
+  function byProgram({ id }) {
+    const by = madeBy(id);
+    if (by) { begun.delete(id); return by.startsWith("sdk-"); }
+    if (!begun.has(id)) begun.set(id, Date.now());
+    return Date.now() - begun.get(id) < JUST_MS;
+  }
   function orbitSessions(deck) {
     const own = overview(), sleeping = dormant(), seen = recent;
     const taken = (id) => hosts(id) || own.some((o) => o.sessionId === id) || deck.some((d) => d.id === id) || sleeping.some((k) => k.sessionId === id);
     // A panel session the deck follows: the name the panel lists it under.
     const read = new Map(seen.map((r) => [r.sessionId, r]));
     const panel = ownersOut() ? [] : deck
-      .filter((d) => !d.kind && !ASKING.test(d.id) && !hosts(d.id) && !own.some((o) => o.sessionId === d.id))
+      .filter((d) => !d.kind && !ASKING.test(d.id) && !hosts(d.id) && !own.some((o) => o.sessionId === d.id) && !byProgram(d))
       .map((d) => ({
         key: `panel:${d.id}`, kind: "panel", provider: "claude", sessionId: d.id, cwd: d.cwd, repo: sessionRepo(d.id) ?? d.repo,
         title: read.get(d.id)?.title ?? (String(d.prompt ?? "").split("\n")[0].slice(0, 120) || null),
@@ -152,7 +164,7 @@ export default function createSessionsRouter() {
     });
     const asleep = sleeping.filter((k) => !deck.some((d) => d.id === k.sessionId)).map((k) => ({
       key: `dormant:${k.sessionId}`, kind: "dormant", provider: k.provider, sessionId: k.sessionId, cwd: k.cwd, repo: sessionRepo(k.sessionId) ?? k.repo ?? repoOf(k.cwd),
-      title: k.title, modelChoice: k.model, status: "dormant", since: k.lastAt, lastAt: k.lastAt, tail: k.said ?? null,
+      title: k.title, modelChoice: k.model, status: "dormant", since: k.lastAt, lastAt: k.lastAt, tail: k.said ?? null, ...(k.owner && { owner: true }),
     }));
     // operator: the task Kepler drives in it for the owner (assistant/operator.js).
     return [...own.map((o) => ({ ...o, kind: "kepler", repo: o.repo ?? repoOf(o.cwd), operator: jobOf(o.key) })), ...panel, ...quiet, ...asleep];
@@ -399,7 +411,7 @@ export default function createSessionsRouter() {
   }));
   router.post("/dictation/page/:id/stop", handle((req) => pageDictation.stop(req.params.id)));
   router.delete("/dictation/page/:id", handle((req) => pageDictation.cancel(req.params.id)));
-  router.delete("/sessions/:key", handle((req) => { close(req.params.key); return { ok: true }; }));
+  router.delete("/sessions/:key", handle((req) => { if (list().some((s) => s.owner && s.key === req.params.key)) throw stays(); close(req.params.key); return { ok: true }; }));
 
   return router;
 }
