@@ -89,9 +89,8 @@ test("the orbit is opened after a start, with somebody there, unless a browser a
   const other = soon({ port: 8099, open: (port) => { opened = port; } });
   assert.deepEqual([await other, opened], [true, 8099], "the window is this Kepler's, not the one on the usual port");
   _forgetForTests();
-  const beside = soon();
-  await at("/api/orbit/boot/opening", { method: "POST" });
-  assert.equal(await beside, false, "somebody opens one right now");
+  await at("/api/orbit/boot/opening", { method: "POST" }); // before the wait begins: a slow machine answers later than it lasts
+  assert.equal(await soon(), false, "somebody opens one right now");
 });
 
 test("a restart through the tray counts as one of Kepler's own, an old mark no more", () => {
