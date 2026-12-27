@@ -3655,8 +3655,8 @@
     b.addEventListener("click", () => desk.maximize(typeof id === "function" ? id() : id));
     return b;
   }
-  // A chat that docks its round's diff beside it (media/diff.js): on the desk its window grows by the diff's width, and
-  // gives it back when the diff closes. Zoomed, the chat widens to its column by itself (orbit.html .dx-docked).
+  // A chat that docks what it changed beside it (media/changes.js): on the desk its window grows by that page's width, and
+  // gives it back when it closes. Zoomed, the chat widens to its column by itself (orbit.html .cg-docked).
   stage.addEventListener("kepler:dock", (e) => {
     if (desk.on) desk.grow(`chat-${paneOf(e.target)}`, e.detail.on ? e.detail.width : -e.detail.width);
   });

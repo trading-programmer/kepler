@@ -54,7 +54,7 @@ Whether both answer your questions: write your own questions to `data/eval/knowl
 no LLM, a score per question.
 
 **Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a card in the
-orbit, a chat with tool calls, permissions, sub-agents, the round's diff, bookmarks, fork and resume. A session can run
+orbit, a chat with tool calls, permissions, sub-agents, what it changed, bookmarks, fork and resume. A session can run
 on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fork, primer, IDE context and background
 tasks); only the providers ready on this machine are offered, and a new session starts on the chat's. A message sent into
 a running turn is taken at its next step; a command or sub-agent in front goes on in the background for it. With its
@@ -65,6 +65,11 @@ session's its own if wanted; hands-free keeps the microphone open too, and `assi
 pauses, "Ruhe" / "Stop" and Kepler's own echo apart — and, once it has learned the owner's voice
 (`assistant/ownerVoice.js`), the owner from everyone else. The page records in the browser on this computer; on the phone the
 app does, plays the voice as a call (so the phone cancels its echo) and keeps the page running with the screen off.
+
+What a session changed is one page behind one button (`media/changes.js`): the working tree is kept as a git tree after every
+edit and command (`assistant/sessionRounds.js`, `assistant/roundSnapshot.js`, a store of its own, never the repository's), so a
+script's files and a commit are known to the step that made them, and `assistant/sessionChanges.js` groups the steps by the
+session's own words before them, with the check that ran after. No model takes part.
 
 **Runs** (`assistant/runs.js`) are one-shot agent runs Kepler starts on its own — a deep research, a fact check, a
 watchdog round — strictly reading, behind the guard (`scripts/delegate-guard.mjs`).

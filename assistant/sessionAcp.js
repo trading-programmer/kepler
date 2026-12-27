@@ -79,7 +79,9 @@ export async function startAcp(s, h, def, { model, effort, resume, Agent = AcpAg
     tools.set(u.toolCallId, t);
     closeOpen();
     const { name, input } = toolOf(t);
-    h.upsert(s, { id: u.toolCallId, kind: "tool", name, input, state: STATE[t.status] ?? "running", ...(t.result ? { result: t.result } : {}) });
+    const state = STATE[t.status] ?? "running";
+    h.upsert(s, { id: u.toolCallId, kind: "tool", name, input, state, ...(t.result ? { result: t.result } : {}) });
+    h.toolTold?.(s, { id: u.toolCallId, name, input, state });
   }
   function onUpdate(u) {
     switch (u.sessionUpdate) {

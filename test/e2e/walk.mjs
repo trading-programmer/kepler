@@ -162,15 +162,20 @@ async function firstUse() {
   }, { must: true });
   await step("Session: asks before it runs a command", async (note) => {
     const field = "css:.o-pane .chat textarea, .chat textarea";
-    await b.fill(field, "run it: mkdir made-by-the-walk");
+    await b.fill(field, "run it: echo by the walk > made-by-the-walk.txt");
     await b.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await b.call("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await b.until("[...document.querySelectorAll('button')].some((e) => /^allow/i.test(e.innerText.trim()) && e.getBoundingClientRect().width > 0)", { what: "Allow", ms: 60_000 });
     note(await b.js("[...document.querySelectorAll('.ask, .perm, [class*=ask]')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim()).find((t) => /made-by-the-walk/.test(t))?.slice(0, 200) ?? 'the question names no command'"));
-    if (fs.existsSync(path.join(k.home, "code", "hello", "made-by-the-walk"))) throw new Error("it ran before anybody allowed it");
+    if (fs.existsSync(path.join(k.home, "code", "hello", "made-by-the-walk.txt"))) throw new Error("it ran before anybody allowed it");
     await b.picture(path.join(OUT, "session-asks.jpg"));
   }, { must: true });
-  await step("Session: allowed, it runs and says so", async (note) => { await b.press("Allow"); note(await b.until("[...document.querySelectorAll('.chat')].map((e) => e.innerText.replace(/\\s+/g, ' ')).join(' ').match(/Done\\. It said: [^.]{0,60}/)?.[0]", { what: "its last word in the chat", ms: 60_000 })); if (!fs.existsSync(path.join(k.home, "code", "hello", "made-by-the-walk"))) throw new Error("allowed, but the folder is not there"); await sleep(1000); for (const x of await leftovers()) note(x); });
+  await step("Session: allowed, it runs and says so", async (note) => { await b.press("Allow"); note(await b.until("[...document.querySelectorAll('.chat')].map((e) => e.innerText.replace(/\\s+/g, ' ')).join(' ').match(/Done\\. It said: [^.]{0,60}/)?.[0]", { what: "its last word in the chat", ms: 60_000 })); if (!fs.existsSync(path.join(k.home, "code", "hello", "made-by-the-walk.txt"))) throw new Error("allowed, but the folder is not there"); await sleep(1000); for (const x of await leftovers()) note(x); });
+  await step("Session: its button says what changed, and shows it", async (note) => {
+    note(await b.until("[...document.querySelectorAll('.cg-btn')].find((e) => e.offsetParent && /1 file/.test(e.innerText))?.innerText.replace(/\\s+/g, ' ')", { what: "the button", ms: 20_000 }));
+    await b.js("[...document.querySelectorAll('.cg-btn')].find((e) => e.offsetParent).click()");
+    note(await b.until("document.querySelector('.cg:not([hidden]) .cg-diff .r.a')?.closest('.cg-card').innerText.replace(/\\s+/g, ' ')", { what: "the file's code" }));
+  });
 
 }
 

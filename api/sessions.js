@@ -1,16 +1,11 @@
 import express from "express";
-import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed } from "../assistant/sessionHost.js";
-import { drawRound } from "../assistant/roundSketch.js";
-import { forOwner } from "../assistant/claudeReserve.js";
-import { chatModel } from "../core/llm.js";
+import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, changes, changesSeen, changedFile } from "../assistant/sessionHost.js";
 import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
 import { speakers, warmTts } from "../assistant/tts.js";
 import { floor } from "../assistant/floor.js";
 import { playMs } from "../assistant/audioFile.js";
 import { createHandsFree } from "../assistant/handsFree.js";
 import { ownerVoice } from "../assistant/ownerVoice.js";
-import { aside } from "../assistant/sessionAside.js";
-import { sessionMap } from "../assistant/sessionMap.js";
 import { startDictation, stopDictation, cancelDictation, attachDictation, pageDictation } from "../assistant/dictation.js";
 import { deckState, onDeckChange } from "../assistant/deck.js";
 import { agentQuota } from "../assistant/agents/quota.js";
@@ -243,26 +238,12 @@ export default function createSessionsRouter() {
   router.post("/sessions/:key/asks/:id", handle((req) => { answer(req.params.key, req.params.id, req.body ?? {}); return { ok: true }; }));
   // An edit in VS Code's diff editor, in the window the owner was in last (assistant/ide.js); 409 with none connected.
   router.post("/sessions/:key/items/:id/diff", handle((req) => { showDiff(req.params.key, req.params.id); return { ok: true }; }));
-  // What a round changed (assistant/sessionRounds.js; the chat's diff viewer, media/diff.js): the rounds kept, the files
-  // rounds from..to changed (to left out: one round), one of them whole (file: its absolute path).
-  const roundOf = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw Object.assign(new Error(`${name}: a round's number`), { status: 400 }); return n; };
-  router.get("/sessions/:key/rounds", handle((req) => roundList(req.params.key)));
-  router.get("/sessions/:key/rounds/files", handle((req) => {
-    const from = roundOf(req.query.from, "from");
-    return roundFiles(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from);
-  }));
-  // A round's review (assistant/roundReview.js, the session map's review mode): its changes by intent; marking one
-  // understood (optional) — { to, id, ok }.
-  router.get("/sessions/:key/rounds/review", handle((req) => {
-    const from = roundOf(req.query.from, "from");
-    return roundReview(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from);
-  }));
-  router.post("/sessions/:key/rounds/review", handle((req) => setReviewed(req.params.key, roundOf(req.body?.to, "to"), req.body?.id, req.body?.ok)));
-  router.get("/sessions/:key/rounds/file", handle((req) => {
-    const from = roundOf(req.query.from, "from");
-    if (!req.query.file) throw Object.assign(new Error("file: the file's path"), { status: 400 });
-    return roundFile(req.params.key, from, req.query.to ? roundOf(req.query.to, "to") : from, String(req.query.file));
-  }));
+  // What the session changed (assistant/sessionChanges.js; the chat's Changes, media/changes.js): by reason, over a range —
+  // new since the owner last looked, their day (since: its start), or all —; one file whole by its two states; and that
+  // they looked, up to a moment.
+  router.get("/sessions/:key/changes", handle((req) => changes(req.params.key, { range: req.query.range || undefined, since: req.query.since || null })));
+  router.get("/sessions/:key/changes/file", handle((req) => changedFile(req.params.key, { root: req.query.root || null, a: req.query.a || null, b: req.query.b || null })));
+  router.post("/sessions/:key/changes/seen", handle((req) => changesSeen(req.params.key, req.body?.at)));
   router.post("/sessions/:key/interrupt", handle(async (req) => { await interrupt(req.params.key); return { ok: true }; }));
   // A running Bash command or sub-agent to the background, the turn going on (assistant/sessionHost.js background()):
   // { toolUseId } that call, none every foreground task; a refusal (none such, background tasks off) is a 409 the tab says.
@@ -370,25 +351,6 @@ export default function createSessionsRouter() {
   }));
   router.delete("/owner-voice", handle(() => ownerVoice().forget()));
   router.delete("/sessions/:key/listen/:id", handle((req) => { handsFree.close(req.params.id); return { ok: true }; }));
-  // The assistant beside a session (assistant/sessionAside.js, the chat's ✦ pane): its timeline and conversation; a
-  // question about the session (its answer may put a note into it); a note the owner sends into it. Each answered with
-  // the pane's whole state.
-  router.get("/sessions/:key/aside", handle((req) => aside.state(req.params.key)));
-  router.post("/sessions/:key/aside/ask", handle((req) => aside.ask(req.params.key, req.body?.question, { quote: req.body?.quote })));
-  router.post("/sessions/:key/aside/tell", handle((req) => aside.tell(req.params.key, req.body?.text)));
-  // A round's map (assistant/sessionMap.js, the round viewer's first view): its areas and how they connect — asked every
-  // few seconds while the view shows those rounds (?from&to), which is what keeps it up; drawn again from nothing.
-  router.get("/sessions/:key/map", handle((req) => sessionMap.state(req.params.key, { from: req.query.from, to: req.query.to })));
-  router.post("/sessions/:key/map/redraw", handle((req) => sessionMap.redraw(req.params.key, { from: req.body?.from, to: req.body?.to })));
-  // A round drawn (the chat's Draw on a turn's Done line, assistant/roundSketch.js): { id } of an item of the round —
-  // answered with its number, its prompt's id and the picture now kept with it. The owner pressed it: never held by
-  // the background budget.
-  router.post("/sessions/:key/rounds/sketch", handle((req) => drawRound({ key: req.params.key, id: req.body?.id }, {
-    host: { roundAt, roundStory, setRoundSketch },
-    llm: async (args) => { const { callBrainLlm } = await import("../brain/llm.js"); return forOwner(() => callBrainLlm({ ...args, interactive: true })); },
-    model: () => getConfig().sessions?.sketchModel || chatModel(),
-  })));
-
   // Dictation for the composer (assistant/dictation.js): Kepler records, the live transcription writes as the owner speaks —
   // the live text over SSE, the settled transcript as the stop's answer.
   router.post("/dictation", handle((req, res) => {

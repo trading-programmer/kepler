@@ -1,5 +1,5 @@
-// The diff viewer's own diff (vscode-extension/media/diff.js): lines, words inside a line, moved blocks, the colours and
-// a hunk's declaration — pure functions, loaded as the page loads them (a script that sets globalThis.KeplerDiff).
+// Two texts compared and drawn (vscode-extension/media/diff.js): lines, words inside a line, moved blocks, the colours and a
+// hunk's declaration — pure functions, loaded as the page loads them (a script that sets globalThis.KeplerDiff).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../../vscode-extension/media/diff.js";
@@ -62,4 +62,21 @@ test("colours: a keyword, a string, a comment carried over lines; the declaratio
   assert.equal(paint("a<b", [[0, 1, "k"]], [[2, 3]]), "<span class=\"tk\">a</span>&lt;<mark>b</mark>");
   const src = ["export function send(key) {", "  const s = get(key);", "  if (!s) return;", "  s.busy = true;"];
   assert.equal(contextOf(src, 3), "export function send(key) {");
+});
+
+test("drawn: what came and went with its line numbers, unchanged runs folded with where they lead, a long one cut", () => {
+  const { compare, draw } = globalThis.KeplerDiff, box = { style: { setProperty() {} }, innerHTML: "" };
+  const A = ["function one() {", ...Array.from({ length: 12 }, (_, i) => `  a${i}();`), "}", "function two() {", ...Array.from({ length: 9 }, (_, i) => `  b${i}();`), "  old(1);", "}"];
+  const c = compare(A.join("\n"), A.map((l) => (l === "  old(1);" ? "  old(<2>);" : l)).join("\r\n"), "x.js");
+  draw(box, c);
+  assert.match(box.innerHTML, /^<button type="button" class="gap" data-gap="0"><span>⋯ 21 unchanged lines<\/span><em>function two\(\) \{<\/em><\/button>/);
+  assert.deepEqual([...box.innerHTML.matchAll(/class="r (\w)[^"]*"><i class="ln">(\d+)</g)].map((m) => [m[1], m[2]]), [["c", "22"], ["c", "23"], ["c", "24"], ["d", "25"], ["a", "25"], ["c", "26"]]);
+  assert.match(box.innerHTML, /<mark>.*&lt;/, "the words that changed marked, and escaped");
+  draw(box, c, { expanded: new Set([0]), rows: 10 });
+  assert.equal(box.innerHTML.match(/class="r c"/g).length, 10);
+  assert.match(box.innerHTML, /data-rest>Show the other 17 lines</);
+  draw(box, c, { two: true });
+  assert.match(box.innerHTML, /<div class="r2"><i class="lo d">25<\/i><code class="d">/);
+  draw(box, compare(null, "one\n", "new.txt"));
+  assert.match(box.innerHTML, /^<div class="r a"><i class="ln">1<\/i><code>one<\/code><\/div>$/);
 });

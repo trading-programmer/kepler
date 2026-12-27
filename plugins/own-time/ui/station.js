@@ -145,7 +145,7 @@
   if (new URLSearchParams(location.search).has("look")) return;
   const items = [];
   const nameOf = (b) => (b.getAttribute("aria-label") || b.textContent.trim() || b.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
-  const areaOf = (b) => b.closest("[data-dw]")?.dataset.dw || b.closest("section[aria-label], [role=dialog][aria-label], nav[aria-label]")?.getAttribute("aria-label") || (b.closest(".dx") ? "changes" : b.closest(".o-pane") ? "chat" : null);
+  const areaOf = (b) => b.closest("[data-dw]")?.dataset.dw || b.closest("section[aria-label], [role=dialog][aria-label], nav[aria-label]")?.getAttribute("aria-label") || (b.closest(".cg") ? "changes" : b.closest(".o-pane") ? "chat" : null);
   const send = () => { if (items.length) K.send(PLUGIN, "pressed", { items: items.splice(0) }).catch((e) => console.warn(`[own-time] presses not kept: ${e.message}`)); };
   document.addEventListener("click", (e) => {
     const b = e.isTrusted && e.target.closest?.("button, a, summary, [role=button], [role=radio], [role=tab], [role=menuitem]");

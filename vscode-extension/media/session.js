@@ -82,19 +82,11 @@ function mountChat(root, pane) {
   };
   const log = $("log"), msg = $("msg"), mic = $("mic"), pop = $("pop");
   const touch = !!document.documentElement.dataset.device; // the app's phone or tablet (media/host-client.js)
-  // What the round changed, over the log (media/diff.js): Δ in the head or Ctrl+Shift+D; a step's
-  // number or Claude's words there go to the step in the chat.
-  const diffs = window.KeplerDiff.mount({
-    chat: $("chat"), log, post, touch, ours, jump: (id) => jump(id),
-    onShow: (on) => $("diffView").setAttribute("aria-pressed", String(on)),
-    // The session map (media/sessionMap.js) in it: the chat's items for its glow, the folder its paths are relative to,
-    // and a question about a change asked in the ✦ pane.
-    items: () => [...items.values()], cwd: () => meta?.cwd ?? null, askAbout: (q, quote) => aside.askAbout(q, quote), name: AName,
-  });
-  // The assistant beside the session (media/aside.js): ✦ in the head, closed until clicked.
-  const aside = window.KeplerAside.mount({
-    chat: $("chat"), log, post, touch, name: AName, jump: (id) => jump(id),
-    onShow: (on) => $("asideView").setAttribute("aria-pressed", String(on)),
+  // What the session changed (media/changes.js): the numbers in the head, Ctrl+Shift+D, or a call's own on its row.
+  const changes = window.KeplerChanges.mount({
+    chat: $("chat"), post, touch, jump: (id) => jump(id), items: () => [...items.values()],
+    onShow: (on) => $("changesView").setAttribute("aria-expanded", String(on)),
+    about: (text) => { msg.value = msg.value.trim() ? `${msg.value.trimEnd()}\n${text}` : text; msg.dispatchEvent(new Event("input", { bubbles: true })); msg.focus(); },
   });
   // The session's voice (media/voice.js): the headset beside the mic, its bar over the message.
   const talk = window.KeplerVoice.mount({ el: $, pane, post, key: () => meta?.key ?? null, title: () => meta?.title, onSpeak: () => hush(), showError: (t) => showError(t) });
@@ -392,7 +384,6 @@ function mountChat(root, pane) {
   // the owner was in last, from a browser too; with none there the chat says so and its own diff stays. Not on the
   // phone: the diff would open on the PC.
   const EDITS = new Set(["Edit", "MultiEdit", "Write"]);
-  const diffButton = (attrs) => (touch ? "" : `<button type="button" ${attrs} title="Show this change in VS Code's diff editor">Open diff</button>`);
   // A command in the background (item.task, assistant/sessionHost.js): once it ended, the CLI's word on it and its output
   // file — the call itself answered at once.
   const taskEnd = (t) => (t?.background && t.state !== "running" ? io("END", t.summary) + (t.outputFile ? `<div class="io"><span>LOG</span><pre>${fileLink(t.outputFile)}</pre></div>` : "") : "");
@@ -464,7 +455,7 @@ function mountChat(root, pane) {
         + `<figure>${shot(it, "Now")}<figcaption>Now</figcaption></figure></div>`
       : it.shot ? shot(it, "Screenshot") : ""; // a browser step's screenshot
     return `<div class="e tool ${esc(state)}${open ? " open" : ""}" data-id="${esc(it.id)}"><i class="tl"></i>
-      <div class="t-head" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(toolName(it.name))}</b><span class="sum">${summary(it)}</span>${bgButton(it, "t-bg")}${stopButton(it, "t-stop")}${st}${it.state === "done" && EDITS.has(it.name) ? diffButton('class="t-diff" data-diff') : ""}</div>
+      <div class="t-head" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(toolName(it.name))}</b><span class="sum">${summary(it)}</span>${bgButton(it, "t-bg")}${stopButton(it, "t-stop")}${st}${it.changed ? `<button type="button" class="t-chg" data-changed title="What this changed">${window.KeplerChanges.lines(it.changed)}</button>` : ""}</div>
       ${pic ? `<div class="t-pics">${pic}</div>` : ""}${!open ? '<div class="t-body" data-lazy></div>' : body ? `<div class="t-body">${body}</div>` : ""}</div>`;
   }
 
@@ -690,7 +681,7 @@ function mountChat(root, pane) {
     const [yes, no] = plan ? ["Approve plan", "Keep planning"] : ["Allow", "Deny"];
     return `<div class="e ask" data-id="${esc(it.id)}"><i class="tl"></i><div class="ask"><div class="ask-h">${esc(title)}</div>${target}
       ${preview ? `<div class="t-body">${preview}</div>` : ""}
-      <div class="opts"><button type="button" class="${it.defaultToNo ? "" : "first"}" data-a="allow">${yes}</button>${it.canAlways && !plan ? '<button type="button" data-a="always">Always allow</button>' : ""}<button type="button" class="${it.defaultToNo ? "first" : ""}" data-a="deny">${no}</button>${plan && !editing ? '<button type="button" data-a="edit-plan" title="Change the plan yourself; Approve then goes on with your version">Edit plan</button>' : ""}${EDITS.has(it.tool) ? diffButton('class="o-diff" data-a="diff"') : ""}</div>
+      <div class="opts"><button type="button" class="${it.defaultToNo ? "" : "first"}" data-a="allow">${yes}</button>${it.canAlways && !plan ? '<button type="button" data-a="always">Always allow</button>' : ""}<button type="button" class="${it.defaultToNo ? "first" : ""}" data-a="deny">${no}</button>${plan && !editing ? '<button type="button" data-a="edit-plan" title="Change the plan yourself; Approve then goes on with your version">Edit plan</button>' : ""}${EDITS.has(it.tool) && !touch ? `<button type="button" class="o-diff" data-a="diff" title="Show this change in VS Code's diff editor">Open diff</button>` : ""}</div>
       <input class="reason" data-reason placeholder="${plan ? "Or say what to change, then Enter" : "Or tell Claude what to do instead, then Enter"}"></div></div>`;
   }
 
@@ -707,7 +698,7 @@ function mountChat(root, pane) {
         // A session on another Kepler of the owner's wrote it (assistant/keplers/sessions.js), or answers one of this one's.
         const other = it.from?.kepler ? `${it.from.answer ? "Answer from " : ""}${it.from.kepler} · ${it.from.session}` : null;
         const by = it.from ? `<div class="u-from">${esc(other ?? `${AName()}, for you`)}</div>` : "";
-        return `<div class="e user${it.from ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${it.queued ? '<div class="u-wait">Waiting for the step it is in…</div>' : ""}${promptPic(it.id)}</div>`;
+        return `<div class="e user${it.from ? " kepler" : ""}${pinnedClass(it)}" data-id="${id}">${by}${timeTag(it)}${pinTag(it)}<div class="u-box">${it.text ? `<div>${esc(it.text)}</div>` : ""}${pics ? `<div class="u-imgs">${pics}</div>` : ""}${seen || files || old ? `<div class="u-files">${seen}${files}${old}</div>` : ""}</div>${it.queued ? '<div class="u-wait">Waiting for the step it is in…</div>' : ""}</div>`;
       }
       case "text": {
         const shown = it.streaming ? "" : picsIn(it.text, read).map(picHTML).join(""); // the images it names, once it is whole
@@ -721,7 +712,7 @@ function mountChat(root, pane) {
       case "ask": return askNode(it);
       case "result": {
         // Its numbers, Draw and Read aloud on the line; its round's picture under it.
-        return `<div class="e result${it.ok ? "" : " bad"}" data-id="${id}"><i class="tl"></i>${it.ok ? "Done" : `Stopped: ${esc(it.error ?? it.subtype)}`}${it.durationMs ? ` · ${(it.durationMs / 1000).toFixed(1)} s` : ""}${drawButton(it.id)}${sayHTML(it.id)}${drawnHTML(it.id)}</div>`;
+        return `<div class="e result${it.ok ? "" : " bad"}" data-id="${id}"><i class="tl"></i>${it.ok ? "Done" : `Stopped: ${esc(it.error ?? it.subtype)}`}${it.durationMs ? ` · ${(it.durationMs / 1000).toFixed(1)} s` : ""}${sayHTML(it.id)}</div>`;
       }
       case "note": return `<div class="e note" data-id="${id}"><i class="tl"></i>${esc(it.text)}</div>`;
       // A compaction (/compact, or the CLI's own as the context fills; assistant/sessionHost.js): a quiet divider across
@@ -804,7 +795,6 @@ function mountChat(root, pane) {
     log.replaceChildren(all);
     askPics(log);
     drawDiagrams(log);
-    askRounds();
     if (!list.length) log.innerHTML = `<div class="empty">New session in ${esc(base(meta?.cwd))}. What should Claude do?</div>`;
     following = true;
     toEnd();
@@ -889,6 +879,11 @@ function mountChat(root, pane) {
     askPics(node);
     return node;
   }
+  // What the folded steps changed, all together.
+  function changedIn(nodes) {
+    const all = nodes.map((n) => items.get(n.dataset.id)?.changed).filter(Boolean), sum = (k) => all.reduce((n, c) => n + c[k], 0);
+    return all.length ? `<em>${window.KeplerChanges.lines({ files: sum("files"), adds: sum("adds"), dels: sum("dels") })}</em>` : "";
+  }
   function fold() {
     foldFrame = 0;
     for (const f of log.querySelectorAll(":scope > .steps, :scope > .s-pics, :scope > .day")) f.remove();
@@ -907,7 +902,7 @@ function mountChat(root, pane) {
         if (view.focus) focusLine(done, b);
         else {
           const names = [...new Set(done.map((n) => n.querySelector(".t-head b")?.textContent).filter(Boolean))];
-          b.innerHTML = `<b>${done.length} steps</b><span>${esc(names.slice(0, 3).join(", "))}${names.length > 3 ? ", …" : ""}</span>`;
+          b.innerHTML = `<b>${done.length} steps</b><span>${esc(names.slice(0, 3).join(", "))}${names.length > 3 ? ", …" : ""}</span>${changedIn(done)}`;
         }
         const ats = done.map((n) => items.get(n.dataset.id)?.at).filter(Boolean);
         if (ats.length) b.title = ats.length > 1 ? `${stampOf(ats[0])} – ${clockOf(ats.at(-1))}` : stampOf(ats[0]);
@@ -1048,14 +1043,13 @@ function mountChat(root, pane) {
     node.flashT = setTimeout(() => node.classList.remove("flash"), 1800); // not animationend: reduced motion runs none
   }
   $("marks").addEventListener("click", () => showMarks(marksPop.hidden));
-  $("diffView").addEventListener("click", () => diffs.toggle());
-  $("asideView").addEventListener("click", () => aside.toggle());
+  $("changesView").addEventListener("click", () => changes.toggle());
   // Ctrl+Shift+D (D for diff) from anywhere in this chat, the composer too; taken from VS Code's Run and Debug here.
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "d" || !ours(document.activeElement) || !meta?.key) return;
     e.preventDefault();
     e.stopPropagation();
-    diffs.toggle();
+    changes.toggle();
   });
   marksPop.addEventListener("click", (e) => {
     const off = e.target.closest("[data-unmark]");
@@ -1075,86 +1069,7 @@ function mountChat(root, pane) {
   // A WAV of no samples: played within the click, it unlocks the player for the speech that comes seconds later (the
   // app's WebView plays media only on a gesture, and only the first play of a player needs one).
   const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-  // ── a round drawn (assistant/roundSketch.js): Draw on a turn's Done line has the assistant draw what the round did as
-  // one picture, kept with the round. A Done line's round is the last round whose prompt comes before it — as the host
-  // finds it when it draws (sessionHost roundAt): a session read back after a restart has no Done lines in its history,
-  // and walking back to the previous one went to the session's start and took an old round's picture (live
-  // 2026-12-15). Its picture shows under the round's last Done line; a round read back without one, under its prompt.
-  // The rounds come with their list: asked once a session is drawn, again when a round says it has a new picture. ──
-  const DRAW_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M4.5 10.5l2.5-3 2 2 1.5-1.5 1.5 2.5"/></svg>';
-  const ROUND_PICS = "round-pics"; // this chat's ask for the rounds list (the diff viewer asks its own)
-  let roundStarts = new Set();  // every kept round's prompt id
-  const roundPics = new Map();  // a round's prompt id → { n, sketch: { path, caption, at } }, the rounds drawn
-  const drawing = new Map();    // result id → { busy: true } while it is drawn | { error }
-  // The Done lines there were when the rounds list last came. A later one may belong to a round the list does not know
-  // yet (a new prompt after the last ask): it would take the round before's picture, shown twice (live 2026-12-17). It
-  // shows none until the list, asked again with it, says which round it ends.
-  let roundsSeen = new Set();
-  const askRounds = () => { if (meta?.key && !offline) post({ type: "rounds", req: ROUND_PICS }); };
-  const roundPicHTML = ({ sketch }) => {
-    const p = picKey(sketch.path);
-    return pics.get(p) === null ? "" : `<div class="t-pics"><img class="pv rpic" data-pic="${esc(p)}"${pics.get(p) ? ` src="${pics.get(p)}"` : ""} alt="${esc(sketch.caption)}" title="${esc(sketch.caption)}"></div>`;
-  };
-  // The prompt id of the round a Done line belongs to; null before the rounds came, or before the first kept round.
-  function roundOf(resultId) {
-    const list = [...items.values()];
-    for (let i = list.findIndex((x) => x.id === resultId); i >= 0; i--) if (roundStarts.has(list[i].id)) return list[i].id;
-    return null;
-  }
-  // A round's last Done line: the last result after its prompt before the next round's; null when it has none.
-  function resultOf(promptId) {
-    let on = false, last = null;
-    for (const x of items.values()) {
-      if (x.id === promptId) { on = true; continue; }
-      if (!on) continue;
-      if (roundStarts.has(x.id)) break;
-      if (x.kind === "result") last = x.id;
-    }
-    return last;
-  }
-  function drawButton(resultId) {
-    if (offline) return "";
-    return drawing.get(resultId)?.busy ? `<button type="button" class="draw" disabled title="${esc(AName())} draws what this round did"><span class="ag-spin"></span>Drawing…</button>`
-      : `<button type="button" class="draw" data-draw title="${esc(AName())} draws what this round did, as one picture">${DRAW_ICON}${roundsSeen.has(resultId) && roundPics.has(roundOf(resultId)) ? "Draw again" : "Draw"}</button>`;
-  }
-  function drawnHTML(resultId) {
-    const error = drawing.get(resultId)?.error, round = roundsSeen.has(resultId) ? roundOf(resultId) : null, pic = round && roundPics.get(round);
-    return `${error ? `<div class="draw-err">Not drawn: ${esc(error)}</div>` : ""}${pic && resultOf(round) === resultId ? roundPicHTML(pic) : ""}`;
-  }
-  const promptPic = (id) => (roundPics.has(id) && !resultOf(id) ? roundPicHTML(roundPics.get(id)) : "");
   const replace = (id) => { const it = id && items.get(id); if (it && nodes.has(id)) place(it); }; // its node drawn anew in its place
-  function tookRounds(d) {
-    if (d.key !== meta?.key || d.error) return;
-    const starts = new Set((d.rounds ?? []).map((r) => r.promptId).filter(Boolean));
-    const moved = starts.size !== roundStarts.size || [...starts].some((id) => !roundStarts.has(id));
-    roundStarts = starts;
-    const had = new Map(roundPics);
-    roundPics.clear();
-    for (const r of d.rounds ?? []) if (r.sketch && r.promptId) roundPics.set(r.promptId, { n: r.n, sketch: r.sketch });
-    const results = [...items.values()].filter((it) => it.kind === "result").map((it) => it.id);
-    const fresh = results.filter((id) => !roundsSeen.has(id));
-    roundsSeen = new Set(results);
-    // Rounds that came or went move every Done line's round: all of them again (once a list); else the changed pictures'
-    // and the Done lines new since the last list.
-    if (moved) { for (const it of items.values()) if (it.kind === "result" || roundPics.has(it.id) || had.has(it.id)) replace(it.id); return; }
-    for (const id of fresh) replace(id);
-    for (const id of new Set([...had.keys(), ...roundPics.keys()])) {
-      if (had.get(id)?.sketch.path === roundPics.get(id)?.sketch.path) continue;
-      replace(id);
-      replace(resultOf(id));
-    }
-  }
-  function drawRound(resultId) {
-    drawing.set(resultId, { busy: true });
-    replace(resultId);
-    post({ type: "drawRound", id: resultId });
-  }
-  function drew({ key, id, promptId, n, sketch, error }) {
-    if (key !== meta?.key || !drawing.get(id)?.busy) return;
-    if (error) drawing.set(id, { error });
-    else { drawing.delete(id); roundStarts.add(promptId); roundPics.set(promptId, { n, sketch }); roundsSeen.add(id); roundsSeen.add(resultOf(promptId)); replace(promptId); replace(resultOf(promptId)); }
-    replace(id);
-  }
   function sayHTML(id) {
     const s = said.get(id), on = saying === id;
     const [inner, title] = s?.busy ? [`<span class="ag-spin"></span>${esc(AName())} sums up…`, `${esc(AName())} sums this turn up for you`]
@@ -1162,7 +1077,6 @@ function mountChat(root, pane) {
       : [`${SAY_ICON}${s ? "Again" : "Read aloud"}`, s ? "Hear it again" : `${esc(AName())} sums this turn up and reads it to you`];
     return `<button type="button" class="say${on ? " on" : ""}" data-say${s?.busy ? " disabled" : ""} title="${title}">${inner}</button>${s?.text ? `<div class="said">${esc(s.text)}</div>` : ""}`;
   }
-  // The whole Done line again: its Draw and picture keep their places.
   function drawSay(id) {
     replace(id);
   }
@@ -1258,9 +1172,8 @@ function mountChat(root, pane) {
   const STATUS = { idle: "Ready", working: "Working", waiting: "Needs you", ended: "Ended", gone: "Gone" };
   function drawMeta() {
     const m = meta ?? {};
-    $("diffView").hidden = $("asideView").hidden = !m.key;
-    diffs.setKey(m.key ?? null); // another session in this chat: its own rounds
-    aside.setKey(m.key ?? null);
+    window.KeplerChanges.button($("changesView"), m.key ? m.changes : null, m.status === "working");
+    changes.setSession(m);
     $("where").textContent = [m.repo || (m.cwd ? base(m.cwd) : null), onAcp() ? providerLabel(m.provider) : null, m.model ?? "model from your settings", m.sessionId ? m.sessionId.slice(0, 8) : null].filter(Boolean).join(" · ");
     $("title").textContent = m.title || "New session";
     msg.placeholder = `Message ${onAcp() ? providerLabel(m.provider).replace(/^GitHub /, "") : "Claude"}…${touch ? "" : " (Ctrl+V pastes a screenshot)"}`;
@@ -1394,18 +1307,8 @@ function mountChat(root, pane) {
         drawGhost();
         break;
       case "bookmarks": setMarks(m.data); break;
-      // The round's diff (media/diff.js): its host's answers, and a round that began or ended.
-      case "sessionMap": case "roundReview": case "reviewOk": diffs.onMessage(m); break;
-      case "rounds": case "roundFiles": case "roundFile": case "round":
-        if (m.type === "rounds" && m.req === ROUND_PICS) tookRounds(m.data);
-        else if (m.type === "round" && m.data?.sketch && m.data.key === meta?.key) askRounds();
-        diffs.onMessage(m);
-        break;
-      case "roundSketch": drew(m.data); break;
-      case "aside": aside.onMessage(m); break;
+      case "changes": case "changedFile": changes.onMessage(m); break;
       case "item":
-        diffs.onItem(m.data);
-        aside.refresh();
         moving.delete(m.data.id);
         stopping.delete(m.data.id);
         if (m.data.rev === rev + 1) rev = m.data.rev;
@@ -1413,13 +1316,11 @@ function mountChat(root, pane) {
         talk.onItem(m.data, items.get(m.data.id));
         items.set(m.data.id, m.data); dirty.delete(m.data.id); place(m.data);
         keepSoon();
-        if (m.data.kind === "tool") drawHint();
-        // A round ended: the rounds list again, so its Done line finds its own round (and no picture of the one before).
-        if (m.data.kind === "result" && roundPics.size) askRounds();
+        if (m.data.kind === "tool") { drawHint(); changes.onItem(); }
         if (m.data.agent) { if (shownAgent === m.data.id) drawPanel(); drawAgents(); }
         break;
-      // A streaming text or thought grows: the chat, and the diff's live flow (its thought as it is thought).
-      case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); diffs.onItem(it); } break; }
+      // A streaming text or thought grows.
+      case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); } break; }
       // Its stream ran on while the page was away (assistant/orbitHost.js show): what it sent up to rev is all there is, and
       // some of it may have gone into a connection that was dead already.
       case "current": offline = false; if (m.rev > rev) lacks(); else syncEnd(); drawMeta(); break;
@@ -1863,8 +1764,7 @@ function mountChat(root, pane) {
   document.addEventListener("keydown", (e) => {
     if (viewer.key(e) || e.key !== "Escape") return;
     if (!ours(document.activeElement)) return;
-    if (aside.takesEscape()) { e.preventDefault(); aside.close(); msg.focus(); return; }
-    if (diffs.takesEscape()) { e.preventDefault(); diffs.close(); msg.focus(); return; }
+    if (changes.takesEscape()) { e.preventDefault(); changes.close(); msg.focus(); return; }
     if (!marksPop.hidden) { e.preventDefault(); showMarks(false); $("marks").focus(); return; }
     if (shownAgent) { e.preventDefault(); closeAgent(); return; }
     if (!pop.hidden) { e.preventDefault(); showPop(false); $("cfg").focus(); }
@@ -1924,8 +1824,6 @@ function mountChat(root, pane) {
     if (forkB) { forkB.disabled = true; post({ type: "fork", id: forkB.closest(".e").dataset.id }); return; }
     const sayB = e.target.closest("[data-say]");
     if (sayB) { say(sayB.closest(".e").dataset.id); return; }
-    const drawB = e.target.closest("[data-draw]");
-    if (drawB) { drawRound(drawB.closest(".e").dataset.id); return; }
     const link = e.target.closest("[data-href]");
     if (link) { e.preventDefault(); post({ type: "openLink", url: link.dataset.href }); return; }
     const pic = e.target.closest("img.pv, .u-imgs img");
@@ -1939,8 +1837,8 @@ function mountChat(root, pane) {
     if (stop) { stopTask(stop.dataset.stop); return; }
     const agentCard = e.target.closest(".ag[data-agent]");
     if (agentCard) { openAgent(agentCard.dataset.agent); return; }
-    const diffAt = e.target.closest("[data-diff]");
-    if (diffAt) { post({ type: "openDiff", id: diffAt.closest(".e.tool").dataset.id }); return; }
+    const changed = e.target.closest("[data-changed]");
+    if (changed) { changes.openAt(changed.closest(".e.tool").dataset.id); return; }
     const head = e.target.closest(".t-head");
     if (head) { toggle(head); return; }
     const opt = e.target.closest(".q-opt");
@@ -2022,10 +1920,6 @@ function mountChat(root, pane) {
   function switchedTo() {
     viewer.close();
     strips.clear();
-    roundPics.clear();
-    roundStarts = new Set();
-    roundsSeen = new Set();
-    drawing.clear();
     chromeWant = null;
     closeAgent();
     following = true;
@@ -2171,7 +2065,7 @@ function mountChat(root, pane) {
   // For the orbit: whether Esc is the chat's now (the panel, a dictation, a name being typed, a turn to stop) — per
   // pane in keplerChats, the first one also as keplerChat.
   const api = {
-    takesEscape: () => aside.takesEscape() || diffs.takesEscape() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
+    takesEscape: () => changes.takesEscape() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
     focus: () => msg.focus(),
     // Whose voice this chat is on this device (media/voice.js), and the session it has.
     voiceClient: talk.client,

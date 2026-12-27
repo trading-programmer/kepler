@@ -8,9 +8,8 @@
 // (data/round-store.git, a bare repo; GIT_OBJECT_DIRECTORY), the repo's objects read beside it (an alternate). Kept in
 // the repo, unreferenced, they would pile up as loose objects in every repo a session works in (gc's "too many
 // unreachable loose objects"). The store is pruned of what is older than the rounds kept (two weeks).
-//   Files outside any repo (Claude's memory notes, ~/.claude) go into the same store: their content written as loose
-// objects by hand (no git process: the tool waits for it), their trees by git — keyed by the absolute path without its
-// drive's colon, so the same diff reads both.
+//   Files outside any repo (Claude's memory notes) go into the same store, their content written as loose objects by hand
+// (no git process: the tool waits for it).
 
 import fs from "node:fs";
 import os from "node:os";
@@ -58,9 +57,6 @@ export function samePath(p) {
   const full = rest ? path.join(dir, rest) : dir;
   return process.platform === "win32" ? full.toLowerCase() : full;
 }
-// A path outside any repo as the store keys it: C:\Users\x\f.md → C/Users/x/f.md.
-export const storeKey = (abs) => path.resolve(abs).replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1").replace(/^\/+/, "");
-export const storePath = (key) => (process.platform === "win32" ? key.replace(/^([A-Za-z])\//, "$1:/") : `/${key}`);
 
 // Git's own test for a binary: a NUL in its first 8000 bytes.
 export const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
@@ -69,7 +65,8 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   const roots = new Map(); // a folder → its repo's root, or null
   const objects = new Map(); // a root → the env that writes into the store and reads the repo's objects beside it
   const queues = new Map(); // a root → the state under way (one at a time per repo)
-  const fresh = new Map(); // a root → { at, state }: the last one, for the live view's reads close together
+  const known = new Map(); // a root → { sign, state }: its last one, still true while nothing it was made of moved
+  const commons = new Map(); // a root → the .git its worktrees share
 
   // The repo a file or folder is in; null outside any (a folder that is gone is looked up by its nearest parent).
   async function repoOf(p) {
@@ -81,13 +78,22 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
     return roots.get(k);
   }
 
+  function commonOf(root) {
+    const k = samePath(root);
+    if (!commons.has(k)) {
+      commons.set(k, git(root, ["rev-parse", "--git-common-dir"]).then((b) => path.resolve(root, text(b))));
+      commons.get(k).catch(() => commons.delete(k));
+    }
+    return commons.get(k);
+  }
+
   // Git in a repo with the store's objects: new ones written there, the repo's read as an alternate (a worktree's are its
   // main repo's, --git-common-dir).
   function inStore(root) {
     const k = samePath(root);
     if (!objects.has(k)) {
-      objects.set(k, Promise.all([store(), git(root, ["rev-parse", "--git-common-dir"])]).then(([dir, common]) => ({
-        GIT_OBJECT_DIRECTORY: path.join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: path.resolve(root, text(common), "objects"),
+      objects.set(k, Promise.all([store(), commonOf(root)]).then(([dir, common]) => ({
+        GIT_OBJECT_DIRECTORY: path.join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(common, "objects"),
       })));
       objects.get(k).catch(() => objects.delete(k));
     }
@@ -98,14 +104,23 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   // with a .git, "dir/") and submodules stay out.
   async function take(root) {
     const st = (await git(root, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"])).toString("utf8");
-    const dirty = [];
+    const dirty = [], looks = [];
     for (const e of st.split("\0")) {
       if (e.length < 4 || e.endsWith("/")) continue;
-      const p = e.slice(3);
-      if (e.startsWith("??")) { try { if (fs.statSync(path.join(root, p)).size > UNTRACKED_MAX) continue; } catch { continue; } }
+      const p = e.slice(3), on = fs.statSync(path.join(root, p), { throwIfNoEntry: false });
+      if (e.startsWith("??") && (!on || on.size > UNTRACKED_MAX)) continue;
       dirty.push(p);
+      looks.push(`${e}:${on?.mtimeMs}:${on?.size}`);
     }
     const head = await git(root, ["rev-parse", "-q", "--verify", "HEAD"]).then(text, () => null);
+    // Asked after every command, and most change nothing: the last state again, for two git runs instead of five.
+    const k = samePath(root), sign = [head, ...looks].join("\0"), had = known.get(k);
+    if (had?.sign === sign) return { ...had.state, at: new Date().toISOString() };
+    const state = await build(root, head, dirty);
+    known.set(k, { sign, state });
+    return state;
+  }
+  async function build(root, head, dirty) {
     if (!dirty.length) return { head, tree: head ? text(await git(root, ["rev-parse", `${head}^{tree}`])) : EMPTY_TREE, at: new Date().toISOString() };
     const env = { ...(await inStore(root)), GIT_INDEX_FILE: path.join(os.tmpdir(), `kepler-round-${randomUUID()}.idx`) };
     try {
@@ -115,14 +130,10 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
       return { head, tree: text(await git(root, ["write-tree"], { env })), at: new Date().toISOString() };
     } finally { fs.rm(env.GIT_INDEX_FILE, { force: true }, () => {}); }
   }
-  // One at a time per repo, in the order asked. live (the viewer's reads of a running round, a list and its files close
-  // together): a live read asked within the last second does — never a round's own start or end state.
-  function state(root, { live = false } = {}) {
-    const k = samePath(root), f = live && fresh.get(k);
-    if (f && Date.now() - f.at < 1000) return f.state;
-    const run = (queues.get(k) ?? Promise.resolve()).catch(() => {}).then(() => take(root));
+  // One at a time per repo, in the order asked.
+  function state(root) {
+    const k = samePath(root), run = (queues.get(k) ?? Promise.resolve()).catch(() => {}).then(() => take(root));
     queues.set(k, run.catch(() => {}));
-    if (live) fresh.set(k, { at: Date.now(), state: run });
     return run;
   }
 
@@ -149,17 +160,6 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
     }
     return sha;
   }
-  // The store's tree of the files given ({ absolute path: blob, or null — not there }).
-  async function looseTree(files) {
-    const lines = Object.entries(files).filter(([, sha]) => sha).map(([abs, sha]) => `100644 ${sha}\t${storeKey(abs)}\0`);
-    if (!lines.length) return EMPTY_TREE;
-    const dir = await store(), env = { GIT_INDEX_FILE: path.join(os.tmpdir(), `kepler-round-${randomUUID()}.idx`) };
-    try {
-      await git(dir, ["update-index", "--add", "-z", "--index-info"], { env, input: lines.join("") });
-      return text(await git(dir, ["write-tree"], { env }));
-    } finally { fs.rm(env.GIT_INDEX_FILE, { force: true }, () => {}); }
-  }
-
   // What changed from tree a to tree b: [{ path, from (a rename's old path), status A M D R T, a, b (blobs; null
   // where the side has none), adds, dels (null for a binary) }].
   async function diff(root, a, b) {
@@ -204,15 +204,26 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
     }
     return got;
   }
-  // The commits from one HEAD to another, newest first (20 at most).
+  // The commits from one HEAD to another, newest first (20 at most), each with when it was made (ms) and whether it merges.
   async function commits(root, from, to) {
     if (!from || !to || from === to) return [];
-    const out = await git(root, ["log", "--format=%h%x00%s", "-n", "20", `${from}..${to}`]).then((b) => b.toString("utf8"), () => "");
-    return out.split("\n").filter(Boolean).map((l) => { const [sha, subject] = l.split("\0"); return { sha, subject }; });
+    const out = await git(root, ["log", "--format=%h%x00%s%x00%ct%x00%p", "-n", "20", `${from}..${to}`]).then((b) => b.toString("utf8"), () => "");
+    return out.split("\n").filter(Boolean).map((l) => { const [sha, subject, at, parents] = l.split("\0"); return { sha, subject, at: Number(at) * 1000, merge: parents.includes(" ") }; });
+  }
+  // The lines added and removed between pairs of blobs ([a, b], null: not there) → [{ adds, dels }], a binary's null: each
+  // pair one file of two trees made for it, so any number of them is three git runs.
+  async function pairs(root, list) {
+    if (!list.length) return [];
+    const env = root === storeDir ? null : await inStore(root);
+    const tree = async (side) => text(await git(root, ["mktree", "--missing"], { env, input: list.map((p, i) => (p[side] ? `100644 blob ${p[side]}\t${i}\n` : "")).join("") }));
+    const out = (await git(root, ["diff", "--numstat", "--no-renames", "--no-color", await tree(0), await tree(1)], { env })).toString("utf8");
+    const got = list.map(() => ({ adds: 0, dels: 0 }));
+    for (const l of out.split("\n").filter(Boolean)) { const [a, d, i] = l.split("\t"); got[i] = a === "-" ? { adds: null, dels: null } : { adds: Number(a), dels: Number(d) }; }
+    return got;
   }
 
   // What the store holds from before the rounds kept (two weeks): unreferenced, so prune takes what is older.
   const prune = () => (fs.existsSync(path.join(storeDir, "HEAD")) ? git(storeDir, ["prune", "--expire=14.days.ago"]).then(() => true) : Promise.resolve(false));
 
-  return { repoOf, state, keepLoose, looseTree, diff, blobs, commits, store, prune };
+  return { repoOf, commonOf, state, keepLoose, diff, blobs, pairs, commits, store, prune };
 }

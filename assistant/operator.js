@@ -51,7 +51,7 @@ const PHRASES = {
 const SETTLE_MS = 20_000;
 
 const CONTEXT_CHARS = 6000;
-// The line on what a session may not do on its own: a task's and a note's (assistant/sessionAside.js).
+// The line on what a session may not do on its own: a task's (startPrompt) and what is passed on to one (assistant/sessionTalk.js).
 export const NOTHING_IRREVERSIBLE = "Do not push, merge, deploy, release or apply infrastructure, and do nothing irreversible or outward-facing, unless the task says so — ask with AskUserQuestion instead.";
 // What the session is told besides the task: the owner's lines for work they do not watch.
 export const rules = () => {

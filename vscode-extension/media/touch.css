@@ -497,6 +497,7 @@ html[data-device] .e.steps { box-sizing: border-box; overflow: hidden; } /* its 
 html[data-device] .e.steps b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-device] .e.steps .st { order: 1; flex: none; }
 html[data-device] .e.steps span { order: 2; flex: 1 1 0; } /* the names only fill what is left: the count shrinks only once they are gone */
+html[data-device] .e.steps em { order: 2; flex: none; font: 600 11.5px var(--mono); }
 html[data-device] .e.steps::after { order: 3; }
 html[data-device] .c-log .e.steps.running::before { content: "●"; color: var(--ice); animation: blink 1s ease-in-out infinite; }
 html[data-device] .c-log .e.steps.failed::before { content: "!"; color: var(--red); }

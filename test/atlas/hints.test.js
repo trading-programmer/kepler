@@ -1,14 +1,12 @@
 // The "what else changes" hints the atlas scores (atlas_hints, assistant/atlas/index.js scoreHints) come from every
-// place that gives one: the chat's tool, the knowledge MCP server's atlas_changes_with (reported with its call, POST
-// /api/knowledge/calls — the server's database is read-only) and a round's map in the diff viewer (sessionHost.js).
-// One per call or round. core/db.js is in memory under node --test; the graph is made up.
+// place that gives one: the chat's tool and the knowledge MCP server's atlas_changes_with (reported with its call, POST
+// /api/knowledge/calls — the server's database is read-only). One per call. core/db.js is in memory under node --test; the graph is made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import db, { readOpenAtlasHints, replaceAtlasGraph } from "../../core/db.js";
 import { invalidateAtlas } from "../../assistant/atlas/index.js";
 import { recordKnowledgeCall } from "../../assistant/knowledgeCalls.js";
-import { recordRoundHint } from "../../assistant/sessionHost.js";
 import createKnowledgeRouter from "../../api/knowledge.js";
 
 const TOTAL = "code:shop/src/cart/total.js", PRICE = "code:shop/src/cart/price.js", TAX = "code:shop/src/cart/tax.js";
@@ -50,14 +48,4 @@ test("atlas_changes_with's answer is kept as a hint with its call, once a day pe
     server.close();
   }
   assert.deepEqual(hints("mcp").at(-1).query, [TAX]);
-});
-
-test("a round's hints are kept once, its changed files as the atlas's units", async () => {
-  const files = [{ repo: "shop", path: "src/cart/total.js" }, { repo: "shop", path: "docs/cart.md" }]; // the doc is no unit
-  await recordRoundHint({ round: "s-1:3", files, predicted: [PRICE] });
-  await recordRoundHint({ round: "s-1:3", files, predicted: [PRICE, TAX] }); // the same round read again after a restart
-  await recordRoundHint({ round: "s-1:4", files, predicted: [TAX] });
-  await recordRoundHint({ round: "s-1:5", files: [{ repo: "shop", path: "docs/cart.md" }], predicted: [TAX] }); // no unit: no hint
-  await recordRoundHint({ round: "s-1:6", files, predicted: [] }); // nothing shown: no hint
-  assert.deepEqual(hints("round").map((h) => [h.taskId, h.query, h.predicted]), [["round:s-1:3", [TOTAL], [PRICE]], ["round:s-1:4", [TOTAL], [TAX]]]);
 });

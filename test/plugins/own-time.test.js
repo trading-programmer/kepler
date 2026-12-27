@@ -83,8 +83,8 @@ test("its eyes open views and press nothing else", async () => {
   assert.deepEqual(viewOf("orbit"), { path: "/orbit?look=1", open: null });
   assert.deepEqual(viewOf("Git"), { path: "/orbit?look=1", open: { station: "Git" } });
   assert.deepEqual(viewOf("session: web", sessions), { path: "/session?key=k2&look=1", open: null });
-  assert.deepEqual(viewOf("changes: Web / tree", sessions), { path: "/session?key=k2&look=1", open: { changes: "tree" } });
-  assert.deepEqual(viewOf("changes: Billing API / retry", sessions).open, { changes: "areas" }, "a slash in a title is no tab");
+  assert.deepEqual(viewOf("changes: Web", sessions), { path: "/session?key=k2&look=1", open: { changes: true } });
+  assert.deepEqual(viewOf("changes: Billing API / retry", sessions).open, { changes: true }, "a slash in a title is the title's");
   assert.throws(() => viewOf("session: Mobile", sessions), /no open session "Mobile"; open: Billing API/);
   const shots = [], pressed = [];
   const look = createLook({ base: "http://127.0.0.1:1", sessions: () => sessions, shoot: async (o) => {

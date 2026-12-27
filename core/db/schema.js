@@ -919,35 +919,10 @@ try { db.exec("ALTER TABLE jira_stories ADD COLUMN plannedSeen INTEGER NOT NULL 
 try { db.exec("ALTER TABLE briefings ADD COLUMN pages TEXT"); } catch { /* exists */ }
 // A Copilot call's premium requests (core/acpLlm.js): Copilot bills per prompt and reports no dollars.
 try { db.exec("ALTER TABLE usage_events ADD COLUMN requests REAL"); } catch { /* exists */ }
-// The timeline beside a session (assistant/sessionAside.js): its goal and what it does now, where the timeline has read
-// the session up to (an item's id, its time where a resume gave the items new ids), and its entries.
-db.exec(`CREATE TABLE IF NOT EXISTS session_timelines (
-  sessionId TEXT PRIMARY KEY,
-  goal TEXT,
-  now TEXT,
-  cursorId TEXT,
-  cursorAt TEXT,
-  updatedAt TEXT NOT NULL
-)`);
-db.exec(`CREATE TABLE IF NOT EXISTS session_timeline_entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  sessionId TEXT NOT NULL,
-  at TEXT NOT NULL,
-  item TEXT,                      -- the chat's item it is about (a click goes there)
-  kind TEXT NOT NULL,             -- step | done | decision | question | problem | hint
-  title TEXT NOT NULL,
-  detail TEXT,
-  message TEXT                    -- a hint's note for the session
-)`);
-db.exec("CREATE INDEX IF NOT EXISTS idx_session_timeline_entries ON session_timeline_entries(sessionId, id)");
-// A round's map (assistant/sessionMap.js): its areas and how they connect, and where it has read the round up to.
-db.exec(`CREATE TABLE IF NOT EXISTS session_maps (
-  sessionId TEXT PRIMARY KEY,     -- the map's key: the session's id and its round, "<id>:<n>" or "<id>:<from>-<to>" (mapKey)
-  map TEXT NOT NULL,              -- JSON { nodes: [{ id, name, about, files, col, row }], edges: [{ from, to, label }] }
-  cursorId TEXT,
-  cursorAt TEXT,
-  updatedAt TEXT NOT NULL
-)`);
+// A timeline and a map beside a session, both given up for the one view of its changes (assistant/sessionChanges.js).
+db.exec(`DROP TABLE IF EXISTS session_timeline_entries;
+  DROP TABLE IF EXISTS session_timelines;
+  DROP TABLE IF EXISTS session_maps`);
 // Work Kepler set going or touched in a session for the owner (assistant/operator.js): a task given, an errand, a
 // question answered, the assistant session's helpers. Followed to its real end and reported; one still running at a
 // start was cut off by the restart.

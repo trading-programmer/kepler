@@ -1,4 +1,4 @@
-// A brain call that reads files (brain/llm.js readGuard, the ✦ question about a session): Read, Grep and Glob only below
+// A brain call that reads files (brain/llm.js readGuard): Read, Grep and Glob only below
 // the session's folder, and never a file that holds secrets — 2026-12-10 it could read Kepler's data and ~/.ssh.
 import { test } from "node:test";
 import assert from "node:assert/strict";

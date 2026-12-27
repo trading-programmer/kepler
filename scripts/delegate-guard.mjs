@@ -117,7 +117,7 @@ export function strictWrites(segment) {
 
 // What a strict run never reads: a secret. curl and Invoke-RestMethod are reads, so a token it held it could send
 // anywhere a page it read told it to (2026-12-14: a fact check refused the Jira tool took JIRA_TOKEN from the
-// environment to Jira's REST API itself). A file that holds secrets, by its path — shared with the ✦ aside's read
+// environment to Jira's REST API itself). A file that holds secrets, by its path — shared with a brain call's read
 // guard (brain/llm.js) — and an environment variable by a secret's name (not PATH, not PWD).
 // The agents' own too (2026-12-16): Claude's login (.claude/.credentials.json) and its MCP servers' headers
 // (.claude.json and its backups), Copilot's, Docker's login (.docker/config.json — a repo's .docker folder is its

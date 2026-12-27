@@ -31,14 +31,13 @@ import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { othersOf } from "./keplers/index.js";
 import { OTHERS_FREE } from "./keplers/sessionTools.js";
 import { heardNote, heardNoteForAssistant, heardRule } from "./heardAnswer.js";
-import { reviewOf } from "./roundReview.js";
+import { whyOf, whyOfFile, changesOf, count } from "./sessionChanges.js";
 import { EDIT_TOOLS, askDiff, changeDiff } from "./editDiff.js";
 import { createBookmarks } from "./sessionBookmarks.js";
-import { markHostedSession, insertAtlasHint } from "../core/db.js";
+import { markHostedSession } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { primeSession, recordPrimer } from "./sessionPrimer.js";
-import { createRounds, NO_ROUNDS, EDITS as ROUND_EDITS, COMMANDS as ROUND_COMMANDS, IN_SHELL, commandPaths } from "./sessionRounds.js";
-import { samePath } from "./roundSnapshot.js";
+import { createRounds, NO_ROUNDS, IN_SHELL } from "./sessionRounds.js";
 
 // The prompt of a long-lived session: the SDK reads it as a stream that ends only when the session closes.
 function inbox() {
@@ -92,30 +91,6 @@ function callLabel(name, i = {}) {
 }
 // What it touched, one name each (a file, a site), newest first.
 const touchedName = (call) => (call.kind === "read" || call.kind === "edit" ? call.label : call.kind === "web" && call.name === "WebFetch" ? call.label : null);
-// A round's map (roundMap): the steps shown on its lanes (the latest), the files only read; a hand still at work but
-// without a step for this long is quiet (the chat's sub-agent card says so after as long).
-const STEPS_SHOWN = 400, READS_SHOWN = 150, QUIET_MS = 180_000;
-// A shell command that reads files: one of these at the start of the command or of a part of it (after ; & | or ().
-const SHELL_READS = /(?:^|[;&|(\n])\s*(?:cat|type|head|tail|less|more|grep|egrep|fgrep|rg|sed|awk|wc|jq|Get-Content|gc|Select-String|sls)\b/i;
-// What usually changes with a round's files but was not touched (the atlas's partner rule, assistant/atlas/index.js
-// partnersOfFiles), each with its place in the checkout: the round's own one for its repo, else where the atlas keeps
-// that repo. None while the atlas is off. The atlas loads on the first ask (its edges are read once then).
-async function atlasHints(files) {
-  const atlas = await import("./atlas/index.js");
-  if (!atlas.atlasOn()) return [];
-  const roots = new Map(files.map((f) => [f.repo, f.root]));
-  return atlas.partnersOfFiles(files).map((h) => {
-    const dir = roots.get(h.repo) ?? h.dir;
-    return dir ? { ...h, file: path.join(dir, h.path) } : null;
-  }).filter(Boolean);
-}
-// The hints a round's map showed, kept as the chat's are (atlas_hints, context "round"): the atlas's run scores them
-// against the commits that followed. `round`: "<session id>:<n>" — one per round, over restarts too (its taskId).
-export async function recordRoundHint({ round, files, predicted }) {
-  const atlas = await import("./atlas/index.js");
-  const query = [...new Set(files.map((f) => atlas.unitOf(f.path, f.repo)).filter(Boolean))];
-  if (query.length && predicted.length) insertAtlasHint({ context: "round", query, predicted, taskId: `round:${round}` });
-}
 // The file a call reads or changes, absolute: a Read's or an edit's, a search's path (a folder, or one file).
 function callFile(cwd, name, i = {}) {
   const f = i.file_path ?? i.notebook_path ?? (KINDS[name] === "search" ? i.path : null);
@@ -186,8 +161,6 @@ function promptAppend(s) {
   ].filter(Boolean);
   return parts.join("\n\n");
 }
-// A review reads at most this many files' contents to tell the mechanical changes (roundReview).
-const REVIEW_DIFFS = 40;
 const MAX_SHOT_CHARS = 3_000_000;
 const shotOf = (content) => {
   const b = Array.isArray(content) ? content.findLast((x) => x.type === "image" && x.source?.type === "base64") : null;
@@ -326,16 +299,11 @@ export const isProviderReady = (key) => !!key && providers().some((p) => p.key =
 // shots: their steps' screenshots (createShots); compaction(sessionId, uuid): a compaction's numbers in its transcript (compactionOf); commandOutputs(sessionId,
 // uuids): the local commands' outputs in it (commandOutputsOf); bookmarks: what the owner pinned (assistant/sessionBookmarks.js);
 // primer: Kepler's notes on a new session's first task and their record (assistant/sessionPrimer.js); rounds: what each
-// round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot of this
-// repo's working tree for every test's prompt); hints(files): what usually changes with a round's files (atlasHints — none
-// under node --test); recordHint({ round, files, predicted }): the hints an ended round's map showed, kept for the atlas's
-// scoring (recordRoundHint — none under node --test); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
+// step of a round changed (assistant/sessionRounds.js — inert under node --test, unless a test gives its own: else a snapshot
+// of this repo's working tree for every test's prompt); parkAfterMs, now, parkEveryMs: when an idle session is parked (park).
 export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSessionMessages, getSessionInfo = sdkSessionInfo, renameSession = sdkRenameSession, forkSession = sdkForkSession, Agent = AcpAgent, store = fileStore(KEPT_FILE), ide = ideHub, compaction = compactionOf, commandOutputs = commandOutputsOf, lastReply = process.env.NODE_TEST_CONTEXT ? async () => null : lastReplyOf, bookmarks = createBookmarks(), shots = createShots(process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), "kepler-test-shots") : SHOTS_DIR), primer = { prime: primeSession, record: recordPrimer }, rounds = process.env.NODE_TEST_CONTEXT ? NO_ROUNDS : createRounds({ fallback: attributedRepo }),
-  hints = process.env.NODE_TEST_CONTEXT ? async () => [] : atlasHints, recordHint = process.env.NODE_TEST_CONTEXT ? async () => {} : recordRoundHint,
   parkAfterMs = () => Math.max(0, Number(getConfig().sessions?.parkAfterMinutes ?? 30)) * 60_000, now = Date.now, parkEveryMs = 60_000, liveEveryMs = 2000 } = {}) {
   const sessions = new Map(); // key → session
-  // The rounds whose map's hints were recorded ("<session id>:<n>"): the viewer reads a round's map again and again.
-  const hinted = new Set();
   // The models each provider offers, as the last session on it listed them (the picker of a session on the other one).
   const modelCache = new Map();
   // sessionId → what it ran on, kept with every change of its meta; End forgets it.
@@ -383,7 +351,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     key: s.key, rev: s.rev, provider: s.provider, providers: providers(), sessionId: s.sessionId, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.model,
     modelChoice: s.modelChoice, models: s.models, permissionMode: s.permissionMode, modeChoices: s.driver ? ACP_MODES : null,
     effort: s.effort, chrome: !!s.chrome, voice: s.voice, voiceAt: s.voiceAt, speaker: s.speaker, owner: !!s.owner, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
-    context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null,
+    context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null, changes: s.changes ?? null,
   });
   // How full the context window is (the owner; the official extension's context indicator — they want the
   // tokens in sight): asked of the CLI at its init (a resumed session's transcript) and after every turn (a compaction
@@ -432,6 +400,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // Said here, on each item: a page that came back in between does not know who asked.
     const hush = i === undefined ? ["text", "ask", "result"].includes(item.kind) && s.hush : s.items[i].hush;
     if (hush) item.hush = hush;
+    if (s.changed?.has(item.id)) item.changed = s.changed.get(item.id);
     if (live && s.voice && item.kind === "text" && (item.said || item.heard) && hush !== "all" && (!hush || item.said)) s.unsaid.add(item.id);
     if (i === undefined) { s.index.set(item.id, s.items.length); s.items.push(item); }
     else s.items[i] = item;
@@ -868,18 +837,44 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.originals.size > ORIGINALS_KEPT) s.originals.delete(s.originals.keys().next().value);
   }
 
-  // A round's start and end go to whoever follows the session (the chat's diff viewer), its numbers once they are known.
-  const tellRound = (s, r) => emit(s, "round", { key: s.key, n: r.n, running: !r.endedAt, stats: r.stats, ...(r.sketch && { sketch: r.sketch }) });
-  function beginRound(s, prompt) {
-    const r = rounds.begin(s, prompt);
-    if (r) tellRound(s, r);
-    return r;
-  }
+  // A round's steps are what the chat's Changes shows (assistant/sessionChanges.js). One that changed something is told to
+  // whoever follows the session: its numbers on the call's row, the session's own in its meta.
+  const beginRound = (s, prompt) => rounds.begin(s, prompt);
   function endRound(s) {
-    const r = rounds.end(s);
-    if (!r) return;
-    tellRound(s, r);
-    r.closing?.then(() => tellRound(s, r));
+    const from = s.round?.promptId, r = rounds.end(s, (file) => whyOfFile(s.items, from, s.cwd, file), async (ended) => {
+      // What checked them, or that nothing did, kept with them (assistant/sessionChanges.js).
+      const by = new Map(ended.steps.map((x) => [x.why?.item, x]));
+      for (const g of changesOf({ steps: ended.steps, items: s.items }).groups) by.get(g.steps.at(-1).id).check = g.check;
+    });
+    r?.closing.then(() => tellChanges(s));
+  }
+  async function afterTool(s, { tool_use_id: id, tool_name: tool }) {
+    const step = await rounds.after(s, id, tool, (call) => whyOf(s.items, call));
+    if (!step) return;
+    markChanged(s, step);
+    const it = itemOf(s, id);
+    if (it) upsert(s, it);
+    await tellChanges(s);
+  }
+  // A provider without hooks (Copilot) says of its calls when they start and end, and waits for neither.
+  function toolTold(s, { id, name, input, state }) {
+    const was = s.told.get(id);
+    if (!was) s.told.set(id, rounds.before(s, name, input, s.cwd, id).catch((e) => console.warn(`[rounds] before ${name}: ${e.message}`)));
+    if (state === "running" || was === "ended") return;
+    const before = s.told.get(id);
+    s.told.set(id, "ended");
+    before.then(() => afterTool(s, { tool_use_id: id, tool_name: name })).catch((e) => console.warn(`[rounds] after ${name}: ${e.message}`));
+  }
+  // The numbers of what a call changed, on its item: a resumed session's come from the steps kept.
+  function markChanged(s, step) {
+    const files = [...(step.repos ?? []).flatMap((r) => r.files), ...(step.loose ?? [])], sum = (k) => files.reduce((n, f) => n + (f[k] ?? 0), 0);
+    if (step.id && files.length) s.changed.set(step.id, { files: files.length, adds: sum("adds"), dels: sum("dels") });
+  }
+  // What the session's button says: what is new since the owner last looked, else all of it.
+  async function tellChanges(s) {
+    const seen = rounds.seen(s), fresh = seen ? await readChanges(s, seen) : null, { total } = fresh?.total.files.length ? fresh : await readChanges(s, null);
+    s.changes = total.files.length ? { files: total.files.length, adds: total.adds, dels: total.dels, fresh: !seen || !!fresh?.total.files.length } : null;
+    if (sessions.get(s.key) === s) emit(s, "meta", meta(s));
   }
 
   // A turn the session starts on its own — the CLI wakes the model when a background task it ran has ended, no prompt
@@ -967,7 +962,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     s.title ??= s.items.find((i) => i.kind === "user")?.text.slice(0, 80) ?? null;
   }
 
-  const hands = { upsert, itemOf, note, emit, refresh, openAsk, meta, beginRound, endRound };
+  const hands = { upsert, itemOf, note, emit, refresh, openAsk, meta, beginRound, endRound, toolTold };
 
   // A new session in cwd, or an old one picked up (resume: its session id; cwd must be the folder it ran in, its
   // transcript lives under that project). provider: claude, or an ACP agent (assistant/sessionAcp.js). model /
@@ -990,7 +985,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
       permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(), takenAt: new Map(),
-      rounds: resume ? rounds.load(resume) : [], round: null,
+      rounds: resume ? rounds.load(resume) : [], round: null, changed: new Map(), changes: null, told: new Map(),
       message: null, unsaid: new Set(), busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner, renamed: !!owner,
     };
@@ -1011,7 +1006,9 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       const info = await getSessionInfo(resume);
       if (info?.cwd && fs.existsSync(info.cwd)) s.cwd = info.cwd;
       if (!title) s.title = info?.customTitle || null;
+      for (const step of rounds.steps(s)) markChanged(s, step);
       await loadHistory(s);
+      tellChanges(s).catch((e) => console.warn(`[rounds] the changes of "${s.title}" were not read: ${e.message}`));
     }
     const extra = owner ? ownerExtras() : {};
     const append = [promptAppend(s), extra.append].filter(Boolean).join("\n\n");
@@ -1052,13 +1049,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || OTHERS_FREE.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
-        // edit's repo or file, a command after the session's repo. No opinion on the call itself; a failure lets it run.
+        // edit's repo or file, a command's repos. No opinion on the call itself; a failure lets it run.
         hooks: {
           PreToolUse: [{ timeout: 60, hooks: [async (input) => {
-            try { await rounds.before(s, input.tool_name, input.tool_input, input.cwd); }
+            try { await rounds.before(s, input.tool_name, input.tool_input, input.cwd, input.tool_use_id); }
             catch (e) { console.warn(`[rounds] before ${input.tool_name}: ${e.message}`); }
             return {};
           }] }],
+          // After it, what it changed: read beside the session, which waits for nothing.
+          ...Object.fromEntries(["PostToolUse", "PostToolUseFailure"].map((event) => [event, [{ hooks: [async (input) => {
+            afterTool(s, input).catch((e) => console.warn(`[rounds] after ${input.tool_name}: ${e.message}`));
+            return {};
+          }] }]])),
         },
       },
     });
@@ -1517,228 +1519,49 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (open) s.asks.get(id).diff = true; // its answer closes it (openAsk)
   }
 
-  // ── What a round changed (the chat's diff viewer) ──
-  // The rounds kept, newest last; the one running flagged.
-  const roundList = (key) => ({ key, rounds: rounds.list(get(key)) });
-
-  // The chat's items of rounds from..to: from the first one's prompt to the next round's (a round's own messages
-  // between). null when the prompt is not in the chat (read back from its last compaction on).
-  function roundItems(s, from, to) {
-    const i0 = s.index.get(s.rounds.find((r) => r.n === from)?.promptId);
-    if (i0 === undefined) return null;
-    const next = s.rounds.find((r) => r.n === to + 1), i1 = next ? s.index.get(next.promptId) ?? s.items.length : s.items.length;
-    return s.items.slice(i0, i1);
+  // ── What the session changed (the chat's Changes, media/changes.js) ──
+  // The lines of the same two states never change: counted once.
+  const counted = new Map(), COUNTED = 2000;
+  async function pairsOf(root, list) {
+    const key = ([a, b]) => `${a}:${b}`, open = list.filter((p) => !counted.has(key(p)));
+    if (open.length) (await rounds.pairs(root, open)).forEach((n, i) => counted.set(key(open[i]), n));
+    const got = list.map((p) => counted.get(key(p)));
+    while (counted.size > COUNTED) counted.delete(counted.keys().next().value);
+    return got;
   }
-  // A round drawn (assistant/roundSketch.js). roundAt: the round a chat item belongs to — the last whose prompt comes at or
-  // before it. roundStory: what the round was — its prompt, the session's words in it, the files it changed and its commits
-  // (the files left out, with the reason, when the round store cannot tell them). setRoundSketch: its picture, kept and
-  // told to whoever follows the session.
-  function roundAt(key, id) {
-    const s = get(key), at = s.index.get(id);
-    if (at === undefined) throw fail(404, "no such item in this session");
-    const r = (s.rounds ?? []).filter((x) => { const i = s.index.get(x.promptId); return i !== undefined && i <= at; }).at(-1);
-    if (!r) throw fail(404, "this part of the chat belongs to no round Kepler kept");
-    return { n: r.n, promptId: r.promptId };
+  // since: a moment (ISO); null: every round kept.
+  async function readChanges(s, since) {
+    const steps = rounds.steps(s, since), roots = [...new Set(steps.flatMap((x) => (x.repos ?? []).map((r) => r.root)))];
+    // A checkout whose folder is gone shares nothing any more.
+    const commons = new Map(await Promise.all(roots.map(async (root) => [root, await rounds.commonOf(root).catch(() => root)])));
+    const read = changesOf({ steps, items: s.items, common: (root) => commons.get(root) });
+    // A state pruned meanwhile: its lines are not counted, the list still stands.
+    const total = await count(read, (root, list) => pairsOf(root, list).catch((e) => { console.warn(`[rounds] the lines changed in ${root} were not counted: ${e.message}`); return list.map(() => ({ adds: null, dels: null })); }));
+    return { ...read, total };
   }
-  async function roundStory(key, n) {
-    const s = get(key), r = (s.rounds ?? []).find((x) => x.n === n);
-    if (!r) throw fail(404, `no round ${n} kept for this session`);
-    if (!r.endedAt) throw fail(409, `round ${n} still runs — draw it once it is done`);
-    const texts = (roundItems(s, n, n) ?? []).filter((i) => i.kind === "text" && i.text?.trim()).map((i) => i.text.trim());
-    let files = [], commits = [], filesError = null;
-    try {
-      const c = await roundFiles(key, n);
-      files = c.files.map(({ path: p, status, adds, dels }) => ({ path: p, status, adds, dels }));
-      commits = (c.commits ?? []).map(({ subject }) => subject);
-    } catch (e) { filesError = e.message; }
-    return { n, prompt: r.prompt, texts, files, commits, filesError, title: s.title ?? null };
+  // range: "new" (since the owner last looked; all of it when nothing is), "day" (since: their midnight), "all".
+  async function changes(key, { range = "new", since = null } = {}) {
+    const s = get(key), seen = rounds.seen(s);
+    if (!["new", "day", "all"].includes(range)) throw fail(400, "range: new, day or all");
+    if (range === "day" && Number.isNaN(Date.parse(since))) throw fail(400, "since: a time");
+    let from = range === "new" ? seen : range === "day" ? new Date(since).toISOString() : null, got = await readChanges(s, from), told = range;
+    if (range === "new" && seen && !got.groups.length) { got = await readChanges(s, null); told = "all"; from = null; }
+    return { key, range: told, since: from, seen, live: s.status === "working", ...got };
   }
-  // A round's review (assistant/roundReview.js): its changes by intent, with the files' contents read to tell the
-  // mechanical ones (the first REVIEW_DIFFS files; one that cannot be read is simply not judged mechanical), and what its
-  // reader marked understood (kept with the last round of the range).
-  async function roundReview(key, from, to = from) {
+  // The owner looked: what came up to that moment is new no more, on none of their devices.
+  function changesSeen(key, at) {
     const s = get(key);
-    const c = await roundFiles(key, from, to);
-    const items = roundItems(s, from, to) ?? [];
-    const agents = new Map(items.filter((i) => i.kind === "tool" && i.agent).map((i) => [i.id, i.input?.description ?? i.input?.subagent_type ?? ""]));
-    const diffs = new Map();
-    for (const f of c.files.slice(0, REVIEW_DIFFS)) {
-      const d = await rounds.file(s, from, to, f.file).catch(() => null);
-      if (typeof d?.before === "string" && typeof d?.after === "string") diffs.set(f.file, d);
-    }
-    const last = (s.rounds ?? []).find((x) => x.n === to);
-    return { key, from, to, live: c.live, ...reviewOf({ files: c.files, items, diffs, agents, approved: last?.review?.ok ?? [] }), hints: c.hints ?? [], reads: c.reads ?? [], commits: c.commits ?? [] };
+    if (Number.isNaN(Date.parse(at))) throw fail(400, "at: a time");
+    rounds.see(s, new Date(at).toISOString());
+    tellChanges(s).catch((e) => console.warn(`[rounds] the changes of ${key} were not told: ${e.message}`));
+    return { ok: true };
   }
-  function setReviewed(key, n, id, on) {
-    if (typeof id !== "string" || !id) throw fail(400, "review: { id } of an intent");
-    return { key, n, ok: rounds.setReviewed(get(key), n, id, !!on) };
-  }
-  // A round's items (its map, assistant/sessionMap.js): from its prompt to the next round's; none for one read back
-  // without its prompt.
-  const roundItemsOf = (key, from, to = from) => roundItems(get(key), from, to) ?? [];
-  function setRoundSketch(key, n, sketch) {
-    const s = get(key);
-    tellRound(s, rounds.setSketch(s, n, sketch));
-  }
-  // Claude's last words before a step: the last paragraph of the text before it.
-  const lastWords = (text) => { const p = String(text ?? "").trim().split(/\n\s*\n/).pop().replace(/\s+/g, " ").trim(); return p.length > 240 ? `${p.slice(0, 239)}…` : p; };
-  // Who changed what in the rounds: each file's edits as steps (numbered in order, Claude's words before each, the new
-  // texts — the viewer finds a step's hunks by them), the commands run, the files a sub-agent edited (by name).
-  function attribution(s, from, to) {
-    const items = roundItems(s, from, to);
-    const steps = new Map(), agentEdits = new Map(); // a file (its path, or its name) → the Agent call whose sub-agent edited it
-    let n = 0, commands = 0, why = null;
-    for (const it of items ?? []) {
-      if (it.kind === "user") { why = null; continue; }
-      if (it.kind === "text") { why = lastWords(it.text) || why; continue; }
-      if (it.kind !== "tool") continue;
-      if (ROUND_COMMANDS.has(it.name)) commands++;
-      // By its path where the call kept one, else by its name (a call from before calls kept their file).
-      for (const c of it.agent?.calls ?? []) if (ROUND_EDITS.has(c.name)) { agentEdits.set(String(c.label).toLowerCase(), it.id); if (c.file) agentEdits.set(samePath(c.file), it.id); }
-      const f = it.input?.file_path ?? it.input?.notebook_path;
-      if (!ROUND_EDITS.has(it.name) || typeof f !== "string" || it.state === "error") continue;
-      const k = samePath(path.resolve(s.cwd, f));
-      const texts = it.name === "Write" ? null : (it.name === "MultiEdit" ? it.input.edits ?? [] : [it.input]).map((e) => String(e.new_string ?? "").slice(0, 4000));
-      if (!steps.has(k)) steps.set(k, []);
-      steps.get(k).push({ id: it.id, tool: it.name, step: ++n, why, at: it.at ?? null, texts });
-    }
-    return { steps, agentEdits, commands, attributed: !!items };
-  }
-  // The files rounds from..to changed, in the order Claude edited them (a sub-agent's next, then what no edit tool of
-  // the session did — a command's, or another's in the same checkout), each with its steps.
-  async function roundFiles(key, from, to = from) {
-    const s = get(key);
-    const c = await rounds.changes(s, from, to);
-    const { steps, agentEdits, commands, attributed } = attribution(s, from, to);
-    const rank = { edit: 0, agent: 1, other: 2 };
-    const files = c.files.map((f) => {
-      const own = steps.get(samePath(f.file)) ?? [];
-      const agent = own.length ? null : agentEdits.get(samePath(f.file)) ?? agentEdits.get(path.basename(f.file).toLowerCase()) ?? null;
-      return {
-        file: f.file, path: f.path, repo: f.repo, status: f.status, from: f.from, adds: f.adds, dels: f.dels, a: f.a, b: f.b,
-        steps: own.map(({ texts, ...x }) => x), by: own.length ? "edit" : agent ? "agent" : "other", ...(agent && { agent }),
-      };
-    });
-    const first = (f) => f.steps[0]?.step ?? Infinity;
-    files.sort((a, b) => rank[a.by] - rank[b.by] || first(a) - first(b) || a.file.localeCompare(b.file));
-    const rs = s.rounds.filter((r) => r.n >= from && r.n <= to).map((r) => ({ n: r.n, prompt: r.prompt, promptId: r.promptId, startedAt: r.startedAt, endedAt: r.endedAt }));
-    const { lanes, reads, hints: usually } = await roundMap(s, from, to, c.files, steps);
-    return { key, from, to, live: c.live, rounds: rs, files, commits: c.commits, errors: c.errors, commands, attributed, lanes, reads, hints: usually };
-  }
-
-  // The round as a map (the diff viewer's Map view, media/diff.js): its steps in order on a lane per hand — the session's
-  // own and each sub-agent's it started —, the files it only read, and what usually changes with the changed ones but
-  // was not touched (hints). Steps: { i (the order over all lanes), id, jump (the chat's item: a sub-agent's call goes
-  // to its Agent call), kind (read search edit new bash agent web other), file, label, step (an edit's number) }. A
-  // sub-agent's lane holds the calls its item keeps (the last CALLS_KEPT; earlier: how many came before them, and the
-  // steps past STEPS_SHOWN); a round read back from its transcript has no sub-agent calls, nor one whose prompt is no
-  // longer in the chat (read back from its last compaction) any steps.
-  async function roundMap(s, from, to, changed, steps) {
-    const items = roundItems(s, from, to);
-    if (!items) return { lanes: [], reads: [], hints: [] };
-    const sames = new Map(), same = (p) => { let k = sames.get(p); if (k === undefined) sames.set(p, k = samePath(p)); return k; };
-    const status = new Map(changed.map((f) => [same(f.file), f.status]));
-    const numbered = new Map();
-    for (const list of steps.values()) for (const x of list) numbered.set(x.id, x.step);
-    const live = !s.rounds.find((r) => r.n === to)?.endedAt;
-    const quiet = (at) => now() - Date.parse(at ?? 0) > QUIET_MS;
-    const main = { id: "main", name: "Main session", type: null, state: !live ? "done" : s.asks.size ? "waits" : quiet(s.lastAt) ? "quiet" : "working", earlier: 0, steps: [] };
-    const lanes = [main], all = [];
-    for (const it of items) {
-      if (it.kind !== "tool") continue;
-      all.push({
-        lane: main, id: it.id, jump: it.id, kind: AGENT_TOOLS.has(it.name) ? "agent" : callKind(it.name), file: callFile(s.cwd, it.name, it.input), label: callLabel(it.name, it.input),
-        error: it.state === "error", at: it.at, step: numbered.get(it.id), command: ROUND_COMMANDS.has(it.name) && SHELL_READS.test(it.input?.command ?? "") ? it.input.command : null,
-      });
-      const a = it.agent;
-      if (!a) continue;
-      const lane = {
-        id: it.id, name: short(it.input?.description || a.type || "Sub-agent", 40), type: a.type,
-        state: a.state === "running" ? (quiet(a.calls.at(-1)?.at ?? a.startedAt) ? "quiet" : "working") : a.state, earlier: Math.max(0, a.count - a.calls.length), steps: [],
-      };
-      lanes.push(lane);
-      for (const c of a.calls) all.push({ lane, id: c.id, jump: it.id, kind: c.kind, file: c.file ?? null, label: c.label, error: c.state === "error", at: c.at });
-    }
-    // In the order they began: a sub-agent's calls between the session's own (a time lacking: the step before it's).
-    let t = 0;
-    const order = all.map((x, seq) => ({ x, seq, t: (t = Date.parse(x.at) || t) })).sort((p, q) => p.t - q.t || p.seq - q.seq).map((o) => o.x);
-    // A file's first edit made it, when the round added it.
-    const edited = new Set();
-    for (const x of order) {
-      if (x.kind !== "edit" || !x.file || x.error) continue;
-      const k = same(x.file);
-      if (!edited.has(k) && status.get(k) === "A") x.kind = "new";
-      edited.add(k);
-    }
-    // What was only read: a Read's file, a search's when it searched one file (not a folder) — of every step, shown or not.
-    // A shell command of the session's that reads (cat, Get-Content, grep, Select-String…): the files it names — by a
-    // whole path, or one from the session's folder (commandPaths) — that are files.
-    const shellNamed = new Map(order.filter((x) => x.command).map((x) => [x, commandPaths(x.command, s.cwd)]));
-    const searched = [...new Set([...order.filter((x) => x.kind === "search" && x.file).map((x) => x.file), ...[...shellNamed.values()].flat()])].slice(0, 60);
-    const oneFile = new Set((await Promise.all(searched.map((f) => fs.promises.stat(f).then((st) => (st.isFile() ? f : null), () => null)))).filter(Boolean));
-    const read = new Map();
-    const readBy = (x, file) => {
-      if (status.has(same(file))) return;
-      const k = same(file);
-      if (!read.has(k)) { if (read.size >= READS_SHOWN) return; read.set(k, { file, lanes: [] }); }
-      const r = read.get(k);
-      if (!r.lanes.includes(x.lane.id)) r.lanes.push(x.lane.id);
-    };
-    for (const x of order) {
-      if (x.file && (x.kind === "read" || (x.kind === "search" && oneFile.has(x.file)))) readBy(x, x.file);
-      for (const f of shellNamed.get(x) ?? []) if (oneFile.has(f)) readBy(x, f);
-    }
-    // Each as the diff names its files: its repo's name and its path there, or its whole path outside the round's repos
-    // (the session's own repo known once the round's start found it).
-    const rs = s.rounds.filter((r) => r.n >= from && r.n <= to);
-    await Promise.all(rs.map((r) => r.ready));
-    const roots = [...new Set(rs.flatMap((r) => r.repos.map((x) => x.root)))]
-      .map((root) => ({ root, k: same(root) + path.sep })).sort((a, b) => b.k.length - a.k.length);
-    const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
-    // A repo the round took no state of (only read, in a folder of repos): found by its .git (gitRoot, cached).
-    const place = (file) => {
-      const k = same(file);
-      let r = roots.find((x) => k.startsWith(x.k));
-      if (!r) { const root = gitRoot(path.resolve(file)); if (root && k.startsWith(same(root) + path.sep)) r = { root, k: same(root) + path.sep }; }
-      if (!r) return { repo: null, path: file };
-      const rel = path.relative(real(r.root), real(file));
-      return { repo: path.basename(r.root), path: (rel.startsWith("..") ? k.slice(r.k.length) : rel).split(path.sep).join("/") };
-    };
-    const reads = [...read.values()].map((r) => ({ file: r.file, ...place(r.file), lanes: r.lanes }));
-    // A step's file in the spelling of the file it is on the map (git's for a changed one, its first read's): the
-    // viewer matches them as they are.
-    const spelled = new Map([...[...read].map(([k, r]) => [k, r.file]), ...changed.map((f) => [same(f.file), f.file])]);
-    for (const x of order.slice(0, Math.max(0, order.length - STEPS_SHOWN))) x.lane.earlier++;
-    order.slice(-STEPS_SHOWN).forEach((x, i) => x.lane.steps.push({
-      i, id: x.id, jump: x.jump, kind: x.kind, file: x.file && (spelled.get(same(x.file)) ?? x.file), label: x.label, ...(x.step && { step: x.step }), ...(x.error && { error: true }),
-    }));
-
-    // What usually changes with the changed files and was neither changed nor read; none where the atlas knows nothing.
-    let usually = [];
-    const inRepos = changed.filter((f) => f.repo);
-    if (inRepos.length) {
-      try { usually = await hints(inRepos.map((f) => ({ repo: f.repo, path: f.path, file: f.file, root: f.root }))); }
-      catch (e) { console.warn(`[rounds] what usually changes along was not read: ${e.message}`); }
-    }
-    const shown = usually.filter((h) => !status.has(same(h.file)) && !read.has(same(h.file)));
-    const hintsOut = shown.map((h) => ({
-      file: h.file, path: h.path, repo: h.repo, kind: h.kind, name: h.name, share: Math.round(Math.min(1, h.share) * 100) / 100, support: h.support, with: h.of?.path ?? null,
-    }));
-    // An ended round's hints, once: what it showed is the hint, the commits after it say whether it was right. A range
-    // of rounds is no round of its own; a running one may still change what it shows.
-    const round = `${s.sessionId ?? s.key}:${to}`;
-    if (from === to && !live && shown.length && !hinted.has(round)) {
-      hinted.add(round);
-      Promise.resolve(recordHint({ round, files: inRepos.map((f) => ({ repo: f.repo, path: f.path })), predicted: shown.map((h) => h.key).filter(Boolean) }))
-        .catch((e) => console.warn(`[rounds] the round's hints were not kept for the atlas: ${e.message}`));
-    }
-    return { lanes, reads, hints: hintsOut };
-  }
-  // One of them whole: both sides and its steps with their new texts.
-  async function roundFile(key, from, to, file) {
-    const s = get(key);
-    const f = await rounds.file(s, from, to, file);
-    return { key, from, to, ...f, steps: attribution(s, from, to).steps.get(samePath(f.file)) ?? [] };
+  // One of its files whole, both sides — only what a step of this session names.
+  async function changedFile(key, { root = null, a = null, b = null }) {
+    const s = get(key), files = rounds.steps(s).flatMap((x) => (root ? (x.repos ?? []).filter((r) => r.root === root).flatMap((r) => r.files) : x.loose ?? []));
+    const known = new Set(files.flatMap((f) => [f.a, f.b]).filter(Boolean));
+    if (!(a || b) || [a, b].some((x) => x && !known.has(x))) throw fail(404, "no such change in this session");
+    return rounds.text(root, a, b);
   }
 
   // A session's slash commands, as start() asked them (waiting for that answer if it has not come yet). An ACP agent's
@@ -1858,11 +1681,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf };
+  return { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
 }
 
 const host = createSessionHost();
-export const { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, roundList, roundFiles, roundFile, roundAt, roundStory, setRoundSketch, roundReview, setReviewed, roundItemsOf } = host;
+export const { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

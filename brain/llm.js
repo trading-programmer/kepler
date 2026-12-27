@@ -12,7 +12,7 @@ import { chatProvider, backgroundProvider, copilotModel, copilotFastModel, model
 import { askCopilot } from "../core/acpLlm.js";
 import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 
-// A call that reads files reads them in one folder (readRoot: the session the ✦ question is about): Read, Grep and Glob
+// A call that reads files reads them in one folder (readRoot): Read, Grep and Glob
 // only below its real path (symlinks and .. resolved), never a file that holds secrets — 2026-12-10 it could read
 // Kepler's data (msal_cache.json, config) and ~/.ssh, and a session's words could ask it to. → (tool, input) → why not, or null.
 const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };

@@ -6,8 +6,7 @@
       content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; font-src {{cspSource}}; img-src {{cspSource}} data:; media-src {{cspSource}} blob: data:; script-src 'nonce-{{nonce}}';">
 <title>Kepler session</title>
 <link rel="icon" type="image/png" href="{{appIcon}}">
-<link rel="stylesheet" href="{{diffCss}}">
-<link rel="stylesheet" href="{{asideCss}}">
+<link rel="stylesheet" href="{{changesCss}}">
 <style>
   /* A Claude session the Kepler server drives (assistant/sessionHost.js), in the palette and type of the Kepler app
      (mobile/android Theme.kt, "Kepler Deep Space"). */
@@ -133,15 +132,7 @@
   .say svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .say .ag-spin { width: 10px; height: 10px; }
   .said { margin-top: 4px; max-width: 75ch; font-size: 12px; font-style: italic; color: var(--mute); }
-  /* A round drawn (media/session.js drawButton, drawnHTML): Draw beside the turn's numbers, the picture under them. */
-  .draw { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--mute); font: inherit; font-size: 12px; cursor: pointer; }
-  .draw:hover:not(:disabled) { color: var(--ink); border-color: var(--edge); }
-  .draw:disabled { cursor: default; }
-  .draw svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  .draw .ag-spin { width: 10px; height: 10px; }
-  .draw-err { margin-top: 4px; font-size: 11px; color: var(--red); }
-  img.pv.rpic { height: auto; width: auto; max-height: 420px; max-width: 100%; object-fit: contain; background: #fff; }
-  .c-log.ro .say, .c-log.ro .draw { display: none; }
+  .c-log.ro .say { display: none; }
   .e.answered.denied { color: var(--red); }
   /* A compaction (session.js): a quiet divider across the log, the timeline broken at it; its summary folded under it. */
   .e.compact { padding-left: 0; }
@@ -173,7 +164,7 @@
   .e.steps.running .tl { background: var(--ice); animation: blink 1s ease-in-out infinite; }
   /* Times (session.js): every item says its time on the hover; Show timestamps puts the time of his prompts and of
      Claude's words in a quiet column on the right and a line where the day changes. */
-  time.ts { display: none; } /* the timestamps only: the round diff's string tokens are .ts too (media/diff.css) */
+  time.ts { display: none; } /* the timestamps only: the code's string tokens in the changes are .ts too (media/changes.css) */
   .c-log.times > .e { padding-right: 52px; }
   .c-log.times time.ts { display: block; position: absolute; right: 0; top: 2px; font: 500 10px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
   .c-log.times > .e.user time.ts { top: 12px; }
@@ -257,8 +248,6 @@
   .io.live > span { color: var(--ice); }
   .t-head::after { content: "▸"; color: var(--dim); font-size: 10px; flex: none; }
   /* Open diff (VS Code's diff editor, assistant/ide.js): a small ghost button at the head's end. */
-  .t-head .t-diff { margin-left: auto; flex: none; align-self: center; font: 500 10.5px var(--mono); padding: 1px 8px; border-radius: 6px; color: var(--ice); background: transparent; border-color: var(--ice-edge); }
-  .t-head .t-diff:hover { background: var(--ice-soft); color: var(--ice-hi); }
   .opts .o-diff { margin-left: auto; border-color: var(--ice-edge); color: var(--ice); }
   .opts .o-diff:hover { background: var(--ice-soft); color: var(--ice-hi); }
   .e.open .t-head::after { content: "▾"; }
@@ -619,7 +608,7 @@
   <header>
     <div class="h-main"><div class="where" id="where"></div><h1 id="title" role="button" tabindex="0" title="Rename (click or F2)">Session</h1>
       <input id="titleEdit" class="title-edit" maxlength="120" aria-label="Session name" hidden></div>
-    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="asideView" class="h-tog ka-btn" aria-pressed="false" aria-label="The assistant beside this session" title="Beside this session: its timeline, questions about it, a note into it" hidden>✦</button><button type="button" id="diffView" class="h-tog dx-btn" aria-pressed="false" aria-label="What this round changed" title="What this round changed: every file, live while it runs (Ctrl+Shift+D)" hidden>Δ</button><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
+    <div class="h-side"><button type="button" id="marks" class="h-tog marks" aria-haspopup="dialog" aria-expanded="false" aria-controls="marksPop" hidden>★ <b id="marksN">0</b></button><div class="mk-pop" id="marksPop" role="dialog" aria-label="Pinned messages" hidden></div><button type="button" id="changesView" class="cg-btn" aria-expanded="false" title="What this session changed (Ctrl+Shift+D)" hidden></button><span class="pill" id="status">…</span><span class="ctx" id="ctx" hidden></span><span class="cost" id="cost"></span><button type="button" id="end" title="End the session; its transcript stays and can be resumed">End</button></div>
     <div class="c-sync" id="sync" role="progressbar" aria-label="Catching up with the server" hidden></div>
   </header>
   <main id="log" class="c-log" aria-live="polite"><div class="empty">Connecting to the Kepler server…</div></main>
@@ -681,9 +670,8 @@
   </footer>
 </div>
 <!--/chat-->
-  <script nonce="{{nonce}}" src="{{sessionMapUri}}"></script>
   <script nonce="{{nonce}}" src="{{diffUri}}"></script>
-  <script nonce="{{nonce}}" src="{{asideUri}}"></script>
+  <script nonce="{{nonce}}" src="{{changesUri}}"></script>
   <script nonce="{{nonce}}" src="{{voiceUri}}"></script>
   <script nonce="{{nonce}}" src="{{viewerUri}}"></script>
   <script nonce="{{nonce}}" src="{{sessionUri}}"></script>

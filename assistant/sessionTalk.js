@@ -14,7 +14,7 @@ import { heardPart } from "./heardAnswer.js";
 import { isBorrowed } from "./keplers/voice.js";
 import { keplers } from "./keplers/current.js";
 import { NOTHING_IRREVERSIBLE, talked, talkTaken } from "./operator.js";
-import { aside } from "./sessionAside.js";
+import { consult } from "./sessionConsult.js";
 import * as sessions from "./sessionHost.js";
 import { pickSession, sessionsOf } from "./sessionList.js";
 
@@ -41,7 +41,7 @@ const theirs = () => `${ownerFirstName()} said it to ${assistantName()}, aloud`;
 const askContext = () => `[${assistantName()} passes on a question: ${theirs()}, and waits for the answer now. Answer it at once in a few spoken sentences — through say if you are in the middle of work, else as your last words — and go on with your work. It is no new task.]`;
 const tellContext = () => `[${assistantName()} passes this on: ${theirs()}, and it is about your work. It counts as if typed here; ${ownerFirstName()} hears nothing of your answer. Take it into what you do; where nothing follows from it now, one sentence is enough. ${NOTHING_IRREVERSIBLE}]`;
 
-// host: assistant/sessionHost.js; consult(key, question) → { known, answer } (sessionAside.js); follow, taken: the end of what
+// host: assistant/sessionHost.js; consult(key, question) → { known, answer } (sessionConsult.js); follow, taken: the end of what
 // runs on after a talk is reported, or no longer (operator.js); net(): the other Keplers, or null; me(): this one's id;
 // store: the line put through for good, over a restart: { get(), set(line | null) }; notice(text): tells the owner what no
 // place took (its room is not there).
@@ -317,7 +317,7 @@ export function createSessionTalk({ host, consult, follow = () => {}, taken = ()
 
 const LINE = "talk.line";
 export const sessionTalk = createSessionTalk({
-  host: sessions, consult: (key, question) => aside.consult(key, question), follow: talked, taken: talkTaken,
+  host: sessions, consult, follow: talked, taken: talkTaken,
   net: keplers, me: () => getMeta("keplers.id"),
   store: { get: () => JSON.parse(getMeta(LINE) ?? "null"), set: (l) => { if (l) setMeta(LINE, JSON.stringify(l)); else deleteMeta(LINE); } },
   notice: async (message) => (await import("./proactiveDispatcher.js")).pushDone({ message, severity: "high", sources: ["session"], triggerSource: "session-talk", origin: "pc", cfg: getConfig() }),

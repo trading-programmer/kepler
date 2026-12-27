@@ -1,5 +1,5 @@
-// A session's rounds and what each changed (assistant/sessionRounds.js over assistant/roundSnapshot.js): a real git repo in a
-// temp folder, the session a plain object as the host keeps it.
+// A session's rounds and what each step changed (assistant/sessionRounds.js over assistant/roundSnapshot.js): real git
+// repos in a temp folder, the session a plain object as the host keeps it; then the host itself, from hook to list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,213 +11,9 @@ import { createRounds, commandPaths } from "../../assistant/sessionRounds.js";
 process.env.ANTHROPIC_API_KEY ??= "test-key"; // core/llm.js claudeEnv needs one; no test reaches the API
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
-function setup() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-rounds-"));
-  const repo = path.join(dir, "repo"), outside = path.join(dir, "notes");
-  fs.mkdirSync(repo);
-  fs.mkdirSync(outside);
-  git(repo, "init", "-q", "-b", "main");
-  git(repo, "config", "user.email", "t@example.com");
-  git(repo, "config", "user.name", "T");
-  git(repo, "config", "core.autocrlf", "false");
-  fs.writeFileSync(path.join(repo, "a.txt"), "one\ntwo\nthree\n");
-  fs.writeFileSync(path.join(repo, "gone.txt"), "bye\n");
-  git(repo, "add", ".");
-  git(repo, "commit", "-q", "-m", "start");
-  const saved = [];
-  const rounds = createRounds({ snap: createSnapshots({ storeDir: path.join(dir, "store.git") }), store: { load: () => ({}), save: (all) => saved.push(JSON.parse(JSON.stringify(all))) } });
-  return { dir, repo, outside, rounds, saved, s: { key: "k", sessionId: "sid", cwd: repo, rounds: [] } };
-}
-
-test("a round's diff holds every change since its start: edits, a command's files, deletions, files outside a repo", async () => {
-  const { repo, outside, rounds, s } = setup();
-  fs.writeFileSync(path.join(repo, "a.txt"), "one\nTWO\nthree\n"); // before the round: not its change
-  const countBefore = git(repo, "count-objects").trim().split(" ")[0];
-  const r = rounds.begin(s, { promptId: "p1", prompt: "change things" });
-  await r.ready;
-  const note = path.join(outside, "memory.md");
-  fs.writeFileSync(note, "old note\n");
-  await rounds.before(s, "Edit", { file_path: "a.txt" }, repo);
-  fs.writeFileSync(path.join(repo, "a.txt"), "one\nTWO\nthree\nfour\n");
-  await rounds.before(s, "Bash", { command: "gen" }, repo);
-  fs.writeFileSync(path.join(repo, "made.txt"), "by a script\n");
-  fs.rmSync(path.join(repo, "gone.txt"));
-  await rounds.before(s, "Write", { file_path: note }, repo);
-  fs.writeFileSync(note, "new note\n");
-
-  const live = await rounds.changes(s, 1, 1);
-  assert.equal(live.live, true);
-  const by = Object.fromEntries(live.files.map((f) => [path.basename(f.file), f]));
-  assert.deepEqual(Object.keys(by).sort(), ["a.txt", "gone.txt", "made.txt", "memory.md"]);
-  assert.deepEqual([by["a.txt"].status, by["a.txt"].adds, by["a.txt"].dels], ["M", 1, 0]);
-  assert.equal(by["made.txt"].status, "A");
-  assert.equal(by["gone.txt"].status, "D");
-  assert.equal(by["memory.md"].status, "M");
-  assert.equal(by["memory.md"].repo, null);
-
-  const f = await rounds.file(s, 1, 1, path.join(repo, "a.txt"));
-  assert.equal(f.before, "one\nTWO\nthree\n");
-  assert.equal(f.after, "one\nTWO\nthree\nfour\n");
-  const n = await rounds.file(s, 1, 1, note);
-  assert.deepEqual([n.before, n.after], ["old note\n", "new note\n"]);
-
-  rounds.end(s);
-  await r.closing;
-  assert.deepEqual(r.stats, { files: 4, adds: 3, dels: 2, commits: 0 });
-  // the owner's repo got no object of it: the states live in Kepler's store.
-  assert.equal(git(repo, "count-objects").trim().split(" ")[0], countBefore);
-  fs.writeFileSync(path.join(repo, "a.txt"), "later\n"); // after the round: not its change
-  const done = await rounds.changes(s, 1, 1);
-  assert.equal(done.live, false);
-  assert.equal((await rounds.file(s, 1, 1, path.join(repo, "a.txt"))).after, "one\nTWO\nthree\nfour\n");
-});
-
-test("a commit inside the round still shows its change, and the commit itself; a range spans rounds", async () => {
-  const { repo, rounds, s, saved } = setup();
-  const r1 = rounds.begin(s, { promptId: "p1", prompt: "first" });
-  await r1.ready;
-  fs.writeFileSync(path.join(repo, "a.txt"), "one\ntwo\nthree\nfour\n");
-  rounds.end(s);
-  await r1.closing;
-  const r2 = rounds.begin(s, { promptId: "p2", prompt: "second" });
-  await r2.ready;
-  fs.writeFileSync(path.join(repo, "b.txt"), "bee\n");
-  git(repo, "add", ".");
-  git(repo, "commit", "-q", "-m", "Add b and four");
-  rounds.end(s);
-  await r2.closing;
-  const c2 = await rounds.changes(s, 2, 2);
-  assert.deepEqual(c2.files.map((f) => f.path), ["b.txt"]); // a.txt's change was round 1's
-  assert.deepEqual(c2.commits.map((c) => c.subject), ["Add b and four"]);
-  const both = await rounds.changes(s, 1, 2);
-  assert.deepEqual(both.files.map((f) => f.path).sort(), ["a.txt", "b.txt"]);
-  assert.deepEqual(rounds.list(s).map((r) => [r.n, r.prompt, r.running, r.stats.files]), [[1, "first", false, 1], [2, "second", false, 1]]);
-
-  // Kept by session id; a resumed session reads them back and diffs them as before.
-  await new Promise((res) => setTimeout(res, 10));
-  const kept = saved.at(-1).sid;
-  assert.equal(kept.length, 2);
-  const again = createRounds({ snap: createSnapshots({ storeDir: path.join(path.dirname(repo), "store.git") }), store: { load: () => saved.at(-1), save() {} } });
-  const s2 = { key: "k2", sessionId: "sid", cwd: repo, rounds: again.load("sid") };
-  assert.deepEqual((await again.changes(s2, 2, 2)).files.map((f) => f.path), ["b.txt"]);
-  await assert.rejects(again.changes(s2, 5, 5), /no round 5/);
-});
-
-test("a repo the round had not met is kept before its first edit", async () => {
-  const { dir, repo, rounds, s } = setup();
-  const other = path.join(dir, "other");
-  fs.mkdirSync(other);
-  git(other, "init", "-q", "-b", "main");
-  fs.writeFileSync(path.join(other, "x.txt"), "x\n");
-  git(other, "add", ".");
-  git(other, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "-m", "x");
-  const r = rounds.begin(s, { promptId: "p1", prompt: "touch the other repo" });
-  await r.ready;
-  await rounds.before(s, "Edit", { file_path: path.join(other, "x.txt") }, repo);
-  fs.writeFileSync(path.join(other, "x.txt"), "y\n");
-  rounds.end(s);
-  await r.closing;
-  const c = await rounds.changes(s, 1, 1);
-  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]), [["other", "x.txt", "M"]]);
-});
-
-// Through the host: a prompt into the idle session starts round 1, the PreToolUse hook keeps the state before the edit,
-// the result ends it; the files come in the order Claude edited them, with their words before each edit.
-test("the host's round: begun by the prompt, ended by the result, each file told by who changed it", async (t) => {
-  const { createSessionHost } = await import("../../assistant/sessionHost.js");
-  const { repo, rounds } = setup();
-  const queries = [];
-  const query = ({ prompt, options }) => {
-    const out = [];
-    let wake = null;
-    const q = {
-      options, emit(...ms) { out.push(...ms); wake?.(); }, setPermissionMode: async () => {}, supportedModels: async () => [], supportedCommands: async () => [],
-      async *[Symbol.asyncIterator]() { for (;;) { if (out.length) { yield out.shift(); continue; } await new Promise((r) => { wake = r; }); } },
-    };
-    (async () => { for await (const m of prompt) void m; })();
-    queries.push(q);
-    return q;
-  };
-  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds });
-  const meta = await host.start({ cwd: repo });
-  const events = [];
-  t.after(host.attach(meta.key, { write: (c) => { const m = /^event: (\w+)\ndata: (.*)\n\n$/s.exec(c); if (m) events.push({ event: m[1], data: JSON.parse(m[2]) }); }, end() {} }));
-  host.send(meta.key, "Add a fourth line");
-  const q = queries[0], hook = q.options.hooks.PreToolUse[0].hooks[0];
-  const a = path.join(repo, "a.txt");
-  assert.deepEqual(await hook({ tool_name: "Edit", tool_input: { file_path: a }, cwd: repo }), {});
-  fs.writeFileSync(a, "one\ntwo\nthree\nfour\n");
-  await hook({ tool_name: "Bash", tool_input: { command: "gen" }, cwd: repo });
-  fs.writeFileSync(path.join(repo, "made.txt"), "by a script\n");
-  q.emit(
-    { type: "system", subtype: "init", session_id: "s-r", model: "m", permissionMode: "default", mcp_servers: [] },
-    { type: "assistant", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "text", text: "Looking.\n\nI add a fourth line." }] } },
-    { type: "assistant", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "tool_use", id: "e1", name: "Edit", input: { file_path: a, old_string: "three\n", new_string: "three\nfour\n" } }] } },
-    { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "e1", content: "ok" }] } },
-    { type: "assistant", parent_tool_use_id: null, message: { id: "m3", content: [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "gen" } }] } },
-    { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "b1", content: "" }] } },
-    { type: "result", uuid: "r1", subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 },
-  );
-  for (let i = 0; i < 200 && !host.roundList(meta.key).rounds[0]?.stats; i++) await new Promise((r) => setTimeout(r, 50));
-  const [r1] = host.roundList(meta.key).rounds;
-  assert.deepEqual([r1.n, r1.prompt, r1.running, r1.stats.files], [1, "Add a fourth line", false, 2]);
-  const told = events.filter((e) => e.event === "round").map((e) => [e.data.n, e.data.running, !!e.data.stats]);
-  assert.deepEqual(told, [[1, true, false], [1, false, false], [1, false, true]]);
-
-  const files = await host.roundFiles(meta.key, 1);
-  assert.equal(files.commands, 1);
-  assert.deepEqual(files.files.map((f) => [f.path, f.by, f.steps.map((s) => [s.step, s.tool, s.why])]), [
-    ["a.txt", "edit", [[1, "Edit", "I add a fourth line."]]],
-    ["made.txt", "other", []],
-  ]);
-  const one = await host.roundFile(meta.key, 1, 1, a);
-  assert.deepEqual([one.before, one.after, one.steps[0].texts], ["one\ntwo\nthree\n", "one\ntwo\nthree\nfour\n", ["three\nfour\n"]]);
-
-  // A round drawn (assistant/roundSketch.js): any item of it names the round, its story is what it was, its picture is
-  // kept with it and told to whoever follows the session.
-  const prompt = host.itemsAfter(meta.key, null).find((i) => i.kind === "user");
-  assert.deepEqual(host.roundAt(meta.key, "r1"), { n: 1, promptId: prompt.id });
-  assert.throws(() => host.roundAt(meta.key, "nope"), { status: 404 });
-  const story = await host.roundStory(meta.key, 1);
-  assert.deepEqual([story.prompt, story.texts, story.files.map((f) => [f.path, f.status]), story.commits, story.filesError],
-    ["Add a fourth line", ["Looking.\n\nI add a fourth line."], [["a.txt", "M"], ["made.txt", "A"]], [], null]);
-  const sketch = { path: path.join(repo, "p.png"), caption: "Round 1: Add a fourth line", at: "2026-12-15T10:00:00.000Z" };
-  host.setRoundSketch(meta.key, 1, sketch);
-  assert.deepEqual(host.roundList(meta.key).rounds[0].sketch, sketch);
-  assert.deepEqual(events.at(-1), { event: "round", data: { key: meta.key, n: 1, running: false, stats: r1.stats, sketch } });
-
-  // Its review (assistant/roundReview.js): the script's file, changed without a reason, first; the edit by its words.
-  const review = await host.roundReview(meta.key, 1);
-  assert.deepEqual(review.intents.map((i) => [i.title, i.by, i.attention, i.files.map((f) => f.path)]), [
-    ["made.txt changed without a reason given", "other", true, ["made.txt"]],
-    ["I add a fourth line.", "edit", false, ["a.txt"]],
-  ]);
-  const edit = review.intents[1];
-  assert.deepEqual(host.setReviewed(meta.key, 1, edit.id, true), { key: meta.key, n: 1, ok: [edit.id] });
-  assert.equal((await host.roundReview(meta.key, 1)).intents[1].approved, true);
-  assert.deepEqual(host.setReviewed(meta.key, 1, edit.id, false).ok, []);
-  assert.throws(() => host.setReviewed(meta.key, 1, ""), { status: 400 });
-});
-
-test("a round's picture is kept with it over a restart", async () => {
-  const { repo, rounds, saved, s } = setup();
-  rounds.begin(s, { promptId: "p1", prompt: "Draw me" });
-  const r = rounds.end(s);
-  await r.closing;
-  const sketch = { path: path.join(repo, "p.png"), caption: "Round 1: Draw me", at: "2026-12-15T10:00:00.000Z" };
-  assert.equal(rounds.setSketch(s, 1, sketch), r);
-  assert.deepEqual(saved.at(-1).sid[0].sketch, sketch);
-  assert.deepEqual(rounds.list(s)[0].sketch, sketch);
-  assert.throws(() => rounds.setSketch(s, 2, sketch), { status: 404 });
-  const again = createRounds({ snap: createSnapshots({ storeDir: path.join(path.dirname(repo), "store.git") }), store: { load: () => saved.at(-1), save() {} } });
-  assert.deepEqual(again.load("sid")[0].sketch, sketch);
-});
-
-// A session whose folder holds repos rather than being one (a folder of repos): it has no state of its own, so a
-// round keeps each repo its work touches before that work — an edit's, the ones a command names, else the one it works
-// in most.
+// A folder with these repos in it, each with a README committed.
 function fleet(names) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-fleet-")), folder = path.join(dir, "fleet");
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "kepler-rounds-"))), folder = path.join(dir, "fleet");
   for (const name of names) {
     const repo = path.join(folder, name);
     fs.mkdirSync(repo, { recursive: true });
@@ -229,44 +25,93 @@ function fleet(names) {
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "start");
   }
-  return { dir, folder, snap: createSnapshots({ storeDir: path.join(dir, "store.git") }) };
+  const saved = [], snap = createSnapshots({ storeDir: path.join(dir, "store.git") });
+  const open = (o = {}) => createRounds({ snap, store: { load: () => saved.at(-1) ?? {}, save: (all) => saved.push(JSON.parse(JSON.stringify(all))) }, ...o });
+  return { dir, folder, snap, open, at: (...p) => path.join(folder, ...p) };
 }
+const why = (id) => ({ key: `w-${id}`, words: `why ${id}`, label: id, item: id });
+// One call of the session: the hooks around what it does.
+async function call(rounds, s, id, tool, input, cwd, does) {
+  await rounds.before(s, tool, input, cwd, id);
+  does?.();
+  return rounds.after(s, id, tool, why);
+}
+const short = (step) => step && [step.id, ...step.repos.flatMap((r) => r.files.map((f) => `${path.basename(r.root)}/${f.path} ${f.status} +${f.adds} -${f.dels}`))];
 
-test("a folder of repos: an edit's repo and the repos a command names are kept before they change; a command naming none is measured in the repo the session works in most", async () => {
-  const { folder, snap } = fleet(["alpha", "beta", "gamma"]);
-  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} }, fallback: (s) => path.join(s.cwd, "gamma") });
-  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
-  const r = rounds.begin(s, { promptId: "p1", prompt: "fix the fleet" });
-  assert.equal(await r.ready, null); // the folder is no repo
-  await rounds.before(s, "Edit", { file_path: path.join(folder, "alpha", "README.md") }, folder);
-  fs.writeFileSync(path.join(folder, "alpha", "README.md"), "# alpha\nedited\n");
-  fs.writeFileSync(path.join(folder, "beta", "early.txt"), "before the command named beta\n"); // not the round's: before its state
-  await rounds.before(s, "PowerShell", { command: "Set-Location beta; Set-Content notes.txt 'new'" }, folder);
-  fs.writeFileSync(path.join(folder, "beta", "notes.txt"), "new\n");
-  await rounds.before(s, "Bash", { command: "npm test" }, folder);
-  fs.writeFileSync(path.join(folder, "gamma", "out.txt"), "by the tests\n");
+test("each step knows what it changed: an edit, a script's files, a commit; one that changed nothing is none; the rest is nobody's", async () => {
+  const { open, at, dir } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  fs.writeFileSync(path.join(repo, "mine.txt"), "before the round\n"); // not the session's
+  const objects = git(repo, "count-objects").split(" ")[0], r = rounds.begin(s, { promptId: "p1", prompt: "change things" });
+  assert.deepEqual(short(await call(rounds, s, "e1", "Edit", { file_path: "README.md" }, repo, () => fs.writeFileSync(path.join(repo, "README.md"), "# app\none\n"))), ["e1", "app/README.md M +1 -0"]);
+  const gen = await call(rounds, s, "b1", "Bash", { command: "python gen.py" }, repo, () => { fs.writeFileSync(path.join(repo, "made.js"), "1\n2\n"); fs.rmSync(path.join(repo, "mine.txt")); });
+  assert.deepEqual(short(gen), ["b1", "app/made.js A +2 -0", "app/mine.txt D +0 -1"]);
+  assert.deepEqual([gen.why.words, gen.repos[0].root], ["why b1", repo]);
+  assert.equal(await call(rounds, s, "b2", "Bash", { command: "npm test" }, repo), null);
+  assert.equal(await call(rounds, s, "r1", "Read", { file_path: "README.md" }, repo), null, "a read is no change");
+  const commit = await call(rounds, s, "b3", "Bash", { command: "git commit" }, repo, () => { git(repo, "add", "."); git(repo, "commit", "-qm", "Add made.js"); });
+  assert.deepEqual([commit.repos[0].files, commit.repos[0].made.map((c) => c.subject)], [[], ["Add made.js"]], "the files were the steps' before it");
+  // A file outside any repo, kept as it was.
+  const note = path.join(dir, "note.md");
+  fs.writeFileSync(note, "old\n");
+  const loose = await call(rounds, s, "w1", "Write", { file_path: note }, repo, () => fs.writeFileSync(note, "new\nand more\n"));
+  assert.deepEqual(loose.loose.map((f) => [f.path, f.status, f.adds, f.dels]), [[note, "M", 2, 1]]);
+  assert.deepEqual(await rounds.text(null, loose.loose[0].a, loose.loose[0].b), { before: "old\n", after: "new\nand more\n" });
+  fs.writeFileSync(path.join(repo, "theirs.txt"), "another session\n");
   rounds.end(s);
   await r.closing;
-  const c = await rounds.changes(s, 1, 1);
-  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]).sort(), [["alpha", "README.md", "M"], ["beta", "notes.txt", "A"], ["gamma", "out.txt", "A"]]);
-  assert.equal(r.stats.files, 3);
+  assert.deepEqual(short(rounds.steps(s).at(-1)), [null, "app/theirs.txt A +1 -0"]);
+  assert.equal(git(repo, "count-objects").split(" ")[0] >= objects, true);
+  assert.equal(git(repo, "status", "--porcelain").trim(), "?? theirs.txt", "the repo's own index untouched");
+  // Kept over a restart, with what the owner has seen.
+  rounds.see(s, "2026-12-27T10:00:00.000Z");
+  rounds.see(s, "2026-12-27T09:00:00.000Z");
+  const again = { ...s, rounds: open().load("sid") };
+  assert.deepEqual(rounds.steps(again).map((x) => x.id), ["e1", "b1", "b3", "w1", null]);
+  assert.equal(rounds.seen(again), "2026-12-27T10:00:00.000Z");
+  assert.equal(rounds.steps(again, r.endedAt).length, 0, "nothing after the last one");
 });
 
-test("a folder of repos: a round takes at most four repos for its commands; a repo it met already costs nothing more", async () => {
-  const names = ["r1", "r2", "r3", "r4", "r5"];
-  const { folder, snap } = fleet(names);
-  let states = 0;
-  const counted = { ...snap, state: (...a) => { states++; return snap.state(...a); } };
-  const rounds = createRounds({ snap: counted, store: { load: () => ({}), save() {} } });
-  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+test("a command waits for the state after the one before it; a failed one's changes count as well", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  rounds.begin(s, { promptId: "p1", prompt: "two scripts" });
+  await rounds.before(s, "Bash", { command: "one" }, repo, "b1");
+  fs.writeFileSync(path.join(repo, "one.txt"), "1\n");
+  const first = rounds.after(s, "b1", "Bash", why); // nobody waits for it …
+  await rounds.before(s, "Bash", { command: "two" }, repo, "b2"); // … but the next command
+  fs.writeFileSync(path.join(repo, "two.txt"), "2\n");
+  const second = await rounds.after(s, "b2", "Bash", why);
+  assert.deepEqual([short(await first), short(second)], [["b1", "app/one.txt A +1 -0"], ["b2", "app/two.txt A +1 -0"]]);
+});
+
+test("what git brings is no change of the session's: a merge of a branch forward, a switch; its own work in the same command is", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  const past = { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: "2026-12-01T10:00:00Z" } };
+  git(repo, "switch", "-qc", "topic");
+  fs.writeFileSync(path.join(repo, "topic.txt"), "x\n");
+  git(repo, "add", ".");
+  execFileSync("git", ["commit", "-qm", "Topic"], past);
+  git(repo, "switch", "-q", "main");
+  rounds.begin(s, { promptId: "p1", prompt: "merge it" });
+  assert.equal(await call(rounds, s, "b1", "Bash", { command: "git merge topic" }, repo, () => git(repo, "merge", "-q", "--ff-only", "topic")), null);
+  const mixed = await call(rounds, s, "b2", "Bash", { command: "git reset && patch" }, repo, () => { git(repo, "reset", "-q", "--hard", "HEAD~1"); fs.writeFileSync(path.join(repo, "README.md"), "# app\nmine\n"); });
+  assert.deepEqual(short(mixed), ["b2", "app/README.md M +1 -0"]);
+});
+
+test("a folder of repos: an edit's repo and the repos a command names are kept before they change; a command naming none is measured in the repo the session works in most", async () => {
+  const { folder, open, at } = fleet(["alpha", "beta", "gamma"]), rounds = open({ fallback: () => at("gamma") }), s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "fix the fleet" });
+  assert.equal(await r.ready, null); // the folder is no repo
+  assert.deepEqual(short(await call(rounds, s, "e1", "Edit", { file_path: at("alpha", "README.md") }, folder, () => fs.writeFileSync(at("alpha", "README.md"), "# alpha\nedited\n"))), ["e1", "alpha/README.md M +1 -0"]);
+  fs.writeFileSync(at("beta", "early.txt"), "before the command named beta\n"); // before its state: not the session's
+  assert.deepEqual(short(await call(rounds, s, "c1", "PowerShell", { command: "Set-Location beta; Set-Content notes.txt 'new'" }, folder, () => fs.writeFileSync(at("beta", "notes.txt"), "new\n"))), ["c1", "beta/notes.txt A +1 -0"]);
+  assert.deepEqual(short(await call(rounds, s, "c2", "Bash", { command: "npm test" }, folder, () => fs.writeFileSync(at("gamma", "out.txt"), "by the tests\n"))), ["c2", "gamma/out.txt A +1 -0"]);
+});
+
+test("a folder of repos: a round takes at most four repos for its commands", async () => {
+  const names = ["r1", "r2", "r3", "r4", "r5"], { folder, open } = fleet(names), rounds = open(), s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
   const r = rounds.begin(s, { promptId: "p1", prompt: "status everywhere" });
-  await r.ready;
-  await rounds.before(s, "Bash", { command: names.map((n) => `git -C ${n} status`).join(" && ") }, folder);
-  await rounds.before(s, "Bash", { command: "git -C r1 status" }, folder);
-  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["r1", "r2", "r3", "r4"]); // taken side by side
-  assert.equal(states, 4);
-  rounds.end(s);
-  await r.closing;
+  await rounds.before(s, "Bash", { command: names.map((n) => `git -C ${n} status`).join(" && ") }, folder, "b1");
+  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["r1", "r2", "r3", "r4"]);
 });
 
 test("a command's paths: whole ones, the folders it goes into, relative ones with a folder — not a URL, not a flag", () => {
@@ -275,53 +120,112 @@ test("a command's paths: whole ones, the folders it goes into, relative ones wit
   assert.deepEqual(got.sort(), [whole, path.join(cwd, "alpha"), path.join(os.tmpdir(), "other"), path.join(cwd, "gamma"), path.join(cwd, "alpha", "src", "x.js")].sort());
 });
 
-test("a session in a repo of its own: another repo its commands name is kept before they change it, its commit shown", async () => {
-  const { folder, snap } = fleet(["home", "other"]);
-  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} }, fallback: () => assert.fail("a session with a repo of its own needs no fallback") });
-  const home = path.join(folder, "home"), other = path.join(folder, "other");
-  const s = { key: "k", sessionId: "sid", cwd: home, rounds: [] };
-  const r = rounds.begin(s, { promptId: "p1", prompt: "fix the other repo" });
-  assert.ok(await r.ready, "the session's own repo");
-  await rounds.before(s, "Bash", { command: "npm test" }, home); // names nothing: its own repo only
-  await rounds.before(s, "Bash", { command: `cd ${other} && node fix.mjs && git commit -qam fix` }, home);
-  fs.writeFileSync(path.join(other, "README.md"), "# other\nfixed\n");
-  git(other, "commit", "-qam", "fix");
-  rounds.end(s);
-  await r.closing;
-  const c = await rounds.changes(s, 1, 1);
-  assert.deepEqual(c.files.map((f) => [f.repo, f.path, f.status]), [["other", "README.md", "M"]]);
-  assert.deepEqual(r.repos.map((x) => path.basename(x.root)).sort(), ["home", "other"]);
-});
-
-test("a repo whose folder is gone in the round is said, the others' changes still shown", async () => {
-  const { folder, snap } = fleet(["kept", "temp"]);
-  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} } });
-  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
+test("a repo whose folder goes in the round costs its own part, not the others'; its file is gone (410) afterwards", async () => {
+  const { folder, open, at } = fleet(["kept", "temp"]), rounds = open(), s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
   const r = rounds.begin(s, { promptId: "p1", prompt: "clone, look, clean up" });
-  await r.ready;
-  await rounds.before(s, "Bash", { command: `git -C kept status && git -C temp log` }, folder);
-  fs.writeFileSync(path.join(folder, "kept", "README.md"), "# kept\nedited\n");
-  fs.rmSync(path.join(folder, "temp"), { recursive: true, force: true }); // the temporary clone removed
-  const live = await rounds.changes(s, 1, 1);
-  assert.deepEqual(live.files.map((f) => [f.repo, f.path, f.status]), [["kept", "README.md", "M"]]);
-  assert.equal(live.errors.length, 1);
-  assert.match(live.errors[0], /^temp: git status: the folder is gone/);
+  const step = await call(rounds, s, "b1", "Bash", { command: "git -C kept status && git -C temp log" }, folder, () => { fs.writeFileSync(at("kept", "README.md"), "# kept\nx\n"); fs.writeFileSync(at("temp", "README.md"), "# temp\nx\n"); });
+  assert.equal(step.repos.length, 2);
+  const { a, b } = step.repos.find((x) => x.root === at("temp")).files[0];
+  fs.rmSync(at("temp"), { recursive: true, force: true });
+  assert.deepEqual(short(await call(rounds, s, "b2", "Bash", { command: "echo y >> kept/README.md; ls temp/x" }, folder, () => fs.appendFileSync(at("kept", "README.md"), "y\n"))), ["b2", "kept/README.md M +1 -0"]);
+  await assert.rejects(rounds.text(at("temp"), a, b), (e) => e.status === 410 && /the folder is gone/.test(e.message));
   rounds.end(s);
   await r.closing;
 });
 
-test("a file of a repo whose folder went after its round is gone (410), no server fault", async () => {
-  const { folder, snap } = fleet(["temp"]);
-  const rounds = createRounds({ snap, store: { load: () => ({}), save() {} } });
-  const s = { key: "k", sessionId: "sid", cwd: folder, rounds: [] };
-  const r = rounds.begin(s, { promptId: "p1", prompt: "clone and edit" });
+// ── the host: from the hooks around a call to the list the page shows ──
+async function hosted(t, rounds, cwd) {
+  const { createSessionHost } = await import("../../assistant/sessionHost.js");
+  let q = null;
+  const query = ({ prompt, options }) => {
+    const out = [];
+    let wake = null;
+    (async () => { for await (const m of prompt) void m; })();
+    return q = {
+      options, emit(...ms) { out.push(...ms); wake?.(); }, setPermissionMode: async () => {}, supportedModels: async () => [], supportedCommands: async () => [],
+      async *[Symbol.asyncIterator]() { for (;;) { if (out.length) { yield out.shift(); continue; } await new Promise((r) => { wake = r; }); } },
+    };
+  };
+  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds }), { key } = await host.start({ cwd }), metas = [];
+  t.after(host.attach(key, { write: (c) => { const m = /^event: meta\ndata: (.*)\n\n$/s.exec(c); if (m) metas.push(JSON.parse(m[1])); }, end() {} }));
+  const tick = () => new Promise((r) => setTimeout(r, 15));
+  const say = async (...ms) => { q.emit(...ms); await tick(); };
+  const says = (id, text) => say({ type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text }] } });
+  const hook = (event, o) => q.options.hooks[event][0].hooks[0]({ cwd, ...o });
+  async function does(id, name, input, work, { result = "ok", failed = false } = {}) {
+    await say({ type: "assistant", parent_tool_use_id: null, message: { id: `m-${id}`, content: [{ type: "tool_use", id, name, input }] } });
+    const o = { tool_name: name, tool_input: input, tool_use_id: id };
+    await hook("PreToolUse", o);
+    work?.();
+    assert.deepEqual(await hook(failed ? "PostToolUseFailure" : "PostToolUse", o), {});
+    await say({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: id, content: result, is_error: failed }] } });
+  }
+  const done = (uuid) => say({ type: "result", uuid, subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
+  const until = async (fn) => { for (let i = 0; i < 300; i++) { const v = await fn(); if (v) return v; await tick(); } throw new Error("waited in vain"); };
+  await say({ type: "system", subtype: "init", session_id: "s-r", model: "m", permissionMode: "default", mcp_servers: [] });
+  return { host, key, say, says, does, done, until, metas, item: (id) => host.itemsAfter(key, null).find((i) => i.id === id) };
+}
+
+test("the host: a call's numbers on its row, the session's on its button, the list by the words before; seen, it is new no more", async (t) => {
+  const { open, at } = fleet(["app"]), repo = at("app"), h = await hosted(t, open(), repo), { host, key } = h, readme = path.join(repo, "README.md");
+  host.send(key, "Add a line and a script");
+  await h.says("t1", "Looking.\n\nThe README lacks a line. I add it:");
+  await h.does("e1", "Edit", { file_path: readme, old_string: "# app\n", new_string: "# app\nnew\n" }, () => fs.writeFileSync(readme, "# app\nnew\n"));
+  await h.says("t2", "Now the script.");
+  await h.does("b1", "Bash", { command: "python gen.py", description: "Make the script" }, () => fs.writeFileSync(path.join(repo, "made.js"), "1\n2\n"));
+  await h.does("b2", "Bash", { command: "npm test 2>&1 | tail" }, null, { result: "# pass 4\n# fail 0" });
+  await h.until(() => h.item("b1").changed);
+  assert.deepEqual([h.item("e1").changed, h.item("b1").changed, h.item("b2").changed], [{ files: 1, adds: 1, dels: 0 }, { files: 1, adds: 2, dels: 0 }, undefined]);
+  assert.deepEqual((await h.until(() => h.metas.find((m) => m.changes?.files === 2))).changes, { files: 2, adds: 3, dels: 0, fresh: true });
+
+  const live = await host.changes(key);
+  assert.equal(live.live, true);
+  assert.deepEqual(live.groups.map((g) => [g.title, g.steps.map((x) => x.label), g.files.map((f) => f.path), g.check?.tests]), [
+    ["The README lacks a line. I add it.", ["Edit README.md"], ["README.md"], 4], ["Now the script.", ["Make the script"], ["made.js"], 4],
+  ]);
+  const f = live.groups[0].files[0];
+  assert.deepEqual(await host.changedFile(key, f), { before: "# app\n", after: "# app\nnew\n" });
+  await assert.rejects(host.changedFile(key, { root: repo, a: "0".repeat(40), b: null }), { status: 404 });
+  await assert.rejects(host.changedFile(key, { root: path.dirname(repo), a: f.a, b: f.b }), { status: 404 });
+
+  await h.done("r1");
+  host.changesSeen(key, new Date().toISOString());
+  await h.until(() => h.metas.at(-1).changes?.fresh === false);
+  await h.until(() => host.list()[0].status === "idle");
+  const seen = await host.changes(key);
+  assert.deepEqual([seen.range, seen.groups.length, seen.live], ["all", 2, false], "nothing new: all of it");
+  host.send(key, "One more");
+  await h.does("e2", "Edit", { file_path: readme }, () => fs.writeFileSync(readme, "# app\nnew\nmore\n"));
+  await h.until(() => h.item("e2").changed);
+  const next = await host.changes(key);
+  assert.deepEqual([next.range, next.groups.map((g) => g.title), next.total.adds], ["new", ["Edit README.md"], 1]);
+  assert.deepEqual((await host.changes(key, { range: "all" })).total, { files: [{ root: repo, repo: "app", path: "README.md", adds: 2, dels: 0 }, { root: repo, repo: "app", path: "made.js", adds: 2, dels: 0 }], adds: 4, dels: 0 });
+  await assert.rejects(host.changes(key, { range: "week" }), { status: 400 });
+  await assert.rejects(host.changes(key, { range: "day" }), { status: 400 });
+});
+
+test("a turn the session starts on its own is a round of its own: what it changes is known as any other's", async (t) => {
+  const { open, at } = fleet(["app"]), repo = at("app"), h = await hosted(t, open(), repo), { host, key } = h, readme = path.join(repo, "README.md");
+  host.send(key, "Run the tests in the background");
+  await h.does("b1", "Bash", { command: "npm test", run_in_background: true });
+  await h.done("r1");
+  await h.say({ type: "system", subtype: "task_notification", task_id: "t-b1", tool_use_id: "b1", status: "completed", summary: "Background command \"npm test\" completed (exit code 1)" });
+  assert.equal(host.list()[0].status, "idle", "a task's word alone starts nothing");
+  await h.says("m-wake", "One test fails: the title is off.");
+  assert.equal(host.list()[0].status, "working");
+  await h.does("e1", "Edit", { file_path: readme }, () => fs.writeFileSync(readme, "# App\n"));
+  await h.done("r2");
+  await h.until(() => h.item("e1").changed);
+  assert.deepEqual((await host.changes(key)).groups.map((g) => [g.title, g.files.map((f) => f.path)]), [["One test fails: the title is off.", ["README.md"]]]);
+});
+
+test("a session without hooks (Copilot): told when a call starts and ends; what is left at the end finds the edit that named it", async () => {
+  const { open, at } = fleet(["app"]), rounds = open(), repo = at("app"), s = { key: "k", sessionId: "sid", cwd: repo, rounds: [] };
+  const r = rounds.begin(s, { promptId: "p1", prompt: "edit" });
   await r.ready;
-  await rounds.before(s, "Bash", { command: "git -C temp status" }, folder);
-  const readme = path.join(folder, "temp", "README.md");
-  fs.writeFileSync(readme, "# temp\nedited\n");
-  rounds.end(s);
+  fs.writeFileSync(path.join(repo, "README.md"), "# app\nedited\n");
+  fs.writeFileSync(path.join(repo, "other.txt"), "x\n");
+  rounds.end(s, (file) => (file === path.join(repo, "README.md") ? why("e1") : null));
   await r.closing;
-  assert.deepEqual((await rounds.changes(s, 1, 1)).files.map((f) => f.path), ["README.md"]); // listed while it was there
-  fs.rmSync(path.join(folder, "temp"), { recursive: true, force: true });
-  await assert.rejects(rounds.file(s, 1, 1, readme), (e) => e.status === 410 && /the folder is gone/.test(e.message));
+  assert.deepEqual(rounds.steps(s).map((x) => [x.id, x.why?.words ?? null, x.repos[0].files.map((f) => f.path)]), [["e1", "why e1", ["README.md"]], [null, null, ["other.txt"]]]);
 });
