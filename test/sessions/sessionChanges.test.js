@@ -64,6 +64,13 @@ test("the same change in another checkout is told once: a commit picked over, a 
   ]);
 });
 
+test("committed and picked over in one command: the change is the one of the checkout it was made in", () => {
+  const both = step("s2", "k1", LIVE, [file("a.js", "x1", "x2")], [["Fix a", 5]]);
+  both.repos.push({ root: APP, files: [], made: [{ sha: "s29", subject: "Fix a", at: 5 }] });
+  const { groups } = changesOf({ common, steps: [step("s1", "k1", APP, [file("a.js", "1", "2")]), both] });
+  assert.deepEqual(groups.map((g) => [g.files.map((f) => [f.path, f.repo, f.also]), g.commits.map((c) => [c.sha, c.repo])]), [[[["a.js", "app", ["live"]]], [["s29", "app"]]]]);
+});
+
 test("a commit written anew stands once, as it is now: an amend by its time alone, two of one second by their words", () => {
   const { groups } = changesOf({ steps: [step("s1", "k1", APP, [file("a.js", "1", "2")], [["Fix a", 5], ["Fix b", 5], ["Fix c", 9]]), step("s2", "k2", APP, [file("b.js", "1", "2")], [["Fix b", 5], ["Fix c, better said", 9], ["New", 12]])] });
   assert.deepEqual(groups.map((g) => g.commits.map((c) => [c.sha, c.subject])), [[["s10", "Fix a"], ["s20", "Fix b"], ["s21", "Fix c, better said"]], [["s22", "New"]]]);

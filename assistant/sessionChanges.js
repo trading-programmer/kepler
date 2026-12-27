@@ -94,7 +94,8 @@ export function changesOf({ steps, items = [], common = (root) => root }) {
     if (now.a === now.b) files.delete(key); else { files.set(key, now); once?.(now); }
   };
   for (const step of steps) {
-    for (const r of step.repos ?? []) {
+    // Committed and picked over in one command: the checkout that only commits what was changed before has it first.
+    for (const r of [...(step.repos ?? [])].sort((a, b) => a.files.length - b.files.length)) {
       const repo = common(r.root), known = made.get(repo) ?? made.set(repo, []).get(repo), had = known.length;
       // A commit is the same one by when it was written: picked over into another checkout it is the same change again, put
       // anew in its own (an amend, a rebase) it takes its old one's place.

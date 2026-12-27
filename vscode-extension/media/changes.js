@@ -12,7 +12,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // Docked: the page's width at first, the least either side keeps, the splitter between them.
   const DOCK_W = 760, PAGE_MIN = 420, CHAT_MIN = 380, SPLIT = 6;
-  const RANGES = { new: "Since you last looked", day: "Today", all: "Whole session" };
+  const RANGES = { new: "Since you last looked", day: "Today", all: "Whole session" }, SHORT = { new: "New", day: "Today", all: "All" }; // the phone's button
   const WORKS = new Set(["Bash", "PowerShell", "Edit", "MultiEdit", "Write", "NotebookEdit"]);
   const LINES = 160, BARS = 90, GROUPS_AT_ONCE = 40, FRESH_MS = 2600;
   const parts = (p) => { const s = String(p).replace(/\\/g, "/"), i = s.lastIndexOf("/"); return { dir: i > 0 ? s.slice(0, i) : "", name: s.slice(i + 1) }; };
@@ -132,7 +132,7 @@
     function drawHead() {
       $(".cg-live").hidden = !working;
       const t = data?.total, n = t?.files.length ?? 0;
-      pick.textContent = RANGES[data?.range ?? range];
+      pick.textContent = (touch ? SHORT : RANGES)[data?.range ?? range];
       for (const b of menu.children) b.setAttribute("aria-checked", String(b.dataset.range === (data?.range ?? range)));
       $(".cg-sum").innerHTML = n ? `<small>${n} file${n === 1 ? "" : "s"}</small>${lines({ adds: t.adds, dels: t.dels })}` : "";
     }
