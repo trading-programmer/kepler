@@ -122,7 +122,6 @@ maintainDb();
 // Before the setup is done only the wizard runs: no background work on an identity, a model or keys not yet given.
 if (isSetUp()) {
   startBackgroundTasks({ cfg });
-  import("./assistant/runs.js").then(m => m.reconcileOrphanedRuns()).catch(e => console.warn("[runs] reconcile skipped:", e.message));
   cleanupOrphanedTtsFiles(); // fire-and-forget, no await
 }
 
@@ -136,6 +135,8 @@ const server = app.listen(PORT, () => {
     if (process.stdout.isTTY && !process.env.KEPLER_NO_BROWSER) openBrowser(`http://localhost:${PORT}/setup`);
     return;
   }
+  // Only now, with the port ours: a second start beside a running Kepler ends before this, and leaves its runs alone.
+  import("./assistant/runs.js").then(m => m.reconcileOrphanedRuns()).catch(e => console.warn("[runs] reconcile skipped:", e.message));
   watchLoopLag();
   watchLoopHolds();
   watchCheckpoints();

@@ -483,6 +483,7 @@ CREATE TABLE IF NOT EXISTS session_run_events (
 );
 CREATE INDEX IF NOT EXISTS idx_run_events_run ON session_run_events(runId, id)`);
 
+db.exec("CREATE INDEX IF NOT EXISTS idx_session_runs_status ON session_runs(status)");
 try { db.exec("ALTER TABLE session_runs ADD COLUMN title TEXT"); } catch { /* exists */ }
 try { db.exec("ALTER TABLE session_runs ADD COLUMN teamsChatId TEXT"); } catch { /* exists */ }
 try { db.exec("ALTER TABLE session_runs ADD COLUMN teamsChatName TEXT"); } catch { /* exists */ }

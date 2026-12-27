@@ -39,8 +39,9 @@ export function updateSessionRun(id, { status = null, sessionId = null, error = 
 const getSessionRunStmt = db.prepare(`SELECT * FROM session_runs WHERE id = ?`);
 export function getSessionRun(id) { return getSessionRunStmt.get(id) ?? null; }
 
-const readSessionRunsStmt = db.prepare(`SELECT * FROM session_runs ORDER BY createdAt DESC LIMIT ?`);
-export function readSessionRuns(limit = 30) { return readSessionRunsStmt.all(limit); }
+// Only their ids, by the index: a run's input is long, and the start waits for this.
+const openSessionRunsStmt = db.prepare(`SELECT id FROM session_runs WHERE status IN ('queued', 'running')`).pluck();
+export function openSessionRuns() { return openSessionRunsStmt.all(); }
 
 const addRunEventStmt = db.prepare(`
   INSERT INTO session_run_events (runId, ts, type, summary, dataJson)

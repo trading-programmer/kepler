@@ -13,7 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { insertSessionRun, updateSessionRun, getSessionRun, addRunEvent, readSessionRuns } from "../core/db.js";
+import { insertSessionRun, updateSessionRun, getSessionRun, addRunEvent, openSessionRuns } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { guard, writesThroughMcp, secretPathIn } from "../scripts/delegate-guard.mjs";
 import { holdForReserve, refusalOf, noteRefusal, noteSpend, noteRequests, byOwner } from "./claudeReserve.js";
@@ -378,10 +378,10 @@ async function agentRun(runId, run, text, workspace, { effort, mcpServers, env, 
 // (scripts import this module too and must not fail a live server's runs).
 export function reconcileOrphanedRuns() {
   try {
-    const stale = readSessionRuns(100).filter((r) => ["queued", "running"].includes(r.status));
-    for (const r of stale) {
-      updateSessionRun(r.id, { status: "failed", error: ORPHANED });
-      addRunEvent(r.id, { type: "error", summary: "Run orphaned by server restart" });
+    const stale = openSessionRuns();
+    for (const id of stale) {
+      updateSessionRun(id, { status: "failed", error: ORPHANED });
+      addRunEvent(id, { type: "error", summary: "Run orphaned by server restart" });
     }
     if (stale.length) console.log(`[runs] reconciled ${stale.length} orphaned run(s) on startup`);
   } catch (e) {
