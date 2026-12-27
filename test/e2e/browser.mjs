@@ -22,6 +22,8 @@ export async function openBrowser({ width = 1440, height = 900, headed = false }
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
   let id = 0;
   const pending = new Map(), trouble = [];
+  // Whoever still waits for a browser that is gone hears so: Browser.close often ends it before it answers.
+  ws.onclose = () => { for (const p of pending.values()) p.no(new Error(`${p.method}: the browser is gone`)); pending.clear(); };
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) { const p = pending.get(m.id); pending.delete(m.id); if (m.error) p.no(new Error(`${p.method}: ${m.error.message}`)); else p.ok(m.result); return; }
@@ -29,7 +31,7 @@ export async function openBrowser({ width = 1440, height = 900, headed = false }
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") trouble.push(`console: ${m.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 300)}`);
     if (m.method === "Network.responseReceived" && m.params.response.status >= 500) trouble.push(`HTTP ${m.params.response.status}: ${m.params.response.url}`);
   };
-  const call = (method, params = {}) => new Promise((ok, no) => { pending.set(++id, { ok, no, method }); ws.send(JSON.stringify({ id, method, params })); });
+  const call = (method, params = {}) => new Promise((ok, no) => { if (ws.readyState !== WebSocket.OPEN) throw new Error(`${method}: the browser is gone`); pending.set(++id, { ok, no, method }); ws.send(JSON.stringify({ id, method, params })); });
   const js = async (expression) => {
     const r = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -100,6 +102,14 @@ export async function openBrowser({ width = 1440, height = 900, headed = false }
     look: () => js(`(() => { const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, t = (e) => (e.innerText || e.getAttribute("aria-label") || e.placeholder || e.title || e.id || "").replace(/\\s+/g, " ").trim().slice(0, 90);
       return { title: document.title, heads: [...document.querySelectorAll("h1, h2, h3")].filter(seen).map(t).slice(0, 12), press: [...document.querySelectorAll(${JSON.stringify(PRESS)})].filter(seen).map((e) => t(e) + (e.disabled ? " (off)" : "")).slice(0, 60), fields: [...document.querySelectorAll(${JSON.stringify(FIELD)})].filter(seen).map((e) => (e.closest("label")?.innerText || t(e)).replace(/\\s+/g, " ").slice(0, 80)) }; })()`),
     async picture(file) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.from((await call("Page.captureScreenshot", { format: "jpeg", quality: 80 })).data, "base64")); },
-    async close() { await call("Browser.close").catch(() => {}); ws.close(); await sleep(400); proc.kill(); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); },
+    async close() {
+      const ended = proc.exitCode !== null ? null : new Promise((r) => { proc.once("exit", r); });
+      await call("Browser.close").catch(() => {});
+      ws.close();
+      await Promise.race([ended, sleep(5000)]);
+      proc.kill();
+      // Its helpers let go of the files a moment later.
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    },
   };
 }

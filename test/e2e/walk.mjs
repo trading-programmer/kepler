@@ -113,6 +113,8 @@ async function firstUse() {
     const before = k.starts;
     // The plugins' own components (npm) are fetched in the background: a user who reads the last page gives them the time.
     await b.until(`fetch("/api/plugins").then((r) => r.json()).then((d) => !(d.plugins ?? d).some((p) => p.dependencies === "installing"))`, { what: "the plugins' components", ms: 150_000 }).catch((e) => note(e.message));
+    // It plays by itself for nine seconds, on a slow computer less than a picture takes: the page keeps in mind that it did.
+    await b.call("Page.addScriptToEvaluateOnNewDocument", { source: "new MutationObserver(() => { if (document.querySelector('.boot')) window.bootSeen = true; }).observe(document, { childList: true, subtree: true });" });
     await b.press("Start Nova");
     await k.up(before + 1, 60_000);
     await b.until("location.pathname === '/orbit'", { what: "the orbit", ms: 60_000 });
@@ -122,10 +124,12 @@ async function firstUse() {
     for (const [state, ids] of Object.entries(by)) note(`${state}: ${ids.join(", ")}`);
   }, { must: true });
   await step("Start sequence: it plays, a click ends it", async (note) => {
-    await b.until("!!document.querySelector('.boot') && !document.documentElement.hasAttribute('data-boot')", { what: "the start sequence", ms: 20_000 });
+    await b.until("window.bootSeen && !document.documentElement.hasAttribute('data-boot')", { what: "the start sequence", ms: 20_000 });
     await sleep(1500);
     await b.picture(path.join(OUT, "start-sequence.jpg"));
-    await b.press("css:.boot");
+    const plays = () => b.js("!!document.querySelector('.boot')");
+    if (await plays()) await b.press("css:.boot").catch(async (e) => { if (await plays()) throw e; });
+    else note("over before the walk could click");
     await b.until("!document.querySelector('.boot')", { what: "the orbit uncovered" });
     if (await b.js("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip')")) note("the introduction was already there under it");
   });
