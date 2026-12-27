@@ -203,8 +203,10 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     if (st.tree === was.tree && st.head === was.head) return null;
     let files = await snap.diff(x.root, was.tree, st.tree), made = [];
     if (st.head !== was.head && st.head) {
-      const mine = new Set(steps(s).flatMap((step) => (step.repos ?? []).flatMap((r) => (r.made ?? []).map((c) => c.at))));
-      made = (await snap.commits(x.root, was.head, st.head)).filter((c) => !c.merge && c.put >= since - 2000 && (c.at >= since - 2000 || mine.has(c.at)));
+      // git's times are whole seconds. One the session made before and only comes back to (a switch) is no new one.
+      const now = Math.floor(since / 1000) * 1000, before = steps(s).flatMap((step) => (step.repos ?? []).flatMap((r) => r.made ?? []));
+      const mine = new Set(before.map((c) => c.at)), had = new Set(before.map((c) => c.sha));
+      made = (await snap.commits(x.root, was.head, st.head)).filter((c) => !c.merge && !had.has(c.sha) && c.put >= now && (c.at >= now || mine.has(c.at)));
       const own = new Set(made.flatMap((c) => c.files));
       for (const f of await snap.diff(x.root, `${st.head}^{tree}`, st.tree)) { own.add(f.path); if (f.from) own.add(f.from); }
       const known = new Map(); // a file the session changed before → the states it had
