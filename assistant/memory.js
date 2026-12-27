@@ -49,7 +49,8 @@ function evictStaleEntries(store) {
 
 function getStore() {
   if (_store === null) {
-    if (fs.existsSync(MEMORY_FILE)) {
+    // A test's turns stay the test's: run in the checkout Kepler runs in, they stood in the owner's chat.
+    if (fs.existsSync(MEMORY_FILE) && !process.env.NODE_TEST_CONTEXT) {
       // Never reset a corrupt file to {} — the next flush would wipe it.
       try { _store = JSON.parse(fs.readFileSync(MEMORY_FILE, "utf-8")); }
       catch (e) { throw new Error(`[memory] ${MEMORY_FILE} is not valid JSON (${e.message}) — fix or restore it by hand`); }
@@ -74,6 +75,7 @@ function flushSync() {
 }
 
 function scheduleSave() {
+  if (process.env.NODE_TEST_CONTEXT) return;
   _dirty = true;
   if (_flushTimer) clearTimeout(_flushTimer);
   _flushTimer = setTimeout(flushSync, FLUSH_DELAY);
