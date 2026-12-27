@@ -118,9 +118,9 @@ Plugins can also run in the background, notify you, and add widgets or whole pag
 [`hello-widget`](examples/plugins/hello-widget) is a small example with a widget, and
 [Writing a plugin](docs/plugins.md) explains the rest.
 
-**Share it.** Put your plugin in a public repository and open a pull request that
-[adds it to the Marketplace](docs/plugins.md#publishing-to-the-marketplace). The list of community plugins is still
-empty, so yours could be the first. To work on Kepler itself, start with [CONTRIBUTING.md](CONTRIBUTING.md).
+**Share it.** Fork this repository, put your folder into `plugins/` and open a pull request. Once it is merged, it comes
+with the next update into everyone's Marketplace, with your name on it. You need nobody's permission to start, and no idea is
+too small or too odd. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps, for plugins and for Kepler itself.
 
 ## Built-in plugins
 

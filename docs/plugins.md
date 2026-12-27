@@ -241,8 +241,11 @@ the memories, `points` for a shape of up to a few thousand `[x, y, z]` within 1 
 
 ## Publishing to the marketplace
 
-The marketplace is a registry: `registry/index.json` in this repository (or the URL in config
-`plugins.registryUrl`). An entry pins your plugin to a commit:
+The short way: put the folder into `plugins/` of a fork and open a pull request ([CONTRIBUTING.md](../CONTRIBUTING.md)). Merged,
+it comes with Kepler for everyone.
+
+To keep the plugin in a repository of your own, list it in the registry instead: `registry/index.json` in this repository (or
+the URL in config `plugins.registryUrl`). An entry pins your plugin to a commit:
 
 ```json
 { "id": "my-plugin", "name": "My plugin", "description": "…", "author": "You", "repo": "https://github.com/you/my-plugin",
