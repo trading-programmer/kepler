@@ -91,3 +91,12 @@ test("the sheet: the plans' use in numbers, a name changed with the pen, a switc
   many.openBox("b");
   assert.match(sheets.at(-1), /aria-checked="true" data-kdo="only"/);
 });
+
+// One page draws both: a class of the sheet that the chat has too gives its button there the sheet's look.
+test("the classes of a Kepler's sheet are none of the chat's", () => {
+  const read = (f) => fs.readFileSync(new URL(`../../vscode-extension/media/${f}`, import.meta.url), "utf8");
+  const classes = (src) => new Set(src.match(/\bt-[a-z]+\b/g));
+  const chat = classes(read("session.js") + read("session.html"));
+  assert.ok(chat.has("t-bg"), "the chat's own are found");
+  assert.deepEqual([...classes(CODE)].filter((c) => chat.has(c)), []);
+});

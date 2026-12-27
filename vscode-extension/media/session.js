@@ -406,7 +406,7 @@ function mountChat(root, pane) {
   const fgTask = (i) => (i.agent ? i.agent.state === "running" && !i.agent.background && !!i.agent.taskId : i.task?.state === "running" && !i.task.background);
   const liveClaude = () => !offline && !onAcp() && !["ended", "gone"].includes(meta?.status);
   const moving = new Set(); // ids sent to the background, until their item changes or the host says no
-  const bgButton = (it, cls) => (liveClaude() && fgTask(it) ? `<button type="button" class="${cls}" data-bg="${esc(it.id)}"${moving.has(it.id) ? " disabled" : ""} title="Run in background (Ctrl+B): the turn goes on, it keeps running">${moving.has(it.id) ? "Moving…" : "Run in background"}</button>` : "");
+  const bgButton = (it, cls) => (liveClaude() && fgTask(it) ? `<button type="button" class="${cls}" data-bg="${esc(it.id)}"${moving.has(it.id) ? " disabled" : ""} title="Run in background (Ctrl+B): the turn goes on, it keeps running">${moving.has(it.id) ? "Moving…" : "<span>Run in </span>background"}</button>` : "");
   // ── one running task stopped, the turn going on (assistant/sessionHost.js stopTask): a command once it is a task, a
   // sub-agent the CLI registered — in the foreground or the background. ──
   const taskIdOf = (i) => (i.agent ? (i.agent.state === "running" ? i.agent.taskId : null) : i.task?.state === "running" ? i.task.id : null);
