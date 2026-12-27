@@ -11,7 +11,7 @@
 ### Everyone wants a Jarvis. Build your own.
 
 Kepler is an open-source AI assistant that you put together yourself: give it a name, plug in the tools you use, and
-talk to it. It runs on your own machine.
+talk to it, at your PC or [from your phone](#on-your-phone). It runs on your own machine, on **Claude or GitHub Copilot**.
 
 [![An assistant called Jarvis is put together plugin by plugin, builds a hologram of a house, and a coding session is talked to](docs/screenshots/film.gif)](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48)
 
@@ -46,9 +46,10 @@ set `assistant.session.enabled` to `true` in `data/config.json`
 ([how it works](docs/configuration.md#the-assistant-as-one-session)).
 
 **It runs your coding sessions.** Every Claude Code session is a card on one screen, including the ones open in VS Code
-or a terminal. The ones that wait for you come to the front. For the sessions Kepler runs, you can:
+or a terminal, and Kepler runs sessions on GitHub Copilot beside them. The ones that wait for you come to the front. For
+the sessions Kepler runs, you can:
 
-- answer a question or allow a command on the card, or from your phone
+- answer a question or allow a command on the card, or [from your phone](#on-your-phone)
 - see a diff of everything a turn changed
 - ask your assistant how a session is doing, or have it pass on new work
 - talk with the session itself, hands-free, in a voice of its own if you like
@@ -62,6 +63,24 @@ only one of them can know, and pass on messages.
 ![The Marketplace, where you switch plugins on; each has a page with its setup as a checklist](docs/screenshots/marketplace.jpg)
 
 <sub>The screenshots show made-up data.</sub>
+
+## On your phone
+
+**Remote control for your Claude Code and GitHub Copilot sessions.** They work on your PC while you are out. The Android
+app shows what each one is doing, and tells you when one needs you.
+
+![The Android app: a command is allowed with a tap, the session's answer read, a page seen before and after its change, a film and a recording played in the chat, and the assistant asked what else needs you](docs/screenshots/phone.gif)
+
+- **Allow or answer:** read the command a session wants to run and allow it with a tap, or answer its question straight
+  from the notification. Urgent ones can ring like a call.
+- **See, watch and hear what it made:** a page before and after the change, a film, a recording. They open and play right in
+  the chat.
+- **Start and steer:** open a new session, read along, dictate the next step, send a photo or a file.
+- **Talk:** with your assistant or with a session itself, hands-free, with the screen off if you like.
+- **All your computers:** pair the Kepler at home and the one at work, and their sessions stand in one list.
+
+The app talks straight to your own Kepler: no account, no cloud in between. Away from home it reaches your PC
+over [Tailscale](https://tailscale.com) or your own HTTPS address. [How to get it and pair it](mobile/android/README.md).
 
 ## Build with us
 
