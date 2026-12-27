@@ -812,7 +812,7 @@
   }
   const labelled = (s) => (labels[idOf(s)] ? { ...s, repo: labels[idOf(s)] } : s);
   function show() {
-    // A waiting Teams chat is no card (Andre, 2026-12-01: "not every message should pop up in the orbit"): the Teams
+    // A waiting Teams chat is no card (the owner, 2026-12-01: "not every message should pop up in the orbit"): the Teams
     // station's badge counts them, its head names them. On touch what Kepler asks is in the owner's chips.
     everything = device ? [...all] : [...all, ...askCards()];
     const merged = many.merge(everything.map(labelled));

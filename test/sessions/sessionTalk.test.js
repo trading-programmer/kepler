@@ -172,7 +172,7 @@ test("a session on the other Kepler: asked, told and talked to there, in the voi
   const far = fakeHost(["Dot"]), there = talkOf(far), calls = [];
   far.all[0].speaker = "kepler:me:natalie";
   const net = {
-    all: () => [{ id: "s", name: "Scarlett", connected: true }, { id: "off", name: "Attic", connected: false }],
+    all: () => [{ id: "s", name: "Study", connected: true }, { id: "off", name: "Attic", connected: false }],
     call: async (id, does, input) => { calls.push(does); return does === "sessions" ? { sessions: sessionsOf(far) } : there.serve[does](input, {}); },
     async* stream(id, does, input) {
       const box = []; let over = null;
@@ -182,8 +182,8 @@ test("a session on the other Kepler: asked, told and talked to there, in the voi
     },
   };
   const talk = talkOf(fakeHost(["Lights"]), { net: () => net, me: () => "me" });
-  assert.match(await talk.block(), /- "Dot" on "Scarlett" in app, idle/);
-  assert.deepEqual(await talk.tell("dot", "listen for three names"), { session: '"Dot" on "Scarlett"', was: "idle" });
+  assert.match(await talk.block(), /- "Dot" on "Study" in app, idle/);
+  assert.deepEqual(await talk.tell("dot", "listen for three names"), { session: '"Dot" on "Study"', was: "idle" });
   assert.equal(far.sent[0].text, "listen for three names");
   talk.spokenAt("room:1");
   await talk.connect("dot");
@@ -192,7 +192,7 @@ test("a session on the other Kepler: asked, told and talked to there, in the voi
   far.say("Dot", "item", { id: "t", kind: "text", heard: true, text: "It does." });
   far.say("Dot", "item", { id: "r", kind: "result", ok: true });
   assert.deepEqual(await said, { text: "It does.", more: false });
-  assert.deepEqual(lines, [{ session: "Dot", kepler: "Scarlett", speaker: "natalie", lasting: false }], "it borrows its voice from here");
+  assert.deepEqual(lines, [{ session: "Dot", kepler: "Study", speaker: "natalie", lasting: false }], "it borrows its voice from here");
   assert.deepEqual([...new Set(calls)], ["sessions", "sessionTell"]);
 });
 
@@ -244,10 +244,10 @@ test("put through for good: the name does not end it, what it says on its own is
 });
 
 test("put through for good: over a restart, and past a moment without the other Kepler, but not for ever", async () => {
-  const far = fakeHost(["Dot"]), there = talkOf(far), line = { place: "room:1", id: "id-Dot", title: "Dot", kepler: { id: "s", name: "Scarlett" }, lasting: true }, said = [];
+  const far = fakeHost(["Dot"]), there = talkOf(far), line = { place: "room:1", id: "id-Dot", title: "Dot", kepler: { id: "s", name: "Study" }, lasting: true }, said = [];
   let on = false, kept = line;
   const net = {
-    all: () => [{ id: "s", name: "Scarlett", connected: on }],
+    all: () => [{ id: "s", name: "Study", connected: on }],
     call: async (id, does, input) => (does === "sessions" ? { sessions: sessionsOf(far) } : there.serve[does](input, {})),
     async* stream(id, does, input) {
       if (!on) throw new Error("not connected");
@@ -261,7 +261,7 @@ test("put through for good: over a restart, and past a moment without the other 
   talk.resume();
   assert.equal(talk.through("room:1").title, "Dot");
   await tick(20);
-  assert.match(talk.failed(new Error("Scarlett is not connected")), /hold the line|Leitung/);
+  assert.match(talk.failed(new Error("Study is not connected")), /hold the line|Leitung/);
   assert.ok(talk.through("room:1"), "a moment only");
   on = true;
   await tick(30);
@@ -269,7 +269,7 @@ test("put through for good: over a restart, and past a moment without the other 
   far.send("k-Dot", "go on", { from: "kepler" });
   far.say("Dot", "item", { id: "t", kind: "text", heard: true, text: "I am back." });
   await tick(20);
-  assert.deepEqual(said, [{ session: "Dot", kepler: "Scarlett", speaker: "kepler:s", text: "I am back." }]);
+  assert.deepEqual(said, [{ session: "Dot", kepler: "Study", speaker: "kepler:s", text: "I am back." }]);
   on = false;
   await tick(250);
   assert.deepEqual([talk.through("room:1"), kept], [null, null], "not reached for long");

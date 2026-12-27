@@ -111,7 +111,7 @@ test("the replies' language is the others' — set in the request, not left to t
   assert.equal(threadLanguage([msg(1, "me", "Kannst du bitte mal schauen, ob das geht?")]), null);
   // The message answered decides when it tells, one marker word enough: a German team's group, an English question.
   const team = [msg(1, "Lena", "Der Build auf QA ist wieder rot, ich schau mal"), msg(2, "Jonas", "Ja, das war die Pipeline von heute morgen"),
-    msg(3, "Kim", "Andre, can you approve PR 312?")];
+    msg(3, "Kim", "Alex, can you approve PR 312?")];
   assert.equal(threadLanguage(team), "German");
   assert.equal(threadLanguage(team, team[2]), "English");
   assert.equal(threadLanguage([], { text: "schau ich mir in QA an" }), "German"); // "in" and "an" mark no English
