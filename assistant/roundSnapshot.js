@@ -22,6 +22,8 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // An untracked file larger than this is left out of a state (a dump, an archive left lying): hashing it costs more than
 // its diff could show.
 const UNTRACKED_MAX = 5 << 20;
+// A state read whole again after this long: it keeps its files' contents from being pruned (two weeks unused).
+const WHOLE_MS = 3 * 86_400_000;
 // A side larger than this is shown by its numbers only.
 export const TEXT_MAX = 2 << 20;
 
@@ -65,7 +67,18 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   const roots = new Map(); // a folder → its repo's root, or null
   const objects = new Map(); // a root → the env that writes into the store and reads the repo's objects beside it
   const queues = new Map(); // a root → the state under way (one at a time per repo)
-  const known = new Map(); // a root → { sign, state }: its last one, still true while nothing it was made of moved
+  // A root → { state, looks, full }: its last one, what each changed file looked like then, when it was last read whole. Kept
+  // beside the store over a restart: a repo with a thousand files uncommitted takes half a minute the first time.
+  const known = new Map(), knownFile = path.join(storeDir, "kepler-states.json");
+  try { for (const [k, x] of JSON.parse(fs.readFileSync(knownFile, "utf8"))) known.set(k, { ...x, looks: new Map(x.looks) }); }
+  catch (e) { if (e.code !== "ENOENT") console.warn(`[rounds] ${knownFile} unreadable, every state is read anew: ${e.message}`); }
+  let keeping = null;
+  function keepKnown() {
+    keeping ??= setTimeout(() => {
+      keeping = null;
+      store().then(() => fs.promises.writeFile(knownFile, JSON.stringify([...known].map(([k, x]) => [k, { ...x, looks: [...x.looks] }])))).catch((e) => console.warn(`[rounds] ${knownFile} not written: ${e.message}`));
+    }, 2000).unref();
+  }
   const commons = new Map(); // a root → the .git its worktrees share
 
   // The repo a file or folder is in; null outside any (a folder that is gone is looked up by its nearest parent).
@@ -105,7 +118,7 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   async function take(root) {
     // Its HEAD comes along (v2's header): a git process of its own would cost as much again.
     const st = (await git(root, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"])).toString("utf8");
-    const dirty = [], looks = [];
+    const looks = new Map(); // a changed file → its status, time and size
     let head = null;
     for (const e of st.split("\0")) {
       if (e.startsWith("# branch.oid ")) { const oid = e.slice(13); if (/^[0-9a-f]+$/.test(oid)) head = oid; continue; }
@@ -114,21 +127,26 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
       if (!p || p.endsWith("/")) continue;
       const on = fs.statSync(path.join(root, p), { throwIfNoEntry: false });
       if (e.startsWith("? ") && (!on || on.size > UNTRACKED_MAX)) continue;
-      dirty.push(p);
-      looks.push(`${e}:${on?.mtimeMs}:${on?.size}`);
+      looks.set(p, `${e}:${on?.mtimeMs}:${on?.size}`);
     }
-    // Asked after every command, and most change nothing: the last state again, for one git run instead of four.
-    const k = samePath(root), sign = [head, ...looks].join("\0"), had = known.get(k);
-    if (had?.sign === sign) return { ...had.state, at: new Date().toISOString() };
-    const state = await build(root, head, dirty);
-    known.set(k, { sign, state });
+    // Asked after every command, and most change nothing: the last state again, for one git run instead of four. Else only
+    // what looks different since then is read, laid over that state: a repo with a thousand files uncommitted has them read once.
+    const k = samePath(root), had = known.get(k), same = !!had && had.state.head === head && Date.now() - had.full < WHOLE_MS;
+    const moved = same ? [...new Set([...had.looks.keys(), ...looks.keys()])].filter((p) => had.looks.get(p) !== looks.get(p)) : [...looks.keys()];
+    if (same && !moved.length) return { ...had.state, at: new Date().toISOString() };
+    const whole = () => build(root, head, [...looks.keys()], head);
+    // Laid over a state whose objects are gone from the store: whole.
+    const state = same ? await build(root, head, moved, had.state.tree).catch(whole) : await whole();
+    known.set(k, { state, looks, full: same ? had.full : Date.now() });
+    keepKnown();
     return state;
   }
-  async function build(root, head, dirty) {
+  // over: the tree the changed files are laid over; null: an empty one.
+  async function build(root, head, dirty, over) {
     if (!dirty.length) return { head, tree: head ? text(await git(root, ["rev-parse", `${head}^{tree}`])) : EMPTY_TREE, at: new Date().toISOString() };
     const env = { ...(await inStore(root)), GIT_INDEX_FILE: path.join(os.tmpdir(), `kepler-round-${randomUUID()}.idx`) };
     try {
-      await git(root, head ? ["read-tree", head] : ["read-tree", "--empty"], { env });
+      await git(root, over && over !== EMPTY_TREE ? ["read-tree", over] : ["read-tree", "--empty"], { env });
       // --remove: a file the working tree no longer has leaves the tree.
       await git(root, ["update-index", "--add", "--remove", "-z", "--stdin"], { env, input: dirty.map((p) => `${p}\0`).join("") });
       return { head, tree: text(await git(root, ["write-tree"], { env })), at: new Date().toISOString() };

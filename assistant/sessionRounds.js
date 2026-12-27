@@ -233,10 +233,10 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     const t = trackOf(s), at = new Date().toISOString(), out = new Map(), touch = t.touches.get(id);
     const stepOf = (owner, w) => { const k = owner ?? w?.item ?? ""; if (!out.has(k)) out.set(k, { id: k || null, at, why: w, repos: [] }); return out.get(k); };
     const inRepo = (step, root) => { let r = step.repos.find((y) => y.root === root); if (!r) step.repos.push(r = { root, files: [] }); return r; };
-    for (const x of repos) {
-      let m = null;
-      // A folder that is gone (a temporary clone) costs its own part, not the others'.
-      try { m = await moved(s, x, since); } catch (e) { console.warn(`[rounds] what changed in ${path.basename(x.root)} was not read: ${e.message}`); }
+    // Side by side: a git run is a second in a large repo. A folder that is gone (a temporary clone) costs its own part,
+    // not the others'.
+    const all = await Promise.all(repos.map((x) => moved(s, x, since).then((m) => ({ x, m }), (e) => { console.warn(`[rounds] what changed in ${path.basename(x.root)} was not read: ${e.message}`); return { x, m: null }; })));
+    for (const { x, m } of all) {
       if (!m) continue;
       for (const f of m.files) {
         const file = path.join(x.root, f.path), owner = ownerOf(t, id, file), w = owner ? why(owner) : find(file);
