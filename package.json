@@ -2,7 +2,7 @@
   "name": "kepler",
   "version": "0.8.0",
   "private": true,
-  "description": "A personal engineering aide: an orbit of your Claude sessions, a knowledge net of what you and your code know, and plugins for the tools you work with.",
+  "description": "Build your own Jarvis: an open-source, self-hosted AI assistant you talk to, on your PC and your phone. It runs and watches your Claude Code sessions, remembers what you and your code know, and grows with plugins.",
   "main": "server.js",
   "scripts": {
     "start": "node scripts/start.mjs",
