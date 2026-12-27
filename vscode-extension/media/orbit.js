@@ -28,7 +28,7 @@
   // The touch views (screens of their own for the phone and the tablet, media/touch.css): "phone" or
   // "tablet" in the app (media/host-client.js says which), null on the PC, whose views stay as they are.
   const device = document.documentElement.dataset.device ?? null;
-  let touchTop = null, needN = 0; // the list's head on touch (you, Kepler's chips); how many need him
+  let touchTop = null, needN = 0; // the list's head on touch (the archive's search); how many need him
   let offline = false; // the server away (orbit:offline until its next list)
   const cockpitOn = () => stage.classList.contains("cockpit"), desktopOn = () => stage.classList.contains("desktop");
   // Which desk the stage is (its layout is kept per desk: a desktop screen's windows are not the ultrawide's), null: none.
@@ -40,7 +40,7 @@
   const under = () => stage.classList.contains("zoomed") && !docked();
   // The app's other Keplers beside this one, or this page as one of them (media/keplers.js).
   const many = window.KeplerMany({
-    app: device ? window.keplerApp : null, esc: (t) => esc(t), own: () => overview(), redraw: () => { if (visible) show(); else missed = true; if (focused === "settings") settingsStation.news(); },
+    app: device ? window.keplerApp : null, who: () => Who(), esc: (t) => esc(t), own: () => overview(), redraw: () => { if (visible) show(); else missed = true; if (focused === "settings") settingsStation.news(); },
     sheet(html, label) {
       if (html === null) { closeSheet(); return; }
       sheetKey = null;
@@ -169,7 +169,7 @@
     const foot = s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "panel" ? "in another Claude client" : s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
     const x = s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
       : s.askKind === "fact" ? "Later: laid aside until tomorrow" : s.kind === "ask" ? "Hide it here" : "Hide it here until it is used again";
-    const of = inAreas() && st === "waiting" ? `<span class="o-of">${esc(s.of?.name)}</span>` : "";
+    const of = inAreas() && st === "waiting" ? `<span class="o-of">${esc(many.several() ? s.of.name : s.repo)}</span>` : ""; // whose it is; with one Kepler, where
     return `<div class="o-top"><i class="o-dot"></i>${of}<span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<span class="o-key">${n}</span><button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
       <div class="o-title">${esc(titleOf(s))}</div>
       <div class="o-state"><span class="pill ${st}">${LABEL[st]}</span>${agentsChip(s)}<span class="o-el" data-since="${esc(s.since ?? "")}" data-kind="${st}"></span></div>
@@ -177,8 +177,8 @@
   }
   // Of several Keplers (the phone's list, media/keplers.js) a card has its Kepler's name and colour.
   // Not in the list: there each Kepler has its area.
-  const placeOf = (s) => [stage.classList.contains("list") ? null : s.of?.name, s.repo].filter(Boolean).join(" · ");
-  const tintOf = (s) => s.of?.color ?? colorOf(s.repo);
+  const placeOf = (s) => [stage.classList.contains("list") || !many.several() ? null : s.of?.name, s.repo].filter(Boolean).join(" · ");
+  const tintOf = (s) => (many.several() ? s.of?.color : null) ?? colorOf(s.repo);
   function ensureSlot(s) {
     let o = slots.get(s.key);
     if (o) return o;
@@ -337,8 +337,8 @@
       if (!moved) break;
     }
   }
-  const heads = ["Needs you", "Working", "Idle", ...(device ? ["Asleep"] : [])].map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
-  // The list's groups: on touch the asleep apart from the idle, each group one block of rows (its first and last round).
+  const heads = (device ? [] : ["Needs you", "Working", "Idle"]).map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
+  // The groups of the list, and of the tablet's beside a chat: there the asleep apart from the idle.
   const groupOf = (s) => (device && stateOf(s) === "dormant" ? 3 : ringOf(s));
   // Several Keplers on the phone: an area each, always in the same place; in it what works, then the rest by when it was last
   // at work, the last few and a line that names the others. The question that waits longest stands at the bottom, under the
@@ -348,7 +348,7 @@
   const unfolded = new Set(); // the Keplers whose others show
   const make = (tag, cls) => Object.assign(document.createElement(tag), { className: cls });
   const dock = make("div", "t-dock");
-  const inAreas = () => many.on() && stage.classList.contains("list");
+  const inAreas = () => device && stage.classList.contains("list");
   function areaOf(k) {
     let sec = secs.get(k.id);
     if (!sec) {
@@ -376,7 +376,7 @@
       const sec = areaOf(k);
       sec.el.style.setProperty("--k", k.color);
       setHTML(sec.head, many.head(k));
-      sec.none.textContent = archiveOn ? (archiveFind ? "Nothing found" : "Nothing archived") : asking?.of?.id === k.id ? "Nothing else here" : "No sessions";
+      sec.none.textContent = archiveOn ? (archiveFind ? "Nothing found" : "Nothing archived") : asking?.of?.id === k.id ? "Nothing else here" : many.several() ? "No sessions" : "No sessions yet. Start one with the +; those you open in VS Code or a terminal show up here, too.";
       sec.none.hidden = own.length > 0;
       sec.more.hidden = !folds;
       sec.more.setAttribute("aria-expanded", String(!away.size));
@@ -386,7 +386,6 @@
     if (sig === placed) return;
     placed = sig;
     if (orbit.firstChild !== touchTop) orbit.prepend(touchTop); // moved, the archive's search would lose the keyboard
-    for (const h of heads) h.hidden = true;
     for (const [id, sec] of secs) if (!areas.some(({ k }) => k.id === id)) { sec.el.remove(); secs.delete(id); }
     const put = (s, into, cls = "", hidden = false) => {
       const { slot } = slots.get(s.key);
@@ -417,12 +416,6 @@
     orbit.classList.toggle("list", list);
     stage.classList.toggle("cockpit", cockpitQ.matches && !list);
     stage.classList.toggle("desktop", !device && desktopQ.matches && !cockpitQ.matches && !list);
-    // Touch: the sun is the list's head as long as the list shows; else it is the orbit's centre again.
-    if (touchTop) {
-      const core = $("oCore");
-      if (list && core.parentNode !== touchTop) { touchTop.prepend(core); touchTop.append(touchChips); }
-      if (!list && touchChips.parentNode !== touchHead.parentNode) { stage.insertBefore(core, stage.querySelector(".o-scroller")); touchHead.after(touchChips); }
-    }
     // Onto the desk, what was open becomes a window of it; off it, its first chat is the zoom (the cards go under it);
     // from one desk to the other, the windows take the other's layout.
     const now = deskMode();
@@ -434,31 +427,30 @@
       drawAside();
       drawRail();
     }
-    if (turned && many.on()) drawCards(); // a card names its Kepler only off the list
+    if (turned && many.several()) drawCards(); // a card names its Kepler only off the list
     // Under a chat only the form above follows (the chat's own layout depends on it): the orbit there is blurred, and
     // its cards wait for zoomOut (drawCards draws none meanwhile).
     if (under()) return;
-    if (secs.size && !(list && many.on())) { // back to one list, or the orbit: the cards out of the Keplers' areas
+    if (secs.size && !list) { // back to the orbit: the cards out of the Keplers' areas
       for (const { slot } of slots.values()) { slot.hidden = false; orbit.append(slot); }
       for (const sec of secs.values()) sec.el.remove();
       dock.remove();
       secs.clear();
       placed = "";
     }
-    if (list && many.on()) { layoutAreas(order); return; }
+    if (list && device) { layoutAreas(order); return; }
     if (list) {
       // grouped again only when a card came, went or changed its group
-      const sig = `list|${order.map((s) => `${s.key}@${groupOf(s)}`).join(",")}`;
+      const sig = `list|${order.map((s) => `${s.key}@${ringOf(s)}`).join(",")}`;
       if (sig === placed) return;
       placed = sig;
-      if (touchTop) orbit.prepend(touchTop);
       for (const r of heads.keys()) {
-        const inRing = order.filter((s) => groupOf(s) === r);
+        const inRing = order.filter((s) => ringOf(s) === r);
         heads[r].hidden = !inRing.length;
         orbit.append(heads[r]);
-        inRing.forEach((s, i) => {
+        inRing.forEach((s) => {
           const { slot } = slots.get(s.key);
-          slot.className = `o-slot${device && i === 0 ? " first" : ""}${device && i === inRing.length - 1 ? " last" : ""}`;
+          slot.className = "o-slot";
           slot.style.left = slot.style.top = "";
           orbit.append(slot);
         });
@@ -881,7 +873,7 @@
     if (e.target.closest("#oHid")) vscode.postMessage({ type: "orbit:unhide" });
     if (e.target.closest("#oArc")) showArchive(!archiveOn);
   });
-  $("oNew").addEventListener("click", () => { if (many.on()) many.openNew(); else vscode.postMessage({ type: "orbit:new" }); });
+  $("oNew").addEventListener("click", () => { if (many.several()) many.openNew(); else vscode.postMessage({ type: "orbit:new" }); });
   // A session with the owner's Chrome as its browser (a colleague's questionnaire gone through for the owner).
   $("oReload").addEventListener("click", () => vscode.postMessage({ type: "orbit:reload" }));
   // The screensaver (; assistant/screensaver.js): every screen black, the turning Earth on the one this
@@ -3345,8 +3337,8 @@
   // Touch"; media/touch.css draws them). The app's bar or rail leads (Sessions · Teams · Backlog; Kepler's
   // voice is a tab of its own): it says where to go (keplerTouch.go), Back (.back: true when the page took it) and which
   // Kepler is shown (.instances); the page says where it is, whether a detail shows (the phone's bar goes then) and the
-  // bar's counts, and whether there are Teams and a backlog (their tabs; media/host-client.js keplerApp.chrome). The list's head: you
-  // (the sun, small), Kepler's chips — red pipelines, what he asks, the knowledge questions; New session floats over the list. ──
+  // bar's counts, and whether there are Teams and a backlog (their tabs; media/host-client.js keplerApp.chrome). The list: an
+  // area per Kepler (media/keplers.js); on the tablet's orbit a chip each. ──
   const TITLES = { sessions: "Sessions", teams: "Teams", backlog: "Backlog" };
   const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   const ARCHIVE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
@@ -3380,34 +3372,21 @@
     if (destOf() !== "sessions") { setHTML(touchHead, `<h1 class="t-title">${TITLES[destOf()]}</h1>${many.name() ? `<span class="t-say">${esc(many.name())}</span><i class="t-gap"></i>` : ""}${gear}`); return; } // with several Keplers, whose
     // The sessions: what the owner looks for first, in words; the archive a button beside it, its way back in it.
     const n = archivedN(), wait = [...known, ...assistants].filter((s) => stateOf(s) === "waiting"), works = known.filter((s) => stateOf(s) === "working").length;
-    const asked = wait.length ? 0 : many.on() ? many.asks() : asks.length + (cockpit?.offer ? 1 : 0);
+    const asked = wait.length ? 0 : many.asks();
     const says = wait.length === 1 ? `<b>${esc(titleOf(wait[0]))}</b> needs you` : wait.length ? `${wait.length} need you` : asked ? `${esc(Who())} asks you` : "Nothing needs you";
     setHTML(touchHead, archiveOn
       ? `<button type="button" class="t-back" data-tarc="false" aria-label="Back to the active sessions"></button><h1 class="t-title now">Archive</h1><span class="t-say">${n} session${n === 1 ? "" : "s"}</span><i class="t-gap"></i>${gear}`
-      : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i>${many.on() && stage.classList.contains("list") ? "" : assistants.map((s) => assistantButton(s, "t-own")).join("")}<button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
+      : `<h1 class="t-title now${wait.length || asked ? " need" : ""}">${says}</h1><span class="t-say">${stale ? "updating…" : works ? `${works} working` : ""}</span><i class="t-gap"></i>${inAreas() ? "" : assistants.map((s) => assistantButton(s, "t-own")).join("")}<button type="button" class="t-ic t-arc" data-tarc="true" aria-label="Archive, ${n}">${ARCHIVE}${n || ""}</button>${gear}`);
   }
-  // Kepler's column as chips, each opening the Kepler sheet (the owner's questions, an on-call alert too, the pipelines, the knowledge).
+  // The head, and off the list a chip per Kepler: in the list each has its area.
   function drawTouch() {
     drawTouchHead();
     many.tell();
     if (!touchChips) return;
-    const chips = [];
-    const red = cockpit?.github?.length ?? 0;
-    if (red) chips.push(`<button type="button" class="t-chip red" data-tchip="kepler"><i></i>${red} red pipeline${red === 1 ? "" : "s"}</button>`);
-    const ask = asks.length + (cockpit?.offer ? 1 : 0);
-    if (ask) chips.push(`<button type="button" class="t-chip amber" data-tchip="kepler"><i></i>Kepler asks ${ask}</button>`);
-    if (questions?.forOwner) chips.push(`<button type="button" class="t-chip ice" data-tchip="kepler"><i></i>${questions.forOwner} for you</button>`);
-    const vpn = vpnView(vpnState);
-    if (vpn && vpn.cls !== "up") chips.push(`<button type="button" class="t-chip ${vpn.cls === "busy" ? "amber" : "red"}" data-tvpn><i></i>${esc(vpn.text)}</button>`);
-    for (const l of stationLines()) if (l.busy) chips.push(`<button type="button" class="t-chip ice" data-tst="${esc(l.id)}"><i></i>${esc(l.busy)}</button>`);
-    if (signIn) chips.push(`<button type="button" class="t-chip amber" data-tsignin title="Copies the code and opens Microsoft's page"><i></i>Teams · sign in: ${esc(signIn.code)}</button>`);
-    // Several Keplers: a line each in the list's head instead, on the tablet's orbit a chip each.
     const listed = stage.classList.contains("list");
-    touchTop.classList.toggle("many", many.on() && listed);
-    document.documentElement.classList.toggle("t-many", many.on() && listed); // each area has its own New session
     touchFind.hidden = !archiveOn;
-    setHTML(touchChips, many.on() ? (listed ? "" : many.rows()) : chips.join(""));
-    touchChips.hidden = many.on() ? listed : !chips.length;
+    setHTML(touchChips, listed ? "" : many.rows());
+    touchChips.hidden = listed;
     if (sheetKind === "box") many.drawBox(sheet);
   }
   // What the owner tapped on this Kepler in the main one's list (media/keplers.js): done here, on a page that comes to the
@@ -3542,7 +3521,7 @@
       const side = e.target.closest("[data-tarc]");
       if (side) showArchive(side.dataset.tarc === "true");
     });
-    // The list's head (where the list shows: the phone, the tablet upright): the sun moves in, the chips below it.
+    // On top of the list (where it shows: the phone, the tablet upright) the archive's search; the Keplers' chips are the bar's.
     touchTop = document.createElement("div");
     touchTop.className = "t-top";
     touchChips = document.createElement("div");
@@ -3558,14 +3537,11 @@
       if (plus) { const own = many.start(plus.dataset.tn); if (own) act(own); } else if (b) many.openBox(b.dataset.tk);
     });
     touchChips.addEventListener("click", (e) => {
-      if (e.target.closest("[data-tk]")) { many.openBox(e.target.closest("[data-tk]").dataset.tk); return; }
-      if (e.target.closest("[data-tvpn]")) { vpnLogin(); return; }
-      if (e.target.closest("[data-tsignin]")) { teamsSignIn(); return; }
-      if (e.target.closest("[data-tst]")) { zoomPluginStation(e.target.closest("[data-tst]").dataset.tst, null, "busy"); return; }
-      if (e.target.closest("[data-tchip]")) openKeplerSheet();
-      reportChrome();
+      const chip = e.target.closest("[data-tk]");
+      if (chip) many.openBox(chip.dataset.tk);
     });
-    touchTop.append(touchFind, touchChips);
+    touchHead.after(touchChips);
+    touchTop.append(touchFind);
     orbit.prepend(touchTop);
     // Until the first sessions' list (the laptop's answer through the relay takes a moment): rows that wait in the list,
     // a line under the sun in the orbit.
@@ -3575,10 +3551,9 @@
     wait.setAttribute("role", "status");
     wait.innerHTML = "<i></i><i></i><i></i><span>Loading sessions…</span>";
     orbit.append(wait); // in the page from the start (the list's layout keeps it first); hidden off the list
-    // New session: over the phone's list it floats; on the tablet it stays in the bar.
+    // New session: in the tablet's bar; in the list each Kepler's area has its own.
     const fab = $("oNew");
     fab.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New session';
-    if (device === "phone") { fab.classList.add("t-fab"); stage.append(fab); }
     // Back out of a chat (its head's first button).
     for (const p of focusEl.querySelectorAll(".o-pane")) {
       const b = document.createElement("button");

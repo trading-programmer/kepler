@@ -1,11 +1,12 @@
-// Several Keplers in one list, in the phone's app: the main one's page shows its own sessions and those of the others the
-// app is paired with, one line per Kepler above them (its quotas, its VPN, what is wrong there), a tap on it its sheet.
+// The Keplers in the app's list, one or several: the main one's page shows its own sessions and those of the others the
+// app is paired with, an area each, one line per Kepler above them (its quotas, its VPN, what is wrong there), a tap on it its sheet.
 // Each other Kepler has a page of its own behind the main one (a guest, OrbitScreen.kt Orbits): it tells the app what it
 // has (tell), the app gives that to the main page (take), and what the owner taps on a session of its goes back to it
 // (send → media/orbit.js act). Its chat, its dialogs and its voice are its own page's, which comes to the front for them.
 //
-// KeplerMany({ app, esc, own, redraw, sheet }) → own(): what this Kepler shows of itself (orbit.js overview); redraw():
-// the list again; sheet(html, label): a sheet, null closes it.
+// KeplerMany({ app, who, esc, own, redraw, sheet }) → app: null outside of the app, there is no such list then; who(): this
+// Kepler's name until the app says how the phone calls it; own(): what this Kepler shows of itself (orbit.js overview);
+// redraw(): the list again; sheet(html, label): a sheet, null closes it.
 // The way to the assistant's own session: its initial, what it is at as a dot. s: that session, as the list has it.
 window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.key }) => {
   const name = s.title || "The assistant", at = { working: "at work", waiting: "waits for you" }[state] ?? "";
@@ -15,9 +16,10 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
   const HUES = ["#7CC8FF", "#F28FB8", "#6FD6D0", "#C59CFF", "#E6D08A"]; // by id: a Kepler keeps its colour and its place, whichever is the main one
   const TELL_MS = 400;
 
-  window.KeplerMany = ({ app, esc, own, redraw, sheet }) => {
+  window.KeplerMany = ({ app, who, esc, own, redraw, sheet }) => {
     const guest = app?.guest ?? ""; // its name, on a guest's page
-    let list = [], only = null, told = "", timer = 0, box = null; // box: what the sheet shows, a Kepler's id or "new"
+    // This one alone, from the start: the app names it, and the others, once the page is there (take).
+    let list = app ? [{ id: "own", get name() { return who(); }, i: 0, main: true, place: 0, color: HUES[0] }] : [], only = null, told = "", timer = 0, box = null; // box: what the sheet shows, a Kepler's id or "new"
 
     const pill = ([tone, text]) => `<em class="${tone}">${esc(text)}</em>`;
     const data = (k) => (k.i ? k.data : own());
@@ -36,6 +38,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
         d.forOwner && ["ice", `${d.forOwner} for you`],
       ].filter(Boolean);
     }
+    const several = () => list.length > 1;
     const there = (k) => !data(k)?.offline && (!k.i || k.state === "on");
     // The phone's list (orbit.js layoutAreas): an area per Kepler, this its head — its assistant, its quotas, what is wrong there (a tap: its
     // sheet, the VPN too: off is no trouble by itself) — and a new session on it.
@@ -52,7 +55,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
     // Where the owner starts one: here ({ do }), or on that Kepler's page (null).
     const send = (k, act) => { if (!k.i) return act; app.toGuest(k.id, act); return null; };
     const start = (id) => send(list.find((x) => x.id === id), { do: "new" });
-    const rows = () => list.map((k) => `<button type="button" class="t-kr${only === k.id ? " on" : ""}" data-tk="${esc(k.id)}" style="--k: ${k.color}"><i></i><b>${esc(k.name)}${k.main ? "<small>main</small>" : ""}</b>`
+    const rows = () => list.map((k) => `<button type="button" class="t-kr${only === k.id ? " on" : ""}" data-tk="${esc(k.id)}" style="--k: ${k.color}"><i></i><b>${esc(k.name)}${k.main && several() ? "<small>main</small>" : ""}</b>`
       + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
       + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`).join("");
 
@@ -74,22 +77,22 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       const state = k.state === "off" || d?.offline ? "Not reachable" : k.state === "old" ? "Needs an update" : !d ? "Connecting…" : works ? `${works} working` : "Nothing at work";
       const waits = up ? [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · ") : "";
       return `<div class="t-bh" style="--k: ${k.color}"><button type="button" class="t-grab" data-sheet="close" aria-label="Close"></button>${his ? window.keplerAssistantButton(his, { esc, key: k.i ? `${k.id}|${his.key}` : his.key }) : '<i class="t-kd"></i>'}`
-        + (renaming ? `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">` : `<div><h2>${esc(k.name)}</h2><small>${esc([k.main && "Main Kepler", state].filter(Boolean).join(" · "))}</small></div><button type="button" class="t-bp" data-kpen aria-label="Change its name on this phone">${icon("pen")}</button>`) + "</div>"
+        + (renaming ? `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">` : `<div><h2>${esc(k.name)}</h2><small>${esc([k.main && several() && "Main Kepler", state].filter(Boolean).join(" · "))}</small></div><button type="button" class="t-bp" data-kpen aria-label="Change its name on this phone">${icon("pen")}</button>`) + "</div>"
         + (k.state === "off" || d?.offline ? `<p>${esc(k.error || "Asleep, or without a network.")}</p>` : k.state === "old" ? "<p>It answers, but it is too old for the shared list: update Kepler there.</p>" : "")
         + (!up ? "" : (d.gauges.length ? `<div class="t-bq" style="--n: ${d.gauges.length}">${d.gauges.map(tile).join("")}</div>` : "")
           + block([waits && row("waits", "Waiting there", waits, "sheet", { tone: "amber" }), d.reserve && row("budget", "Budget", d.reserve.replace(/^Budget spent · /, ""), null, { tone: "amber" }), d.vpn && (d.vpn.cls === "off" ? row("vpn", "VPN", "Connect", "vpn", { says: "it is not connected" }) : row("vpn", "VPN", d.vpn.text.replace(/^VPN · /, ""), null))])
           + block([...(d.lines ?? []).map((l) => row(/voice/i.test(l.id) ? "voice" : "plugin", l.title, l.note, `station:${l.id}`, { says: l.button })), d.settings && row("settings", "Settings", "", "settings")])
-          + block([`<button type="button" class="t-br" role="switch" aria-checked="${only === k.id}" data-kdo="only"><i>${icon("only")}</i><span>Only show its sessions</span><b class="t-sw"></b></button>`, d.hidden && row("hidden", "Hidden sessions", `${d.hidden}`, "unhide", { says: "show them again" })]));
+          + block([several() && `<button type="button" class="t-br" role="switch" aria-checked="${only === k.id}" data-kdo="only"><i>${icon("only")}</i><span>Only show its sessions</span><b class="t-sw"></b></button>`, d.hidden && row("hidden", "Hidden sessions", `${d.hidden}`, "unhide", { says: "show them again" })]));
     }
     const show = (id) => { box = id; renaming = false; sheet(boxHTML(), id === "new" ? "New session" : list.find((k) => k.id === id).name); };
 
     return {
       guest,
-      on: () => list.length > 1,
+      several,
       // The app's word (keplerOrbit.guests): { main: the active one's id — another may stand in for it —, self: { id, name }, others: [{ id, name, state: loading|on|off|old, error, data }] }.
       take({ main, self, others }) {
         const ids = [self, ...others].map((k) => k.id).sort();
-        list = others.length ? [self, ...others].map((k, i) => ({ ...k, i, main: k.id === main, place: ids.indexOf(k.id), color: HUES[ids.indexOf(k.id) % HUES.length] })) : [];
+        list = [self, ...others].map((k, i) => ({ ...k, i, main: k.id === main, place: ids.indexOf(k.id), color: HUES[ids.indexOf(k.id) % HUES.length] }));
         if (!list.some((k) => k.id === only)) only = null;
         redraw();
       },
@@ -122,7 +125,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       settings: () => list.filter((k) => k.i).map((k) => ({ id: k.id, name: k.name, why: !there(k) ? "not reachable" : k.data?.settings ? null : "needs an update" })),
       openSettings: (id) => send(list.find((k) => k.id === id), { do: "settings" }),
       // This page's Kepler as the phone calls it; null: the app knows only this one.
-      name: () => guest || list[0]?.name || null,
+      name: () => guest || (several() ? list[0].name : null),
       // The name's field is left, changed or not: it becomes the name again. A moment later: what was tapped to leave it is still there then.
       rename(e) {
         if (!box || !e.target.matches?.("[data-kname]")) return;

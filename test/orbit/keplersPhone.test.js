@@ -92,6 +92,26 @@ test("the sheet: the plans' use in numbers, a name changed with the pen, a switc
   assert.match(sheets.at(-1), /aria-checked="true" data-kdo="only"/);
 });
 
+test("one Kepler has its area like several have, from the start; what only tells them apart is left out", () => {
+  const sheets = [], window = {};
+  vm.runInNewContext(CODE, { window, setTimeout, clearTimeout });
+  const mount = (app) => window.KeplerMany({ app, who: () => "Juno", esc: String, own: () => ({ ...data(null), settings: true }), redraw() {}, sheet: (html) => sheets.push(html) });
+  const many = mount({ guest: "", toGuest() {} }), look = () => {
+    const [k] = many.keplers();
+    assert.deepEqual([many.keplers().length, many.several(), many.name()], [1, false, null]);
+    assert.match(many.head(k), /class="t-kh"[^>]*><b>Juno<\/b>.*aria-label="New session on Juno"/s);
+    assert.deepEqual(plain(many.start(k.id)), { do: "new" });
+    assert.deepEqual(plain(many.merge([{ key: "s" }]).map((s) => [s.key, s.of.id, many.away(s)])), [["s", k.id, false]]);
+    many.openBox(k.id);
+    assert.match(sheets.at(-1), /data-kdo="settings"/);
+    assert.doesNotMatch(sheets.at(-1), /Main Kepler|data-kdo="only"/);
+  };
+  look(); // before the app has said anything
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [] });
+  look();
+  assert.deepEqual(plain(mount(null).keplers()), [], "outside of the app there is no such list");
+});
+
 // One page draws both: a class of the sheet that the chat has too gives its button there the sheet's look.
 test("the classes of a Kepler's sheet are none of the chat's", () => {
   const read = (f) => fs.readFileSync(new URL(`../../vscode-extension/media/${f}`, import.meta.url), "utf8");

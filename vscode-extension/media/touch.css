@@ -11,7 +11,6 @@ html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
 /* A plain app background: the sky's photo and the glow at the orbit's centre are the PC's (orbit.js paints none here) */
 html[data-device] .o-sky, html[data-device] .stage::after { display: none; }
 html[data-device] :is(.o-keys, #oReload, .o-stations, .o-sat, .o-mascot, .o-horizon, .o-undock, .o-brand) { display: none !important; }
-html[data-device] .o-ghead { margin-top: 10px; padding: 0 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
 html[data-device] .t-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
@@ -30,22 +29,10 @@ html[data-device] .t-back { flex: none; width: 44px; height: 44px; padding: 0; b
 html[data-device] .t-back::before { content: ""; width: 11px; height: 11px; margin-left: 5px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: 45deg; }
 
 /* ── the list (the phone, the tablet upright) ── */
-html[data-device] .o-orbit.list { padding: 6px 14px 96px; gap: 8px; } /* the last card clear of New session */
+html[data-device] .stage.list .o-orbit.list { min-height: 100%; box-sizing: border-box; padding: 4px 12px 0; gap: 10px; }
 html[data-device] .t-top { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
-/* you: the sun small, what waits, the quotas */
-html[data-device] .stage.list .t-top .o-core { position: static; translate: none; width: auto; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto;
-  grid-template-areas: "sun b cost" "sun wait cost" "sun use use"; justify-items: start; align-items: center; column-gap: 14px; row-gap: 1px; padding: 12px 16px 12px 12px;
-  border-radius: 18px; border: 1px solid var(--edge); background: linear-gradient(180deg, rgba(15,21,38,.92), rgba(13,18,32,.92)); text-align: left; filter: none; scale: none; }
-html[data-device] .t-top .o-core { --core: 60px; }
-html[data-device] .t-top .o-earth { grid-area: sun; }
-html[data-device] .t-top .o-gauges .track { stroke-width: 4.5; }
-html[data-device] .t-top .o-gauges .fill { stroke-width: 5; }
-html[data-device] .t-top .o-gauges .glow { display: none; }
-html[data-device] .t-top .o-core b { grid-area: b; margin: 0; font: 600 17px var(--display); text-shadow: none; }
-html[data-device] .t-top #oWait { grid-area: wait; font: 500 12.5px var(--mono); text-shadow: none; }
-html[data-device] .t-top .o-use { grid-area: use; justify-content: flex-start; margin: 3px 0 0; font: 500 11.5px var(--mono); text-shadow: none; }
-/* several Keplers (media/keplers.js): an area each instead of the sun and the chips (below); on the tablet's orbit a chip each */
-html[data-device] .t-top.many .o-core { display: none !important; }
+/* an area per Kepler there (below) instead of the sun; on the tablet's orbit a chip each */
+html[data-device] .stage.list .o-core { display: none !important; }
 html[data-device] .t-kr { width: 100%; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; min-height: 58px; padding: 9px 14px; border: 0; border-radius: 0; background: none; text-align: left; }
 html[data-device] .t-kr + .t-kr { border-top: 1px solid var(--line); }
 html[data-device] .t-kr.on { background: var(--ice-soft); }
@@ -104,19 +91,13 @@ html[data-device] .t-kn { display: grid; gap: 10px; }
 html[data-device] .t-kn button { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 16px; border-radius: 14px; font: 600 16px var(--display); }
 /* the page of another Kepler (a guest): its list never shows, only what it was opened for; Teams and the backlog are whole
    there, once the app is on that Kepler (t-place) */
-html.t-guest .o-orbit, html.t-guest:not(.t-place) .obar, html.t-guest .t-fab { visibility: hidden; }
+html.t-guest .o-orbit, html.t-guest:not(.t-place) .obar { visibility: hidden; }
 html.t-guest .stage:not(.zoomed)::after { content: "Opening…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--mute); font: 500 14px var(--sans); }
 html.t-guest .chat .where::before { content: var(--guest); color: #C59CFF; }
-/* Kepler's chips: red pipelines, what he asks, the knowledge questions */
+/* the Keplers' chips */
 html[data-device] .t-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
 html[data-device] .t-chips::-webkit-scrollbar { display: none; }
 html[data-device] .t-chips { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
-html[data-device] .t-chip { flex: none; height: 40px; padding: 0 14px 0 12px; border-radius: 99px; border: 1px solid var(--edge); background: rgba(10,14,24,.8); color: var(--soft);
-  font: 500 12.5px var(--sans); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-html[data-device] .t-chip i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-html[data-device] .t-chip.amber { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
-html[data-device] .t-chip.red { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); }
-html[data-device] .t-chip.ice { color: var(--ice-hi); border-color: var(--ice-edge); background: rgba(124,200,255,.08); }
 
 /* the cards: what needs him and what works in full, big enough for a thumb */
 html[data-device] .o-orbit.list .ocard { padding: 13px 14px 12px; border-radius: 16px; gap: 8px; scale: none; transition: none; }
@@ -133,23 +114,7 @@ html[data-device] .ocard .o-q { font-size: 14.5px; }
 html[data-device] .ocard .o-opts { gap: 8px; }
 html[data-device] .ocard .o-opts button { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
 html[data-device] .ocard .o-foot { font-size: 11.5px; color: var(--mute); }
-/* the idle and the asleep: one row each, a group's rows one block */
-html[data-device] .o-orbit.list .o-slot:has(> .ocard:is(.idle, .ended, .dormant)):not(.first) { margin-top: -8px; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "dot title el" "dot repo el";
-  align-items: center; column-gap: 12px; row-gap: 1px; min-height: 60px; padding: 8px 16px; border-radius: 0; border: 1px solid var(--line); border-top-width: 0;
-  background: rgba(13,18,32,.9); box-shadow: none; filter: none; }
-html[data-device] .o-orbit.list .first > .ocard:is(.idle, .ended, .dormant) { border-top-width: 1px; border-radius: 16px 16px 0 0; }
-html[data-device] .o-orbit.list .last > .ocard:is(.idle, .ended, .dormant) { border-radius: 0 0 16px 16px; }
-html[data-device] .o-orbit.list .first.last > .ocard:is(.idle, .ended, .dormant) { border-radius: 16px; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) :is(.o-top, .o-state) { display: contents; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) :is(.o-flag, .o-x, .pill, .o-agents, .o-foot, .o-tail, .o-q, .o-opts, .o-lean) { display: none; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-dot { grid-area: dot; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-title { grid-area: title; font: 500 15.5px/1.3 var(--display); -webkit-line-clamp: 1; }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-repo { grid-area: repo; font: 400 12px var(--mono); color: var(--mute); }
-html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-el { grid-area: el; margin: 0; font: 400 12px var(--mono); color: var(--mute); }
-html[data-device] .o-orbit.list .ocard.dormant { min-height: 52px; background: rgba(11,15,26,.88); }
-html[data-device] .o-orbit.list .ocard.dormant .o-dot { opacity: .55; }
-html[data-device] .o-orbit.list .ocard.dormant .o-title { font-size: 14.5px; color: var(--said); }
+html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-agents { display: none; }
 
 /* the sessions' head says what the owner looks for first (orbit.js drawTouchHead); the archive a button beside it */
 html[data-device] .t-title.now { flex: 0 1 auto; display: flex; font-size: 18.5px; letter-spacing: -.005em; }
@@ -162,11 +127,10 @@ html[data-device] .t-gap { flex: 1; }
 html[data-device] .t-arc { width: auto; min-width: 44px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 5px; font: 500 13px var(--sans); }
 html[data-device] .t-find { width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 13px; background: rgba(5,7,13,.6); color: var(--ink); font: 500 15px var(--sans); }
 
-/* several Keplers in the list (orbit.js layoutAreas): an area each, its name in its colour; what works lifted, the rest as
+/* the Keplers in the list (orbit.js layoutAreas): an area each, its name in its colour; what works lifted, the rest as
    rows — a title, what came out last, when —, the question that waits longest at the bottom, under the thumb */
-html.t-many[data-device] :is(.t-fab, #oEmpty) { display: none !important; }
-html.t-many[data-device] .o-orbit.list { min-height: 100%; box-sizing: border-box; padding: 4px 12px 0; gap: 10px; }
-html.t-many[data-device] .t-top:not(:has(> :not([hidden], .o-core))) { display: none; }
+html[data-device] .stage.list #oEmpty { display: none !important; }
+html[data-device] .t-top:not(:has(> :not([hidden]))) { display: none; }
 html[data-device] .t-sec { flex: none; border-radius: 18px; background: #0B0F1A; overflow: hidden; }
 html[data-device] .t-sec:last-of-type { margin-bottom: 14px; }
 html[data-device] .t-sech { display: flex; align-items: flex-start; padding-right: 3px; }
@@ -237,10 +201,6 @@ html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts butt
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts :is([data-do=allow], [data-do=open], .rec) { order: 2; background: var(--amber); color: var(--on-amber); }
 html[data-device] .o-orbit.list .t-sec .t-swipe { border-radius: 0; }
 
-/* New session floats over the list's bottom right */
-html[data-device] .t-fab { position: absolute; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 4; height: 54px; padding: 0 20px 0 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px;
-  font: 600 15px var(--sans); box-shadow: 0 12px 28px rgba(0,0,0,.55), 0 0 0 1px rgba(159,214,255,.4); }
-html[data-device] .stage.zoomed .t-fab { display: none; }
 /* Kepler's bar is the PC's: in the app he is talked to in its own Kepler tab */
 html[data-device] .o-ask { display: none !important; }
 
@@ -417,8 +377,7 @@ html[data-device=tablet] .o-focus:is(.teams, .backlog) > .o-rail { display: none
 html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
 html[data-device=tablet] .o-teams { grid-template-columns: 360px minmax(0, 1fr); }
 html[data-device=tablet] .tl-item { min-height: 62px; padding: 9px 12px; border-radius: 12px; font-size: 14.5px; }
-html[data-device=tablet] .obar :is(.o-new, .t-chip) { white-space: nowrap; flex-shrink: 0; }
-html[data-device=tablet] .obar .t-chip { height: 38px; font-size: 12px; }
+html[data-device=tablet] .obar .o-new { white-space: nowrap; flex-shrink: 0; }
 
 /* ── the phone's Backlog: the search and + Story, the epics in a row to scroll, the horizons as tabs (a swipe goes to the
    next), the stories big; a story's sheet the whole screen ── */
@@ -516,10 +475,11 @@ html[data-device] .tl-acts [id="oTDraft"] { flex: none; height: 42px; min-height
 html[data-device] .tl-acts .tl-note { flex: 1; min-width: 0; font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-device] .tl-acts .go { flex: none; height: 42px; min-height: 0; padding: 0 18px; border-radius: 21px; font: 600 14.5px var(--sans); }
 
-/* ── Until the first sessions' list (html.t-loading): rows that wait in the list, a line under the sun in the orbit.
+/* ── Until the first sessions' list (html.t-loading): rows that wait in the list, under its head, a line under the sun in the orbit.
    The one thing that moves at rest — and only for the moment it waits (it goes with the list). ── */
 html[data-device] .t-skel { display: none; }
-html.t-loading[data-device] .t-skel { display: flex; flex-direction: column; gap: 8px; }
+html.t-loading[data-device] .t-skel { display: flex; flex-direction: column; gap: 8px; order: 1; }
+html.t-loading[data-device] .t-none { display: none; }
 html[data-device] .t-skel i { position: relative; overflow: hidden; height: 64px; flex: none; border-radius: 16px; border: 1px solid var(--edge); background: rgba(10,14,24,.72); }
 html[data-device] .t-skel i:nth-child(2) { opacity: .7; }
 html[data-device] .t-skel i:nth-child(3) { opacity: .4; }
@@ -533,19 +493,6 @@ html[data-device] .o-orbit:not(.list) > .t-skel span { position: static; width: 
   animation: t-pulse 1.6s ease-in-out infinite; animation-iteration-count: infinite !important; }
 @keyframes t-pulse { 50% { opacity: .35; } }
 
-/* ── beside you: what the relay's storage account costs (orbit.js drawCost) — today's with its dot, the month's below ── */
-html[data-device] .t-cost { display: grid; justify-items: end; align-self: start; gap: 1px; padding-top: 4px; font: 500 12px var(--mono); color: var(--soft); white-space: nowrap; }
-html[data-device] .t-cost[hidden] { display: none; }
-html[data-device] .t-cost span { display: inline-flex; align-items: center; gap: 6px; }
-html[data-device] .t-cost i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
-html[data-device] .t-cost .warn { color: var(--amber); }
-html[data-device] .t-cost .warn i { background: var(--amber); }
-html[data-device] .t-cost .over { color: var(--red); }
-html[data-device] .t-cost .over i { background: var(--red); }
-html[data-device] .t-cost .stale { opacity: .6; }
-html[data-device] .t-cost small { font: 500 11px var(--mono); color: var(--mute); }
-html[data-device] .stage.list .t-cost { grid-area: cost; }
-html[data-device] .stage:not(.list) .t-cost { display: flex; gap: 8px; justify-content: center; align-items: baseline; margin-top: 4px; font-size: 11.5px; text-shadow: none; }
 
 /* ── Teams on touch: chips over the list (orbit.js drawTeamsList) — all, what waits, one of his groups ── */
 html[data-device] .t-tchips { position: sticky; top: 0; z-index: 2; display: flex; flex: none; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px 8px; padding: 6px 2px 10px;
