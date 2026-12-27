@@ -311,7 +311,9 @@ function mountChat(root, pane) {
     }
     return null;
   }
-  const shotName = (it, what = "Screenshot") => [what, it.input?.url, it.at && clockOf(it.at)].filter(Boolean).join(" · ");
+  // A page's address under its picture; of a file on this computer its name says enough.
+  const pageOf = (url) => (/^file:/i.test(url ?? "") ? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop()) : url);
+  const shotName = (it, what = "Screenshot") => [what, pageOf(it.input?.url), it.at && clockOf(it.at)].filter(Boolean).join(" · ");
   const firstLine = (t) => String(t ?? "").split("\n")[0];
   function summary(it) {
     const i = it.input ?? {};
