@@ -37,7 +37,7 @@
     <string name="session_voice_elsewhere">Jetzt hört eine andere Session zu</string>
     <string name="session_voice_off">Stimme aus</string>
     <string name="mute_assistant">Kepler stumm, Text läuft weiter</string>
-    <string name="ask_placeholder">Frag Kepler…</string>
+    <string name="ask_placeholder">Frag %1$s…</string>
     <string name="transcript_empty">Sprich, tipp oder schick ein Foto — das Gespräch bleibt hier zum Nachlesen.</string>
     <string name="back_to_now">Zurück zum Jetzt</string>
     <string name="listening_placeholder">Hört zu … zum Senden tippen</string>

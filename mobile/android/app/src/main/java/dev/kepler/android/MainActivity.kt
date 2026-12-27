@@ -1099,6 +1099,7 @@ private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
 @Composable
 private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
     val ctx = LocalContext.current
+    val kepler by remember { Settings.activeServer(ctx) }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val pending by Composer.pending.collectAsState()
     val draft by Composer.draft.collectAsState()
@@ -1190,7 +1191,7 @@ private fun ComposerBar(phase: Phase, onTalk: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 decorationBox = { inner ->
                     if (draft.isEmpty()) Text(
-                        stringResource(if (listening) R.string.listening_placeholder else R.string.ask_placeholder),
+                        if (listening) stringResource(R.string.listening_placeholder) else stringResource(R.string.ask_placeholder, kepler?.label ?: stringResource(R.string.app_name)),
                         color = if (listening) JColors.Amber else JColors.Placeholder, fontSize = 15.sp,
                     )
                     inner()

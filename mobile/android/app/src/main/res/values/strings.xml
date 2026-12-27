@@ -38,7 +38,7 @@
     <string name="session_voice_off">Voice off</string>
     <string name="session_voice_elsewhere">Another session listens now</string>
     <string name="mute_assistant">Mute Kepler, keep the text</string>
-    <string name="ask_placeholder">Ask Kepler…</string>
+    <string name="ask_placeholder">Ask %1$s…</string>
     <string name="transcript_empty">Talk, type or send a photo — the conversation stays here to read back.</string>
     <string name="back_to_now">Back to now</string>
     <string name="listening_placeholder">Listening… tap send when you are done</string>
