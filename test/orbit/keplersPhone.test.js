@@ -23,7 +23,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 test("a station's line in the sheet opens it on the Kepler it belongs to", () => {
   const { many, sent, sheets } = phone();
   many.openBox("a");
-  assert.match(sheets.at(-1), /Voice<small>Lena<\/small>.*data-kdo="station:plugin:voice-studio:studio">Change/s);
+  assert.match(sheets.at(-1), /data-kdo="station:plugin:voice-studio:studio" aria-label="Voice, Lena, Change"[^>]*>.*<span>Voice<\/span><em>Lena<\/em>/s);
   assert.deepEqual(plain(many.click(tap("station:plugin:voice-studio:studio"))), { do: "station", id: LINE.id });
   many.openBox("b");
   assert.equal(many.click(tap("station:plugin:voice-studio:studio")), null);
@@ -53,9 +53,36 @@ test("the settings are each Kepler's own: here from its sheet, another's on its 
   assert.deepEqual(plain(many.settings()), [{ id: "b", name: "Milo", why: null }, { id: "c", name: "Nova", why: "not reachable" }, { id: "d", name: "Vega", why: "needs an update" }]);
   many.openSettings("b");
   many.openBox("b");
-  assert.match(sheets.at(-1), /Settings<\/div><button type="button" data-kdo="settings">Open/);
+  assert.match(sheets.at(-1), /<button type="button" data-kdo="settings"[^>]*>.*<span>Settings<\/span>/s);
   assert.equal(many.click(tap("settings")), null);
   assert.deepEqual(plain(sent), [["b", { do: "settings" }], ["b", { do: "settings" }]]);
   many.openBox("d");
   assert.doesNotMatch(sheets.at(-1), /data-kdo="settings"/);
+});
+
+test("the sheet: the plans' use in numbers, a name changed with the pen, a switch that leaves it open, and what is wrong on top", () => {
+  const sent = [], sheets = [], named = [], drawn = [], window = {};
+  vm.runInNewContext(CODE, { window, setTimeout, clearTimeout });
+  const many = window.KeplerMany({ app: { guest: "", toGuest: (id, act) => sent.push([id, act]), rename: (id, name) => named.push([id, name]) }, esc: String, own: () => data(null), redraw: () => drawn.push(1), sheet: (html) => sheets.push(html) });
+  const far = { ...data(null), sessions: [{ key: "j", title: "Nova", owner: true, status: "working" }, { key: "w", status: "working" }], gauges: [{ label: "5h", name: "Claude, the 5-hour window", percent: 59, tone: "#7CC8FF", note: "resets in 59 min" }, { label: "Week", name: "Claude, the week", percent: 84, tone: "#FFB86B", note: "" }], vpn: { cls: "off", text: "VPN off" }, red: 2, hidden: 3 };
+  many.take({ main: "a", self: { id: "a", name: "Juno" }, others: [{ id: "b", name: "Milo", state: "on", data: far }] });
+  many.openBox("b");
+  const html = sheets.at(-1);
+  assert.match(html, /data-assistant="b\|j"/, "the assistant's own session is one tap away here, too");
+  assert.match(html, /<h2>Milo<\/h2><small>1 working<\/small>/, "his own is not counted");
+  assert.match(html, /<div class="t-bt" style="--p: 59%; --c: #7CC8FF"[^>]*><span>5 hours<\/span><b>59<small>%<\/small><\/b><u><\/u><p>resets in 59 min<\/p>/);
+  assert.match(html, /<div class="t-bt hot" style="--p: 84%/);
+  assert.ok(html.indexOf("2 red pipelines") < html.indexOf(">Voice<"));
+  assert.match(html, /data-kdo="vpn" aria-label="VPN, Connect, it is not connected"/);
+  assert.doesNotMatch(html, /<input/, "the name is no open field any more");
+  assert.deepEqual(plain(many.click({ target: { closest: (sel) => (sel === "[data-kpen]" ? {} : null) } })), { do: "typing" });
+  assert.match(sheets.at(-1), /<input data-kname maxlength="24" value="Milo"/);
+  many.rename({ target: { matches: (sel) => sel === "[data-kname]", value: " Mila " } });
+  assert.deepEqual(plain(named), [["b", "Mila"]]);
+  assert.doesNotMatch(sheets.at(-1), /<input/);
+  const before = sheets.length;
+  assert.equal(many.click(tap("only")), null);
+  assert.deepEqual([sheets.length, drawn.length > 0], [before, true], "the list behind it follows, the sheet stays");
+  many.openBox("b");
+  assert.match(sheets.at(-1), /aria-checked="true" data-kdo="only"/);
 });

@@ -56,26 +56,32 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       + `<span class="t-ku">${(there(k) ? data(k)?.gauges ?? [] : []).map((g) => `<span><u style="--p: ${g.percent}%; --c: ${g.tone}"></u>${esc(g.label)} ${g.percent}%</span>`).join("")}</span>`
       + `<span class="t-kp">${troubles(k).slice(0, 2).map(pill).join("")}</span></button>`).join("");
 
-    const line = (name, note, end) => `<div class="t-kl"><div>${esc(name)}${note ? `<small>${esc(note)}</small>` : ""}</div>${end}</div>`;
-    const button = (act, text) => `<button type="button" data-kdo="${act}">${text}</button>`;
+    const ICONS = { vpn: "M12 3l7 3v5c0 4.6-2.9 8-7 10-4.1-2-7-5.4-7-10V6zM9 12l2 2 4-4", budget: "M4 7h16v11H4zM4 11h16M15 15h2", waits: "M12 4v9M12 17.5v.5M4 20h16L12 3z", voice: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4", plugin: "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3",
+      settings: "M4 7h9M19 7h1M4 17h2M12 17h8M16 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4", hidden: "M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6M4 4l16 16", only: "M4 6h16M7 12h10M10 18h4", pen: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3" };
+    const icon = (name) => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+    // A line of the sheet: all of it is the button where there is something to do. says: what the tap does, for who does not see it.
+    const row = (name, title, value, act, { tone = "", says = "" } = {}) => `<${act ? `button type="button" data-kdo="${esc(act)}"${says ? ` aria-label="${esc([title, value, says].filter(Boolean).join(", "))}"` : ""}` : "div"} class="t-br${tone ? ` ${tone}` : ""}"><i>${icon(name)}</i><span>${esc(title)}</span>${value ? `<em>${esc(value)}</em>` : ""}${act ? "<s></s>" : ""}</${act ? "button" : "div"}>`;
+    const block = (rows) => (rows.some(Boolean) ? `<div class="t-bl">${rows.filter(Boolean).join("")}</div>` : "");
+    // How much of a plan is used: the number first, what it is and when it begins again around it.
+    const tile = (g, _i, all) => `<div class="t-bt${g.percent >= 80 ? " hot" : ""}" style="--p: ${g.percent}%; --c: ${esc(g.tone)}" title="${esc(g.name)}"><span>${esc(g.label === "5h" ? "5 hours" : g.label)}</span><b>${g.percent}<small>%</small></b><u></u>${g.note ? `<p>${esc(all.length > 2 ? g.note.replace(/^resets /, "") : g.note)}</p>` : ""}</div>`; // three beside each other are narrow
+    let renaming = false;
     function boxHTML() {
       if (box === "new") {
         return `<h2>New session</h2><p>On which Kepler?</p><div class="t-kn">${list.map((k) => `<button type="button" data-knew="${esc(k.id)}" style="--k: ${k.color}"${there(k) ? "" : " disabled"}><i></i>${esc(k.name)}</button>`).join("")}</div>`;
       }
-      const k = list.find((x) => x.id === box), d = data(k), up = there(k) && d;
-      return `<h2 style="--k: ${k.color}"><i class="t-kd"></i>${esc(k.name)}${k.main ? pill(["dim", "main Kepler"]) : ""}</h2>`
-        + (k.state === "off" || d?.offline ? `<p>${esc(k.error || "Not reachable right now: asleep, or without a network.")}</p>` : k.state === "old" ? "<p>It answers, but it is too old for the shared list: update Kepler there.</p>" : "")
-        + (!up ? "" : (d.vpn ? line("VPN", d.vpn.cls === "off" ? "not connected" : d.vpn.text.replace(/^VPN · /, ""), d.vpn.cls === "off" ? button("vpn", "Connect") : "") : "")
-          + d.gauges.map((g) => line(g.name, g.note, `<span>${g.percent} %</span>`)).join("")
-          + (d.reserve ? line("Budget", d.reserve, "") : "")
-          + (d.red || d.asks || d.forOwner || d.signIn ? line("Waiting there", [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · "), button("sheet", "Open")) : "")
-          + (d.lines ?? []).map((l) => line(l.title, l.note, button(`station:${esc(l.id)}`, esc(l.button)))).join("")
-          + (d.settings ? line("Settings", "", button("settings", "Open")) : "")
-          + (d.hidden ? line("Hidden sessions", String(d.hidden), button("unhide", "Show")) : ""))
-        + line("Name on this phone", "", `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">`)
-        + `<div class="o-acts">${up ? button("only", only === k.id ? "All sessions" : "Only its sessions") : ""}<button type="button" data-sheet="close">Close</button></div>`;
+      const k = list.find((x) => x.id === box), d = data(k), up = there(k) && d, his = up ? d.sessions?.find((s) => s.owner) : null;
+      const works = up ? (d.sessions ?? []).filter((s) => !s.owner && s.status === "working").length : 0;
+      const state = k.state === "off" || d?.offline ? "Not reachable" : k.state === "old" ? "Needs an update" : !d ? "Connecting…" : works ? `${works} working` : "Nothing at work";
+      const waits = up ? [d.red && `${d.red} red pipeline${d.red === 1 ? "" : "s"}`, d.asks && `asks ${d.asks}`, d.forOwner && `${d.forOwner} for you`, d.signIn && "Teams sign-in"].filter(Boolean).join(" · ") : "";
+      return `<div class="t-bh" style="--k: ${k.color}"><button type="button" class="t-bg" data-sheet="close" aria-label="Close"></button>${his ? window.keplerAssistantButton(his, { esc, key: k.i ? `${k.id}|${his.key}` : his.key }) : '<i class="t-kd"></i>'}`
+        + (renaming ? `<input data-kname maxlength="24" value="${esc(k.name)}" aria-label="Name on this phone">` : `<div><h2>${esc(k.name)}</h2><small>${esc([k.main && "Main Kepler", state].filter(Boolean).join(" · "))}</small></div><button type="button" class="t-bp" data-kpen aria-label="Change its name on this phone">${icon("pen")}</button>`) + "</div>"
+        + (k.state === "off" || d?.offline ? `<p>${esc(k.error || "Asleep, or without a network.")}</p>` : k.state === "old" ? "<p>It answers, but it is too old for the shared list: update Kepler there.</p>" : "")
+        + (!up ? "" : (d.gauges.length ? `<div class="t-bq" style="--n: ${d.gauges.length}">${d.gauges.map(tile).join("")}</div>` : "")
+          + block([waits && row("waits", "Waiting there", waits, "sheet", { tone: "amber" }), d.reserve && row("budget", "Budget", d.reserve.replace(/^Budget spent · /, ""), null, { tone: "amber" }), d.vpn && (d.vpn.cls === "off" ? row("vpn", "VPN", "Connect", "vpn", { says: "it is not connected" }) : row("vpn", "VPN", d.vpn.text.replace(/^VPN · /, ""), null))])
+          + block([...(d.lines ?? []).map((l) => row(/voice/i.test(l.id) ? "voice" : "plugin", l.title, l.note, `station:${l.id}`, { says: l.button })), d.settings && row("settings", "Settings", "", "settings")])
+          + block([`<button type="button" class="t-br" role="switch" aria-checked="${only === k.id}" data-kdo="only"><i>${icon("only")}</i><span>Only show its sessions</span><b class="t-sw"></b></button>`, d.hidden && row("hidden", "Hidden sessions", `${d.hidden}`, "unhide", { says: "show them again" })]));
     }
-    const show = (id) => { box = id; sheet(boxHTML(), id === "new" ? "New session" : list.find((k) => k.id === id).name); };
+    const show = (id) => { box = id; renaming = false; sheet(boxHTML(), id === "new" ? "New session" : list.find((k) => k.id === id).name); };
 
     return {
       guest,
@@ -100,12 +106,13 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       openBox: show,
       // The sheet follows what it shows, but not under the owner's fingers.
       drawBox(el) { if (box && box !== "new" && list.some((k) => k.id === box) && !el.contains(document.activeElement?.closest("input"))) { const html = boxHTML(); if (html !== el.dataset.kbox) { el.dataset.kbox = html; el.innerHTML = html; } } },
-      closed() { box = null; },
+      closed() { box = null; renaming = false; },
       // A tap in the sheet → what this page has to do itself ({ do }), or null.
       click(e) {
+        if (e.target.closest("[data-kpen]")) { renaming = true; sheet(boxHTML(), list.find((k) => k.id === box).name); return { do: "typing" }; }
         const to = e.target.closest("[data-knew]")?.dataset.knew, act = to ? "new" : e.target.closest("[data-kdo]")?.dataset.kdo, k = list.find((x) => x.id === (to ?? box));
         if (!act || !k) return null;
-        if (act === "only") { only = only === k.id ? null : k.id; sheet(null); redraw(); return null; }
+        if (act === "only") { only = only === k.id ? null : k.id; redraw(); return null; }
         if (act !== "vpn" && act !== "unhide") sheet(null);
         return send(k, act.startsWith("station:") ? { do: "station", id: act.slice(8) } : { do: act });
       },
@@ -116,7 +123,7 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       openSettings: (id) => send(list.find((k) => k.id === id), { do: "settings" }),
       // This page's Kepler as the phone calls it; null: the app knows only this one.
       name: () => guest || list[0]?.name || null,
-      rename(e) { const name = e.target.matches?.("[data-kname]") && e.target.value.trim(); if (name && box) app.rename(box, name); },
+      rename(e) { const name = e.target.matches?.("[data-kname]") && e.target.value.trim(); if (!e.target.matches?.("[data-kname]")) return; renaming = false; if (name && box) app.rename(box, name); sheet(boxHTML(), name || list.find((k) => k.id === box).name); },
       // A guest's page: what it has now, to the app, as it changes.
       tell() {
         if (!guest) return;

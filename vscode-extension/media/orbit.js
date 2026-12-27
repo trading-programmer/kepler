@@ -829,9 +829,35 @@
     if (railShown()) drawRail();
   }
   sheet.addEventListener("change", (e) => { if (sheetKind === "box") many.rename(e); });
+  sheet.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-kname]")) e.target.blur(); });
+  // A Kepler's sheet goes as a phone's sheets do: pulled down by its head, or by a tap beside it.
+  let pull = null;
+  sheet.addEventListener("pointerdown", (e) => { if (e.target.closest(".t-bh") && !e.target.closest("input")) pull = { id: e.pointerId, y: e.clientY, at: e.timeStamp, dy: 0 }; });
+  sheet.addEventListener("pointermove", (e) => {
+    if (pull?.id !== e.pointerId) return;
+    pull.dy = Math.max(0, e.clientY - pull.y);
+    if (pull.dy > 6) { if (!pull.on) { pull.on = true; sheet.setPointerCapture(e.pointerId); } sheet.style.transition = "none"; sheet.style.transform = `translateY(${pull.dy}px)`; }
+  });
+  const letGo = (e) => {
+    if (pull?.id !== e.pointerId) return;
+    const { on, dy, at } = pull;
+    pull = null;
+    if (!on) return;
+    sheet.style.transition = "";
+    if (e.type === "pointerup" && (dy > 110 || dy / Math.max(1, e.timeStamp - at) > 0.6)) { sheet.style.transform = "translateY(105%)"; setTimeout(() => { closeSheet(); sheet.style.transform = ""; }, 170); } else sheet.style.transform = "";
+  };
+  sheet.addEventListener("pointerup", letGo);
+  sheet.addEventListener("pointercancel", letGo);
+  document.addEventListener("click", (e) => { if (device && sheetKind === "box" && !sheet.hidden && !sheet.contains(e.target) && e.target.isConnected) { e.preventDefault(); e.stopPropagation(); closeSheet(); } }, true);
   sheet.addEventListener("click", (e) => {
     if (sheetKind === "kepler" && asideClick(e)) return;
-    if (sheetKind === "box") { const own = many.click(e); if (own) act(own); }
+    if (sheetKind === "box") {
+      const his = e.target.closest("[data-assistant]");
+      if (his) { closeSheet(); openAssistant(his.dataset.assistant); return; }
+      const own = many.click(e);
+      if (own?.do === "typing") { const f = sheet.querySelector("[data-kname]"); f.focus(); f.select(); return; }
+      if (own) act(own);
+    }
     const does = e.target.closest("[data-sheet]")?.dataset.sheet, s = byKey(sheetKey);
     if (!does) return;
     if (does === "panel" && s) vscode.postMessage({ type: "orbit:panel", sessionId: s.sessionId });
@@ -1312,7 +1338,7 @@
     if (!t) return "";
     const ms = t - Date.now();
     if (ms <= 0) return "resets now";
-    if (ms < 86_400_000) return `resets in ${Math.floor(ms / 3_600_000)} h ${Math.floor((ms % 3_600_000) / 60_000)} min`;
+    if (ms < 86_400_000) return `resets in ${ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h ` : ""}${Math.floor((ms % 3_600_000) / 60_000)} min`;
     return `resets ${new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
   }
   function drawGauges(quotas) {
