@@ -828,7 +828,7 @@
     drawAside(); // who waits changed with the list (a Teams chat opened)
     if (railShown()) drawRail();
   }
-  sheet.addEventListener("change", (e) => { if (sheetKind === "box") many.rename(e); });
+  sheet.addEventListener("focusout", (e) => { if (sheetKind === "box") many.rename(e); }); // changed or not: the field goes
   sheet.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-kname]")) e.target.blur(); });
   // A Kepler's sheet goes as a phone's sheets do: pulled down by its head, or by a tap beside it.
   let pull = null;

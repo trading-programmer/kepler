@@ -123,7 +123,14 @@ window.keplerAssistantButton = (s, { esc, cls = "", state = s.status, key = s.ke
       openSettings: (id) => send(list.find((k) => k.id === id), { do: "settings" }),
       // This page's Kepler as the phone calls it; null: the app knows only this one.
       name: () => guest || list[0]?.name || null,
-      rename(e) { const name = e.target.matches?.("[data-kname]") && e.target.value.trim(); if (!e.target.matches?.("[data-kname]")) return; renaming = false; if (name && box) app.rename(box, name); sheet(boxHTML(), name || list.find((k) => k.id === box).name); },
+      // The name's field is left, changed or not: it becomes the name again. A moment later: what was tapped to leave it is still there then.
+      rename(e) {
+        if (!box || !e.target.matches?.("[data-kname]")) return;
+        const name = e.target.value.trim(), k = list.find((x) => x.id === box);
+        renaming = false;
+        if (name && name !== k.name) app.rename(box, name);
+        setTimeout(() => { if (box === k.id && !renaming) sheet(boxHTML(), name || k.name); }, 250);
+      },
       // A guest's page: what it has now, to the app, as it changes.
       tell() {
         if (!guest) return;

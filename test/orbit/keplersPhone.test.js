@@ -60,7 +60,7 @@ test("the settings are each Kepler's own: here from its sheet, another's on its 
   assert.doesNotMatch(sheets.at(-1), /data-kdo="settings"/);
 });
 
-test("the sheet: the plans' use in numbers, a name changed with the pen, a switch that leaves it open, and what is wrong on top", () => {
+test("the sheet: the plans' use in numbers, a name changed with the pen, a switch that leaves it open, and what is wrong on top", async () => {
   const sent = [], sheets = [], named = [], drawn = [], window = {};
   vm.runInNewContext(CODE, { window, setTimeout, clearTimeout });
   const many = window.KeplerMany({ app: { guest: "", toGuest: (id, act) => sent.push([id, act]), rename: (id, name) => named.push([id, name]) }, esc: String, own: () => data(null), redraw: () => drawn.push(1), sheet: (html) => sheets.push(html) });
@@ -79,7 +79,12 @@ test("the sheet: the plans' use in numbers, a name changed with the pen, a switc
   assert.match(sheets.at(-1), /<input data-kname maxlength="24" value="Milo"/);
   many.rename({ target: { matches: (sel) => sel === "[data-kname]", value: " Mila " } });
   assert.deepEqual(plain(named), [["b", "Mila"]]);
+  await new Promise((r) => { setTimeout(r, 300); });
   assert.doesNotMatch(sheets.at(-1), /<input/);
+  many.click({ target: { closest: (sel) => (sel === "[data-kpen]" ? {} : null) } });
+  many.rename({ target: { matches: (sel) => sel === "[data-kname]", value: "Milo" } });
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.deepEqual([named.length, /<input/.test(sheets.at(-1))], [1, false], "left as it was: nothing to tell, and the field goes all the same");
   const before = sheets.length;
   assert.equal(many.click(tap("only")), null);
   assert.deepEqual([sheets.length, drawn.length > 0], [before, true], "the list behind it follows, the sheet stays");
