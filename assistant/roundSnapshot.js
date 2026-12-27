@@ -103,17 +103,21 @@ export function createSnapshots({ storeDir = path.resolve("data/round-store.git"
   // The tree of the working tree now: HEAD's, with what status names laid over it. Nested repos (an untracked folder
   // with a .git, "dir/") and submodules stay out.
   async function take(root) {
-    const st = (await git(root, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"])).toString("utf8");
+    // Its HEAD comes along (v2's header): a git process of its own would cost as much again.
+    const st = (await git(root, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"])).toString("utf8");
     const dirty = [], looks = [];
+    let head = null;
     for (const e of st.split("\0")) {
-      if (e.length < 4 || e.endsWith("/")) continue;
-      const p = e.slice(3), on = fs.statSync(path.join(root, p), { throwIfNoEntry: false });
-      if (e.startsWith("??") && (!on || on.size > UNTRACKED_MAX)) continue;
+      if (e.startsWith("# branch.oid ")) { const oid = e.slice(13); if (/^[0-9a-f]+$/.test(oid)) head = oid; continue; }
+      // "1 …" changed, "u …" unmerged, "? " untracked: the path after 8, 10 or 1 fields.
+      const p = /^(?:1 (?:\S+ ){7}|u (?:\S+ ){9}|\? )([^]+)$/.exec(e)?.[1];
+      if (!p || p.endsWith("/")) continue;
+      const on = fs.statSync(path.join(root, p), { throwIfNoEntry: false });
+      if (e.startsWith("? ") && (!on || on.size > UNTRACKED_MAX)) continue;
       dirty.push(p);
       looks.push(`${e}:${on?.mtimeMs}:${on?.size}`);
     }
-    const head = await git(root, ["rev-parse", "-q", "--verify", "HEAD"]).then(text, () => null);
-    // Asked after every command, and most change nothing: the last state again, for two git runs instead of five.
+    // Asked after every command, and most change nothing: the last state again, for one git run instead of four.
     const k = samePath(root), sign = [head, ...looks].join("\0"), had = known.get(k);
     if (had?.sign === sign) return { ...had.state, at: new Date().toISOString() };
     const state = await build(root, head, dirty);
