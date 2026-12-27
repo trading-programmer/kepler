@@ -63,3 +63,13 @@ test("the page picks the sky photo by the stage's aspect, among those it has", (
   assert.equal(skyPick(2.2, phone), "phone");
   assert.equal(skyPick(390 / 700, phone), "phone");
 });
+
+test("a picture is named by its page's address, one of a file by the file's name, whatever stands in it", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const src = fs.readFileSync(new URL("../../vscode-extension/media/session.js", import.meta.url), "utf8");
+  const pageOf = runInNewContext(`${src.slice(src.indexOf("const pageOf ="), src.indexOf("const shotName ="))}; pageOf`);
+  assert.equal(pageOf("http://127.0.0.1:8099/orbit?a=1"), "http://127.0.0.1:8099/orbit?a=1");
+  assert.equal(pageOf("file:///C:/tmp/my%20page.html?x#y"), "my page.html");
+  assert.equal(pageOf("file:///C:/tmp/50% done.html"), "50% done.html");
+  assert.equal(pageOf(undefined), undefined);
+});

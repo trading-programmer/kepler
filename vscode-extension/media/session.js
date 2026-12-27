@@ -312,7 +312,11 @@ function mountChat(root, pane) {
     return null;
   }
   // A page's address under its picture; of a file on this computer its name says enough.
-  const pageOf = (url) => (/^file:/i.test(url ?? "") ? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop()) : url);
+  const pageOf = (url) => {
+    if (!/^file:/i.test(url ?? "")) return url;
+    const name = url.split(/[?#]/)[0].split("/").pop();
+    try { return decodeURIComponent(name); } catch { return name; } // a bare % ("50% done.html") is no escape: as it stands
+  };
   const shotName = (it, what = "Screenshot") => [what, pageOf(it.input?.url), it.at && clockOf(it.at)].filter(Boolean).join(" · ");
   const firstLine = (t) => String(t ?? "").split("\n")[0];
   function summary(it) {
