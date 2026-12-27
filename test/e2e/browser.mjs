@@ -8,9 +8,11 @@ import { findChromium } from "../../assistant/sketch.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// GitHub's machines have no graphics card, and without WebGL the first hello is left out: there it is drawn in software.
+const SOFT = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 export async function openBrowser({ width = 1440, height = 900, headed = false } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-e2e-")), exe = findChromium();
-  const proc = spawn(exe, [...(headed ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--mute-audio", "--lang=en-GB", "--accept-lang=en-GB", ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--window-size=${width},${height}`, "about:blank"], { stdio: "ignore" });
+  const proc = spawn(exe, [...(headed ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--mute-audio", "--lang=en-GB", "--accept-lang=en-GB", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...(process.env.CI ? SOFT : []), `--window-size=${width},${height}`, "about:blank"], { stdio: "ignore" });
   const portFile = path.join(profile, "DevToolsActivePort");
   for (let i = 0; i < 200 && !fs.existsSync(portFile); i++) await sleep(100);
   await sleep(150);
