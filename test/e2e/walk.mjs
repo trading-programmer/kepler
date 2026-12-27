@@ -42,7 +42,12 @@ const leftovers = () => b.js(`(() => { const t = document.body.innerText; return
 const onward = async (hash) => { await b.press("Save and continue"); await at(hash); await sleep(600); };
 
 async function setup() {
-  await step("Opens on the setup", async () => { await b.goto(k.base); await b.until("location.pathname === '/setup' && !!document.querySelector('.boot')", { what: "the setup, asleep" }); }, { must: true });
+  await step("Opens on the setup", async (note) => {
+    await b.goto(k.base);
+    // What the first hello needs: without it the setup stands there at once, and nobody sees why.
+    note(await b.js(`(() => { const gl = document.createElement("canvas").getContext("webgl2"), i = gl?.getExtension("WEBGL_debug_renderer_info"); return (gl ? gl.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : gl.RENDERER) + (gl.getExtension("EXT_color_buffer_float") ? "" : ", no float buffers") : "no WebGL") + (matchMedia("(prefers-reduced-motion: reduce)").matches ? ", animations off" : ""); })()`));
+    await b.until("location.pathname === '/setup' && !!document.querySelector('.boot')", { what: "the setup, asleep" });
+  }, { must: true });
   await step("The first hello: woken, heard, skipped", async (note) => {
     await b.press("css:.boot");
     note(await b.until(`(() => { const w = document.querySelector(".boot-say:not(.wake)"); return w?.textContent && w.style.opacity > .3 ? w.textContent : null; })()`, { what: "its first word" }));

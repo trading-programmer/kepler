@@ -38,6 +38,8 @@ export async function openBrowser({ width = 1440, height = 900, headed = false }
   for (const d of ["Page", "Runtime", "Network"]) await call(`${d}.enable`);
   await call("Emulation.setLocaleOverride", { locale: "en-GB" });
   await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  // Windows Server has animations off, and the first hello is left out for whoever wants none.
+  await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 
   // What can be pressed or filled in, as a person reads it: its words, its label or its placeholder.
   const FIND = `(what, kinds) => { const say = (e) => [e.innerText, e.getAttribute("aria-label"), e.title, e.placeholder, e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]')?.innerText, e.closest("label")?.innerText].map((t) => (t ?? "").replace(/\\s+/g, " ").trim()).filter(Boolean);
