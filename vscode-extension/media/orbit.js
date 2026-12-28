@@ -781,7 +781,7 @@
   function drawCalm(shown) {
     if (!shown) return;
     const works = ordered().filter((s) => stateOf(s) === "working").length, quiet = needList.filter((n) => n.quiet);
-    const line = works ? `${COUNT[works] ?? works} ${works === 1 ? "is" : "are"} at work. I'll call you.` : sessions.length ? "Nothing is at work." : sessionsIn ? NO_SESSIONS : "";
+    const line = works ? `${COUNT[works] ?? works} ${works === 1 ? "session is working. I'll call you when it needs you." : "sessions are working. I'll call you when one needs you."}` : sessions.length ? "No session is working." : sessionsIn ? NO_SESSIONS : "";
     setHTML($("oCalm"), sessionsIn || works ? `<h2>Nothing needs you.</h2><p>${esc(line)}${quiet.length ? ` <button type="button" data-calm="${esc(quiet[0].key)}">${quiet.length === 1 ? "One question" : `${COUNT[quiet.length] ?? quiet.length} questions`} for a quiet minute.</button>` : ""}</p>` : "");
   }
   $("oCalm").addEventListener("click", (e) => { const k = e.target.closest("[data-calm]")?.dataset.calm; if (k) { needPick = k; scene(); } });
