@@ -44,17 +44,20 @@ matter. It merges duplicates and drops what a newer fact replaces. If you want o
 set `assistant.session.enabled` to `true` in `data/config.json`
 ([how it works](docs/configuration.md#the-assistant-as-one-session)).
 
-**It runs your coding sessions.** Every Claude Code session is a card on one screen, including the ones open in VS Code
-or a terminal, and Kepler runs sessions on GitHub Copilot beside them. The ones that wait for you come to the front. For
-the sessions Kepler runs, you can:
+**It runs your coding sessions.** Every Claude Code session is a light around your assistant, including the ones open in
+VS Code or a terminal, and Kepler runs sessions on GitHub Copilot beside them. When one waits for you, its question comes
+up in the middle. For the sessions Kepler runs, you can:
 
-- answer a question or allow a command on the card, or [from your phone](#on-your-phone)
+- answer a question or allow a command right there, or [from your phone](#on-your-phone)
 - see what it changed and why, step by step, each with its diff and whether the tests ran
 - ask your assistant how a session is doing, or have it pass on new work
 - talk with the session itself, hands-free, in a voice of its own if you like
   ([what that needs](docs/configuration.md#talking-with-a-session))
 
-![Three coding sessions; one asks to run a migration, it is allowed on its card, then its chat, and beside it what it changed: each step with its reason, its diff and the tests](docs/screenshots/orbit-hero.gif)
+![Four coding sessions as lights around the assistant; one asks to run a migration, it is allowed in the middle of the screen, then its chat, and beside it what it changed: each step with its reason, its diff and the tests](docs/screenshots/orbit-hero.gif)
+
+**It fills the big screen, if you like.** Kepler One shows your assistant and your sessions on a television or a monitor, and
+you lead it from the sofa by voice alone ([what you can say](docs/kepler-one.md)).
 
 **It can live on several computers.** Pair the Kepler at home with the one on your work laptop. They ask each other what
 only one of them can know, and pass on messages.
