@@ -51,6 +51,7 @@ async function setup() {
   await step("The first hello: woken, heard, skipped", async (note) => {
     await b.press("css:.boot");
     note(await b.until(`(() => { const w = document.querySelector(".boot-say:not(.wake)"); return w?.textContent && w.style.opacity > .3 ? w.textContent : null; })()`, { what: "its first word" }));
+    await sleep(500); // in its first second a click is taken for the waking one's double
     await b.press("css:.boot");
     await b.until("!document.querySelector('.boot') && location.hash === '#identity'", { what: "the setup's first step" });
     await sleep(600);
