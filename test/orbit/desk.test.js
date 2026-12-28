@@ -4,24 +4,23 @@ import assert from "node:assert/strict";
 import { deskOf } from "../../assistant/orbitHost.js";
 
 const COCKPIT = {
-  band: { x: 1126, y: 0, w: 2560, h: null, z: 0 },
-  "chat-0": { x: 3686, y: 10, w: 1422, h: 1200, z: 4 },
-  "w-oncall": { x: 14, y: 12, w: 263, h: null, z: 2 },
-  stations: { x: 1148, y: 16, w: null, h: null, z: 1 },
+  "chat-0": { x: 400, y: 104, w: 520, h: 1180, z: 4, auto: true },
+  "chat-1": { x: 3686, y: 10, w: 1422, h: 1200, z: 2 },
 };
 const DESKTOP = {
   "chat-0": { x: 64, y: 10, w: 1500, h: 900, z: 3, max: { x: 600, y: 40, w: 820, h: 760 } },
-  "w-music": { x: 1240, y: 12, w: 300, h: null, z: 2 },
 };
-const DESK = { layouts: { cockpit: COCKPIT, desktop: DESKTOP }, chats: ["k1", null, "k3"], open: ["teams", "oncall"], popped: ["music", "plugin:weather:now"] };
+const WIDGETS = { cockpit: null, desktop: { music: { x: "r", dx: 56, y: "b", dy: 226, size: "s" }, "plugin:weather:now": { x: "c", dx: -40, y: "m", dy: 0, size: "l" } } };
+const DESK = { layouts: { cockpit: COCKPIT, desktop: DESKTOP }, widgets: WIDGETS, chats: ["k1", null, "k3"], open: ["teams", "oncall"] };
 
 test("a desk's layouts are kept as the page sent them, a maximized window's place before with it", () => {
   assert.deepEqual(deskOf(DESK), DESK);
 });
 
-test("a layout kept before there were two desks is the cockpit's, and nothing is out of the column", () => {
-  const old = { rects: COCKPIT, chats: ["k1"], open: ["teams"] };
-  assert.deepEqual(deskOf(old), { layouts: { cockpit: COCKPIT, desktop: {} }, chats: ["k1"], open: ["teams"], popped: [] });
+test("a layout from before the widgets had places of their own says so: it comes without any, its widgets' windows aside", () => {
+  const old = { layouts: { cockpit: { band: { x: 1126, y: 0, w: 2560, h: null, z: 0 } }, desktop: {} }, chats: ["k1"], open: ["teams"], popped: ["music"] };
+  assert.deepEqual(deskOf(old), { layouts: old.layouts, chats: ["k1"], open: ["teams"] });
+  assert.deepEqual(deskOf({ rects: DESKTOP, chats: ["k1"], open: [] }), { layouts: { cockpit: DESKTOP, desktop: {} }, chats: ["k1"], open: [] }, "and one from before there were two desks is the ultrawide's");
 });
 
 // 2026-11-19: the Git station's desk window open, every save was refused — "git" was missing here.
@@ -40,5 +39,9 @@ test("what is no desk's layout is refused, not kept", () => {
   assert.throws(() => deskOf(desktop({ "chat-0": { x: 1, y: 0, w: 1, h: 1, z: 0, max: { x: 1 } } })), /not a desk layout/);
   assert.throws(() => deskOf({ ...DESK, chats: [1] }), /not a desk layout/);
   assert.throws(() => deskOf({ ...DESK, open: ["mail"] }), /not a desk layout/);
-  assert.throws(() => deskOf({ ...DESK, popped: ["<script>"] }), /not a desk layout/);
+  const widget = (id, w) => ({ ...DESK, widgets: { cockpit: null, desktop: { [id]: w } } }), there = WIDGETS.desktop.music;
+  assert.throws(() => deskOf(widget("<script>", there)), /not a desk layout/);
+  assert.throws(() => deskOf(widget("music", { ...there, size: "xl" })), /not a desk layout/);
+  assert.throws(() => deskOf(widget("music", { ...there, x: 12 })), /not a desk layout/);
+  assert.throws(() => deskOf({ ...DESK, widgets: { desktop: {} } }), /not a desk layout/); // the ultrawide's missing
 });

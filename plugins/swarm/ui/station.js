@@ -16,7 +16,7 @@
   };
   const dateOf = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
 
-  K.registerStation({ plugin: PLUGIN, id: "swarm", title: "Swarm", icon: ICON, mount });
+  K.registerStation({ plugin: PLUGIN, id: "swarm", title: "Swarm", icon: ICON, group: "know", mount });
 
   function mount(root, api) {
     const st = {

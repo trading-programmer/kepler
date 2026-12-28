@@ -1,14 +1,14 @@
-// media/desk.js — the orbit as a desk ("like a huge desktop"): on the ultrawide every panel is a window of its own, on
-// a desktop screen the chats, the stations and the widgets taken out of the column. A window moves by its head (a press
-// that travels 5 px; a press alone is still its click), is sized at its edges and corners, comes to the front with any
-// press in it, and snaps to the stage's edges, to the orbit's middle (`area`) and to its neighbours' (Alt held: free).
-// Maximized it fills the middle, and keeps the place it had to go back to; moved or sized, it is a window again.
-// orbit.js says which windows there are and where each stands at first (its home), and keeps the layout (Kepler's
-// data/orbit-host.json): every window's place and size, and which lies on top. A window keeps the place it was given;
-// a stage too small for it shows it moved in, its place unchanged. Off (outside the desk), or hidden, every window has
-// its own styles back.
+// media/desk.js — the orbit as a desk: on the PC each chat and each station is a window of glass over it. One that nobody
+// moved stands where the orbit has room for it (its home, told anew whenever the stage or the windows change). A window
+// moves by its head (a press that travels 5 px; a press alone is still its click), is sized at its edges and corners, comes
+// to the front with any press in it, and snaps to the stage's edges and to its neighbours' (Alt held: free) — moved or
+// sized so, it is the owner's and stays there. Maximized it fills all there is (`area`), and keeps the place it had to go
+// back to; moved or sized, it is a window again.
+// orbit.js says which windows there are and where each stands by itself, and keeps the layout (Kepler's
+// data/orbit-host.json): every window's place and size, and which lies on top. A stage too small for a window shows it moved
+// in, its place unchanged. Off (outside the desk), or hidden, every window has its own styles back.
 (() => {
-  const GAP = 10; // between windows, and from the stage's edges, when one snaps
+  const GAP = 14; // between windows, and from the stage's edges, when one snaps
   const SNAP = 8; // how near an edge pulls
   const TRAVEL = 5; // a press that moves less is a click
   const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
@@ -16,15 +16,13 @@
   // Kept in whole pixels (a size left open stays null).
   const whole = (r) => ({ ...r, x: Math.round(r.x), y: Math.round(r.y), w: r.w == null ? null : Math.round(r.w), h: r.h == null ? null : Math.round(r.h) });
 
-  // changed: the layout moved (a window placed, sized, brought to the front) — orbit.js keeps it. area(): the orbit's
-  // middle on the stage, { x, y, w, h } — what a maximized window fills.
+  // changed: the layout moved (a window placed, sized, brought to the front) — orbit.js keeps it. area(): what a maximized
+  // window fills, { x, y, w, h } on the stage.
   window.KeplerDesk = function desk({ stage, changed, area }) {
-    // id → { el, handle, min: [w, h], axis, layer, home, placed, shown }
-    //   handle: where a press moves it (a selector in it; null: anywhere in it); axis "x": a band the stage's height,
-    //   moved and sized sideways only; layer: a fixed z-index (not brought to the front); home: its first place
-    //   { x, y, w, h } (w or h null: its own size); placed(rect): told where it shows now (null: the desk is off).
+    // id → { el, handle, min: [w, h], home, shown } — handle: where a press moves it (a selector in it); home(): where it
+    // stands by itself, { x, y, w, h }.
     const items = new Map();
-    let rects = {}; // id → { x, y, w, h, z, max? }: its place as kept; max: maximized, the place it had before
+    let rects = {}; // id → { x, y, w, h, z, auto?, max? }: its place as kept; auto: by itself, at home; max: maximized, the place it had before
     let on = false, topZ = 0, swallowUntil = 0, gesture = null;
 
     const W = () => stage.clientWidth, H = () => stage.clientHeight;
@@ -37,52 +35,35 @@
       return { x: b.left - s.left, y: b.top - s.top, w: b.width, h: b.height };
     }
 
-    // The orbit's middle, less the gap a snapped window keeps.
-    function middle() {
-      const a = area?.() ?? { x: 0, y: 0, w: W(), h: H() };
-      return { x: a.x + GAP, y: a.y + GAP, w: Math.max(0, a.w - 2 * GAP), h: Math.max(0, a.h - 2 * GAP) };
-    }
     function apply(id) {
       const it = items.get(id), r = rects[id], s = it.el.style;
-      if (r.max) Object.assign(r, whole(middle())); // the middle as it is now: the stage or the column may have changed
+      if (r.max) Object.assign(r, whole(area())); // all there is as it is now: the stage may have changed
       it.el.classList.toggle("dw-max", !!r.max);
-      if (it.axis === "x") {
-        const w = Math.min(Math.max(r.w, it.min[0]), W()), x = clamp(r.x, 0, W() - w);
-        s.left = `${Math.round(x)}px`;
-        s.width = `${Math.round(w)}px`;
-        it.placed?.({ x, y: 0, w, h: H() });
-        return;
-      }
       s.width = r.w == null ? "" : `${Math.round(Math.min(r.w, W()))}px`;
       s.height = r.h == null ? "" : `${Math.round(Math.min(r.h, H()))}px`;
       const w = r.w == null ? it.el.offsetWidth : Math.min(r.w, W()), h = r.h == null ? it.el.offsetHeight : Math.min(r.h, H());
       s.left = `${Math.round(clamp(r.x, 0, W() - w))}px`;
       s.top = `${Math.round(clamp(r.y, 0, H() - h))}px`;
-      s.zIndex = String(it.layer ?? 10 + r.z);
-      it.placed?.({ x: r.x, y: r.y, w, h });
+      s.zIndex = String(10 + r.z);
     }
     function unapply(id) {
       const it = items.get(id), s = it.el.style;
       s.left = s.top = s.width = s.height = s.zIndex = "";
       it.el.classList.remove("dw-max");
-      it.placed?.(null);
     }
-    // Its place as kept, else its home (taken then: it stays where it first stood, whatever comes after).
+    // Its place as the owner gave it, else its home as it is now.
     function place(id) {
-      const it = items.get(id);
+      const it = items.get(id), r = rects[id];
       if (!on || !it?.shown || !it.el.isConnected) return;
-      if (!rects[id]) {
-        rects[id] = whole({ ...it.home(), z: it.layer != null ? 0 : ++topZ });
-        changed();
-      }
+      if (!r) { rects[id] = whole({ ...it.home(), z: ++topZ, auto: true }); changed(); }
+      else if (r.auto) { const home = whole(it.home()); if (r.max) r.max = home; else Object.assign(r, home); }
       apply(id);
     }
 
     // The lines a window's edge snaps to on one axis, for a window spanning pos … pos + len on the other: the stage's
     // edges, and the edges of the windows beside it — flush with one (aligned) or a gap off it.
     function lines(id, axis, pos, len) {
-      const m = middle();
-      const out = [GAP, (axis === "x" ? W() : H()) - GAP, ...(axis === "x" ? [m.x, m.x + m.w] : [m.y, m.y + m.h])];
+      const out = [GAP, (axis === "x" ? W() : H()) - GAP];
       for (const oid of items.keys()) {
         if (oid === id) continue;
         const r = live(oid);
@@ -100,11 +81,11 @@
       return bd <= SNAP ? best : 0;
     }
     function moved(g, dx, dy, snap) {
-      const { r0, id, it } = g;
-      let x = r0.x + dx, y = it.axis === "x" ? 0 : r0.y + dy;
+      const { r0, id } = g;
+      let x = r0.x + dx, y = r0.y + dy;
       if (snap) {
         x += pull([x, x + r0.w], lines(id, "x", y, r0.h));
-        if (it.axis !== "x") y += pull([y, y + r0.h], lines(id, "y", x, r0.w));
+        y += pull([y, y + r0.h], lines(id, "y", x, r0.w));
       }
       return { ...rects[id], x: clamp(x, 0, W() - r0.w), y: clamp(y, 0, H() - r0.h) };
     }
@@ -135,14 +116,12 @@
         h = y + h - top;
         y = top;
       }
-      // An edge not touched keeps the size as kept: a widget sized sideways still grows with what it shows.
-      const k = rects[id];
-      return { ...k, x, y, w: /[ew]/.test(dir) ? w : k.w, h: it.axis === "x" ? null : /[ns]/.test(dir) ? h : k.h };
+      return { ...rects[id], x, y, w, h };
     }
 
     function press(e, id) {
       const it = items.get(id);
-      if (!on || e.button !== 0 || gesture || !it.shown) return; // not shown: a widget back in its column
+      if (!on || e.button !== 0 || gesture || !it.shown) return;
       front(id);
       const edge = e.target.closest?.(".dw-rs");
       const dir = edge?.parentElement === it.el ? edge.dataset.dir : null;
@@ -164,6 +143,7 @@
       // A maximized window moved or sized is a window again; moved by its head it takes back its old size, under the
       // pointer where it was in the head.
       const r = rects[g.id];
+      if (r) delete r.auto; // the owner's from here on
       if (r?.max) {
         const back = r.max;
         delete r.max;
@@ -204,10 +184,10 @@
     }
     window.addEventListener("click", (e) => { if (Date.now() < swallowUntil) { swallowUntil = 0; e.stopPropagation(); e.preventDefault(); } }, true);
 
-    // Maximized: it fills the orbit's middle, on top; again: back where it stood before.
+    // Maximized: it fills all there is, on top; again: back where it stood before.
     function maximize(id) {
       const it = items.get(id), r = rects[id];
-      if (!on || !it?.shown || !r || !it.max) return;
+      if (!on || !it?.shown || !r) return;
       if (r.max) { const back = r.max; delete r.max; Object.assign(r, back); }
       else r.max = { x: r.x, y: r.y, w: r.w, h: r.h };
       apply(id);
@@ -217,9 +197,9 @@
     // On top of the others; the order is kept with the layout.
     function front(id) {
       const it = items.get(id), r = rects[id];
-      if (!on || !r || it.layer != null || r.z === topZ) return;
+      if (!on || !r || r.z === topZ) return;
       if (topZ > 500) { // numbered afresh, in the same order
-        const order = Object.entries(rects).filter(([k, v]) => items.get(k)?.layer == null && v.z).sort((a, b) => a[1].z - b[1].z);
+        const order = Object.entries(rects).filter(([, v]) => v.z).sort((a, b) => a[1].z - b[1].z);
         order.forEach(([, v], i) => { v.z = i + 1; });
         topZ = order.length;
         for (const k of items.keys()) if (items.get(k).shown && rects[k]) apply(k);
@@ -230,13 +210,11 @@
     }
 
     return {
-      // A window: el, how it is moved and sized, its first place. Its edges are added now (a canvas has none: its
-      // parent is the window).
-      // max: whether it can be maximized (a widget cannot).
-      add(id, el, { handle = null, min = [160, 80], axis = null, layer = null, resize = true, max = true, home, placed = null }) {
-        items.set(id, { el, handle, min, axis, layer, home, placed, shown: false, max: max && resize && axis !== "x" && layer == null });
+      // A window: el, how it is moved, how small it may get, where it stands by itself. Its edges are added now.
+      add(id, el, { handle = null, min = [160, 80], home }) {
+        items.set(id, { el, handle, min, home, shown: false });
         el.classList.add("dw");
-        if (resize) for (const d of axis === "x" ? ["e", "w"] : EDGES) {
+        for (const d of EDGES) {
           const h = document.createElement("i");
           h.className = `dw-rs dw-${d}`; // prefixed: the chat's own .e (a timeline entry) drew its line on a bare one
           h.dataset.dir = d;
@@ -244,15 +222,20 @@
           el.append(h);
         }
         el.addEventListener("pointerdown", (e) => press(e, id));
-        // A double click on its head maximizes it, or puts it back (not the band's nor a fixed layer's).
-        if (items.get(id).max) el.addEventListener("dblclick", (e) => {
+        // A double click on its head maximizes it, or puts it back.
+        el.addEventListener("dblclick", (e) => {
           if (!on || !items.get(id).shown || (handle && !e.target.closest?.(handle)) || e.target.closest?.("button, input, textarea, select, a, [contenteditable='true']")) return;
           maximize(id);
         });
       },
       has: (id) => items.has(id),
-      // Shown or not (the chat docked, the station open, the widget with something to say). Hidden, it has its own
-      // styles back (a widget returns to its column so).
+      el: (id) => items.get(id)?.el ?? null,
+      // Placed by the owner's hand (maximized or not), and whether any window is.
+      own: (id) => !!rects[id] && !rects[id].auto,
+      touched: () => Object.values(rects).some((r) => !r.auto),
+      // Of these the one that lies on top.
+      top: (ids) => ids.filter((id) => rects[id]).sort((a, b) => rects[b].z - rects[a].z)[0] ?? null,
+      // Shown or not (the chat docked, the station open). Hidden, it has its own styles back.
       show(id, yes) {
         const it = items.get(id);
         if (!it || it.shown === yes) { if (yes) place(id); return; }
@@ -285,21 +268,24 @@
         if (on) for (const id of items.keys()) if (items.get(id).shown) place(id);
         changed();
       },
-      // A window wider (or narrower) by dw, its left edge kept unless the stage's right edge pushes it left (a chat that
-      // docks its round's diff beside it); narrower again, it goes back to where it stood before that push.
-      grow(id, dw) {
+      // A window wider by dw (a chat that has what it changed beside it), between left and right as far as there is room; with
+      // dw negative again as it was before.
+      grow(id, dw, { left = 0, right = W() } = {}) {
         const it = items.get(id), r = rects[id];
         if (!on || !it?.shown || !r) return;
-        const w = clamp(Math.round((r.w ?? it.el.offsetWidth) + dw), it.min[0], W());
-        r.w = w;
-        if (dw > 0) it.pushedFrom = r.x;
-        else if (it.pushedFrom != null) { r.x = it.pushedFrom; it.pushedFrom = null; }
-        if (r.x + w > W()) r.x = Math.max(0, W() - w);
+        if (dw > 0) {
+          it.before ??= { x: r.x, w: r.w };
+          const from = Math.min(left, r.x);
+          r.w = Math.round(Math.min(r.w + dw, right - from));
+          r.x = Math.round(clamp(r.x, from, right - r.w));
+        } else if (it.before) { Object.assign(r, it.before); it.before = null; }
+        else r.w = Math.max(it.min[0], Math.round(r.w + dw));
         apply(id);
         changed();
       },
-      // The stage changed its size: every window shown as near its place as the stage lets it.
-      fit() { if (on) for (const id of items.keys()) if (items.get(id).shown) place(id); },
+      // The stage changed its size, or a window came or went: those at home take their share anew, the owner's as near
+      // their place as the stage lets them.
+      fit() { if (on && !gesture) for (const id of items.keys()) if (items.get(id).shown) place(id); },
       rect: live,
       rects: () => structuredClone(rects),
       get on() { return on; },

@@ -46,7 +46,7 @@
   }
   const HELP = "<p>A lamp shows up here within a minute once it has power at its wall switch and the WiZ app allows local communication (Settings › Security).</p>";
   const widget = K.registerWidget({
-    plugin: PLUGIN, id: "lights", title: "Lights",
+    plugin: PLUGIN, id: "lights", title: "Lights", sizes: ["m", "l"],
     render: () => {
       if (later && !writing()) { data = later; later = null; }
       if (!data) return note ? `<div class="wz"><p class="wz-err">${esc(note)}</p></div>` : "";

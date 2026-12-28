@@ -134,9 +134,12 @@ async function firstUse() {
     if (await b.js("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip')")) note("the introduction was already there under it");
   });
   await step("Introduction: skipped", async (note) => { await b.until("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip' && e.getBoundingClientRect().width > 0)", { what: "the introduction" }); note(await b.js("document.querySelector('.ki, .intro, [class*=intro]')?.innerText.replace(/\\s+/g, ' ').slice(0, 200) ?? ''")); await b.press("Skip"); await sleep(1500); for (const x of await leftovers()) note(x); }, { must: true });
-  const views = await b.js("[...document.querySelectorAll('.o-tbtn, #oSettings')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.getAttribute('aria-label') || e.title)");
+  // Every place there is, by its name under Everything; what is no window of its own is left out.
+  const views = await b.js(`(() => { document.querySelector("#oAllWay").click(); const all = [...document.querySelectorAll(".al-g .al-i b")].map((e) => e.textContent); document.querySelector("#oAllWay").click(); return all.filter((x) => !["Make it yours", "Windows back in place", "Hidden sessions", "Archive", "Screensaver", "Load again"].includes(x)); })()`);
   for (const name of QUICK ? [] : views) await step(`View: ${name}`, async (note) => {
-    await b.press(`css:.o-tbtn[aria-label="${name}"], #oSettings[aria-label="${name}"], #oSettings[title="${name}"]`);
+    if (await b.js("document.querySelector('#oAll').hidden")) await b.press("css:#oAllWay");
+    await b.js(`[...document.querySelectorAll(".al-g .al-i")].find((e) => e.querySelector("b").textContent === ${JSON.stringify(name)}).id = "walk-to"`); // a widget may be called so, too
+    await b.press("css:#walk-to");
     await b.until("[...document.querySelectorAll('.dw-win.dw-on')].some((e) => e.getBoundingClientRect().width > 200)", { what: "its window", ms: 5000 });
     await sleep(1600);
     const text = await b.js("[...document.querySelectorAll('.dw-win.dw-on')].at(-1).innerText.replace(/\\s+/g, ' ').trim()");
@@ -146,6 +149,24 @@ async function firstUse() {
     await b.picture(path.join(OUT, "views", `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg`));
     await b.js("[...document.querySelectorAll('.dw-win.dw-on [data-dw-close]')].forEach((x) => x.click())");
     await sleep(300);
+  });
+  await step("Widgets: arranged with the mouse, kept over a reload", async (note) => {
+    await b.press("css:#oAllWay"); await b.press("Make it yours");
+    await b.until("!document.querySelector('#oTray').hidden", { what: "the tray" });
+    const tray = await b.js("[...document.querySelectorAll('[data-tray]')].map((e) => e.textContent)");
+    note(`to put there: ${tray.join(", ")}`);
+    await b.press("css:[data-tray=calendar], [data-tray=research]");
+    const there = () => b.js("[...document.querySelectorAll('.wd')].map((e) => { const r = e.getBoundingClientRect(); return `${e.dataset.w} ${Math.round(r.x)},${Math.round(r.y)} ${r.width}x${r.height}`; }).sort().join('; ')");
+    await b.press("css:.wd [data-size=s]"); await sleep(900);
+    await b.picture(path.join(OUT, "arranging.jpg"));
+    await b.press("Done"); await sleep(900);
+    const before = await there();
+    await b.js("location.reload()"); await sleep(600);
+    await b.until("document.querySelectorAll('.wd').length > 0 && !document.querySelector('.boot')", { what: "the widgets again", ms: 20_000 }); await sleep(1200);
+    // a plugin's comes once it has read what it shows
+    for (let i = 0; i < 20 && await there() !== before; i++) await sleep(400);
+    if (await there() !== before) throw new Error(`they stand elsewhere now: ${before} → ${await there()}`);
+    note(before);
   });
   await step("Ask: a question in the bar", async (note) => {
     await b.fill("css:#oAkMsg", "Are you there?"); await b.press("css:#oAkSend");

@@ -13,10 +13,6 @@ It includes or uses the following third-party material:
 
 - "Earth at Night" (Black Marble 2016), assets/earth/black-marble-2016.jpg — NASA Earth Observatory, public domain.
 
-- Deep Star Maps 2020, re-projected into vscode-extension/media/sky/*.jpg — NASA/Goddard Space Flight Center
-  Scientific Visualization Studio, public domain. Credit: NASA/Goddard Space Flight Center Scientific Visualization
-  Studio.
-
 - Live satellite imagery (Live Earth plugin, downloaded at run time, not distributed): GOES-East/West (NOAA),
   Himawari-9 (JMA), Meteosat (EUMETSAT) GeoColor imagery via CIRA/RAMMB SLIDER (Colorado State University).
 

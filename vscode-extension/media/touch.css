@@ -6,21 +6,23 @@
 
 /* ── both ── */
 html[data-device] { -webkit-tap-highlight-color: transparent; }
-html[data-device] body { overscroll-behavior: none; background: #05070D; }
+html[data-device] body { overscroll-behavior: none; background: var(--space); }
 html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
-/* A plain app background: the sky's photo and the glow at the orbit's centre are the PC's (orbit.js paints none here) */
-html[data-device] .o-sky, html[data-device] .stage::after { display: none; }
-html[data-device] :is(.o-keys, #oReload, .o-stations, .o-sat, .o-mascot, .o-horizon, .o-undock, .o-brand) { display: none !important; }
+/* The areas of a list and what lies raised in them: opaque, a swiped row hides its actions */
+html[data-device] { --area: color-mix(in srgb, rgb(var(--glass)) 13%, var(--space)); --lift: color-mix(in srgb, rgb(var(--glass)) 30%, var(--space)); }
+/* The list has a plain background with a breath of light at its top; the orbit and its sky are the tablet's */
+html[data-device] .stage.list .o-sky { background: radial-gradient(120% 300px at 50% -60px, rgba(var(--deep),.30), transparent 75%); }
+html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .o-more, .ol-m) { display: none !important; }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
 html[data-device] .t-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 /* session.html's .t-head (a tool's head in the chat) has a ▸ after it: not this one's (the dot beside the gear) */
 html[data-device] .obar .t-head::after { content: none; }
 html[data-device] .t-title { margin: 0; flex: 1; min-width: 0; font: 600 24px var(--display); letter-spacing: -.01em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html[data-device] .t-inst { display: flex; flex: none; padding: 3px; border-radius: 99px; border: 1px solid var(--edge); background: rgba(13,18,32,.85); }
+html[data-device] .t-inst { display: flex; flex: none; padding: 3px; border-radius: 99px; border: 1px solid var(--edge); background: var(--area); }
 html[data-device] .t-inst button { height: 36px; padding: 0 14px; border: 0; border-radius: 99px; background: none; color: var(--soft); font: 500 13.5px var(--sans); display: flex; align-items: center; gap: 6px; }
 html[data-device] .t-inst button[aria-pressed="true"] { background: var(--ice-soft); color: var(--ink); }
-html[data-device] .t-n { min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--amber); color: var(--on-amber); font: 700 11px/18px var(--mono); text-align: center; }
+html[data-device] .t-n { min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 13px; background: var(--amber); color: var(--on-amber); font: 500 12.5px/18px var(--sans); text-align: center; }
 html[data-device] .t-ic { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--soft); display: grid; place-items: center; }
 html[data-device] #oUpd { display: none !important; }
 
@@ -32,27 +34,26 @@ html[data-device] .t-back::before { content: ""; width: 11px; height: 11px; marg
 html[data-device] .stage.list .o-orbit.list { min-height: 100%; box-sizing: border-box; padding: 4px 12px 0; gap: 10px; }
 html[data-device] .t-top { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
 /* an area per Kepler there (below) instead of the sun; on the tablet's orbit a chip each */
-html[data-device] .stage.list .o-core { display: none !important; }
 html[data-device] .t-kr { width: 100%; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; min-height: 58px; padding: 9px 14px; border: 0; border-radius: 0; background: none; text-align: left; }
 html[data-device] .t-kr + .t-kr { border-top: 1px solid var(--line); }
 html[data-device] .t-kr.on { background: var(--ice-soft); }
 html[data-device] :is(.t-kr > i, .t-kd, .t-kn i) { width: 9px; height: 9px; border-radius: 50%; background: var(--k); }
 html[data-device] .t-kr b { font: 600 15.5px var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html[data-device] .t-kr b small { margin-left: 8px; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
-html[data-device] .t-ku { grid-column: 2; display: flex; flex-wrap: wrap; gap: 1px 12px; font: 400 11.5px var(--mono); color: var(--mute); }
+html[data-device] .t-kr b small { margin-left: 8px; font: 500 13.5px var(--sans); color: var(--mute); }
+html[data-device] .t-ku { grid-column: 2; display: flex; flex-wrap: wrap; gap: 1px 12px; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device] .t-ku span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 html[data-device] .t-ku u { width: 24px; height: 4px; border-radius: 3px; background: linear-gradient(90deg, var(--c) var(--p), var(--line) var(--p)); }
 html[data-device] .t-kp { grid-area: 1 / 3 / span 2 / auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-html[data-device] .t-kp em { font: 600 10.5px/1.5 var(--mono); padding: 2px 9px; border-radius: 99px; border: 1px solid var(--edge); color: var(--mute); white-space: nowrap; }
+html[data-device] .t-kp em { font: 500 12px/1.5 var(--sans); padding: 2px 9px; border-radius: 99px; border: 1px solid var(--edge); color: var(--mute); white-space: nowrap; }
 html[data-device] .t-kp em.red { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); }
 html[data-device] .t-kp em.amber { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
 html[data-device] .t-kp em.ice { color: var(--ice-hi); border-color: var(--ice-edge); background: var(--ice-soft); }
-html[data-device] .t-chips .t-kr { width: auto; min-height: 38px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 99px; background: rgba(10,14,24,.8); }
+html[data-device] .t-chips .t-kr { width: auto; min-height: 38px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 99px; background: var(--area); }
 html[data-device] .t-chips .t-ku { display: none; }
 html[data-device] .t-chips .t-kbusy { flex: none; margin: 0; min-height: 38px; max-width: none; font-size: 13px; white-space: nowrap; }
 html[data-device] .t-chips .t-kp { grid-row: 1; flex-direction: row; }
 /* its sheet, and where a new session goes */
-html[data-device] .o-sheet:has(.t-bh) { gap: 12px; padding-top: 0; border: 1px solid var(--edge); background: linear-gradient(#121A2E, #0C1221 45%); transition: transform .2s cubic-bezier(.2,.8,.3,1); }
+html[data-device] .o-sheet:has(.t-bh) { gap: 12px; padding-top: 0; border: 1px solid var(--edge); background: linear-gradient(var(--lift), var(--area) 45%); transition: transform .2s cubic-bezier(.2,.8,.3,1); }
 html[data-device=phone] .o-sheet:has(.t-bh) { padding: 0 16px calc(20px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; border-bottom: 0; box-shadow: 0 0 0 100vmax rgba(2,4,9,.6); animation: t-up .24s cubic-bezier(.2,.8,.3,1); }
 @keyframes t-up { from { transform: translateY(40%); opacity: .4; } }
 html[data-device] .t-bh { position: relative; display: flex; align-items: center; gap: 16px; padding: 34px 2px 10px 6px; touch-action: none; }
@@ -64,32 +65,32 @@ html[data-device] .t-bh > .t-kd { width: 14px; height: 14px; margin: 0 4px; }
 html[data-device] .t-bh > div { flex: 1; min-width: 0; }
 html[data-device] .t-bh h2 { font: 600 23px/1.2 var(--display); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .t-bh small { color: var(--mute); font: 400 14px var(--sans); }
-html[data-device] .t-bh input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--ice-edge); background: rgba(5,7,13,.6); color: var(--ink); font: 600 20px var(--display); }
-html[data-device] .t-bp { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(160,185,240,.1); color: var(--soft); }
+html[data-device] .t-bh input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--ice-edge); background: color-mix(in srgb, var(--space) calc(.6 * 100%), transparent); color: var(--ink); font: 600 20px var(--display); }
+html[data-device] .t-bp { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(var(--rim),.1); color: var(--soft); }
 html[data-device] .t-bq { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; }
-html[data-device] .t-bt { padding: 14px 14px 13px; border-radius: 20px; background: rgba(160,185,240,.075); }
+html[data-device] .t-bt { padding: 14px 14px 13px; border-radius: 20px; background: rgba(var(--rim),.075); }
 html[data-device] .t-bt span { color: var(--soft); font: 400 14px var(--sans); }
 html[data-device] .t-bt b { display: block; margin: 6px 0 10px; font: 500 32px/1 var(--display); letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
 html[data-device] .t-bt b small { margin-left: 2px; font-size: .52em; color: var(--mute); }
-html[data-device] .t-bt u { display: block; height: 6px; border-radius: 4px; background: linear-gradient(90deg, var(--c) var(--p), rgba(160,185,240,.14) var(--p)); }
+html[data-device] .t-bt u { display: block; height: 6px; border-radius: 4px; background: linear-gradient(90deg, var(--c) var(--p), rgba(var(--rim),.14) var(--p)); }
 html[data-device] .t-bt p { margin: 9px 0 0; color: var(--mute); font: 400 12.5px/1.3 var(--sans); }
 html[data-device] .t-bt.hot b { color: var(--c); }
-html[data-device] .t-bl { border-radius: 20px; overflow: hidden; background: rgba(160,185,240,.075); }
+html[data-device] .t-bl { border-radius: 20px; overflow: hidden; background: rgba(var(--rim),.075); }
 html[data-device] .t-br { position: relative; width: 100%; min-height: 58px; padding: 8px 16px 8px 12px; border: 0; border-radius: 0; background: none; display: flex; align-items: center; gap: 13px; text-align: left; font: 400 16px var(--sans); color: var(--ink); }
-html[data-device] button.t-br:active { background: rgba(160,185,240,.09); }
+html[data-device] button.t-br:active { background: rgba(var(--rim),.09); }
 html[data-device] .t-br + .t-br::before { content: ""; position: absolute; left: 59px; right: 0; top: 0; height: 1px; background: var(--line); }
-html[data-device] .t-br > i { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: rgba(124,200,255,.12); color: var(--ice); }
+html[data-device] .t-br > i { flex: none; width: 34px; height: 34px; border-radius: 16px; display: grid; place-items: center; background: rgba(var(--light),.12); color: var(--ice); }
 html[data-device] .t-br.amber > i { background: var(--amber-soft); color: var(--amber); }
 html[data-device] .t-br > span { flex: none; max-width: 70%; }
 html[data-device] .t-br > em { flex: 1; min-width: 0; text-align: right; font-style: normal; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .t-br > s { flex: none; width: 8px; height: 8px; margin: 0 3px 0 auto; border: solid #55648A; border-width: 1.8px 1.8px 0 0; rotate: 45deg; }
 html[data-device] .t-br > em + s { margin-left: -3px; }
-html[data-device] .t-sw { flex: none; position: relative; width: 50px; height: 30px; margin-left: auto; border-radius: 16px; background: #2A3654; transition: background .18s; }
+html[data-device] .t-sw { flex: none; position: relative; width: 50px; height: 30px; margin-left: auto; border-radius: 22px; background: #2A3654; transition: background .18s; }
 html[data-device] .t-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #C4D0E6; transition: translate .18s; }
 html[data-device] [aria-checked=true] .t-sw { background: var(--ice); }
-html[data-device] [aria-checked=true] .t-sw::after { translate: 20px 0; background: #06101C; }
+html[data-device] [aria-checked=true] .t-sw::after { translate: 20px 0; background: var(--on-ice); }
 html[data-device] .t-kn { display: grid; gap: 10px; }
-html[data-device] .t-kn button { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 16px; border-radius: 14px; font: 600 16px var(--display); }
+html[data-device] .t-kn button { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 16px; border-radius: 20px; font: 600 16px var(--display); }
 /* the page of another Kepler (a guest): its list never shows, only what it was opened for; Teams and the backlog are whole
    there, once the app is on that Kepler (t-place) */
 html.t-guest .o-orbit, html.t-guest:not(.t-place) .obar { visibility: hidden; }
@@ -101,19 +102,19 @@ html[data-device] .t-chips::-webkit-scrollbar { display: none; }
 html[data-device] .t-chips { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
 
 /* the cards: what needs him and what works in full, big enough for a thumb */
-html[data-device] .o-orbit.list .ocard { padding: 13px 14px 12px; border-radius: 16px; gap: 8px; scale: none; transition: none; }
+html[data-device] .o-orbit.list .ocard { padding: 13px 14px 12px; border-radius: 22px; gap: 8px; scale: none; transition: none; }
 html[data-device] .ocard :is(.o-key, .o-scan) { display: none; }
 html[data-device] .ocard .o-top { font-size: 12px; }
 html[data-device] .ocard .o-flag { font-size: 10px; padding: 1px 5px; }
-html[data-device] .ocard .o-x { opacity: 1; width: 34px; height: 34px; margin-left: auto; border-radius: 10px; font-size: 18px; }
+html[data-device] .ocard .o-x { opacity: 1; width: 34px; height: 34px; margin-left: auto; border-radius: 14px; font-size: 18px; }
 html[data-device] .ocard .o-title { font: 600 17px/1.3 var(--display); }
 html[data-device] .ocard .o-el { font-size: 12px; }
 html[data-device] .ocard .pill { font-size: 10.5px; }
 html[data-device] .ocard .o-tail { font-size: 13px; }
-html[data-device] .ocard .o-tail.live { font-size: 12.5px; padding: 8px 10px; border-radius: 10px; }
+html[data-device] .ocard .o-tail.live { font-size: 12.5px; padding: 8px 10px; border-radius: 14px; }
 html[data-device] .ocard .o-q { font-size: 14.5px; }
 html[data-device] .ocard .o-opts { gap: 8px; }
-html[data-device] .ocard .o-opts button { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
+html[data-device] .ocard .o-opts button { min-height: 44px; padding: 0 16px; border-radius: 18px; font-size: 14px; }
 html[data-device] .ocard .o-foot { font-size: 11.5px; color: var(--mute); }
 html[data-device] .o-orbit.list .ocard:is(.idle, .ended, .dormant) .o-agents { display: none; }
 
@@ -126,13 +127,13 @@ html[data-device] .t-title:not(.now):has(+ .t-say) { flex: none; }
 html[data-device] .t-say { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 13.5px var(--sans); color: var(--mute); white-space: nowrap; }
 html[data-device] .t-gap { flex: 1; }
 html[data-device] .t-arc { width: auto; min-width: 44px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 5px; font: 500 13px var(--sans); }
-html[data-device] .t-find { width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 13px; background: rgba(5,7,13,.6); color: var(--ink); font: 500 15px var(--sans); }
+html[data-device] .t-find { width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 18px; background: color-mix(in srgb, var(--space) calc(.6 * 100%), transparent); color: var(--ink); font: 500 15px var(--sans); }
 
 /* the Keplers in the list (orbit.js layoutAreas): an area each, its name in its colour; what works lifted, the rest as
    rows — a title, what came out last, when —, the question that waits longest at the bottom, under the thumb */
 html[data-device] .stage.list #oEmpty { display: none !important; }
 html[data-device] .t-top:not(:has(> :not([hidden]))) { display: none; }
-html[data-device] .t-sec { flex: none; border-radius: 18px; background: #0B0F1A; overflow: hidden; }
+html[data-device] .t-sec { flex: none; border-radius: 24px; background: var(--area); overflow: hidden; }
 html[data-device] .t-sec:last-of-type { margin-bottom: 14px; }
 html[data-device] .t-sech { display: flex; align-items: flex-start; padding-right: 3px; }
 /* the assistant's own session, before the Kepler's name: a thumb's size round a small sign */
@@ -145,7 +146,7 @@ html[data-device] .t-kh { flex: 1; min-width: 0; min-height: 50px; padding: 0 0 
 html[data-device] .t-kh > b { flex: 1; min-width: 0; font: 600 17.5px/50px var(--display); color: var(--k); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .t-kq { flex: none; display: flex; gap: 12px; font: 400 12px/1 var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; }
 html[data-device] .t-kq b { font-weight: 500; color: var(--said); }
-html[data-device] .t-kq u { display: block; margin-top: 5px; height: 3px; border-radius: 2px; text-decoration: none; background: linear-gradient(90deg, var(--c, #7F8CA8) var(--p), rgba(200,215,255,.13) var(--p)); }
+html[data-device] .t-kq u { display: block; margin-top: 5px; height: 3px; border-radius: 2px; text-decoration: none; background: linear-gradient(90deg, var(--c, #7F8CA8) var(--p), rgba(var(--rim),.13) var(--p)); }
 html[data-device] .t-kq .hot { --c: var(--amber); }
 html[data-device] .t-kq .hot b { color: var(--amber); }
 html[data-device] .t-kw { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
@@ -157,7 +158,7 @@ html[data-device] .t-kplus:disabled { opacity: .35; }
 /* what a plugin's station is at there (KeplerOrbit.registerStation touch): a line under the name, a tap opens it */
 html[data-device] .t-sech:has(.t-kbusy) { flex-wrap: wrap; }
 html[data-device] .t-sech:has(.t-kbusy) .t-kh { flex-basis: calc(100% - 60px); }
-html[data-device] .t-kbusy { margin: 0 11px 12px 14px; min-height: 44px; max-width: calc(100% - 25px); padding: 0 16px 0 14px; border: 1px solid var(--ice-edge); border-radius: 22px; background: rgba(124,200,255,.10); display: flex; align-items: center; gap: 10px; text-align: left; font: 500 14.5px/1.3 var(--sans); color: var(--ice-hi); }
+html[data-device] .t-kbusy { margin: 0 11px 12px 14px; min-height: 44px; max-width: calc(100% - 25px); padding: 0 16px 0 14px; border: 1px solid var(--ice-edge); border-radius: 22px; background: rgba(var(--light),.10); display: flex; align-items: center; gap: 10px; text-align: left; font: 500 14.5px/1.3 var(--sans); color: var(--ice-hi); }
 html[data-device] .t-kbusy i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 html[data-device] .t-none { border-top: 1px solid var(--line); padding: 15px 14px; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device] .t-more { width: 100%; height: 48px; padding: 0 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; display: flex; align-items: center; gap: 10px; text-align: left; font: 400 13px var(--sans); color: var(--mute); }
@@ -168,7 +169,7 @@ html[data-device] .t-more i { width: 7px; height: 7px; margin: 0 5px 4px 0; bord
 html[data-device] .t-more[aria-expanded="true"] i { rotate: 225deg; margin-bottom: -4px; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .o-slot { margin: 0 !important; overflow: hidden; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .o-slot > .ocard { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title el" "tail repo"; align-content: center; align-items: center; gap: 2px 12px;
-  min-height: 56px; padding: 8px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: #0B0F1A; box-shadow: none; filter: none; }
+  min-height: 56px; padding: 8px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--area); box-shadow: none; filter: none; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard :is(.o-top, .o-state) { display: contents; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard :is(.o-dot, .o-flag, .o-x, .o-foot, .pill) { display: none; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard .o-title { grid-area: title; margin: 0; font: 500 15.5px/1.3 var(--display); color: var(--ink); -webkit-line-clamp: 1; }
@@ -179,27 +180,29 @@ html[data-device] .o-orbit.list .t-sec .ocard .o-tail { grid-area: tail; display
 html[data-device] .o-orbit.list .t-sec .usual .o-tail { grid-column: 1 / -1; }
 /* at work: lifted, its time in green */
 html[data-device] .o-orbit.list .t-sec .o-slot:has(> .working) { padding: 0 5px 5px; }
-html[data-device] .o-orbit.list .t-sec .ocard.working { grid-template-areas: "title el" "agents repo" "tail tail"; padding: 10px 10px 11px; border: 0; border-radius: 14px; background: #141C2E; }
+html[data-device] .o-orbit.list .t-sec .ocard.working { grid-template-areas: "title el" "agents repo" "tail tail"; padding: 10px 10px 11px; border: 0; border-radius: 20px; background: var(--lift); }
 html[data-device] .o-orbit.list .t-sec .ocard.working .o-title { font: 600 17px/1.25 var(--display); -webkit-line-clamp: 2; }
-html[data-device] .o-orbit.list .t-sec .ocard.working .o-el { align-self: start; font: 500 12.5px/21px var(--sans); color: #5FD7A0; }
+html[data-device] .o-orbit.list .t-sec .ocard.working .o-el { align-self: start; font: 500 12.5px/21px var(--sans); color: var(--green); }
 html[data-device] .o-orbit.list .t-sec .ocard.working .o-el::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; }
 html[data-device] .o-orbit.list .t-sec .ocard.working .o-tail { margin-top: 2px; font: 400 14px/1.42 var(--sans); color: var(--said); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; }
 html[data-device] .o-orbit.list .t-sec .ocard .o-agents { grid-area: agents; justify-self: start; padding: 0; border: 0; background: none; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device] .o-orbit.list .t-sec .ocard .o-agents i { display: none; }
 /* a question: the longest waiting in the dock, any other on top of its area */
-html[data-device] .o-orbit.list .t-dock { position: sticky; bottom: 0; z-index: 3; flex: none; margin: auto -12px 0; padding: 18px 12px 10px; background: linear-gradient(transparent, #05070D 18px); }
-html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "of title el"; gap: 0 6px; padding: 13px 14px 14px; background: #1D1610; }
-html[data-device] .o-orbit.list .t-dock .ocard.waiting { border: 1px solid rgba(255,184,107,.4); border-radius: 20px; }
+html[data-device] .o-orbit.list .t-dock { position: sticky; bottom: 0; z-index: 3; flex: none; margin: auto -12px 0; padding: 18px 12px 10px; background: linear-gradient(transparent, var(--space) 18px); }
+html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "of title el"; gap: 0 8px; padding: 18px 20px 20px; background: linear-gradient(180deg, var(--lift), var(--area)); box-shadow: inset 0 1px 0 rgba(var(--pale),.20), inset 0 0 0 1px rgba(var(--rim),.12); }
+/* the small amber light before whose it is */
+html[data-device] .o-orbit.list .t-dock .ocard.waiting .o-of::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; background: #FFD29B; box-shadow: 0 0 10px rgba(var(--call),1), 0 0 24px 3px rgba(var(--call),.45); vertical-align: 0; }
+html[data-device] .o-orbit.list .t-dock .ocard.waiting { border: 0; border-radius: 26px; }
 html[data-device] .o-orbit.list .t-sec .ocard.waiting { grid-template-areas: "title title el"; }
 html[data-device] .o-orbit.list .ocard.waiting .o-of { grid-area: of; font: 600 13px var(--sans); color: var(--k); }
 html[data-device] .o-orbit.list .t-sec .ocard.waiting :is(.o-of, .o-repo), html[data-device] .o-orbit.list .t-dock .ocard.waiting .o-repo { display: none; }
 html[data-device] .o-orbit.list .t-dock .ocard.waiting .o-title { font: 400 13px/1.4 var(--sans); color: var(--soft); }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting > :is(.o-q, .o-cmd, .o-opts, .o-lean) { grid-column: 1 / -1; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-q { margin-top: 5px; font: 600 17px/1.32 var(--display); color: var(--ink); }
-html[data-device] .o-orbit.list .o-cmd { min-width: 0; margin-top: 9px; padding: 7px 10px; border-radius: 9px; background: rgba(0,0,0,.32); font: 400 12px/1.45 var(--mono); color: var(--said); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+html[data-device] .o-orbit.list .o-cmd { min-width: 0; margin-top: 9px; padding: 7px 10px; border-radius: 13px; background: rgba(5,10,19,.55); font: 400 12.5px/1.5 var(--mono); color: var(--said); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts { margin-top: 11px; gap: 8px; }
-html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts button { flex: 1 1 0; min-width: 30%; min-height: 46px; padding: 4px 10px; border: 0; border-radius: 13px; background: rgba(255,220,180,.09); color: var(--ink); font: 600 15px var(--sans); }
-html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts :is([data-do=allow], [data-do=open], .rec) { order: 2; background: var(--amber); color: var(--on-amber); }
+html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts button { flex: 1 1 0; min-width: 30%; min-height: 46px; padding: 4px 10px; border: 0; border-radius: 99px; background: rgba(var(--rim),.10); color: var(--soft); font: 500 16px var(--display); }
+html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts :is([data-do=allow], [data-do=open], .rec) { order: 2; background: var(--go); color: var(--on-ice); }
 html[data-device] .o-orbit.list .t-sec .t-swipe { border-radius: 0; }
 
 /* Kepler's bar is the PC's: in the app he is talked to in its own Kepler tab */
@@ -208,7 +211,7 @@ html[data-device] .o-ask { display: none !important; }
 /* a sheet (the panel's session, Kepler's questions): from below, full width */
 html[data-device=phone] .o-sheet { left: 0; right: 0; top: auto; bottom: 0; translate: none; width: auto; max-height: 86%; overflow-y: auto; border-radius: 20px 20px 0 0;
   border-style: solid; padding: 20px 16px 24px; }
-html[data-device] .o-sheet .o-acts button { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
+html[data-device] .o-sheet .o-acts button { min-height: 44px; padding: 0 16px; border-radius: 18px; font-size: 14px; }
 
 /* ── the phone ── */
 /* the bar: the header alone (the offline line under it); a detail has a bar of its own */
@@ -217,20 +220,21 @@ html[data-device=phone] .obar > :not(.t-head, #oOff) { display: none !important;
 html[data-device=phone].t-detail .obar { display: none; }
 html[data-device] .stage { grid-row: 2; } /* its row whether the bar shows or not (.app: auto, 1fr) */
 /* a detail: the whole screen, nothing of the orbit through it */
-html[data-device=phone] .stage.list .o-focus { inset: 0; display: flex; flex-direction: column; background: #05070D; }
-html[data-device=phone] .o-focus > :is(.o-rail, .o-aside) { display: none !important; }
+html[data-device=phone] .stage.list .o-focus { inset: 0; display: flex; flex-direction: column; background: var(--space); }
+html[data-device=phone] .o-focus > .o-rail { display: none !important; }
+html[data-device=phone] .o-focus > .dw-win { flex: 1 1 auto; }
 html[data-device=phone] .o-focus .chat,
 html[data-device=phone] .o-focus :is(.o-teams, .o-backlog, .o-pstation) { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 
 /* the session's chat */
-html[data-device] .chat > header { flex-wrap: nowrap; gap: 4px; min-height: 60px; padding: 0 8px 0 4px; background: rgba(7,10,18,.9); }
+html[data-device] .chat > header { flex-wrap: nowrap; gap: 4px; min-height: 60px; padding: 0 8px 0 4px; background: color-mix(in srgb, var(--space) calc(.9 * 100%), transparent); }
 html[data-device] .chat .h-main { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; gap: 1px; }
 html[data-device] .chat h1 { font: 600 17px/1.3 var(--display); }
-html[data-device] .chat .where { font: 500 11.5px var(--mono); color: var(--soft); }
+html[data-device] .chat .where { order: 0; font: 400 13px var(--sans); color: var(--soft); }
 html[data-device] .chat .h-side { flex: none; gap: 6px; }
 html[data-device] .chat .h-side .cost { display: none !important; }
 html[data-device] .chat .h-side .pill { font-size: 10.5px; }
-html[data-device] .chat .h-side [id^="end"] { height: 36px; padding: 0 12px; border-radius: 10px; }
+html[data-device] .chat .h-side [id^="end"] { height: 36px; padding: 0 12px; border-radius: 14px; }
 /* the phone's: the title has the width; the buttons in one row, the state and the context small under them */
 html[data-device=phone] .chat .h-side { flex-wrap: wrap; justify-content: flex-end; max-width: 176px; gap: 4px 6px; }
 html[data-device=phone] .chat .h-side::before { content: ""; order: 1; flex: 0 0 100%; height: 0; margin-top: -4px; }
@@ -242,11 +246,11 @@ html[data-device] .c-log > .e { padding-left: 0; }
 html[data-device] .c-log .tl { display: none; }
 html[data-device] .e .md { font-size: 15px; line-height: 1.55; }
 html[data-device] .e.user { display: flex; flex-direction: column; align-items: flex-end; }
-html[data-device] .e.user .u-box { max-width: 84%; padding: 10px 14px; border-radius: 18px 18px 6px 18px; border-color: rgba(124,200,255,.22); background: rgba(124,200,255,.14);
+html[data-device] .e.user .u-box { max-width: 84%; padding: 10px 14px; border-radius: 24px 18px 6px 18px; border-color: rgba(var(--light),.22); background: rgba(var(--light),.14);
   font-size: 15px; line-height: 1.5; color: var(--ink); }
 /* a step: one line, a tap opens it */
-html[data-device] .e.tool .t-head { min-height: 40px; align-items: center; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,32,.9);
-  font: 500 12.5px var(--mono); }
+html[data-device] .e.tool .t-head { min-height: 40px; align-items: center; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--area);
+  font: 400 14px var(--sans); }
 html[data-device] .e.tool.running .t-head { border-color: var(--ice-edge); }
 html[data-device] .e.tool.error .t-head { border-color: rgba(255,107,107,.45); }
 html[data-device] .e.tool .t-head b { font-weight: 600; }
@@ -266,21 +270,21 @@ html[data-device] .c-log > .e.ask { position: sticky; bottom: 0; z-index: 2; }
    stood under the head, out of reach — stuck to the bottom, the log scrolled away beneath it). */
 html[data-device] .c-log > .e.ask > .ask { max-height: 64dvh; overflow-y: auto; overscroll-behavior: contain; }
 html[data-device] .c-log > .e.ask > .ask > .opts { position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 10px 14px 14px;
-  background: linear-gradient(rgba(255,184,107,.04), rgba(255,184,107,.04)), #0D1220; box-shadow: 0 -10px 16px #10141F; }
-html[data-device] .e > .ask { gap: 10px; padding: 14px; border-radius: 18px; border-color: rgba(255,184,107,.45);
-  background: linear-gradient(180deg, rgba(255,184,107,.10), rgba(255,184,107,.04)), #0D1220; box-shadow: 0 -12px 28px rgba(5,7,13,.85); }
+  background: linear-gradient(rgba(var(--call),.04), rgba(var(--call),.04)), var(--area); box-shadow: 0 -10px 16px var(--space); }
+html[data-device] .e > .ask { gap: 10px; padding: 14px; border-radius: 24px; border-color: rgba(var(--call),.45);
+  background: linear-gradient(180deg, rgba(var(--call),.10), rgba(var(--call),.04)), var(--area); box-shadow: 0 -12px 28px color-mix(in srgb, var(--space) calc(.85 * 100%), transparent); }
 html[data-device] .ask-h { font-size: 16px; }
-html[data-device] .ask .opts button, html[data-device] .ask .q-opt { min-height: 48px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+html[data-device] .ask .opts button, html[data-device] .ask .q-opt { min-height: 48px; padding: 0 16px; border-radius: 18px; font-size: 14.5px; }
 html[data-device] .ask .reason { min-height: 44px; font-size: 15px; }
 /* the composer: the field, then attach and the chat's settings, the mic, stop and send */
-html[data-device] .chat footer { padding: 10px 12px 14px; background: rgba(7,10,18,.96); }
-html[data-device] .cbox { gap: 10px; padding: 0; border: 0; background: none; }
-html[data-device] .cbox textarea { min-height: 48px; max-height: 160px; padding: 12px 16px; border-radius: 24px; border: 1px solid var(--edge); background: #0A0E18; font: 15.5px/1.45 var(--sans); }
+html[data-device] .chat footer { padding: 10px 12px 14px; background: color-mix(in srgb, var(--space) calc(.96 * 100%), transparent); }
+html[data-device] .cbox { gap: 10px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+html[data-device] .cbox textarea { min-height: 48px; max-height: 160px; padding: 12px 16px; border-radius: 24px; border: 1px solid var(--edge); background: rgba(6,12,22,.6); font: 15.5px/1.45 var(--sans); }
 html[data-device] .cbox textarea:focus { border-color: var(--ice-edge); }
 html[data-device] .crow { gap: 8px; }
 html[data-device] .crow .hint { display: none; }
 html[data-device] .crow [id^="attach"] { order: 1; }
-html[data-device] .crow .cfg { order: 2; height: 42px; min-width: 0; padding: 0 14px; border-radius: 21px; border: 0; background: rgba(200,215,255,.07); font-size: 13px; }
+html[data-device] .crow .cfg { order: 2; height: 42px; min-width: 0; padding: 0 14px; border-radius: 21px; border: 0; background: rgba(var(--rim),.07); font-size: 13px; }
 html[data-device] .crow .mic { order: 3; margin-left: auto; }
 html[data-device] .crow .c-stop { order: 4; }
 html[data-device] .crow .c-send { order: 5; }
@@ -291,23 +295,23 @@ html[data-device=phone] .o-teams .tl-chat { display: none; }
 html[data-device=phone] .o-teams.chat-open .tl-list { display: none; }
 html[data-device=phone] .o-teams.chat-open .tl-chat { display: grid; }
 html[data-device=phone] .tl-list { border-right: 0; padding: 4px 8px 24px; }
-html[data-device=phone] .tl-item { min-height: 66px; padding: 10px 12px; border-radius: 12px; font-size: 15px; }
+html[data-device=phone] .tl-item { min-height: 66px; padding: 10px 12px; border-radius: 18px; font-size: 15px; }
 html[data-device=phone] .tl-item .s { font-size: 13.5px; }
 html[data-device=phone] :is(.tl-ren, .tl-del) { display: none; }
 html[data-device=phone] .tl-gh { min-height: 40px; font-size: 11px; }
-html[data-device=phone] .tl-head { min-height: 60px; padding: 0 8px 0 4px; gap: 6px; background: rgba(7,10,18,.9); }
+html[data-device=phone] .tl-head { min-height: 60px; padding: 0 8px 0 4px; gap: 6px; background: color-mix(in srgb, var(--space) calc(.9 * 100%), transparent); }
 html[data-device=phone] .tl-head b { font-size: 16.5px; }
 html[data-device=phone] .tl-log { padding: 12px 14px; gap: 8px; }
 html[data-device=phone] .tm { max-width: 82%; }
 html[data-device=phone] .tm-b { padding: 9px 13px; border-radius: 18px 18px 18px 6px; font-size: 15px; }
-html[data-device=phone] .tm.mine .tm-b { border-radius: 18px 18px 6px 18px; background: rgba(154,166,255,.20); border-color: rgba(154,166,255,.30); color: var(--ink); }
+html[data-device=phone] .tm.mine .tm-b { border-radius: 18px 18px 6px 18px; background: rgba(var(--light),.15); color: var(--ink); }
 html[data-device=phone] .tm-react { display: none; }
-html[data-device=phone] .tl-comp { padding: 10px 12px 14px; gap: 8px; background: rgba(7,10,18,.96); }
+html[data-device=phone] .tl-comp { padding: 10px 12px 14px; gap: 8px; background: color-mix(in srgb, var(--space) calc(.96 * 100%), transparent); }
 html[data-device=phone] .tl-comp textarea { min-height: 48px; padding: 12px 16px; border-radius: 24px; font-size: 15.5px; }
 html[data-device=phone] .tl-acts button { min-height: 44px; border-radius: 22px; padding: 0 14px; font-size: 14px; }
 /* the reply cards in his voice: one under the other, big enough for a thumb, three lines (no hover shows the rest) */
 html[data-device=phone] .tl-cards { grid-template-columns: 1fr; }
-html[data-device=phone] .tl-card { padding: 9px 13px; border-radius: 14px; }
+html[data-device=phone] .tl-card { padding: 9px 13px; border-radius: 20px; }
 html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 3; font-size: 14px; }
 html[data-device=phone] .tl-card .k i { display: none; }
 html[data-device=phone] :is(.tl-rlang button, .tl-ragain) { min-height: 32px; padding: 0 11px; }
@@ -318,7 +322,7 @@ html[data-device] .tl-stories { gap: 12px; padding: 10px 14px 8px; }
 /* the context: over the chat when its head's Context asks (Back closes it), never beside it */
 html[data-device=phone] .o-teams.ctx-phone .tl-chat { display: none !important; }
 html[data-device=phone] .o-teams.ctx-phone .tl-ctx { display: grid !important; border-left: 0; padding: 0 14px 24px; }
-html[data-device=phone] .tl-ctxhead { display: flex; position: sticky; top: 0; z-index: 2; margin: 0 -14px; padding: 8px 6px; background: rgba(7,10,18,.96); }
+html[data-device=phone] .tl-ctxhead { display: flex; position: sticky; top: 0; z-index: 2; margin: 0 -14px; padding: 8px 6px; background: color-mix(in srgb, var(--space) calc(.96 * 100%), transparent); }
 html[data-device=phone] .tl-ctxhead button { min-height: 44px; border: 0; background: none; color: var(--ice); font-size: 15px; }
 
 /* the Backlog: its pane the whole screen */
@@ -335,42 +339,32 @@ html[data-device=tablet] .obar .t-title { flex: none; margin-right: 6px; order: 
 html[data-device=tablet] .app { grid-template-columns: minmax(0, 1fr); }
 html[data-device=tablet] .obar { min-width: 0; }
 html[data-device=tablet] .obar .t-chips { order: 2; flex: 0 1 auto; min-width: 0; margin: 0; padding: 0; }
-html[data-device=tablet] .obar :is(.o-meet, .o-chip.mail, #oOff) { order: 3; }
+html[data-device=tablet] .obar :is(#oMeet, #oMail, #oOff) { order: 3; }
 html[data-device=tablet] .obar .o-grow { order: 4; flex: 1; }
 html[data-device=tablet] .obar .t-inst { order: 5; }
 html[data-device=tablet] .obar .t-ic { order: 6; }
-html[data-device=tablet] .obar .o-new { order: 7; height: 44px; padding: 0 18px 0 14px; border-radius: 14px; display: flex; align-items: center; gap: 7px; font: 600 14.5px var(--sans); }
-html[data-device=tablet] .obar .o-sum { display: none; }
-/* the rings: the asleep as pills on the outer ring, a tap wakes one */
-html[data-device=tablet] .o-orbit:not(.list) .o-slot:has(> .ocard.dormant) { width: auto; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border-radius: 99px;
-  background: rgba(10,14,24,.85); box-shadow: none; filter: none; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant :is(.o-top, .o-state) { display: contents; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant :is(.o-repo, .o-flag, .o-key, .o-x, .pill, .o-agents, .o-foot, .o-tail, .o-q, .o-opts, .o-lean) { display: none; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-dot { opacity: .6; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-title { font: 500 13px var(--sans); color: var(--soft); white-space: nowrap; -webkit-line-clamp: 1; max-width: 230px; }
-html[data-device=tablet] .o-orbit:not(.list) .ocard.dormant .o-el { margin: 0; font: 500 11px var(--mono); color: var(--mute); }
-html[data-device=tablet] .o-orbit:not(.list) .ocard .o-title { font-size: 16px; }
+html[data-device=tablet] .obar #oNew { order: 7; height: 44px; padding: 0 18px 0 14px; border-radius: 20px; display: flex; align-items: center; gap: 7px; font: 600 14.5px var(--sans); }
 /* a session's chat: the sessions on the left, the chat beside them, no column */
-html[data-device=tablet] .o-focus { inset: 0; grid-template-columns: 320px minmax(0, 1fr); background: #05070D; }
-html[data-device=tablet] .o-focus > .o-aside, html[data-device=tablet] .o-jbtn { display: none !important; }
-html[data-device=tablet] .o-focus > .o-rail { width: auto; justify-self: stretch; align-items: stretch; gap: 2px; padding: 0 10px 16px; background: rgba(7,10,18,.9); border-right: 1px solid var(--line); }
-html[data-device=tablet] .o-focus .chat { grid-column: 2; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
+html[data-device=tablet] .o-focus { inset: 0; grid-template-columns: 320px minmax(0, 1fr); background: var(--space); }
+html[data-device=tablet] .o-focus > .o-rail { display: flex; flex-direction: column; overflow: hidden auto; width: auto; justify-self: stretch; align-items: stretch; gap: 2px; padding: 0 10px 16px; background: color-mix(in srgb, var(--space) calc(.9 * 100%), transparent); border-right: 1px solid var(--line); }
+html[data-device=tablet] .o-focus > .dw-win { grid-column: 2; }
+html[data-device=tablet] .o-focus:is(.teams, .backlog) > .dw-win { grid-column: 1; }
+html[data-device=tablet] .o-focus .chat { grid-column: 2; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--space); }
 html[data-device=tablet] .chat .t-back { display: none; }
 html[data-device=tablet] .t-lhead { display: flex; align-items: center; gap: 6px; height: 64px; flex: none; }
-html[data-device=tablet] .t-orbit { position: relative; height: 40px; padding: 0 12px 0 26px; border-radius: 12px; font: 500 13px var(--sans); }
+html[data-device=tablet] .t-orbit { position: relative; height: 40px; padding: 0 12px 0 26px; border-radius: 18px; font: 500 13px var(--sans); }
 html[data-device=tablet] .t-orbit::before { content: ""; position: absolute; left: 12px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: 45deg; }
 html[data-device=tablet] .t-lhead b { flex: 1; padding-left: 6px; font: 600 18px var(--display); color: var(--ink); }
-html[data-device=tablet] .t-add { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: var(--ice-soft); color: var(--ice-hi); font: 400 24px/1 var(--sans); }
-html[data-device=tablet] .t-lgh { padding: 12px 10px 6px; font: 600 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
-html[data-device=tablet] .t-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 12px; border: 1px solid transparent; background: none; text-align: left; }
+html[data-device=tablet] .t-add { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 18px; background: var(--ice-soft); color: var(--ice-hi); font: 400 24px/1 var(--sans); }
+html[data-device=tablet] .t-lgh { padding: 12px 10px 6px; font: 500 13.5px var(--sans); color: var(--mute); }
+html[data-device=tablet] .t-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 18px; border: 1px solid transparent; background: none; text-align: left; }
 html[data-device=tablet] .t-row > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 html[data-device=tablet] .t-row.dormant > i { opacity: .55; }
 html[data-device=tablet] .t-rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 html[data-device=tablet] .t-rt b { font: 500 14.5px var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device=tablet] .t-row.dormant .t-rt b { color: var(--soft); }
-html[data-device=tablet] .t-rt small { font: 400 11.5px var(--mono); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html[data-device=tablet] .t-ra { flex: none; font: 500 11.5px var(--mono); color: var(--mute); }
+html[data-device=tablet] .t-rt small { font: 400 13px var(--sans); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-device=tablet] .t-ra { flex: none; font: 400 13px var(--sans); color: var(--mute); }
 html[data-device=tablet] .t-row.working .t-ra { color: var(--ice-hi); }
 html[data-device=tablet] .t-row.waiting { border-color: var(--amber-edge); }
 html[data-device=tablet] .t-row.waiting .t-ra { color: var(--amber); }
@@ -378,29 +372,29 @@ html[data-device=tablet] .t-row.on { border-color: var(--ice-edge); background: 
 /* a station: the whole width (Teams its chats beside the chat, the Backlog its lanes side by side) */
 html[data-device=tablet] .o-focus:is(.teams, .backlog) { grid-template-columns: minmax(0, 1fr); }
 html[data-device=tablet] .o-focus:is(.teams, .backlog) > .o-rail { display: none; }
-html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: #05070D; }
+html[data-device=tablet] .o-focus :is(.o-teams, .o-backlog) { grid-column: 1; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--space); }
 html[data-device=tablet] .o-teams { grid-template-columns: 360px minmax(0, 1fr); }
-html[data-device=tablet] .tl-item { min-height: 62px; padding: 9px 12px; border-radius: 12px; font-size: 14.5px; }
-html[data-device=tablet] .obar .o-new { white-space: nowrap; flex-shrink: 0; }
+html[data-device=tablet] .tl-item { min-height: 62px; padding: 9px 12px; border-radius: 18px; font-size: 14.5px; }
+html[data-device=tablet] .obar #oNew { white-space: nowrap; flex-shrink: 0; }
 
 /* ── the phone's Backlog: the search and + Story, the epics in a row to scroll, the horizons as tabs (a swipe goes to the
    next), the stories big; a story's sheet the whole screen ── */
 html[data-device=phone] .bl .bl-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px 0; }
 html[data-device=phone] .bl .bl-bar select { display: none; }
-html[data-device=phone] .bl .search { height: 44px; border-radius: 12px; }
+html[data-device=phone] .bl .search { height: 44px; border-radius: 18px; }
 html[data-device=phone] .bl .search input { height: 42px; font-size: 15px; }
-html[data-device=phone] .bl .bl-bar .btn.primary { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+html[data-device=phone] .bl .bl-bar .btn.primary { height: 44px; padding: 0 16px; border-radius: 18px; font-size: 14.5px; }
 html[data-device=phone] .bl .chips { flex-wrap: nowrap; overflow-x: auto; padding: 10px 8px 2px; gap: 8px; }
 html[data-device=phone] .bl .chip { flex: none; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 13px; }
 html[data-device=phone] .bl .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 10px 8px 0; border-bottom: 1px solid var(--line); }
 html[data-device=phone] .bl .lanes button { height: 46px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--soft); font: 500 14px var(--sans); }
 html[data-device=phone] .bl .lanes button[aria-selected="true"] { border-bottom-color: #6FD6D0; color: var(--ink); font-weight: 600; }
-html[data-device=phone] .bl .lanes .n { font: 500 12px var(--mono); color: var(--mute); }
+html[data-device=phone] .bl .lanes .n { font: 400 13.5px var(--sans); color: var(--mute); }
 html[data-device=phone] .bl .lanes button[aria-selected="true"] .n { color: #6FD6D0; }
 html[data-device=phone] .bl .board.one { padding: 4px 8px 24px; }
 html[data-device=phone] .bl .board.one .colhead { display: none; }
 html[data-device=phone] .bl .board.one .col { padding-top: 10px; gap: 10px; }
-html[data-device=phone] .bl .story { padding: 13px 14px 12px; border-radius: 16px; gap: 8px; background: linear-gradient(180deg, #0F1526, #0D1220); }
+html[data-device=phone] .bl .story { padding: 13px 14px 12px; border-radius: 22px; gap: 8px; background: linear-gradient(180deg, var(--lift), var(--area)); }
 html[data-device=phone] .bl .story .id { font-size: 12px; font-weight: 600; color: #6FD6D0; }
 html[data-device=phone] .bl .story .ep { font-size: 12px; }
 html[data-device=phone] .bl .story .size { font-size: 11px; padding: 1px 7px; }
@@ -408,27 +402,27 @@ html[data-device=phone] .bl .story .viz { display: none; }
 html[data-device=phone] .bl .story .st { font: 500 15.5px/1.4 var(--display); }
 html[data-device=phone] .bl .story .tg { font-size: 11.5px; padding: 2px 8px; }
 html[data-device=phone] .bl .who { font-size: 12.5px; }
-html[data-device=phone] .bl .col .emptydrop { height: 64px; border-radius: 14px; font-size: 13px; }
-html[data-device=phone] .bl .bl-sheet { width: 100%; padding: 4px 14px 16px; gap: 12px; border-left: 0; background: #05070D; }
+html[data-device=phone] .bl .col .emptydrop { height: 64px; border-radius: 20px; font-size: 13px; }
+html[data-device=phone] .bl .bl-sheet { width: 100%; padding: 4px 14px 16px; gap: 12px; border-left: 0; background: var(--space); }
 html[data-device=phone] .bl .bl-sheet .phead { min-height: 56px; }
-html[data-device=phone] .bl .bl-sheet :is(input, select, textarea) { min-height: 44px; font-size: 15px; border-radius: 12px; }
+html[data-device=phone] .bl .bl-sheet :is(input, select, textarea) { min-height: 44px; font-size: 15px; border-radius: 18px; }
 html[data-device=phone] .bl .bl-sheet .hseg button { min-height: 42px; font-size: 14px; }
 html[data-device=phone] .bl .bl-sheet .pfoot { flex-wrap: wrap; gap: 8px; }
-html[data-device=phone] .bl .bl-sheet .pfoot :is(.btn, .ib) { min-height: 46px; padding: 0 16px; border-radius: 12px; font-size: 14.5px; }
+html[data-device=phone] .bl .bl-sheet .pfoot :is(.btn, .ib) { min-height: 46px; padding: 0 16px; border-radius: 18px; font-size: 14.5px; }
 
 /* ── the composers' rows ("schief und krumm", then "kindisch"): one size, one quiet fill for all but
    Send — no rims, no larger mic —, nothing over Send ── */
 html[data-device] :is(.crow :is([id^="attach"], .voice, .mic, .c-stop, .c-send), .tl-acts :is(.t-mic, .tl-emo)) {
   flex: none; display: grid; place-items: center; width: 42px; min-width: 42px; height: 42px; min-height: 0; padding: 0; gap: 0;
-  border: 0; border-radius: 50%; background: rgba(200,215,255,.07); color: var(--said); }
+  border: 0; border-radius: 50%; background: rgba(var(--rim),.07); color: var(--said); }
 html[data-device] :is(.crow :is([id^="attach"], .voice, .mic), .tl-acts .t-mic) svg { width: 20px; height: 20px; }
 html[data-device] .crow .mic #micText:empty { display: none; }
 html[data-device] .crow .c-stop { background: rgba(255,107,107,.13); color: var(--red); }
 html[data-device] .crow .c-stop svg { width: 12px; height: 12px; }
-html[data-device] .crow .c-send { background: var(--ice); color: var(--on-ice); }
+html[data-device] .crow .c-send { background: var(--go); color: var(--on-ice); }
 html[data-device] .crow .c-send svg { width: 18px; height: 18px; }
-html[data-device] :is(.crow :is([id^="attach"], .voice, .mic, .c-stop), .tl-acts :is(.t-mic, .tl-emo)):active { background: rgba(200,215,255,.14); }
-html[data-device] .crow .mic.recording, html.t-dictating[data-device] .tl-acts .t-mic { background: var(--red); color: #0A0E18; }
+html[data-device] :is(.crow :is([id^="attach"], .voice, .mic, .c-stop), .tl-acts :is(.t-mic, .tl-emo)):active { background: rgba(var(--rim),.14); }
+html[data-device] .crow .mic.recording, html.t-dictating[data-device] .tl-acts .t-mic { background: var(--red); color: rgba(6,12,22,.6); }
 html[data-device] .crow .mic.busy { color: var(--ice); }
 html[data-device] .crow .voice[aria-pressed="true"] { background: var(--ice-soft); color: var(--ice); }
 html[data-device] .vbar { padding: 6px 6px 6px 14px; font-size: 13px; }
@@ -444,7 +438,7 @@ html[data-device] .crow .cfg .c-model { min-width: 0; overflow: hidden; text-ove
 html[data-device] .c-log .e::before { display: none; }
 html[data-device] .e.tool.folded { display: none; }
 html[data-device] .e.steps { display: flex; align-items: center; gap: 9px; width: auto; max-width: 100%; min-height: 40px; margin-inline: 0 auto; padding: 0 14px 0 12px;
-  border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,32,.9); color: var(--soft); font: 500 12.5px var(--mono); text-align: left; }
+  border-radius: 18px; border: 1px solid var(--line); background: var(--area); color: var(--soft); font: 400 14px var(--sans); text-align: left; }
 html[data-device] .c-log .e.steps::before { content: "✓"; display: inline; position: static; width: auto; background: none; color: var(--green); font: 600 13px var(--sans); }
 html[data-device] .e.steps b { font-weight: 600; color: var(--ink); }
 html[data-device] .e.steps span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -452,7 +446,7 @@ html[data-device] .e.steps::after { content: "▸"; color: var(--mute); }
 html[data-device] .e.steps.open::after { content: "▾"; }
 /* the pictures of the steps in it: one row a thumb pushes on */
 html[data-device] .s-pics { flex-wrap: nowrap; overflow-x: auto; padding-left: 0; margin-bottom: -6px; }
-html[data-device] .s-pics img.pv.thumb { width: 112px; height: 72px; border-radius: 10px; }
+html[data-device] .s-pics img.pv.thumb { width: 112px; height: 72px; border-radius: 14px; }
 /* a picture large: to its edges, a swipe turns the page */
 html[data-device] .lb-slide { padding: 0; }
 html[data-device] .lb-slide img { border-radius: 0; }
@@ -463,7 +457,7 @@ html[data-device] .e.steps { box-sizing: border-box; overflow: hidden; } /* its 
 html[data-device] .e.steps b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-device] .e.steps .st { order: 1; flex: none; }
 html[data-device] .e.steps span { order: 2; flex: 1 1 0; } /* the names only fill what is left: the count shrinks only once they are gone */
-html[data-device] .e.steps em { order: 2; flex: none; font: 600 11.5px var(--mono); }
+html[data-device] .e.steps em { order: 2; flex: none; font: 500 13px var(--sans); }
 html[data-device] .e.steps::after { order: 3; }
 html[data-device] .c-log .e.steps.running::before { content: "●"; color: var(--ice); animation: blink 1s ease-in-out infinite; }
 html[data-device] .c-log .e.steps.failed::before { content: "!"; color: var(--red); }
@@ -484,47 +478,47 @@ html[data-device] .tl-acts .go { flex: none; height: 42px; min-height: 0; paddin
 html[data-device] .t-skel { display: none; }
 html.t-loading[data-device] .t-skel { display: flex; flex-direction: column; gap: 8px; order: 1; }
 html.t-loading[data-device] .t-none { display: none; }
-html[data-device] .t-skel i { position: relative; overflow: hidden; height: 64px; flex: none; border-radius: 16px; border: 1px solid var(--edge); background: rgba(10,14,24,.72); }
+html[data-device] .t-skel i { position: relative; overflow: hidden; height: 64px; flex: none; border-radius: 22px; border: 1px solid var(--edge); background: var(--area); }
 html[data-device] .t-skel i:nth-child(2) { opacity: .7; }
 html[data-device] .t-skel i:nth-child(3) { opacity: .4; }
-html[data-device] .t-skel i::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(100deg, transparent 25%, rgba(150,190,255,.09) 50%, transparent 75%);
+html[data-device] .t-skel i::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(100deg, transparent 25%, rgba(var(--rim),.09) 50%, transparent 75%);
   animation: t-sweep 1.3s ease-in-out infinite; animation-iteration-count: infinite !important; }
 @keyframes t-sweep { to { translate: 100% 0; } }
 html[data-device] .t-skel span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 html[data-device] .o-orbit:not(.list) > .t-skel { position: absolute; left: 50%; top: calc(50% + 128px); translate: -50% 0; }
 html[data-device] .o-orbit:not(.list) > .t-skel i { display: none; }
-html[data-device] .o-orbit:not(.list) > .t-skel span { position: static; width: auto; height: auto; clip-path: none; font: 500 12.5px var(--mono); color: var(--soft);
+html[data-device] .o-orbit:not(.list) > .t-skel span { position: static; width: auto; height: auto; clip-path: none; font: 400 14px var(--sans); color: var(--soft);
   animation: t-pulse 1.6s ease-in-out infinite; animation-iteration-count: infinite !important; }
 @keyframes t-pulse { 50% { opacity: .35; } }
 
 
 /* ── Teams on touch: chips over the list (orbit.js drawTeamsList) — all, what waits, one of his groups ── */
 html[data-device] .t-tchips { position: sticky; top: 0; z-index: 2; display: flex; flex: none; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px 8px; padding: 6px 2px 10px;
-  background: linear-gradient(180deg, rgba(7,10,18,.98) 80%, rgba(7,10,18,0)); }
+  background: linear-gradient(180deg, color-mix(in srgb, var(--space) calc(.98 * 100%), transparent) 80%, rgba(7,10,18,0)); }
 html[data-device] .t-tchips::-webkit-scrollbar { display: none; }
 html[data-device] .t-tchips { scrollbar-width: none; } /* the standard way: with scrollbar-color set, Chromium ignores ::-webkit-scrollbar */
-html[data-device] .t-tchips button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px; border-radius: 99px; border: 1px solid rgba(200,215,255,.16);
-  background: rgba(13,18,32,.85); color: var(--said); font: 500 13.5px var(--sans); }
+html[data-device] .t-tchips button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px; border-radius: 99px; border: 1px solid rgba(var(--rim),.16);
+  background: var(--area); color: var(--said); font: 500 13.5px var(--sans); }
 html[data-device] .t-tchips button[aria-selected="true"] { border-color: var(--ice-edge); background: var(--ice-soft); color: var(--ink); }
-html[data-device] .t-tchips button span { font: 600 12px var(--mono); color: var(--amber); }
+html[data-device] .t-tchips button span { font: 500 13.5px var(--sans); color: var(--amber); }
 
 /* ── a row swiped left (orbit.js swipeRows): its actions behind it ── */
 html[data-device] :is(.o-orbit.list .ocard, .tl-item) { touch-action: pan-y; transition: translate .18s ease; }
 html[data-device] :is(.o-orbit.list .o-slot, .tl-sec, #oTList) { position: relative; }
 html[data-device] .o-orbit.list .ocard { position: relative; z-index: 1; }
 html[data-device] .tl-item { position: relative; z-index: 1; }
-html[data-device] .t-swipe { position: absolute; z-index: 0; display: flex; border-radius: 16px; overflow: hidden; }
+html[data-device] .t-swipe { position: absolute; z-index: 0; display: flex; border-radius: 22px; overflow: hidden; }
 html[data-device] .t-swipe button { flex: 1; min-height: 0; padding: 0; border: 0; border-radius: 0; font: 600 13.5px var(--sans); }
 html[data-device] .t-swipe .red { background: #C9474A; color: #fff; }
 html[data-device] .t-swipe .dim { background: #3A4560; color: var(--ink); }
-html[data-device] .t-swipe .ice { background: var(--ice); color: var(--on-ice); }
+html[data-device] .t-swipe .ice { background: var(--go); color: var(--on-ice); }
 
 /* ── the tablet upright (narrower than the orbit's list breakpoint, orbit.js narrowQ): a chat as on the phone — the whole
    width, its back in its head; no list beside it (320 px of it left the chat a strip) ── */
 @media (max-width: 760px) {
   html[data-device=tablet] .o-focus { grid-template-columns: minmax(0, 1fr); }
   html[data-device=tablet] .o-focus > .o-rail { display: none; }
-  html[data-device=tablet] .o-focus .chat { grid-column: 1; }
+  html[data-device=tablet] .o-focus :is(.chat, .dw-win) { grid-column: 1; }
   html[data-device=tablet] .chat .t-back { display: grid; }
 }
 
@@ -536,12 +530,12 @@ html[data-device=phone] .tl-head { position: relative; min-height: 52px; padding
 html[data-device=phone] .tl-head .tl-ht b { display: block; font-size: 16px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-device=phone] .tl-head .tl-ht span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-device=phone] .tl-more { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 20px; background: none; color: var(--soft); font-size: 22px; line-height: 1; }
-html[data-device=phone] .tl-head.more .tl-more { background: rgba(200,215,255,.12); color: var(--ink); }
+html[data-device=phone] .tl-head.more .tl-more { background: rgba(var(--rim),.12); color: var(--ink); }
 html[data-device=phone] .tl-hbtns { display: none; }
 html[data-device=phone] .tl-head.more .tl-hbtns { display: flex; flex-direction: column; gap: 4px; position: absolute; right: 8px; top: calc(100% + 4px); z-index: 30; min-width: 170px; padding: 6px;
-  border: 1px solid var(--edge); border-radius: 14px; background: rgba(12,16,28,.98); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
-html[data-device=phone] .tl-head.more .tl-hbtns button { width: 100%; min-height: 42px; padding: 0 14px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14.5px; color: var(--ink); }
-html[data-device=phone] .tl-head.more .tl-hbtns button:active { background: rgba(200,215,255,.1); }
+  border: 1px solid var(--edge); border-radius: 20px; background: var(--solid); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+html[data-device=phone] .tl-head.more .tl-hbtns button { width: 100%; min-height: 42px; padding: 0 14px; border: 0; border-radius: 14px; background: none; text-align: left; font-size: 14.5px; color: var(--ink); }
+html[data-device=phone] .tl-head.more .tl-hbtns button:active { background: rgba(var(--rim),.1); }
 
 html[data-device=phone] .tl-comp { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: end; gap: 6px; padding: 8px 8px 10px; }
 html[data-device=phone] .tl-comp > :is(.tl-chips, .tl-tray) { grid-column: 1 / -1; }
@@ -561,7 +555,7 @@ html[data-device=phone] .tl-chips .lbl { display: none; }
 html[data-device=phone] .tl-rhead .who { font-size: 12px; }
 html[data-device=phone] .tl-cards { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -8px; padding: 0 8px 2px; }
 html[data-device=phone] .tl-cards::-webkit-scrollbar { display: none; }
-html[data-device=phone] .tl-card { flex: 0 0 76%; scroll-snap-align: start; padding: 8px 12px; border-radius: 14px; }
+html[data-device=phone] .tl-card { flex: 0 0 76%; scroll-snap-align: start; padding: 8px 12px; border-radius: 20px; }
 html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 2; font-size: 14px; }
 
 /* ── the session's composer on the phone: one line — attach, the field, the headset or Send, the mic —, the settings small
@@ -569,9 +563,9 @@ html[data-device=phone] .tl-card .tx { -webkit-line-clamp: 2; font-size: 14px; }
    the keyboard key brings the line back beside it. ── */
 html[data-device=phone] .chat .cbox { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: end; gap: 0 2px; }
 html[data-device=phone] .chat .cbox > .tray { grid-area: 2 / 1 / auto / -1; margin-bottom: 8px; }
-html[data-device=phone] .chat .cbox::before { content: ""; grid-area: 4 / 1 / auto / -1; align-self: stretch; border: 1px solid var(--edge); border-radius: 27px; background: #0A0E18; transition: border-color .2s, box-shadow .2s; }
+html[data-device=phone] .chat .cbox::before { content: ""; grid-area: 4 / 1 / auto / -1; align-self: stretch; border: 1px solid var(--edge); border-radius: 27px; background: rgba(6,12,22,.6); transition: border-color .2s, box-shadow .2s; }
 html[data-device=phone] .chat .cbox:focus-within::before { border-color: var(--ice-edge); }
-html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden]))::before { border-color: var(--ice-edge); box-shadow: 0 0 20px rgba(92,200,255,.14), inset 0 0 12px rgba(92,200,255,.06); }
+html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden]))::before { border-color: var(--ice-edge); box-shadow: 0 0 20px rgba(var(--light),.14), inset 0 0 12px rgba(var(--light),.06); }
 html[data-device=phone] .chat .cbox textarea { grid-area: 4 / 2; field-sizing: content; min-height: 52px; padding: 14px 4px; border: 0; border-radius: 0; background: none; outline: none; resize: none; }
 html[data-device=phone] .chat .crow { display: contents; }
 html[data-device=phone] .chat .crow > .ide { grid-area: 3 / 1 / auto / -1; justify-self: start; max-width: 100%; margin-bottom: 8px; }
@@ -600,11 +594,11 @@ html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden])) .cfg { grid-colum
 html[data-device=phone] .chat .cbox:has(> .vbar:not([hidden], [data-mode="hands"])) .cfg :is(.c-model, .meter, .c-effort) { display: none; }
 /* hands-free */
 html[data-device=phone] .chat .vbar[data-mode="hands"] { grid-area: 1 / 1 / auto / -1; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; margin: 0 0 8px; padding: 0 2px; }
-html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys { display: grid !important; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(200,215,255,.07); }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys { display: grid !important; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(var(--rim),.07); }
 html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys svg { width: 21px; height: 21px; }
 html[data-device=phone] .chat .vbar[data-mode="hands"] .v-keys[aria-pressed="true"] { color: var(--ice); background: var(--ice-soft); }
 html[data-device=phone] .chat .vbar[data-mode="hands"] .v-hands { min-height: 44px; padding: 0 18px; border-radius: 22px; color: var(--red); background: rgba(255,107,107,.13); font-size: 14px; }
-html[data-device=phone] .chat .vbar[data-mode="hands"] .v-mine { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(200,215,255,.07); }
+html[data-device=phone] .chat .vbar[data-mode="hands"] .v-mine { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: rgba(var(--rim),.07); }
 html[data-device=phone] .chat .vbar[data-mode="hands"] .v-who { order: 9; }
 html[data-device=phone] .chat .vbar[data-mode="hands"] .v-who button { min-height: 40px; }
 /* … typing beside it: one line */
@@ -617,10 +611,10 @@ html[data-device=phone] .chat .cbox:has(> .vbar[data-mode="hands"]:not([hidden])
 html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) :is(.v-dot, .v-act#vCut) { display: none; }
 html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed="false"]) .v-orb {
   display: block !important; flex: none; width: 92px; height: 92px; min-height: 0; margin: 24px calc(50% - 46px) 20px; padding: 0; border-radius: 50%; position: relative;
-  background: radial-gradient(circle at 38% 32%, #D6F3FF, #5CC8FF 34%, #125A86 68%, #06202F); box-shadow: 0 0 38px rgba(92,200,255,.36), 0 0 90px rgba(92,200,255,.18);
+  background: radial-gradient(circle at 38% 32%, #D6F3FF, #5CC8FF 34%, #125A86 68%, #06202F); box-shadow: 0 0 38px rgba(var(--light),.36), 0 0 90px rgba(var(--light),.18);
   transform: scale(calc(.9 + .16 * var(--level, 0))); transition: transform .14s ease-out, filter .3s; }
-html[data-device=phone] .chat .vbar .v-orb::before, html[data-device=phone] .chat .vbar .v-orb::after { content: ""; position: absolute; inset: calc(-8px - 5px * var(--level, 0)); border: 1px solid rgba(92,200,255,.34); border-radius: 50%; transition: inset .14s ease-out; }
-html[data-device=phone] .chat .vbar .v-orb::after { inset: calc(-14px - 9px * var(--level, 0)); border-color: rgba(92,200,255,.15); }
+html[data-device=phone] .chat .vbar .v-orb::before, html[data-device=phone] .chat .vbar .v-orb::after { content: ""; position: absolute; inset: calc(-8px - 5px * var(--level, 0)); border: 1px solid rgba(var(--light),.34); border-radius: 50%; transition: inset .14s ease-out; }
+html[data-device=phone] .chat .vbar .v-orb::after { inset: calc(-14px - 9px * var(--level, 0)); border-color: rgba(var(--light),.15); }
 html[data-device=phone] .chat .vbar[data-state="speak"] .v-orb { animation: v-talk 1.5s ease-in-out infinite; }
 html[data-device=phone] .chat .vbar[data-state="busy"] .v-orb { filter: saturate(.6) brightness(.75); animation: v-beat 1.1s ease-in-out infinite; }
 html[data-device=phone] .chat .vbar[data-state="off"] .v-orb { filter: grayscale(1) brightness(.6); }
@@ -632,11 +626,11 @@ html[data-device=phone] .chat .vbar[data-mode="hands"]:has(.v-keys[aria-pressed=
 
 /* ── Settings (media/settings.js touch): a screen a level — the groups, a group, a plugin's page. A bar with Back, the
    search over the groups, the rows, and at the foot what waits for a restart; everything a thumb high ── */
-html[data-device] .o-focus.settings { display: flex; flex-direction: column; background: #05070D; }
+html[data-device] .o-focus.settings { display: flex; flex-direction: column; background: var(--space); }
 html[data-device] .o-focus.settings > .o-rail { display: none !important; }
 html[data-device] .o-focus.settings .o-settings { flex: 1 1 auto; align-self: center; width: min(720px, 100%); min-height: 0; margin: 0; display: flex; flex-direction: column; overflow: hidden;
-  border: 0; border-radius: 0; box-shadow: none; background: #05070D; font: 15.5px/1.45 var(--sans); }
-html[data-device] .o-settings { --area: #0B0F1A; --hair: rgba(200,215,255,.09); --fill: rgba(200,215,255,.08); }
+  border: 0; border-radius: 0; box-shadow: none; background: var(--space); font: 15.5px/1.45 var(--sans); }
+html[data-device] .o-settings { --area: var(--area); --hair: rgba(var(--rim),.09); --fill: rgba(var(--rim),.08); }
 html[data-device] .o-settings [hidden] { display: none; }
 html[data-device] .o-settings button { touch-action: manipulation; }
 html[data-device] .o-settings .st-bar { flex: none; height: 60px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }
@@ -644,16 +638,16 @@ html[data-device] .o-settings .st-bt { min-width: 0; display: grid; }
 html[data-device] .o-settings .st-bt b { font: 600 20px/1.25 var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-device] .o-settings .st-bt small { font: 500 13px/1.3 var(--sans); color: var(--mute); }
 html[data-device] .o-settings .st-find { flex: none; padding: 2px 16px 10px; }
-html[data-device] .o-settings .st-q { width: 100%; max-width: none; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--fill); font: 16px var(--sans); }
+html[data-device] .o-settings .st-q { width: 100%; max-width: none; height: 48px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--fill); font: 16px var(--sans); }
 html[data-device] .o-settings .st-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 32px; }
 /* whose settings: this Kepler's and the others' the phone knows */
-html[data-device] .o-settings .st-which { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--fill); }
-html[data-device] .o-settings .st-which button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 12px; background: none; font: 600 15.5px/1.2 var(--sans); color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
-html[data-device] .o-settings .st-which button[aria-pressed="true"] { background: #1B2540; color: var(--ink); }
+html[data-device] .o-settings .st-which { display: flex; gap: 4px; padding: 4px; border-radius: 22px; background: var(--fill); }
+html[data-device] .o-settings .st-which button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 18px; background: none; font: 600 15.5px/1.2 var(--sans); color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .o-settings .st-which button[aria-pressed="true"] { background: var(--lift); color: var(--ink); }
 html[data-device] .o-settings .st-which button:disabled { opacity: .55; }
 html[data-device] .o-settings .st-which small { display: block; font: 500 12px/1.3 var(--sans); }
 /* the boxes, and a row that leads a level deeper */
-html[data-device] .o-settings .st-box { border: 0; border-radius: 18px; background: var(--area); overflow: hidden; }
+html[data-device] .o-settings .st-box { border: 0; border-radius: 24px; background: var(--area); overflow: hidden; }
 html[data-device] .o-settings .st-body > .st-box:not(:first-child) { margin-top: 14px; }
 html[data-device] .o-settings .st-go { width: 100%; min-height: 68px; padding: 11px 14px 11px 16px; display: flex; align-items: center; gap: 14px; border: 0; border-top: 1px solid var(--hair); border-radius: 0; background: none; text-align: left; }
 html[data-device] .o-settings .st-go:first-child { border-top: 0; }
@@ -666,7 +660,7 @@ html[data-device] .o-settings .st-go small { font: 13.5px/1.4 var(--sans); color
 html[data-device] .o-settings .st-go em { flex: none; max-width: 92px; font: 500 12px/1.3 var(--sans); text-align: right; color: var(--mute); }
 html[data-device] .o-settings .st-go em.wait { color: var(--amber); }
 html[data-device] .o-settings .st-go em.error { color: var(--red); }
-html[data-device] .o-settings .st-pli { width: 28px; height: 28px; margin: 0; border-radius: 8px; }
+html[data-device] .o-settings .st-pli { width: 28px; height: 28px; margin: 0; border-radius: 12px; }
 /* a group: what it is for, its sections, its rows */
 html[data-device] .o-settings .st-gh p { margin: 0; padding: 0 4px; font-size: 14.5px; line-height: 1.45; }
 html[data-device] .o-settings .st-gh h2 { padding: 0 4px; font-size: 20px; }
@@ -697,34 +691,34 @@ html[data-device] .o-settings .st-st { font: 500 13px var(--sans); }
 html[data-device] .o-settings .st-sw { width: 52px; height: 30px; }
 html[data-device] .o-settings .st-sw::after { top: 4px; left: 4px; width: 20px; height: 20px; }
 html[data-device] .o-settings .st-sw[aria-checked="true"]::after { transform: translateX(22px); }
-html[data-device] .o-settings .st-c :is(input.st-text, select) { flex: 1 1 0; width: auto; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-c :is(input.st-text, select) { flex: 1 1 0; width: auto; min-width: 0; height: 48px; padding: 0 14px; border-radius: 18px; font: 16px var(--sans); }
 html[data-device] .o-settings .st-num { gap: 8px; }
-html[data-device] .o-settings .st-num input { width: 84px; height: 48px; padding: 0 10px; border-radius: 12px; font: 500 16px var(--sans); text-align: center; }
+html[data-device] .o-settings .st-num input { width: 84px; height: 48px; padding: 0 10px; border-radius: 18px; font: 500 16px var(--sans); text-align: center; }
 html[data-device] .o-settings .st-num input::-webkit-inner-spin-button { display: none; }
 html[data-device] .o-settings .st-unit { width: auto; font: 14px var(--sans); }
 html[data-device] .o-settings .st-unit:empty { display: none; }
-html[data-device] .o-settings .st-w textarea { min-height: 132px; padding: 12px 14px; border-radius: 12px; font: 16px/1.5 var(--sans); }
+html[data-device] .o-settings .st-w textarea { min-height: 132px; padding: 12px 14px; border-radius: 18px; font: 16px/1.5 var(--sans); }
 html[data-device] .o-settings span.st-reset { display: none; }
 html[data-device] .o-settings button.st-reset { width: 44px; height: 44px; margin: -6px -10px -6px 0; font-size: 20px; color: var(--soft); }
 html[data-device] .o-settings .st-list { gap: 8px; }
 html[data-device] .o-settings .st-chip { min-height: 40px; padding: 2px 2px 2px 14px; border: 0; border-radius: 20px; background: var(--fill); font: 500 14.5px/1.3 var(--sans); }
 html[data-device] .o-settings .st-chip button { width: 40px; height: 40px; font-size: 19px; }
-html[data-device] .o-settings .st-add { flex: 1 1 calc(100% - 100px); min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-add { flex: 1 1 calc(100% - 100px); min-width: 0; height: 48px; padding: 0 14px; border-radius: 18px; font: 16px var(--sans); }
 html[data-device] .o-settings .st-days { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
-html[data-device] .o-settings .st-days button { min-width: 0; height: 44px; padding: 0 2px; border-radius: 12px; font: 600 13.5px var(--sans); }
-html[data-device] .o-settings .btn { min-height: 44px; height: auto; padding: 8px 16px; border-radius: 12px; font: 600 15px/1.2 var(--sans); white-space: normal; }
+html[data-device] .o-settings .st-days button { min-width: 0; height: 44px; padding: 0 2px; border-radius: 18px; font: 600 13.5px var(--sans); }
+html[data-device] .o-settings .btn { min-height: 44px; height: auto; padding: 8px 16px; border-radius: 18px; font: 600 15px/1.2 var(--sans); white-space: normal; }
 html[data-device] .o-settings .st-link { min-height: 44px; font-size: 14.5px; }
 html[data-device] .o-settings .st-acts { gap: 8px; }
-html[data-device] .o-settings .st-acts input.st-text { flex: 1 1 100%; width: 100%; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-acts input.st-text { flex: 1 1 100%; width: 100%; height: 48px; padding: 0 14px; border-radius: 18px; font: 16px var(--sans); }
 html[data-device] .o-settings .st-secw { display: flex; gap: 8px; }
-html[data-device] .o-settings .st-secw .st-text { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; font: 16px var(--sans); }
+html[data-device] .o-settings .st-secw .st-text { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 18px; font: 16px var(--sans); }
 html[data-device] .o-settings .st-pad { padding: 14px 16px; }
 html[data-device] .o-settings .st-pad .st-help { margin-top: 0; }
 html[data-device] .o-settings .st-pad .st-acts { margin-top: 12px; }
 /* a plugin's page */
 html[data-device] .o-settings .st-plp { display: flex; align-items: center; gap: 14px; padding: 4px; }
 html[data-device] .o-settings .st-plp p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--soft); }
-html[data-device] .o-settings .st-plp .st-pli { width: 44px; height: 44px; border-radius: 12px; }
+html[data-device] .o-settings .st-plp .st-pli { width: 44px; height: 44px; border-radius: 18px; }
 html[data-device] .o-settings .st-pldx { padding: 0; }
 html[data-device] .o-settings .st-placts { justify-content: space-between; padding: 0 4px; }
 html[data-device] .o-settings .st-note { padding: 14px 4px 0; color: var(--mute); }
@@ -737,13 +731,13 @@ html[data-device] .o-settings :is(.st-bgs, .st-bgt) { font: 500 13px var(--sans)
 html[data-device] .o-settings .st-bgs { justify-self: end; }
 html[data-device] .o-settings .st-bgt { padding-left: 15px; }
 html[data-device] .o-settings .st-bga { gap: 8px; }
-html[data-device] .o-settings .st-bga .btn { min-height: 40px; height: auto; padding: 6px 14px; border-radius: 11px; font-size: 14px; }
+html[data-device] .o-settings .st-bga .btn { min-height: 40px; height: auto; padding: 6px 14px; border-radius: 16px; font-size: 14px; }
 html[data-device] .o-settings .st-bge { white-space: normal; overflow-wrap: anywhere; font: 13px/1.4 var(--sans); }
 /* what waits for a restart stays in sight, under the rows */
 html[data-device] .o-settings .st-foot:empty { display: none; }
 html[data-device] .o-settings .st-foot { flex: none; padding: 10px 16px 14px; }
-html[data-device] .o-settings .st-banner { margin: 0; padding: 8px 8px 8px 16px; border: 0; border-radius: 16px; background: #1D1A16; font-size: 14.5px; color: var(--ink); }
+html[data-device] .o-settings .st-banner { margin: 0; padding: 8px 8px 8px 16px; border: 0; border-radius: 22px; background: color-mix(in srgb, rgb(var(--call)) 8%, var(--space)); font-size: 14.5px; color: var(--ink); }
 html[data-device] .o-settings .st-banner > span:first-of-type { flex: 1; }
 html[data-device] .o-settings .st-kepn { font-size: 32px; }
 html[data-device] .o-settings .st-pair { padding: 4px 16px 16px; font-size: 14.5px; }
-html[data-device] .o-settings .st-qr svg { display: block; width: min(260px, 100%); height: auto; margin: 0 auto; border-radius: 12px; }
+html[data-device] .o-settings .st-qr svg { display: block; width: min(260px, 100%); height: auto; margin: 0 auto; border-radius: 18px; }

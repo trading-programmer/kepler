@@ -22,593 +22,422 @@
 <link rel="stylesheet" href="{{changesCss}}">
 {{pluginStyles}}
 <style>
-  /* The orbit (media/orbit.js): every session in rings by how much it needs the owner — waiting for him nearest the centre,
-     working around it, idle outside — and a click zooms into its chat (the chat's own style above, from session.html).
-     Its classes carry an o- so the chat's stay its own. */
-  body { overflow: hidden; }
-  /* Every scrolling box in the orbit with a thin scrollbar in the page's own colours, not the system's wide grey one
-     (the owner, 2026-12-01: "so 1990s"); scrollbar-color is inherited, scrollbar-width is not. */
-  html { scrollbar-color: rgba(200,215,255,.18) transparent; }
+  /* The orbit (media/orbit.js): Kepler in the middle, every session a light on one of two thin orbits around it, and who
+     needs the owner as one large card of glass; the day as a horizon of light below. What somebody wants at hand stands
+     around it where they put it, words and light, no boxes (media/widgets.js). A session opens as a pane of glass beside
+     it (its chat's own style above, from session.html). Its classes carry an o- so the chat's stay its own.
+     On a narrow page and on the phone the orbit is a list (.stage.list), its sessions cards (.ocard).
+     The light and the colours are variables (session.html): a theme sets them (docs/plugins.md, Themes). */
+  body { overflow: hidden; background: var(--space); }
+  /* Every scrolling box with a thin scrollbar in the page's own colours, not the system's wide grey one;
+     scrollbar-color is inherited, scrollbar-width is not. */
+  html { scrollbar-color: rgba(var(--rim),.18) transparent; }
   * { scrollbar-width: thin; }
-  .app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  /* Always one line. The lines and counts (.o-lead) take what the buttons leave: the last of them, the plugins' lines,
-     shortens, and one that does not fit at all wraps out of sight. The app's bar has its own way (touch.css). */
-  .obar { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  html:not([data-device]) .obar > * { flex: none; }
-  html:not([data-device]) .obar > .o-lead { flex: 1 1 0; min-width: 0; height: 30px; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; align-content: flex-start; overflow: hidden; }
-  html:not([data-device]) .o-lead::before { content: ""; height: 30px; margin-right: -10px; } /* the line's height */
-  html:not([data-device]) .o-lead > .o-sum { display: contents; }
+  .app { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  html:not([data-device]) .app:has(> .stage:not(.list)) { display: block; position: relative; }
+
+  /* The line at the top, words over the sky: whose orbit it is, where one looks daily with how much waits there, what is
+     not as it should be; on the right the way to everything else. The lines and counts (.o-lead) take what the words on
+     the right leave; one that does not fit wraps out of sight. The app's bar has its own way (touch.css). */
+  .obar { display: flex; align-items: center; gap: 26px; padding: 14px 24px; white-space: nowrap; font: 400 15px var(--sans); }
+  html:not([data-device]) .app:has(> .stage:not(.list)) > .obar { position: absolute; z-index: 7500; top: 0; left: 0; right: 0; padding: 20px 40px 0; pointer-events: none; }
+  html:not([data-device]) .obar > * { flex: none; pointer-events: auto; }
+  html:not([data-device]) .obar > .o-lead { flex: 1 1 0; min-width: 0; height: 30px; display: flex; flex-wrap: wrap; gap: 0 24px; align-items: center; align-content: flex-start; overflow: hidden; pointer-events: none; }
+  html:not([data-device]) .o-lead > * { pointer-events: auto; }
+  html:not([data-device]) .o-lead::before { content: ""; height: 30px; margin-right: -24px; } /* the line's height */
   html:not([data-device]) .obar > .o-grow { display: none; }
   html[data-device] .o-lead { display: contents; }
-  @media (max-width: 1800px) { .obar:has(.o-pb) .o-keys { display: none; } }
-  @media (max-width: 1000px) { .o-brand b { display: none; } }
-  .o-brand { display: flex; align-items: center; gap: 9px; font: 600 16px var(--display); }
-  .o-brand b { font: inherit; }
-  .o-orb { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--ice-hi), var(--ice) 45%, transparent 72%); box-shadow: 0 0 12px var(--ice); }
-  .o-sum { display: flex; gap: 6px; }
-  .o-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card2); font: 500 11.5px var(--sans); color: var(--said); font-variant-numeric: tabular-nums; }
-  .o-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .o-chip.need { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: pointer; }
-  .o-chip.need.zero { color: var(--mute); border-color: var(--edge); background: var(--card2); cursor: default; }
-  .o-chip.work { color: var(--ice); }
-  .o-chip.vpn.up { color: var(--green); cursor: default; }
-  .o-chip.vpn.busy { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); cursor: default; }
-  /* The plugins' lines in the bar (KeplerOrbit.registerBar): they give up their width before the rest. */
-  .o-pbar { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 180px; overflow: hidden; }
+  .o-brand { font: 500 14px var(--display); letter-spacing: .42em; color: rgb(var(--pale)); opacity: .86; text-transform: uppercase; }
+  .o-way { display: inline-flex; align-items: baseline; gap: 6px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; font: 400 15px/30px var(--sans); color: var(--soft); }
+  .o-way:hover { color: var(--ink); }
+  .o-way b { font-weight: 500; color: rgb(var(--pale)); }
+  .o-way.need b { color: var(--amber); }
+  .o-way.on { color: var(--ink); }
+  .o-way.busy, .o-way.soon { color: var(--amber); }
+  .o-way.off { color: var(--red); }
+  .o-way.new { font: 500 15px/30px var(--display); color: rgb(var(--pale)); }
+  .o-way.new:hover { color: #fff; }
+  .o-way[hidden] { display: none; }
+  /* The plugins' lines (KeplerOrbit.registerBar): they give up their width before the rest. */
+  .o-pbar { display: inline-flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 180px; overflow: hidden; }
   .o-pb { display: inline-flex; min-width: 0; max-width: 100%; }
-  .o-chip.vpn.off { color: var(--red); border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); cursor: pointer; }
-  .o-chip.idle { color: var(--mute); }
-  /* Claude in reserve (assistant/claudeReserve.js): the background on Claude waits */
-  .o-chip.reserve { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
-  .o-chip.hid { color: var(--dim); border-style: dashed; cursor: pointer; }
-  .o-chip.hid:hover { color: var(--soft); }
+  .o-chip { display: inline-flex; align-items: center; gap: 6px; font: 400 14px var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
+  .o-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .o-grow { flex: 1; }
-  .o-keys { font: 500 10.5px var(--mono); color: var(--dim); }
-  .o-n { font: 500 10px var(--mono); color: var(--dim); }
-  .o-reload { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 9px; }
-  .o-new { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
-  .o-new:hover { background: var(--ice-hi); color: var(--on-ice); }
-  .o-off { color: var(--red); font-size: 12px; }
-  /* What pops up at the stage's top, over a zoomed chat and the desk's windows (under a sheet): Kepler's greeting, the
-     Teams sign-in Microsoft waits for. */
-  .o-pops { position: absolute; top: 14px; left: 50%; translate: -50% 0; z-index: 30; width: max-content; max-width: min(640px, 90%);
+  .o-orb { width: 11px; height: 11px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 14px 2px rgba(var(--light),.8); }
+  .o-off { color: var(--red); font-size: 13.5px; }
+  .o-upd { color: var(--mute); font: 400 13px var(--sans); } /* the cache's list (orbit.js drawStale) */
+  /* What pops up at the stage's top, over a session's pane (under a sheet): Kepler's greeting, the Teams sign-in Microsoft
+     waits for. */
+  .o-pops { position: absolute; top: 14px; left: 50%; translate: -50% 0; z-index: 8000; width: max-content; max-width: min(640px, 90%);
     display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  html:not([data-device]) .stage:not(.list) .o-pops { top: 66px; }
   .o-pops > * { pointer-events: auto; }
-  .stage:is(.cockpit, .desktop) .o-pops { z-index: 8000; }
-  /* Kepler's greeting when the screensaver ends (orbit.js orbit:greeting): what he said, a while at the stage's top */
-  .o-greet { padding: 10px 16px;
-    background: rgba(8,12,22,.9); border: 1px solid var(--ice-edge); border-radius: 10px; color: var(--ink); font: 13px/1.45 var(--sans);
-    box-shadow: 0 6px 30px rgba(0,0,0,.5); cursor: pointer; transition: opacity .6s; }
-  .o-greet::before { content: attr(data-who); display: block; margin-bottom: 2px; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ice); }
+  .o-greet, .o-signin { padding: 16px 24px; border-radius: 22px; background: var(--pane); box-shadow: var(--pane-edge), 0 24px 60px rgba(0,0,0,.55); color: var(--said); font: 400 15px/1.5 var(--sans); }
+  .o-greet { cursor: pointer; transition: opacity .6s; }
+  .o-greet::before { content: attr(data-who); display: block; margin-bottom: 2px; font: 500 13px var(--sans); color: var(--mute); }
   .o-greet.fading { opacity: 0; }
-  /* The Teams sign-in (orbit.js drawSignIn): Microsoft ended the session; the code stays up until he signed in */
-  .o-signin { display: grid; grid-template-columns: auto auto; align-items: center; gap: 6px 18px; padding: 12px 16px;
-    background: rgba(8,12,22,.94); border: 1px solid var(--amber-edge); border-radius: 10px; color: var(--said); font: 13px/1.45 var(--sans);
-    box-shadow: 0 6px 30px rgba(0,0,0,.5); }
+  /* The Teams sign-in (orbit.js drawSignIn): Microsoft ended the session; the code stays up until the owner signed in */
+  .o-signin { display: grid; grid-template-columns: auto auto; align-items: center; gap: 8px 22px; }
   .o-signin[hidden] { display: none; }
-  .o-signin .k { grid-column: 1 / -1; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+  .o-signin .k { grid-column: 1 / -1; font: 500 14px var(--sans); color: var(--amber); }
   .o-signin .t { grid-column: 1 / -1; }
-  .o-signin .code { font: 600 22px var(--mono); letter-spacing: .12em; color: var(--ink); user-select: all; }
-  .o-signin button { background: var(--amber); color: var(--on-amber); border-color: var(--amber); font-weight: 600; white-space: nowrap; }
-  .o-signin .until { grid-column: 1 / -1; font: 11px var(--mono); color: var(--mute); }
-  .o-upd { color: var(--mute); font: 500 11px var(--mono); letter-spacing: .04em; } /* the cache's list (orbit.js drawStale) */
-  /* The list catching up (orbit.js listSyncStart): the chat's bar (session.html .c-sync, its light and its
-     motion) along the stage's top, right under the bar; a chat or a station zoomed in covers it (.o-focus: z-index 5). */
+  .o-signin .code { font: 500 24px var(--mono); letter-spacing: .1em; color: var(--ink); user-select: all; }
+  .o-signin button { background: var(--go); color: var(--on-ice); font: 500 15px var(--display); height: 40px; padding: 0 22px; white-space: nowrap; }
+  .o-signin .until { grid-column: 1 / -1; font: 400 13px var(--sans); color: var(--mute); }
+  .o-setup { display: flex; align-items: center; gap: 18px; }
+  /* The list catching up (orbit.js listSyncStart): the chat's bar (session.html .c-sync, its light and its motion) along
+     the stage's top; a chat or a station zoomed in covers it (.o-focus: z-index 5). */
   .c-sync.o-sync { top: 0; bottom: auto; z-index: 4; }
 
-  /* the stage: space, the rings, the Earth, the cards. The sky is painted once (orbit.js paintSky); what moves are only
-     transforms and opacity — the GPU composites them, nothing is painted again —
-     and it all rests while a chat is open, the tab is hidden, or 15 s pass without the owner or a change (the owner: no fan for
-     a pretty background). */
-  .stage { position: relative; min-height: 0; overflow: hidden; isolation: isolate; background: #020309; }
-  .o-sky { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; transition: opacity .45s, filter .45s; }
-  .stage::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-    background: radial-gradient(ellipse 46% 52% at 50% 50%, rgba(110,170,255,.06), rgba(90,150,255,.02) 45%, transparent 70%); }
-  .o-rings { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; transition: opacity .45s, filter .45s, scale .55s; }
-  .o-rings ellipse { fill: none; stroke: var(--line); stroke-width: 1; }
-  .o-rings ellipse.r2 { stroke-dasharray: 2 6; }
-  /* dashed, not marching: a moving dash offset repainted the stage-wide svg every frame */
-  .o-rings .tether { stroke: var(--amber); stroke-opacity: .5; stroke-width: 1.2; stroke-dasharray: 3 6; fill: none; }
-  /* the Earth at the centre (the live Meteosat image for the sun, twice its size so continents and
-     clouds show): a box --core wide (orbit.js coreSize: as large as the inner ring leaves room for), the globe 76 % of it,
-     the gauges around it; until the first image a dark sphere. A thin blue limb glow for the sun's rays and corona;
-     "You" below */
-  .stage { --core: 268px; }
-  .o-core { position: absolute; left: 50%; top: calc(50% - var(--horizon) / 2); z-index: 3; width: max(240px, var(--core)); padding: 0; translate: -50% calc(var(--core) / -2); display: grid; justify-items: center; gap: 2px;
-    background: none; border: 0; border-radius: 0; text-align: center; transition: opacity .45s, filter .45s, scale .55s; }
-  .o-core:hover { background: none; }
-  .o-earth { position: relative; width: var(--core); height: var(--core); display: grid; place-items: center; }
-  .o-earth .globe { position: relative; z-index: 2; width: 76%; height: 76%; border-radius: 50%;
-    background: radial-gradient(circle at 34% 30%, #1f3a63 0%, #0c1a35 40%, #050a17 72%, #02040a 100%);
-    box-shadow: 0 0 0 1px rgba(150,205,255,.3), 0 0 calc(var(--core) * .035) rgba(120,185,255,.55), 0 0 calc(var(--core) * .11) calc(var(--core) * .012) rgba(80,150,255,.2); }
-  .o-earth .globe img { display: block; width: 100%; height: 100%; border-radius: 50%; }
-  /* on the PC the turning globe drawn from the whole Earth's map (orbit.js drawGlobe), over the disk it replaces */
-  .o-earth .globe canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: 50%; }
-  .o-earth .globe [hidden] { display: none; }
-  /* a plugin's theme stands (orbit.js drawTheme): the Earth's pictures, its wait and its Sun give way to the theme's */
-  .stage[data-theme] .o-earth .globe > :is(img, canvas, .wait), .stage[data-theme] .o-earth .sun { display: none; }
-  /* the Sun where the satellite sees it (orbit.js drawGlobe: --ox/--oy, its place from the globe's centre; media/globe.js
-     sunScreen): under the globe and the gauges, so the Earth hides it when it passes behind; near the limb its glow
-     wider (.near) — the sunrise seen from space. Static: placed again with the globe every 30 s, no animation */
-  .o-earth .sun { position: absolute; z-index: 1; left: 50%; top: 50%; width: calc(var(--core) * .3); height: calc(var(--core) * .3); border-radius: 50%; pointer-events: none;
-    translate: calc(-50% + var(--ox, 0px)) calc(-50% + var(--oy, 0px));
-    background: radial-gradient(circle, #fffdf2 0 9%, rgba(255,240,190,.95) 13%, rgba(255,205,110,.5) 24%, rgba(255,160,60,.18) 44%, rgba(255,140,40,0) 70%); }
-  .o-earth .sun.near { width: calc(var(--core) * .55); height: calc(var(--core) * .55);
-    background: radial-gradient(circle, #fffdf2 0 5%, rgba(255,240,190,.9) 8%, rgba(255,205,110,.45) 18%, rgba(255,160,60,.16) 38%, rgba(255,140,40,0) 68%); }
-  .o-earth .sun[hidden] { display: none; }
-  /* waiting for the first picture (Live Earth on, none yet: orbit.js drawEarthWait): a light running round the limb and a
-     word — transform and opacity only. Still after 3 min ("No picture yet"), and on a phone or tablet (nothing moves
-     there at rest; the globe is small there, so no word either) */
-  .o-earth .globe .wait { position: absolute; inset: 0; z-index: 1; border-radius: 50%; display: grid; place-items: center; pointer-events: none; }
-  .o-earth .globe .wait::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
-    background: conic-gradient(from 0deg, rgba(150,205,255,0) 0 55%, rgba(170,220,255,.95) 92%, rgba(150,205,255,0) 100%);
-    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
-    mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
-    animation: o-earth-wait 1.8s linear infinite; }
-  .o-earth .globe .wait span { font: 500 11px var(--mono); letter-spacing: .08em; color: rgba(190,220,255,.75); animation: o-earth-breathe 2.4s ease-in-out infinite; }
-  .o-earth .globe .wait.stuck::before { display: none; }
-  .o-earth .globe .wait.stuck span { animation: none; opacity: .6; }
-  html[data-device] .o-earth .globe .wait::before { animation: none; }
-  html[data-device] .o-earth .globe .wait span { display: none; }
-  @keyframes o-earth-wait { to { transform: rotate(1turn); } }
-  @keyframes o-earth-breathe { 50% { opacity: .35; } }
-  /* the air at the limb, over the image's edge */
-  .o-earth .globe::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-    box-shadow: inset 0 0 calc(var(--core) * .03) calc(var(--core) * .004) rgba(150,205,255,.45); }
-  .o-core b { position: relative; z-index: 3; margin-top: -14px; font: 600 14px var(--display); color: var(--ink); text-shadow: 0 1px 6px #000; }
-  /* what runs out, as gauges around the Earth: the Claude plan's 5-hour window, its week, the Copilot seat's month (no
-     pointer of their own: the Earth's title says whose image it is, the core's the quotas) */
-  .o-gauges { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .o-gauges .track { fill: none; stroke: rgba(230,235,242,.1); stroke-width: 2.2; stroke-linecap: round; }
-  .o-gauges .glow { fill: none; stroke-width: 6; stroke-linecap: round; opacity: .28; }
-  .o-gauges .fill { fill: none; stroke-width: 2.4; stroke-linecap: round; }
-  .o-gauges .track.unknown { stroke-dasharray: 2 5; stroke: rgba(230,235,242,.22); }
-  .o-use { position: relative; z-index: 3; display: flex; gap: 9px; justify-content: center; flex-wrap: wrap; margin-top: 3px; font: 500 10px var(--mono); color: var(--soft); text-shadow: 0 1px 6px #000; white-space: nowrap; }
-  .o-use i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
-  .o-use .warn { color: var(--amber); } .o-use .over { color: var(--red); }
-  .o-use .stale { opacity: .6; } .o-use .unknown { opacity: .5; } .o-use .unknown i { background: none !important; border: 1px dashed var(--soft); }
-  /* the 5-hour window nearly spent: the Earth's air glows hot */
-  .o-core.hot .globe { box-shadow: 0 0 0 1px rgba(255,180,150,.4), 0 0 calc(var(--core) * .045) rgba(255,130,90,.6), 0 0 calc(var(--core) * .14) calc(var(--core) * .02) rgba(255,80,50,.24); }
-  .o-core.hot .globe::after { box-shadow: inset 0 0 calc(var(--core) * .035) calc(var(--core) * .005) rgba(255,150,110,.5); }
-  #oWait { position: relative; z-index: 3; font: 500 10.5px var(--mono); color: var(--amber); text-shadow: 0 1px 6px #000; }
-  #oWait.none { color: var(--mute); }
-  /* resting: under a chat (the orbit is blurred: a moving layer under a blur is drawn again every frame), while the
-     tab is hidden (away), and still: 15 s without the owner's pointer or keys and without a change of state (orbit.js stir) */
-  .stage.zoomed :is(.o-orbit, .o-core, .o-rings) *, .stage.zoomed :is(.o-orbit, .o-core, .o-rings) *::after,
+  /* The stage. What moves by itself is Kepler alone (its canvas, a few frames a second, none at rest) and a light that
+     works (opacity only); the sky, the orbits and the horizon are painted once. It all rests while the tab is hidden or
+     30 s pass without the owner or a change (orbit.js stir). --u: how large words are on this stage (orbit.js scene). */
+  .stage { --u: 1; position: relative; min-height: 0; overflow: hidden; isolation: isolate; background: var(--space); }
+  html:not([data-device]) .stage:not(.list) { position: absolute; inset: 0; }
+  /* The sky: two glows, under the middle and from the horizon. A theme draws its own into it. */
+  .o-sky { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(760px 520px at var(--kx, 50%) var(--ky, 34%), rgba(var(--deep),.30), transparent 70%), radial-gradient(1400px 700px at 50% 120%, rgba(var(--deep),.22), transparent 70%); }
+  .o-rings { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; transition: opacity .5s; }
+  .o-rings ellipse { fill: none; stroke: url(#oRing); stroke-width: 1.3; }
   .stage:is(.away, .still) *, .stage:is(.away, .still) *::before, .stage:is(.away, .still) *::after { animation-play-state: paused; }
-  /* Reduced motion: nothing on the stage moves by itself (session.html's rule stops the elements, not their ::after) */
-  @media (prefers-reduced-motion: reduce) { .stage *, .stage *::before, .stage *::after { animation: none !important; } }
-  .o-scroller { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-  .o-orbit { position: absolute; inset: 0; transition: opacity .45s, filter .45s, scale .55s; }
-  .o-slot { position: absolute; left: 0; top: 0; pointer-events: auto; transition: left .95s cubic-bezier(.3,.7,.2,1), top .95s cubic-bezier(.3,.7,.2,1); }
-  .o-orbit.instant .o-slot { transition: none; }
-  .o-slot.ring0 { width: 272px; } .o-slot.ring1 { width: 238px; } .o-slot.ring2 { width: 208px; }
-  /* A card that needs him stays where it sits; grown by its question, it lies above its neighbours. */
-  .o-slot:has(> .ocard.waiting) { z-index: 2; }
-  /* Dragged: under the pointer at once, above everything, still. */
-  .o-slot.dragging { z-index: 6; transition: none; }
-  .o-slot.dragging .ocard { cursor: grabbing; scale: 1.03; box-shadow: 0 18px 44px rgba(0,0,0,.5); }
-  .o-orbit:not(.list) .ocard { user-select: none; touch-action: none; }
-  .o-ghead { display: none; }
-  /* Zoomed, the orbit stays in sight behind Kepler's column, still and dimmed. */
-  .stage.zoomed .o-orbit, .stage.zoomed .o-rings, .stage.zoomed .o-core { opacity: .55; filter: blur(1.5px); scale: .94; pointer-events: none; }
-  .stage.zoomed .o-sky { opacity: 1; }
-  /* the day as the horizon of a planet below (orbit.js drawHorizon): the hours along its rim, the meetings on it, "now"
-     a light on it */
-  .stage { --horizon: 92px; }
-  .stage.list { --horizon: 0px; }
-  .o-horizon { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; z-index: 1; pointer-events: none; overflow: visible; transition: opacity .45s, filter .45s; }
-  .o-horizon .rim { fill: none; stroke: rgba(124,200,255,.55); stroke-width: 1.4; }
-  .o-horizon .haze { fill: none; stroke: rgba(124,200,255,.12); stroke-width: 10; }
-  .o-horizon .tick { stroke: rgba(200,215,255,.28); stroke-width: 1; }
-  .o-horizon .hour { fill: var(--dim); font: 500 9.5px var(--mono); }
-  .o-horizon .meet { fill: none; stroke-width: 5; stroke-linecap: round; pointer-events: stroke; }
-  .o-horizon .meet.past { stroke: rgba(140,152,179,.35); }
-  .o-horizon .meet.later { stroke: rgba(197,156,255,.9); }
-  .o-horizon .meet.soon { stroke: #FFB86B; }
-  .o-horizon .meet.now { stroke: #9FD6FF; }
-  .o-horizon .label { font: 500 10.5px var(--sans); fill: var(--said); paint-order: stroke; stroke: #020309; stroke-width: 3px; stroke-linejoin: round; }
-  .o-horizon .label.soon { fill: #FFB86B; }
-  .o-horizon .label.now { fill: #9FD6FF; }
-  .o-horizon .label.past { fill: var(--dim); }
-  .o-horizon .note { font: 500 10px var(--mono); fill: var(--mute); paint-order: stroke; stroke: #020309; stroke-width: 3px; }
-  .o-horizon .nowdot { fill: #fff; }
-  .o-horizon .nowglow { fill: rgba(159,214,255,.3); }
-  .o-horizon .nowline { stroke: rgba(159,214,255,.4); stroke-width: 1; }
-  /* Zoomed, the day stays in full sight below the chat. */
+  @media (prefers-reduced-motion: reduce) { .stage *, .stage *::before, .stage *::after { animation: none !important; transition: none !important; } }
+
+  /* Kepler: its figure (media/avatar.js) in a box of 320 px, moved and sized by transform (orbit.js scene: --kx, --ky its
+     middle on the stage, --kz its size), its light behind it. A click says what it has to say itself. */
+  .o-core { position: absolute; left: 0; top: 0; z-index: 3; width: 320px; height: 320px; padding: 0; border: 0; border-radius: 50%; background: none;
+    transform-origin: 50% 45%; transform: translate(calc(var(--kx, 50vw) - 160px), calc(var(--ky, 30vh) - 144px)) scale(var(--kz, .75)); transition: transform .75s var(--out), opacity .5s; }
+  .o-core::before { content: ""; position: absolute; left: 50%; top: 45%; width: 460px; height: 460px; translate: -50% -50%; pointer-events: none;
+    background: radial-gradient(circle, rgba(var(--light),.30), rgba(var(--light),.10) 38%, transparent 66%); }
+  .o-core:hover { background: none; }
+  .o-core:focus-visible { outline: 0; } .o-core:focus-visible::after { content: ""; position: absolute; inset: 40px; border-radius: 50%; border: 1.5px solid rgba(var(--rim),.5); }
+  .o-kepler { position: relative; display: block; width: 100%; height: 100%; cursor: pointer; filter: var(--kepler-filter, none); }
+  /* At rest (idle for a while, do not disturb, offline) it is one frame (orbit.js keplerFrame) that breathes in scale: the compositor's. */
+  .o-kepler.rest { transform-origin: 50% 45%; animation: jbreath 2.1s ease-in-out infinite alternate; }
+  @keyframes jbreath { from { scale: .99; } to { scale: 1.01; } }
+  .o-beam { position: absolute; left: 0; top: 0; z-index: 2; width: 760px; height: 380px; pointer-events: none; opacity: 0; transform: translate(calc(var(--kx) - 380px), calc(var(--ky) - 70px)); transition: opacity .6s, transform .75s var(--out);
+    background: radial-gradient(closest-side, rgba(var(--light),.15), transparent); }
+  .stage.asks .o-beam { opacity: 1; }
+  /* What is used of the plans, words under Kepler */
+  .o-use { position: absolute; left: 0; top: 0; z-index: 3; display: flex; gap: 26px; white-space: nowrap; font: 400 13.5px var(--sans); color: var(--mute); transform: translate(calc(var(--kx) - 50%), var(--use, 60vh)); transition: transform .75s var(--out), opacity .4s; }
+  .o-use b { margin-left: 5px; font-weight: 500; color: var(--said); }
+  .o-use .warn b { color: var(--amber); } .o-use .over b { color: var(--red); }
+  .o-use .stale { opacity: .6; } .o-use .held { color: var(--amber); }
+  /* Nothing needs the owner: said in words */
+  .o-calm { position: absolute; left: 0; top: 0; z-index: 3; width: min(860px, 90%); text-align: center; transform: translate(calc(var(--kx) - 50%), var(--calm, 60vh)); transition: transform .75s var(--out), opacity .4s; }
+  .o-calm h2 { margin: 0; font: 400 calc(40px * var(--u))/1.2 var(--display); letter-spacing: -.01em; color: var(--ink); }
+  .o-calm p { margin: calc(12px * var(--u)) 0 0; font: 400 calc(18px * var(--u))/1.4 var(--sans); color: var(--soft); }
+  .o-calm button { padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; color: rgb(var(--pale)); }
+  .o-calm button:hover { color: #fff; }
+  .stage:is(.asks, .open, .arranging, .all) .o-calm, .stage:is(.arranging, .all) .o-use, .stage.open .o-use { opacity: 0; pointer-events: none; }
+
+  /* A session: a light on its orbit, its name and one line beside it (orbit.js lightHTML); beside an open pane the lights
+     stand in a column under Kepler (.stage.open). Moved by transform. */
+  .o-orbit { position: absolute; inset: 0; z-index: 4; pointer-events: none; transition: opacity .5s; }
+  .stage:not(.list) .o-slot { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .95s var(--out), opacity .5s; }
+  .o-orbit.instant .o-slot { transition: none !important; }
+  .olight { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: auto; cursor: pointer; outline: 0; }
+  .ol-d { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 10px rgba(var(--light),.95), 0 0 34px 6px rgba(var(--light),.5); transition: opacity .4s; }
+  .ol-d::after { content: ""; position: absolute; inset: -16px; border-radius: 50%; } /* a finger's or a pointer's room */
+  .olight.working .ol-d { animation: ol-work 2.6s ease-in-out infinite; }
+  @keyframes ol-work { 50% { opacity: .74; } }
+  .olight.waiting .ol-d { background: #FFD29B; box-shadow: 0 0 10px rgba(var(--call),1), 0 0 30px 5px rgba(var(--call),.5); }
+  .olight:is(.idle, .ended, .dormant) .ol-d { left: -4px; top: -4px; width: 8px; height: 8px; background: #6E7F9C; box-shadow: 0 0 12px rgba(var(--rim),.28); }
+  .ol-t { position: absolute; left: 24px; top: calc(-14px * var(--u)); width: max-content; max-width: var(--room, 300px); }
+  .olight.left .ol-t { left: auto; right: 24px; text-align: right; }
+  .ol-t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 max(15.5px, calc(18px * var(--u)))/1.35 var(--display); color: var(--ink); }
+  .ol-t span { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 max(13px, calc(14.5px * var(--u)))/1.35 var(--sans); color: var(--mute); }
+  .olight.waiting .ol-t span { color: var(--amber); }
+  .olight:is(.idle, .ended, .dormant) .ol-t b { color: var(--soft); } .olight:is(.idle, .ended, .dormant) .ol-t span { color: var(--dim); }
+  .olight.dormant .ol-t { opacity: .75; }
+  .olight:hover .ol-t b, .olight:focus-visible .ol-t b, .olight.docked .ol-t b { color: #fff; }
+  .olight:focus-visible .ol-t b { text-decoration: underline; text-decoration-color: rgba(var(--rim),.5); text-underline-offset: 5px; }
+  .olight.waking { pointer-events: none; opacity: .6; } .olight.leaving { pointer-events: none; opacity: .2; }
+  /* what can be done with it: the dots on the pointer, their menu */
+  .ol-m { position: absolute; top: calc(-15px * var(--u)); left: -46px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--mute); font: 600 15px/26px var(--sans); opacity: 0; }
+  .olight.left .ol-m { left: 20px; }
+  .olight:hover .ol-m, .olight:focus-within .ol-m { opacity: 1; } .ol-m:hover { color: var(--ink); background: rgba(var(--rim),.12); }
+  .o-menu { position: absolute; z-index: 8600; display: grid; min-width: 200px; padding: 8px; border-radius: 20px; background: var(--pane); box-shadow: var(--pane-edge), 0 24px 60px rgba(0,0,0,.6); }
+  .o-menu button { padding: 9px 14px; border: 0; border-radius: 12px; background: none; text-align: left; font: 400 15px var(--sans); color: var(--said); }
+  .o-menu button:is(:hover, :focus-visible) { background: rgba(var(--rim),.12); color: var(--ink); outline: 0; }
+  .o-menu button.red { color: var(--red); }
+  .o-menu small { display: block; padding: 6px 14px 4px; font: 400 13px var(--sans); color: var(--mute); }
+  /* the lights that found no place on the orbits (more than it holds) */
+  .o-more { position: absolute; left: 0; top: 0; z-index: 4; padding: 0; border: 0; background: none; font: 400 14px var(--sans); color: var(--mute); transition: transform .75s var(--out), opacity .4s; }
+  .o-more:hover { color: var(--ink); }
+  /* beside an open pane: the column under Kepler, its question small in it */
+  .stage.open .olight .ol-t { max-width: var(--room, 230px); }
+  .stage.open .ol-t b { font-size: calc(16.5px * var(--u)); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ol-q { display: grid; gap: 8px; width: var(--room, 230px); margin-top: 6px; white-space: normal; text-align: left; }
+  .ol-q p { margin: 0; font: 400 14.5px/1.4 var(--sans); color: var(--said); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .ol-q div { display: flex; align-items: center; gap: 14px; }
+  .ol-q button { padding: 0; border: 0; background: none; font: 500 15px var(--display); color: var(--soft); }
+  .ol-q button.go { height: 32px; padding: 0 20px; border-radius: 16px; background: var(--go); color: var(--on-ice); }
+
+  /* Who needs the owner: one card of glass, the largest thing there is (orbit.js drawNeed) */
+  .o-need { position: absolute; left: 0; top: 0; z-index: 6; width: var(--nw, 640px); box-sizing: border-box; padding: calc(28px * var(--u)) calc(34px * var(--u)) calc(30px * var(--u)); border-radius: 28px;
+    background: linear-gradient(180deg, rgba(var(--glass),.26), rgba(var(--glass-low),.30) 60%); box-shadow: var(--pane-edge), 0 40px 110px rgba(0,0,0,.55); backdrop-filter: blur(14px);
+    transform: translate(calc(var(--kx) - 50%), var(--need, 45vh)); transition: transform .75s var(--out), opacity .35s; }
+  .o-need[hidden] { display: none; }
+  .nd-w { display: flex; align-items: center; gap: 11px; min-width: 0; font: 500 max(14px, calc(15.5px * var(--u))) var(--sans); color: var(--soft); }
+  .nd-w > button { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nd-w > button:hover { color: var(--ink); }
+  .nd-w > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--mute); }
+  .nd-w > .o-el { margin-left: auto; flex: none; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .nd-l { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #FFD29B; box-shadow: 0 0 10px rgba(var(--call),1), 0 0 30px 5px rgba(var(--call),.5); }
+  .o-need.red .nd-l { background: #FFB4AC; box-shadow: 0 0 10px #FF6B6B, 0 0 30px 5px rgba(255,90,80,.5); }
+  .o-need.asks .nd-l { background: rgb(var(--pale)); box-shadow: 0 0 10px rgba(var(--light),1), 0 0 30px 5px rgba(var(--light),.5); }
+  .o-need h2 { margin: calc(15px * var(--u)) 0 0; font: 400 calc(29px * var(--u))/1.3 var(--display); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+  .o-need.long h2 { font-size: calc(22px * var(--u)); } .o-need.longer h2 { font-size: max(16px, calc(18px * var(--u))); line-height: 1.42; max-height: 11.4em; overflow-y: auto; }
+  .o-need code { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: calc(14px * var(--u)); font: 400 max(13px, calc(14.5px * var(--u)))/1.55 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+  .nd-c { margin-top: calc(12px * var(--u)); max-height: 9em; overflow-y: auto; white-space: pre-line; font: 400 max(14px, calc(15px * var(--u)))/1.5 var(--sans); color: var(--soft); }
+  .nd-c b { font-weight: 500; color: rgb(var(--pale)); } .nd-c .src { display: block; font: 400 13px var(--mono); color: var(--mute); word-break: break-all; } .nd-c.bad { color: var(--red); }
+  .nd-b { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-top: calc(26px * var(--u)); }
+  .nd-b button { min-height: calc(54px * var(--u)); padding: 0 6px; border: 0; border-radius: 99px; background: none; font: 500 calc(18px * var(--u)) var(--display); color: var(--soft); }
+  .nd-b button:hover { color: var(--ink); }
+  .nd-b button.go { padding: 0 calc(52px * var(--u)); color: var(--on-ice); background: var(--go); box-shadow: 0 0 34px rgba(var(--light),.34); }
+  .nd-b button.go:hover { filter: brightness(1.05); color: #000; }
+  .nd-b button.also { padding: 0 calc(24px * var(--u)); color: rgb(var(--pale)); background: rgba(var(--rim),.12); font-size: max(14.5px, calc(16px * var(--u))); }
+  .nd-b em { margin-left: auto; font: 400 max(13px, calc(14px * var(--u))) var(--sans); color: var(--dim); }
+  .nd-f { width: 100%; box-sizing: border-box; height: 44px; margin-top: 14px; padding: 0 18px; border: 0; border-radius: 22px; background: rgba(6,12,22,.5); box-shadow: inset 0 0 0 1px rgba(var(--rim),.16); font: 400 15px var(--sans); color: var(--ink); }
+  .nd-f:focus { outline: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.45); } .nd-f::placeholder { color: var(--dim); }
+  /* who waits behind it */
+  .nd-n { position: absolute; left: 0; right: 0; top: calc(100% + 14px); display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 22px; }
+  .nd-n button { max-width: 260px; padding: 2px 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 14.5px var(--sans); color: var(--soft); }
+  .nd-n button::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: #FFD29B; box-shadow: 0 0 8px rgba(var(--call),1); vertical-align: 1px; }
+  .nd-n button:hover { color: var(--ink); }
+  .stage:is(.arranging, .all) .o-need { opacity: 0; pointer-events: none; }
+
+  /* The day: a horizon of light below (orbit.js drawDay), its meetings stretches of it, now a light on it */
+  .o-horizon { position: absolute; left: 0; bottom: 0; width: 100%; height: 190px; z-index: 1; pointer-events: none; overflow: visible; }
+  .o-horizon .meet { fill: none; stroke: rgb(var(--meet)); stroke-width: 4.5; stroke-linecap: round; pointer-events: stroke; }
+  .o-horizon .mglow { fill: none; stroke: rgba(var(--meet),.4); stroke-width: 12; stroke-linecap: round; }
+  .o-horizon .past { opacity: .32; } .o-horizon .soon { stroke: #FFD29B; } .o-horizon .mglow.soon { stroke: rgba(var(--call),.4); }
+  .o-horizon text { font: 400 13px var(--sans); fill: var(--soft); text-anchor: middle; }
+  .o-horizon text.past { fill: var(--dim); } .o-horizon text.soon { fill: var(--amber); } .o-horizon text.on { fill: var(--ink); }
+  .o-horizon .hour { font-size: 12px; fill: var(--dim); }
   .stage.list .o-horizon { display: none; }
-  .o-meet { font: 500 11.5px/30px var(--sans); color: var(--said); white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
-  .o-meet::before { content: ""; display: inline-block; margin-right: 6px; width: 7px; height: 7px; border-radius: 2px; background: rgba(197,156,255,.9); flex: none; }
-  .o-meet.soon { color: var(--amber); } .o-meet.soon::before { background: var(--amber); }
-  .o-meet.now { color: var(--ice); } .o-meet.now::before { background: var(--ice); }
-  .o-chip.mail { cursor: pointer; }
-  .o-chip.mail.urgent { color: var(--amber); border-color: var(--amber-edge); background: var(--amber-soft); }
-  .o-empty { position: absolute; inset: auto 0 18%; z-index: 4; text-align: center; color: var(--mute); padding: 0 24px; }
+  .stage.zoomed :is(.o-need, .o-core, .o-beam, .o-use, .o-calm, .o-orbit:not(.list), .o-rings) { visibility: hidden; } /* the tablet: a chat over all of it */
+  .o-el { font-style: normal; }
+  .o-empty { position: absolute; inset: auto 0 18%; z-index: 4; text-align: center; color: var(--mute); padding: 0 24px; font-size: 15px; }
+  .stage:not(.list) .o-empty { display: none; }
 
-  .ocard { --c: var(--ice); position: relative; display: grid; gap: 7px; padding: 11px 13px 10px; border-radius: 14px; cursor: pointer;
-    background: linear-gradient(180deg, var(--card), var(--card2)); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.35);
-    transition: border-color .2s, box-shadow .2s, scale .2s, opacity .3s; } /* no drift: 4 px over 9 s, barely seen, every card a layer per frame */
-  .ocard:hover { scale: 1.025; border-color: rgba(200,215,255,.3); }
-  /* Dimmed, not see-through: a ring's label behind a translucent card showed through it. */
-  .ocard.idle, .ocard.ended { filter: brightness(.8); }
-  .ocard.idle:hover, .ocard.ended:hover, .ocard:focus-visible { filter: none; }
-  .ocard.waiting { border-color: var(--amber-edge); box-shadow: 0 0 0 1px rgba(255,184,107,.12), 0 0 36px rgba(255,184,107,.13), 0 10px 30px rgba(0,0,0,.35); }
-  /* a working card's scan along its top edge: the light moves by transform inside a clipped track (a moving
-     background-position was painted again every frame) */
-  .o-scan { position: absolute; left: 16px; right: 16px; top: -1px; height: 2px; border-radius: 2px; overflow: hidden; pointer-events: none; }
-  .o-scan::after { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 100%;
-    background: linear-gradient(90deg, transparent, var(--ice), transparent); animation: scan 1.9s linear infinite; }
-  @keyframes scan { from { transform: translateX(-90%); } to { transform: translateX(240%); } }
-  .ocard.panel { border-style: dashed; }
-  /* what Kepler asks himself (a fact check, an offer, a report, an on-call alert): his cards are ice, an alert stays amber */
-  .ocard.asks { border-color: var(--ice-edge); box-shadow: 0 0 0 1px rgba(124,200,255,.1), 0 0 30px rgba(124,200,255,.1), 0 10px 30px rgba(0,0,0,.35); }
-  .ocard.asks .o-opts button { border-color: var(--ice-edge); color: var(--ice); background: var(--ice-soft); }
-  .ocard.asks .o-opts button:first-child { background: var(--ice-soft); color: var(--ice); border-color: var(--ice-edge); font-weight: 500; }
-  .ocard.asks .o-opts button.rec { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
-  .pill.asks { color: var(--ice); border-color: var(--ice-edge); background: var(--ice-soft); }
-  .o-lean { font: 500 10.5px var(--mono); color: var(--ice); }
-  .o-lean.not { color: var(--soft); }
-  .ocard.dormant { filter: brightness(.62) saturate(.5); }
-  .ocard.dormant:hover { filter: brightness(.9); }
-  .ocard.waking { pointer-events: none; opacity: .7; }
-  .ocard.leaving { pointer-events: none; opacity: .25; }
-  .o-x { flex: none; width: 17px; height: 17px; padding: 0; border-radius: 5px; border: 1px solid var(--edge); background: none; color: var(--mute);
-    font: 500 13px/1 var(--sans); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s, color .15s, border-color .15s; }
-  .ocard:hover .o-x, .ocard:focus-within .o-x, .ocard:focus .o-x { opacity: 1; }
-  .o-x:hover, .o-x:focus-visible { color: var(--red); border-color: rgba(255,107,107,.45); }
-  .o-top { display: flex; align-items: center; gap: 7px; min-width: 0; font: 500 10.5px var(--mono); color: var(--mute); }
-  .o-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
-  .o-repo { color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; border-radius: 3px; }
-  .o-repo:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
-  .o-flag { flex: none; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--ice); border: 1px solid var(--ice-edge); border-radius: 4px; padding: 0 4px; }
-  .o-key { margin-left: auto; flex: none; min-width: 17px; height: 17px; border-radius: 5px; border: 1px solid var(--edge); display: grid; place-items: center; font-size: 10px; color: var(--mute); }
-  .o-title { font: 500 13.5px/1.3 var(--display); color: var(--ink); text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .o-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .o-el { margin-left: auto; flex: none; font: 500 10.5px var(--mono); color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .waiting .o-el { color: var(--amber); }
-  /* its sub-agents at work (orbit.js agentsChip) */
-  .o-agents { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font: 600 9.5px var(--mono); color: var(--ice); border: 1px solid var(--ice-edge); background: var(--ice-soft); border-radius: 99px; padding: 1px 7px 1px 6px; white-space: nowrap; }
-  .o-agents i { width: 5px; height: 5px; border-radius: 50%; background: var(--ice); animation: blink 1.4s ease-in-out infinite; }
-  .o-tail { font: 400 11px/1.45 var(--sans); color: var(--soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .o-tail.live { font: 400 10.5px/1.4 var(--mono); color: var(--mute); background: var(--sunk); border-radius: 7px; padding: 5px 8px; border: 1px solid var(--line2);
-    display: block; white-space: nowrap; text-overflow: ellipsis; }
-  .o-q { font-size: 12.5px; line-height: 1.4; color: var(--said); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .o-opts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .o-opts button { padding: 4px 9px; border-radius: 8px; border: 1px solid var(--amber-edge); color: var(--amber); background: var(--amber-soft); font-size: 12px; }
-  .o-opts button:first-child { background: var(--amber); color: var(--on-amber); border-color: var(--amber); font-weight: 600; }
-  .o-foot { font: 500 10px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* a session the Claude Code panel has open: a sheet, not a zoom (it is the panel's to drive) */
-  .o-sheet { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; width: min(460px, calc(100% - 32px)); display: grid; gap: 12px;
-    padding: 18px; border-radius: 16px; background: var(--card); border: 1px dashed var(--edge); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-  .o-sheet h2 { margin: 0; font: 600 16px/1.3 var(--display); }
-  .o-sheet p { margin: 0; color: var(--soft); }
-  .o-sheet .o-acts { display: flex; gap: 8px; flex-wrap: wrap; }
-  .o-sheet .o-acts .go { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
-
-  /* the zoom: a session's chat with the others in a rail */
-  /* The chat a pane in the middle, Kepler's column glass on the right, the orbit around and through them; it ends above
-     the horizon, so the day's meetings stay in sight (their labels reach some 110 px up). */
-  .o-focus { position: absolute; inset: 0 0 118px 0; z-index: 5; display: grid; grid-template-columns: 340px minmax(0, 1fr) 340px; transform-origin: 0 0; overflow: hidden; }
-  /* As wide on the left as the column on the right, so the chat stands over the sun; the rail takes the first 54 px of it. */
-  .o-focus > .o-rail { width: 54px; justify-self: start; grid-column: 1; grid-row: 1; }
-  .o-focus > .o-aside { grid-column: 3; grid-row: 1; }
-  .stage.list .o-focus { bottom: 0; }
-  /* overflow-x hidden: a working ring turning (and a waiting one's pulse) reaches past the rail's 54 px with its box —
-     not with what it paints — and gave the rail a horizontal scrollbar */
-  .o-rail { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border-right: 1px solid var(--line); overflow: hidden auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 88%, transparent); }
-  .o-home { width: 34px; height: 34px; padding: 0; border-radius: 11px; display: grid; place-items: center; }
-  .o-rb { --c: var(--ice); position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center;
-    font: 600 10px var(--mono); color: var(--sunk); background: var(--c); border: 0; opacity: .5; transition: opacity .2s; }
-  .o-rb:hover { opacity: .9; }
-  .o-rb.on { opacity: 1; box-shadow: 0 0 0 2px var(--vscode-editor-background, var(--sunk)), 0 0 0 4px var(--ice); }
-  .o-rb.waiting::after, .o-rb.working::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent; }
-  .o-rb.waiting::after { border-color: var(--amber); animation: pulse 1.6s ease-out infinite; }
-  .o-rb.working::after { border-top-color: var(--ice); animation: spin 1.1s linear infinite; }
-  @keyframes pulse { from { opacity: .95; transform: scale(.9); } to { opacity: 0; transform: scale(1.3); } }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  /* The chat a pane over the orbit: dark enough to read, the orbit faint through it (no backdrop blur: it would cost the GPU on every scroll). */
-  .o-focus .chat { min-width: 0; height: auto; min-height: 0; justify-self: center; width: min(980px, calc(100% - 24px)); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 82%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-
-  /* Kepler's column beside the chat (it needs only its reading width): on-call, what Kepler asks, who waits, what is next.
-     Narrower than 1200 px it lies over the chat, opened from the rail's J. */
-  .o-focus.bare .o-aside, .o-focus.bare .o-jbtn { display: none; }
-  .o-aside { min-width: 0; overflow-y: auto; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 14px; }
-  /* No backdrop blur (as the chat): the orbit under it is blurred already, and a blur here was drawn again with it. */
-  .o-focus .o-aside :is(.o-oc, .j-card) { background: rgba(12,17,27,.82); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
-  .o-focus .o-aside .o-oc.alert { background: rgba(48,32,12,.82); }
-  .o-focus .o-aside :is(.o-as, .o-as > .dw-in) > .k { color: var(--soft); text-shadow: 0 1px 6px #000; }
-  .o-as { display: grid; gap: 8px; }
-  /* a widget's head (on the desk one level down, in its .dw-in) */
-  :is(.o-as, .o-as > .dw-in) > .k { display: flex; align-items: center; gap: 8px; font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
-  :is(.o-as, .o-as > .dw-in) > .k .n { color: var(--amber); letter-spacing: 0; }
-  :is(.o-as, .o-as > .dw-in) > .k .go { margin-left: auto; padding: 0; border: 0; background: none; font: 500 10.5px var(--mono); letter-spacing: 0; text-transform: none; color: var(--mute); }
-  :is(.o-as, .o-as > .dw-in) > .k .go:hover { color: var(--ice); }
-  /* System (orbit.js systemWidget): the PC's CPU and RAM, Kepler's part in ice, the rest grey; then whose load it is */
-  :is(.o-as, .o-as > .dw-in) > .k .sy-every { margin-left: auto; font: 500 9.5px var(--mono); letter-spacing: 0; text-transform: none; color: var(--mute); }
-  .sy-row { display: grid; grid-template-columns: 34px 64px 1fr; align-items: center; gap: 8px; }
-  .sy-l { font: 600 10px var(--mono); color: var(--mute); letter-spacing: .06em; }
-  .sy-v { font: 600 17px var(--display); color: var(--ink); white-space: nowrap; }
-  .sy-v small { margin-left: 3px; font: 500 9.5px var(--mono); color: var(--mute); }
-  .sy-spark { display: block; width: 100%; height: 30px; }
-  .sy-spark .all { fill: rgba(200,210,230,.18); stroke: rgba(200,210,230,.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
-  .sy-spark .j { fill: rgba(130,200,255,.95); }
-  .sy-sub { margin: -4px 0 2px 42px; font: 500 10.5px var(--mono); color: var(--soft); }
-  .sy-sub b { color: var(--ice); font-weight: 600; }
-  .sy-bar { display: flex; height: 8px; border-radius: 4px; background: rgba(255,255,255,.06); overflow: hidden; }
-  .sy-bar i { display: block; height: 100%; }
-  .sy-bar .j { background: var(--ice); }
-  .sy-bar .o { background: rgba(200,210,230,.35); }
-  .sy-tree { border-top: 1px solid var(--line); padding-top: 6px; }
-  .sy-r { display: grid; grid-template-columns: 1fr 52px 64px; gap: 6px; padding: 2px 0; font: 500 11px var(--mono); color: var(--soft); }
-  .sy-r .c, .sy-r .m { text-align: right; }
-  .sy-r .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sy-r.top { color: var(--ink); font-weight: 600; }
-  .sy-r.top .n::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ice); }
-  .sy-r.in { padding-left: 13px; color: var(--mute); }
-  .sy-k2 { margin: 8px 0 2px; font: 600 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
-  .o-oc { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card2); }
-  .o-oc .st { display: flex; align-items: center; gap: 8px; font: 600 13px var(--display); color: var(--ink); }
-  .o-oc .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
-  .o-oc .sub { font-size: 11.5px; color: var(--soft); }
-  .o-oc.run .st i { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-soft); }
-  .o-oc.blind { border-style: dashed; } .o-oc.blind .st { color: var(--soft); } .o-oc.blind .st i { background: var(--dim); }
-  .o-oc.alert { border-color: var(--amber-edge); background: var(--amber-soft); } .o-oc.alert .st { color: var(--amber); } .o-oc.alert .st i { background: var(--amber); }
-  .o-tl { position: relative; height: 16px; margin-top: 2px; border-radius: 4px; background: var(--sunk); border: 1px solid var(--line); }
-  .o-tl .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(230,235,242,.08) 0 4px, transparent 4px 8px); }
-  .o-tl .ev { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(142,162,255,.55); }
+  /* ── the widgets (media/widgets.js): what somebody wants at hand, where they put it — no boxes, words and light. Each has
+     one of three sizes, fixed: 300 px wide, 104, 228 or 476 high; none grows with what it shows. ── */
+  .o-widgets { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+  .wd { position: absolute; left: 0; top: 0; width: 300px; height: 104px; box-sizing: border-box; pointer-events: auto; display: flex; flex-direction: column; color: var(--said); transition: transform .6s var(--out), opacity .35s; }
+  .wd[data-size=m] { height: 228px; } .wd[data-size=l] { height: 476px; }
+  .wd[hidden] { display: none; }
+  .wd.under { opacity: 0; pointer-events: none; } /* the question's card or an open pane stands there now */
+  .wd-h { flex: none; display: flex; align-items: baseline; gap: 10px; height: 27px; font: 400 13px/20px var(--sans); color: var(--mute); }
+  .wd-o { padding: 0; border: 0; border-radius: 4px; background: none; font: 500 12.5px/20px var(--sans); letter-spacing: .02em; color: #7F94B8; }
+  button.wd-o:hover { color: var(--ink); }
+  .wd-h > small { margin-left: auto; font: 400 12.5px var(--sans); color: var(--dim); }
+  .wd-in { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  .wd-in::-webkit-scrollbar { display: none; }
+  .wd.cut .wd-in { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+  .wd p { margin: 0; font: 400 14.5px/1.45 var(--sans); color: var(--soft); }
+  .wd small { font-size: 13px; }
+  /* One line of a widget: what it is, and what there is to say about it under it. The plugins' widgets write them so too. */
+  .wd-r { display: block; width: 100%; box-sizing: border-box; padding: 9px 0; border: 0; border-top: 1px solid rgba(var(--rim),.09); border-radius: 0; background: none; text-align: left; font: 400 15.5px/1.4 var(--sans); color: var(--said); cursor: pointer; }
+  .wd-r:first-child { padding-top: 0; border-top: 0; }
+  .wd-r b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+  .wd-r span { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #7488A9; }
+  .wd-r.hi b { color: var(--ink); font-weight: 500; } .wd-r.am span { color: var(--amber); }
+  .wd-r:is(button, [tabindex]):hover { color: #fff; background: none; }
+  .wd-r .r { float: right; margin-left: 12px; font: 400 14.5px/1.5 var(--sans); color: rgb(var(--pale)); font-variant-numeric: tabular-nums; }
+  .wd :is(input:not([type]), input[type=text], input[type=search]) { width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: rgba(8,14,26,.55); box-shadow: inset 0 0 0 1px rgba(var(--rim),.17); font: 400 15px var(--sans); color: var(--ink); }
+  .wd :is(input:not([type]), input[type=text], input[type=search]):focus { outline: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.45); }
+  .wd input::placeholder { color: var(--dim); }
+  .wd-b { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
+  .wd-b button, .wd-link { padding: 0; border: 0; border-radius: 4px; background: none; font: 500 14.5px var(--sans); color: rgb(var(--pale)); }
+  .wd-b button:hover, .wd-link:hover { color: #fff; } .wd-b button:disabled { color: var(--dim); }
+  .wd-b button.on { color: var(--amber); }
+  .wd-bad { color: var(--red) !important; }
+  .wd-bar { height: 2px; margin: 8px 0; border-radius: 2px; overflow: hidden; background: rgba(var(--rim),.16); }
+  .wd-bar i { display: block; height: 100%; border-radius: 2px; background: #A6D6FF; }
+  /* Music: what plays, and its controls */
+  .mu-now { display: flex; align-items: center; gap: 15px; min-width: 0; }
+  .mu-cover { flex: none; width: 62px; height: 62px; border-radius: 13px; object-fit: cover; background: linear-gradient(160deg, rgba(var(--rim),.24), rgba(var(--rim),.08)); }
+  .mu-t { min-width: 0; flex: 1; }
+  .mu-t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 17px/1.35 var(--display); color: var(--ink); }
+  .mu-t span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 14px/1.4 var(--sans); color: var(--mute); }
+  .mu-prog { margin-top: 15px; } .mu-bar { height: 2px; border-radius: 2px; background: rgba(var(--rim),.16); overflow: hidden; }
+  .mu-bar i { display: block; height: 100%; width: 0; background: #A6D6FF; }
+  .mu-time { display: flex; justify-content: space-between; margin-top: 5px; font: 400 12px var(--sans); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .mu-ctl { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: 12px; }
+  .mu-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: #BBD5F3; }
+  .mu-btn:hover { color: #fff; background: rgba(var(--rim),.10); }
+  .mu-btn.on { color: var(--ice-hi); } .mu-btn:not(.on).mu-q { color: var(--dim); } .mu-btn.mu-q:hover { color: var(--ink); }
+  .mu-like.on { color: #FF8FB0; }
+  .wd[data-size=s] .mu-cover { width: 48px; height: 48px; border-radius: 11px; } .wd[data-size=s] .mu-ctl { margin: 0; gap: 2px; } .wd[data-size=s] .mu-now { gap: 12px; }
+  .mu-more { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+  .mu-vol { flex: 1; min-width: 36px; accent-color: #A6D6FF; height: 3px; }
+  .mu-devw { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; color: var(--soft); }
+  .mu-devw:hover { color: var(--ink); } .mu-devw select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .mu-rate { display: flex; align-items: center; gap: 2px; margin-top: 14px; font: 400 13px var(--sans); color: var(--mute); }
+  .mu-rate > span { margin-right: 8px; }
+  .mu-r { flex: 1; height: 26px; padding: 0; border: 0; border-radius: 8px; background: none; font: 400 13px var(--sans); color: var(--mute); }
+  .mu-r:hover { color: var(--ink); background: rgba(var(--rim),.12); } .mu-r.on { color: var(--on-ice); background: var(--go); }
+  .mu-note { margin-top: 8px; font: 400 13px var(--sans); color: var(--green); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mu-note.bad { color: var(--amber); }
+  /* System: the PC's CPU and RAM, Kepler's part of them bright (orbit.js systemWidget) */
+  .sy { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; }
+  .sy-v { font: 400 28px/1.2 var(--display); color: var(--ink); } .sy-v small { margin-left: 3px; font: 400 14px var(--sans); color: var(--mute); }
+  .sy-l { font: 400 13px/1.4 var(--sans); color: var(--mute); }
+  .sy-spark { display: block; width: 100%; height: 34px; margin-top: 14px; }
+  .sy-spark .all { fill: rgba(var(--rim),.13); stroke: rgba(var(--rim),.35); stroke-width: 1; vector-effect: non-scaling-stroke; } .sy-spark .j { fill: rgba(var(--light),.75); }
+  .sy-t { width: 100%; margin-top: 14px; border-collapse: collapse; font: 400 13.5px/1.9 var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
+  .sy-t td { padding: 0; border-top: 1px solid rgba(var(--rim),.07); } .sy-t td + td { text-align: right; color: var(--mute); width: 62px; } .sy-t .in td:first-child { padding-left: 14px; color: var(--mute); }
+  /* On-call: the last day on one line */
+  .o-tl { position: relative; height: 14px; margin: 10px 0; border-radius: 7px; background: rgba(var(--rim),.07); }
+  .o-tl .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(var(--rim),.12) 0 4px, transparent 4px 8px); }
+  .o-tl .ev { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(var(--rim),.5); }
   .o-tl .dot { position: absolute; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--green); }
   .o-tl .dot.alert { background: var(--amber); } .o-tl .dot.fail { background: var(--red); } .o-tl .dot.dim { background: var(--dim); } .o-tl .dot.run { background: var(--ice); }
-  .j-card { display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card2); }
-  .j-card.amber { border-color: var(--amber-edge); }
-  .j-card.ice { border-color: var(--ice-edge); }
-  .j-card.red { border-color: rgba(255,107,107,.45); } .j-card.red .lb { color: var(--red); }
-  /* a card that opens a station (the Knowledge widget's) */
-  button.j-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
-  button.j-card:hover { border-color: var(--ice); }
-  /* the Research widget's last questions */
-  .j-recent { display: block; width: 100%; padding: 3px 2px; border: 0; background: none; text-align: left; font: 400 12px var(--sans); color: var(--soft);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 0; }
-  .j-recent:hover { color: var(--ice); }
-  /* the News widget: the newest edition's front page and desks, a row each (the station opens on the one clicked) */
-  .j-ndate { margin-bottom: 4px; font: 500 10.5px var(--mono); color: var(--mute); }
-  .j-npend { margin-bottom: 6px; font: italic 12px var(--sans); color: var(--amber, #E8B04A); }
-  .j-nrow { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; padding: 3px 2px; border: 0;
-    background: none; text-align: left; font: 400 12px var(--sans); color: var(--soft); border-radius: 0; }
-  .j-nrow .k2 { font: 600 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .j-nrow .h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .j-nrow.lead .h { color: var(--said); font-weight: 500; }
-  .j-nrow:hover .h, .j-nrow:hover .k2 { color: var(--ice); }
-  /* the Music widget: Spotify's track, its controls, the device — compact since the Media station: the
-     genres, the search and the playlists are the station's */
-  :is(.o-as, .o-as > .dw-in) > .k .mu-find { display: inline-grid; place-items: center; }
-  :is(.o-as, .o-as > .dw-in) > .k .mu-find + .go { margin-left: 10px; }
-  /* a long title stays in the card: its rows may be narrower than the title's one line */
-  :is(.mu-now, .mu-prog, .mu-ctl, .mu-idle, .mu-rate) { min-width: 0; }
-  .mu-now { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 2px; }
-  .mu-cover { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--sunk); }
-  .mu-cover.none { display: grid; place-items: center; color: var(--dim); font-size: 18px; }
-  .mu-t { display: grid; min-width: 0; }
-  .mu-t b { font: 600 12.5px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mu-t span { font-size: 11.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mu-t .mu-jv { color: var(--ice); }
-  .mu-prog { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: center; gap: 6px; margin-top: 8px; font: 500 9.5px var(--mono); color: var(--dim); }
-  .mu-prog span:last-child { text-align: right; }
-  .mu-bar { height: 3px; border-radius: 2px; background: rgba(200,215,255,.10); overflow: hidden; }
-  .mu-bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ice); }
-  .mu-idle { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; font-size: 12px; color: var(--mute); }
-  .mu-idle span { flex: 1; }
-  .mu-ctl { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-  .mu-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--soft); }
-  .mu-btn:hover { color: var(--ink); background: rgba(200,215,255,.08); }
-  .mu-btn.on { color: var(--green); }
-  .mu-like.on { color: #FF6B9A; }
-  .mu-play { width: 32px; height: 32px; background: var(--ice-soft); color: var(--ice); }
-  .mu-vol { flex: 1; min-width: 36px; max-width: 110px; margin-left: 6px; accent-color: var(--ice); }
-  .mu-sp { flex: 1; }
-  /* the device: an icon, its list the native one over it (the tooltip names it) */
-  .mu-devw { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; color: var(--soft); }
-  .mu-devw:hover { color: var(--ink); background: rgba(200,215,255,.08); }
-  .mu-devw select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  :is(.mu-radio, .mu-conn) { flex: none; height: 24px; padding: 0 9px; font: 500 11px var(--sans); color: var(--ice); background: none; border: 1px solid var(--ice-edge); border-radius: 12px; }
-  :is(.mu-radio, .mu-conn):hover { background: var(--ice-soft); }
-  .mu-radio.on { color: var(--green); border-color: rgba(95,215,160,.45); }
-  .mu-radio.on::before { content: "●"; margin-right: 5px; font-size: 8px; vertical-align: 1px; }
-  .mu-rate { display: grid; grid-template-columns: auto repeat(10, 1fr); align-items: center; gap: 3px; margin-top: 6px; }
-  .mu-rate > span { margin-right: 4px; font: 500 10px var(--mono); color: var(--dim); }
-  .mu-r { height: 20px; padding: 0; font: 500 10px var(--mono); color: var(--dim); background: var(--sunk); border: 1px solid var(--edge); border-radius: 4px; }
-  .mu-r:hover { color: var(--ink); border-color: var(--ice-edge); }
-  .mu-r.lit { color: var(--ice); background: var(--ice-soft); }
-  .mu-r.on { color: var(--on-ice); background: var(--ice); border-color: var(--ice); font-weight: 600; }
-  .mu-free { margin: 2px 0 6px; }
-  /* new podcast episodes: one amber line, a click opens them in the Media station */
-  .mu-pod { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; margin-top: 8px; padding: 5px 9px; text-align: left;
-    font: 400 12px var(--sans); color: var(--said); background: var(--amber-soft); border: 1px solid var(--amber-edge); border-radius: 8px; cursor: pointer; }
-  .mu-pod svg { flex: none; color: var(--amber); }
-  .mu-pod > span:first-of-type { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mu-pod b { color: var(--amber); font-weight: 600; }
-  .mu-pod .go { flex: none; color: var(--amber); }
-  .mu-pod:hover { border-color: var(--amber); }
-  .mu-note { margin-top: 4px; font: 500 10.5px var(--mono); color: var(--green); }
-  .mu-note.bad { color: var(--amber); }
-  .j-card .lb { display: flex; align-items: center; gap: 6px; font: 500 10.5px var(--mono); color: var(--mute); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .j-card .lb i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .j-card .q { font: 500 13px/1.35 var(--display); color: var(--ink); }
-  .j-card .ctx { font-size: 11.5px; line-height: 1.45; color: var(--soft); white-space: pre-line; max-height: 9.5em; overflow-y: auto; }
-  .j-opts, .j-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .j-opts button { padding: 4px 10px; font-size: 12px; }
-  .j-opts button.rec { border-color: var(--ice); color: var(--ice); }
-  .j-opts button.quiet, .j-acts .quiet { background: none; color: var(--mute); }
-  .j-acts button { padding: 3px 9px; font-size: 11.5px; }
-  .j-free { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--edge); background: var(--sunk); color: var(--ink); font: 400 12px var(--sans); }
-  .j-free:focus { outline: none; border-color: var(--ice-edge); }
-  .j-adv { display: grid; gap: 4px; padding: 7px 9px; border-radius: 8px; background: var(--ice-soft); font-size: 11.5px; color: var(--said); }
-  .j-adv b { color: var(--ice); font-weight: 600; }
-  .j-adv.lean { background: var(--sunk); } .j-adv.lean b { color: var(--soft); }
-  .j-adv.run { background: var(--sunk); color: var(--mute); } .j-adv.fail { background: var(--sunk); color: var(--red); }
-  .j-adv .src { font: 500 10.5px var(--mono); color: var(--mute); word-break: break-all; }
-  .j-adv .words { color: var(--ink); }
-  .o-jbtn { display: none; position: relative; flex: none; width: 32px; height: 32px; margin-top: auto; padding: 0; border-radius: 10px; place-items: center; font: 700 12px var(--display); color: var(--ice); }
-  .o-badge { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--amber); color: var(--on-amber); font: 700 9.5px/15px var(--mono); }
-  @media (max-width: 1199px) {
-    .o-focus { grid-template-columns: 54px minmax(0, 1fr); }
-    .o-focus .o-aside { position: absolute; top: 0; right: 0; bottom: 0; width: min(300px, 86%); z-index: 3; translate: 100% 0; transition: translate .25s ease-out;
-      background: rgba(8,11,18,.94); box-shadow: -24px 0 48px rgba(0,0,0,.5); }
-    .o-focus.aside-open .o-aside { translate: 0 0; }
-    .o-jbtn { display: grid; }
-  }
-  /* the same in a sheet over the orbit (the satellite, the moon) */
-  .o-sheet .o-aside { border: 0; padding: 0; overflow-y: auto; max-height: 62vh; }
 
-  /* on-call as a satellite in the sky's top right; a question of Kepler's as a moon by the sun */
-  .o-sat { position: absolute; z-index: 4; top: 16px; right: 22px; display: flex; align-items: center; gap: 8px; padding: 5px 11px 5px 6px; border-radius: 99px;
-    border: 1px solid var(--edge); background: rgba(10,14,22,.8); font: 500 11px var(--mono); color: var(--soft); }
-  .o-sat .dish { position: relative; width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(124,200,255,.45); overflow: hidden; }
-  .o-sat .dish i { position: absolute; inset: 0; background: conic-gradient(from 0deg, rgba(124,200,255,.55), transparent 28%); animation: spin 3.2s linear infinite; }
-  .o-sat.blind { border-style: dashed; color: var(--dim); } .o-sat.blind .dish { border-color: var(--dim); } .o-sat.blind .dish i { display: none; }
-  .o-sat.run .dish i { animation-duration: 1.1s; }
-  .o-sat.alert { border-color: var(--amber-edge); color: var(--amber); } .o-sat.alert .dish { border-color: var(--amber); }
-  .o-sat.alert .dish i { background: conic-gradient(from 0deg, rgba(255,184,107,.7), transparent 28%); }
-  .o-sat.alert::after { content: ""; position: absolute; inset: -4px; border-radius: 99px; border: 1px solid var(--amber); animation: pulse 1.6s ease-out infinite; }
-  .o-sat[hidden] { display: none; }
-  /* Red pipelines over the Earth (its centre, as .o-core): above the desk's widgets, where they cannot be missed */
-  .o-alarm { position: absolute; left: 50%; top: calc(50% - var(--horizon) / 2); translate: -50% -50%; z-index: 30; width: min(440px, calc(100% - 24px));
-    box-sizing: border-box; max-height: calc(100% - var(--horizon) - 24px); overflow-y: auto;
-    display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255,107,107,.45); background: rgba(12,17,27,.92);
-    box-shadow: 0 18px 48px rgba(0,0,0,.55), 0 0 0 4px rgba(255,107,107,.08); }
-  /* A workflow's path or a branch has no place to break: the card keeps the popup's width and the words wrap anywhere */
-  .o-alarm .j-card { min-width: 0; }
-  .o-alarm .j-card :is(.q, .ctx) { overflow-wrap: anywhere; }
-  .stage:is(.cockpit, .desktop) .o-alarm { z-index: 8000; }
-  .o-alarm[hidden], .stage:is(.zoomed, .list) .o-alarm { display: none; }
-  .stage.zoomed .o-sat { display: none; } /* on-call is the column's then */
+  /* Arranging ("Make it yours."): every widget in its frame with its sizes, to be dragged; the ones there are in a tray */
+  .stage.arranging .o-orbit { opacity: .28; } .stage.arranging .olight { pointer-events: none; } .stage.arranging .o-core { opacity: .5; pointer-events: none; }
+  .o-make { position: absolute; left: 0; top: 0; z-index: 4; width: 100%; text-align: center; transform: translateY(var(--calm, 40vh)); opacity: 0; pointer-events: none; transition: opacity .35s; }
+  .o-make h2 { margin: 0; font: 400 34px/1.2 var(--display); color: var(--ink); } .o-make p { margin: 10px auto 0; max-width: 560px; font: 400 17px/1.5 var(--sans); color: var(--soft); text-wrap: balance; }
+  .stage.arranging .o-make { opacity: 1; }
+  .stage.arranging .wd { cursor: grab; touch-action: none; user-select: none; }
+  .stage.arranging .wd > :is(.wd-h, .wd-in) { pointer-events: none; }
+  .stage.arranging .wd::before { content: ""; position: absolute; inset: -22px -24px; border-radius: 22px; border: 1.4px solid rgba(var(--rim),.30); background: rgba(var(--light),.05); }
+  .stage.arranging .wd.drag { cursor: grabbing; z-index: 9; rotate: -1.6deg; transition: none; }
+  .stage.arranging .wd.drag::before { background: rgba(14,28,50,.95); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 50px rgba(var(--light),.16); }
+  .stage.arranging .wd.drag > * { position: relative; }
+  .wd-g { display: none; position: absolute; z-index: 1; right: -8px; top: -13px; gap: 14px; }
+  .stage.arranging .wd-g { display: flex; }
+  .wd-g button { padding: 0; border: 0; background: none; font: 400 13px/20px var(--sans); color: #7F9CC6; } .wd-g button:hover { color: var(--ink); } .wd-g button.on { font-weight: 500; color: rgb(var(--pale)); }
+  .wd-g .x { font-size: 17px; }
+  .wd-ghost { position: absolute; left: 0; top: 0; z-index: 4; border-radius: 22px; border: 1.4px dashed rgba(var(--rim),.34); pointer-events: none; }
+  .o-tray { position: absolute; left: 50%; bottom: 22px; z-index: 7100; translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; width: max-content; max-width: min(1120px, 94%); padding: 10px 12px; border-radius: 30px; background: rgba(14,26,46,.92); box-shadow: inset 0 0 0 1px rgba(var(--rim),.15), 0 24px 60px rgba(0,0,0,.4); }
+  .o-tray[hidden] { display: none; }
+  .o-tray button { padding: 9px 16px; border: 0; border-radius: 20px; background: rgba(var(--light),.09); font: 500 15px var(--sans); color: #B8CCE8; touch-action: none; } .o-tray button:hover { color: #fff; background: rgba(var(--light),.16); }
+  .o-tray button.in { background: none; color: #6B80A2; }
+  .stage.arranging .o-ask { display: none; }
 
-  /* The stations in the sky's top left — Teams, the Backlog; zoomed, each a pane like the chat's. Teams: the chats on its
-     left, the open one beside. */
-  .o-stations { position: absolute; z-index: 4; top: 16px; left: 22px; display: flex; gap: 8px; }
-  .o-station { position: relative; display: flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border-radius: 99px;
-    border: 1px solid var(--edge); background: rgba(10,14,22,.8); font: 500 11px var(--mono); color: var(--soft); }
-  .o-station svg { color: #9AA6FF; }
-  .o-station.bl svg { color: #6FD6D0; }
-  .o-station .o-n { color: var(--mute); } .o-station .o-n:empty { display: none; }
-  .o-station .o-badge { position: static; margin-left: 2px; }
-  .o-station.need { border-color: var(--amber-edge); color: var(--amber); }
-  .o-station.need::after { content: ""; position: absolute; inset: -4px; border-radius: 99px; border: 1px solid var(--amber); animation: pulse 1.6s ease-out infinite; }
-  .o-station[hidden] { display: none; }
-  .stage.zoomed .o-stations { display: none; }
-  .o-focus .o-teams { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1440px, calc(100% - 24px)); margin: 10px 0 12px;
-    border: 1px solid var(--line); border-radius: 14px; overflow: hidden; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.teams .o-teams { display: grid; }
-  /* The stories over the whole pane, the list, the chat and the context in the row under them */
+  /* ── Everything (media/everything.js): the way to every place there is, over the orbit ── */
+  .o-all { position: absolute; inset: 0; z-index: 7400; overflow-y: auto; padding: clamp(150px, 19vh, 210px) 24px 60px; background: radial-gradient(900px 560px at 50% 12%, rgba(var(--deep),.26), transparent 70%), var(--space); animation: al-in .3s ease-out; }
+  @keyframes al-in { from { opacity: 0; } }
+  .stage.all .o-core { z-index: 7450; pointer-events: none; }
+  .o-all[hidden] { display: none; }
+  .o-all > .al { position: relative; width: min(1080px, 100%); margin: 0 auto; }
+  .al-m { position: absolute; right: 12px; top: 11px; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--soft); } .al-m:hover { color: #fff; background: rgba(var(--rim),.12); }
+  .al-f { width: 100%; box-sizing: border-box; height: 64px; padding: 0 32px; border: 0; border-radius: 32px; background: rgba(var(--glass),.20); box-shadow: var(--pane-edge); font: 400 21px var(--display); color: var(--ink); outline: 0; }
+  .al-f:focus { box-shadow: var(--pane-edge), 0 0 0 1px rgba(var(--rim),.22), 0 0 60px rgba(var(--light),.10); } .al-f::placeholder { color: var(--mute); }
+  .al-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px 40px; margin-top: 52px; }
+  .al-g h3 { margin: 0 0 12px; font: 500 13px var(--sans); letter-spacing: .02em; color: #7F94B8; }
+  .al-i { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 0; border: 0; border-radius: 8px; background: none; text-align: left; font: 500 18px/1.35 var(--display); color: var(--said); }
+  .al-i > b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .al-i span { font: 400 13.5px var(--sans); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .al-i:hover { color: #fff; } .al-i:focus-visible { outline: 0; color: #fff; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: rgba(var(--rim),.5); }
+  .al-i.hi { color: var(--ink); } .al-i.hi span { color: var(--amber); }
+  .al-r { display: grid; gap: 2px; margin-top: 34px; }
+  .al-r .al-i { padding: 11px 24px; border-radius: 20px; } .al-r .al-i.on { background: rgba(var(--rim),.10); color: #fff; } .al-r .al-i > i { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 12px rgba(var(--light),.8); }
+  .al-r .al-i > i.dim { background: #6E7F9C; box-shadow: none; } .al-r .al-i > i.am { background: #FFD29B; box-shadow: 0 0 12px rgba(var(--call),.9); }
+  .al-r .al-i em { margin-left: auto; font: 400 13.5px var(--sans); color: var(--dim); }
+  .al-n { padding: 18px 24px; font: 400 16px var(--sans); color: var(--mute); }
+  @media (max-width: 900px) { .al-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* ── panes: a session's chat, Teams, the Backlog, every station — glass, a window each (media/desk.js), or on a narrow
+     page and on the phone the whole of it ── */
+  .o-focus { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; background: var(--space); }
+  .o-pane { display: contents; }
+  .o-pane:not([data-pane="0"]) > .chat { display: none; }
+  .o-focus > .o-rail { display: none; } /* the tablet's list beside a chat (touch.css) */
+  .o-focus .chat { min-width: 0; min-height: 0; height: auto; overflow: hidden; }
+  .dw-win { display: none; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .dw-win.on { display: flex; }
+  .dw-win > section { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+  .dw-win > :is(.o-teams, .o-git, .o-media) { display: grid; overflow: hidden; } .dw-win > .o-holodeck { display: flex; position: relative; overflow: hidden; } .dw-win > .o-backlog { position: relative; overflow: hidden; }
+  .o-backlog .bl-main { height: 100%; overflow-y: auto; padding-bottom: 18px; }
+  .o-pstation[data-wide] { overflow: hidden; }
+  /* A station's own name at its top: the window's head says it on the PC */
+  .stage:is(.cockpit, .desktop) .dw-win :is(.st-top > .st-h, .mk-head > h1, .gx-rhead > h2, .wrs-head > h1, .fls-head > h1, .ot-head > h1, .sws-head > h1, .ms-name) { display: none; }
+  .o-focus:is(.teams, .backlog, .oncall, .knowledge, .research, .news, .settings, .holodeck, .git, .media, .marketplace, .pstation) .chat { display: none; }
+  .dw-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 58px; padding: 0 20px 0 30px; user-select: none; }
+  .dw-bar b { font: 500 21px var(--display); color: var(--ink); }
+  .dw-x, .o-undock, .o-maxb { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--mute); font: 400 19px/1 var(--sans); }
+  .dw-x { margin-left: auto; } .dw-bar > .o-maxb { margin-left: auto; } .dw-bar > .o-maxb + .dw-x { margin-left: 0; }
+  :is(.dw-x, .o-undock, .o-maxb):hover { color: var(--ink); background: rgba(var(--rim),.12); }
+  .o-maxb .i-back, .dw-max .o-maxb .i-max { display: none; } .dw-max .o-maxb .i-back { display: inline; }
+  .stage.list .o-maxb { display: none; } html[data-device] :is(.dw-bar, .o-maxb) { display: none; }
+  @font-face { font-family: "Kepler Fraktur"; src: url("{{fontFraktur}}") format("truetype"); } /* News' masthead: UnifrakturMaguntia (OFL, fonts/OFL-UnifrakturMaguntia.txt) */
+  /* On the desk one layer for every window: none of their parents a stacking context or a box of its own. */
+  .stage:is(.cockpit, .desktop) .o-focus, .stage:is(.cockpit, .desktop) .o-focus[hidden] { display: block !important; z-index: auto; overflow: visible; background: none; pointer-events: none; }
+  .stage:is(.cockpit, .desktop) .o-focus .chat { display: none; }
+  .stage:is(.cockpit, .desktop) .o-focus .chat.dw-on { display: grid; }
+  .stage:is(.cockpit, .desktop) .dw-win.dw-on { display: flex; }
+  .stage:is(.cockpit, .desktop) .dw { position: absolute; pointer-events: auto; border-radius: 28px; background: var(--pane); box-shadow: var(--pane-edge), 0 40px 120px rgba(0,0,0,.6); }
+  .stage:is(.cockpit, .desktop) :is(.dw-bar, .o-focus .chat > header) { cursor: grab; }
+  .stage.all .dw { visibility: hidden; }
+  /* the edges a window is sized at */
+  .dw-rs { display: none; }
+  .stage:is(.cockpit, .desktop) .dw-on > .dw-rs { display: block; position: absolute; z-index: 50; pointer-events: auto; }
+  .dw-rs.dw-n { top: 0; left: 24px; right: 24px; height: 6px; cursor: ns-resize; } .dw-rs.dw-s { bottom: 0; left: 24px; right: 24px; height: 6px; cursor: ns-resize; }
+  .dw-rs.dw-e { right: 0; top: 24px; bottom: 24px; width: 6px; cursor: ew-resize; } .dw-rs.dw-w { left: 0; top: 24px; bottom: 24px; width: 6px; cursor: ew-resize; }
+  .dw-rs:is(.dw-ne, .dw-nw, .dw-se, .dw-sw) { width: 18px; height: 18px; }
+  .dw-rs.dw-ne { top: 0; right: 0; cursor: nesw-resize; } .dw-rs.dw-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+  .dw-rs.dw-nw { top: 0; left: 0; cursor: nwse-resize; } .dw-rs.dw-se { bottom: 0; right: 0; cursor: nwse-resize; }
+  .dw-moving, .dw-moving * { cursor: grabbing !important; }
+  html.dw-busy, html.dw-busy * { user-select: none !important; }
+
+  /* A sheet over the orbit: a session another client has open, what Kepler asks itself, a Kepler's own (media/keplers.js) */
+  .o-sheet { position: absolute; z-index: 9000; left: 50%; top: 50%; translate: -50% -50%; width: min(520px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; box-sizing: border-box; display: grid; gap: 14px;
+    padding: 28px 32px; border-radius: 28px; background: var(--pane); box-shadow: var(--pane-edge), 0 40px 120px rgba(0,0,0,.7); }
+  .o-sheet[hidden] { display: none; }
+  .o-sheet h2 { margin: 0; font: 500 22px/1.3 var(--display); color: var(--ink); }
+  .o-sheet p { margin: 0; font: 400 15px/1.55 var(--sans); color: var(--soft); }
+  .o-sheet .o-acts { display: flex; gap: 10px 20px; flex-wrap: wrap; align-items: center; }
+  .o-sheet .o-acts button { height: 42px; padding: 0 6px; border: 0; background: none; font: 500 15.5px var(--display); color: var(--soft); } .o-sheet .o-acts button:hover { color: var(--ink); }
+  .o-sheet .o-acts .go { padding: 0 24px; background: var(--go); color: var(--on-ice); }
+  .o-sheet .o-aside { display: grid; gap: 18px; }
+  .o-as { display: grid; gap: 9px; }
+  .o-as > .k { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: #7F94B8; } .o-as > .k .n { color: var(--amber); }
+  .o-as > .k .go { margin-left: auto; padding: 0; border: 0; background: none; font: 400 13.5px var(--sans); color: var(--soft); } .o-as > .k .go:hover { color: var(--ink); }
+  .o-oc { display: grid; gap: 5px; }
+  .o-oc .st { display: flex; align-items: center; gap: 9px; font: 500 16px var(--display); color: var(--ink); } .o-oc .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; } .o-oc .sub { font: 400 14px/1.45 var(--sans); color: var(--mute); }
+  .o-oc.run .st i { background: var(--ice); } .o-oc.blind .st { color: var(--soft); } .o-oc.blind .st i { background: var(--dim); } .o-oc.alert .st { color: var(--amber); } .o-oc.alert .st i { background: var(--amber); }
+  .j-card { display: grid; gap: 9px; padding: 16px 18px; border: 0; border-radius: 20px; background: rgba(var(--rim),.07); }
+  .j-card.amber { background: rgba(var(--call),.09); } .j-card.red { background: rgba(255,107,107,.10); } .j-card.red .lb { color: var(--red); }
+  button.j-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; } button.j-card:hover { background: rgba(var(--rim),.12); }
+  .j-card .lb { display: flex; align-items: center; gap: 7px; font: 400 13px var(--sans); color: var(--mute); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .j-card .lb i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .j-card .q { font: 500 16px/1.4 var(--display); color: var(--ink); overflow-wrap: anywhere; }
+  .j-card .ctx { font: 400 14px/1.5 var(--sans); color: var(--soft); white-space: pre-line; max-height: 9.5em; overflow-y: auto; overflow-wrap: anywhere; }
+  .j-opts, .j-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .j-opts button, .j-acts button { padding: 7px 16px; border: 0; border-radius: 99px; background: rgba(var(--rim),.12); font: 500 14px var(--sans); color: rgb(var(--pale)); } :is(.j-opts, .j-acts) button:hover { background: rgba(var(--rim),.2); color: #fff; }
+  .j-opts button.rec { background: var(--go); color: var(--on-ice); } .j-opts button.quiet, .j-acts .quiet { background: none; color: var(--mute); padding-inline: 8px; }
+  .j-free { width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 20px; border: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.16); background: rgba(6,12,22,.5); color: var(--ink); font: 400 14.5px var(--sans); } .j-free:focus { outline: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.45); }
+  .j-hint { color: var(--mute); font-size: 14px; }
+  .j-adv { display: grid; gap: 4px; padding: 10px 14px; border-radius: 14px; background: rgba(var(--light),.10); font-size: 14px; color: var(--said); } .j-adv b { color: rgb(var(--pale)); font-weight: 500; }
+  .j-adv.lean, .j-adv.run, .j-adv.fail { background: rgba(6,12,22,.4); } .j-adv.fail { color: var(--red); } .j-adv .src { font: 400 13px var(--mono); color: var(--mute); word-break: break-all; } .j-adv .words { color: var(--ink); }
+  /* A phone or tablet while the setup is not finished: the whole page waits (orbit.js drawSetup). */
+  .o-lock { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; padding: 24px 16px; background: var(--space); }
+  .o-lock[hidden] { display: none; }
+  .o-lock-card { max-width: 360px; text-align: center; display: grid; justify-items: center; gap: 12px; }
+  .o-lock-card h1 { margin: 0; font: 500 24px var(--display); color: var(--ink); }
+  .o-lock-card p { margin: 0; font: 16px/1.5 var(--sans); color: var(--soft); }
+  .o-lock-settings { margin-top: 12px; padding: 12px 24px; border-radius: 99px; border: 0; background: rgba(var(--rim),.12); color: var(--said); font: 500 15px var(--sans); }
+  .o-lock-dot { width: 20px; height: 20px; border-radius: 50%; margin-bottom: 20px; background: rgb(var(--pale)); box-shadow: 0 0 20px rgba(var(--light),1), 0 0 70px 16px rgba(var(--light),.5); }
+  /* ── Teams: the stories over the whole pane, then the chats, the open one, and what Kepler knows about it ── */
+  .o-teams { position: relative; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .o-teams > .tl-stories { grid-column: 1 / -1; grid-row: 1; }
   .o-teams > :is(.tl-list, .tl-chat, .tl-ctx) { grid-row: 2; }
   /* What Kepler knows beside the chat (orbit.js drawTeamsCtx): a third column while it shows — by the pane's width, or the
      head's Context button; narrow, the chats' list gives it its place. (Not .ctx: the chat's style owns that name.) */
-  .o-focus .o-teams.with-ctx { grid-template-columns: 250px minmax(0, 1fr) 320px; }
-  .o-focus .o-teams.with-ctx.no-list { grid-template-columns: minmax(0, 1fr) 300px; }
+  .o-teams.with-ctx { grid-template-columns: 250px minmax(0, 1fr) 320px; }
+  .o-teams.with-ctx.no-list { grid-template-columns: minmax(0, 1fr) 300px; }
   .o-teams.with-ctx.no-list .tl-list { display: none; }
   .o-teams:not(.with-ctx) .tl-ctx { display: none; }
-  .o-focus:is(.teams, .backlog, .oncall, .knowledge, .research, .news, .settings, .holodeck, .git, .media, .marketplace, .pstation) .chat { display: none; }
-  /* A plugin's station (KeplerOrbit.registerStation): its pane, shown while it is the one open. */
-  .o-focus .o-pstation { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; overflow: auto; justify-self: center; width: min(1100px, calc(100% - 24px));
-    margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel, rgba(10, 14, 24, .92)); }
-  .o-focus.pstation .o-pstation.on { display: block; }
-  .stage:is(.cockpit, .desktop) .dw-win > .o-pstation { display: block; flex: 1; min-height: 0; width: auto; margin: 0; border: 0; border-radius: 0; background: none; }
-  /* A wide station (registerStation's wide: a canvas, a map) takes the pane's whole width and scrolls itself. */
-  .o-focus .o-pstation[data-wide] { width: calc(100% - 24px); overflow: hidden; }
-  .dw-win > .o-pstation[data-wide] { overflow: hidden; }
-  /* The setup not finished: a card at the stage's top that leads to the wizard. */
-  .o-setup { display: flex; align-items: center; gap: 12px; }
-  /* A phone or tablet while the setup is not finished: the whole page waits (orbit.js drawSetup). */
-  .o-lock { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; padding: 24px 16px; background: #05070D; }
-  .o-lock[hidden] { display: none; }
-  .o-lock-card { max-width: 360px; text-align: center; display: grid; justify-items: center; gap: 12px; }
-  .o-lock-card h1 { margin: 0; font: 600 22px var(--display); color: var(--ink); }
-  .o-lock-card p { margin: 0; font: 15px/1.5 var(--sans); color: var(--soft); }
-  .o-lock-settings { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: var(--said); font: 500 14px var(--sans); }
-  .o-lock-dot { width: 56px; height: 56px; border-radius: 50%; margin-bottom: 8px;
-    background: radial-gradient(circle at 35% 30%, var(--ice-hi), #1C4F80 70%); box-shadow: 0 0 32px rgba(124, 200, 255, .35); }
-  /* The Backlog: the Kepler view's board (media/backlog.js, backlog.css) in a pane; its story sheet
-     and epic form lie over the board in it. */
-  .o-focus .o-backlog { grid-column: 2; grid-row: 1; display: none; position: relative; min-width: 0; min-height: 0; justify-self: center; width: min(1400px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.backlog .o-backlog { display: block; }
-  .o-backlog .bl-main { height: 100%; overflow-y: auto; padding-bottom: 18px; }
-  /* On-call (the Kepler view's tab, now the orbit's): what the module is at (media/oncall.js,
-     oncall.css) in a pane — its satellite, the column's "open" and the rail lead there. */
-  .o-focus .o-oncall { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.oncall .o-oncall { display: block; }
-  /* Knowledge: the net, the fact checks, the atlas (media/knowledge.js, knowledge.css) — from the
-     Knowledge widget, the rail. */
-  .o-focus .o-knowledge { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.knowledge .o-knowledge { display: block; }
-  /* Research: a question looked up in every source (media/research.js, research.css) — from the
-     Research widget, the rail. */
-  .o-focus .o-research { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1400px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.research .o-research { display: block; }
-  /* The Holodeck: a hologram streamed part by part (media/holodeck.js, holodeck.css) — from the
-     Holodeck widget, the rail, a voice or chat turn. Its 3D stage takes the pane's whole height. */
-  .o-focus .o-holodeck { grid-column: 2; grid-row: 1; display: none; position: relative; min-width: 0; min-height: 0; justify-self: center; width: min(1500px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.holodeck .o-holodeck { display: flex; }
-  /* News (plugin morning-edition): the morning edition, a page per area of work (media/news.js, news.css) — from the
-     News widget, the rail. Its masthead's blackletter: UnifrakturMaguntia (OFL, fonts/OFL-UnifrakturMaguntia.txt). */
-  @font-face { font-family: "Kepler Fraktur"; src: url("{{fontFraktur}}") format("truetype"); }
-  .o-focus .o-news { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1300px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.news .o-news { display: block; }
-  /* Settings: every setting Kepler reads, the service, the integrations, the background tasks,
-     Claude Code's parity (media/settings.js, settings.css) — from the gear in the bar. */
-  .o-focus .o-settings { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1100px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 86%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.settings .o-settings { display: block; }
-  /* Marketplace: the plugins on and to get, each one's page with its setup (media/marketplace.js, marketplace.css) — from the
-     bag in the bar and the rail. */
-  .o-focus .o-marketplace { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1320px, calc(100% - 24px));
-    margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow-y: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 88%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.marketplace .o-marketplace { display: block; }
-  /* Git: the repos, their branches and their sync (media/git.js, git.css) — from the branch in the bar. */
-  .o-focus .o-git { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1560px, calc(100% - 24px));
-    height: calc(100% - 22px); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 92%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.git .o-git { display: grid; }
-  /* Media: Spotify's music — Kepler Radio, playlists Kepler builds, every playlist, search — and the
-     player (media/media.js, media.css) — from the Music widget's open and the rail. */
-  .o-focus .o-media { grid-column: 2; grid-row: 1; display: none; min-width: 0; min-height: 0; justify-self: center; width: min(1560px, calc(100% - 24px));
-    height: calc(100% - 22px); margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 92%, transparent); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .o-focus.media .o-media { display: grid; }
-  .o-focus .chat { grid-column: 2; grid-row: 1; }
-  /* What the session changed docked beside the chat (media/changes.js): the chat takes its whole column, not its reading width. */
-  .o-focus .chat.cg-docked { width: calc(100% - 24px); }
-  /* A pane is its chat (session.js mounts one per pane); the second shows only docked beside the first. */
-  .o-pane { display: contents; }
-  .o-pane[data-pane="1"] > .chat { display: none; }
-  .o-undock { display: none; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 8px; font: 500 15px/1 var(--sans); color: var(--mute); }
-  .o-undock:hover { color: var(--ink); }
   .tl-list { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-  .tl-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px 9px; padding: 8px 9px; border-radius: 9px; border: 0; background: none; text-align: left; color: var(--said); }
+  .tl-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px 9px; padding: 8px 9px; border-radius: 13px; border: 0; background: none; text-align: left; color: var(--said); }
   .tl-item > .tl-av { grid-row: span 2; }
   .tl-item:hover { background: var(--card); }
   .tl-item.on { background: var(--ice-soft); box-shadow: inset 2px 0 0 var(--ice); }
   /* a person's (or a chat's) initials in their colour (media/teams.js initials, colorOf) */
-  .tl-av { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--av, #9FB4D8); color: #0A0E18; font: 600 11px var(--display); letter-spacing: .02em; }
-  .tl-av.lg { width: 34px; height: 34px; font-size: 12.5px; }
-  .tl-head > .tl-av, .tl-person > .tl-av { display: grid; color: #0A0E18; font: 600 12.5px var(--display); } /* not their spans' text style */
+  .tl-av { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--av, #9FB4D8); color: #0A0E18; font: 600 12.5px var(--display); letter-spacing: .02em; }
+  .tl-av.lg { width: 34px; height: 34px; font-size: 14px; }
+  .tl-head > .tl-av, .tl-person > .tl-av { display: grid; color: #0A0E18; font: 600 14px var(--display); } /* not their spans' text style */
   /* What waits for him, as stories along the top (orbit.js drawTeamsStories): a ring per chat — amber, a group's ice, a
      mention red with its @ — a click opens it. */
   .tl-stories { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
@@ -618,38 +447,38 @@
     background: conic-gradient(from 210deg, var(--amber), #FF8A5C, var(--amber)); }
   .tl-story.grp .ring { background: conic-gradient(from 210deg, var(--ice), #6AA8FF, var(--ice)); }
   .tl-story.at .ring { background: conic-gradient(from 210deg, var(--red), var(--amber), var(--red)); }
-  .tl-story .tl-av { width: 100%; height: 100%; font-size: 15px; box-shadow: 0 0 0 2.5px var(--vscode-editor-background, #0b0f17); }
-  .tl-story .ring i { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #0A0E18; font: 700 11px var(--sans); font-style: normal; }
-  .tl-story .nm { max-width: 64px; font: 500 11.5px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-story .tl-av { width: 100%; height: 100%; font-size: 16px; box-shadow: 0 0 0 2.5px var(--space); }
+  .tl-story .ring i { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #0A0E18; font: 700 12.5px var(--sans); font-style: normal; }
+  .tl-story .nm { max-width: 64px; font: 500 13px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tl-story:hover .nm { color: var(--ink); }
   .tl-story:hover .ring { filter: brightness(1.15); }
-  .tl-item b { font: 600 12.5px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+  .tl-item b { font: 600 14px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
   .tl-item b i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; }
-  .tl-item .w { font: 500 10px var(--mono); color: var(--mute); }
-  .tl-item .s { grid-column: 2 / -1; font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tl-item .g { font: 600 8.5px var(--mono); letter-spacing: .1em; color: var(--dim); border: 1px solid var(--edge); border-radius: 4px; padding: 0 4px; }
+  .tl-item .w { font: 400 13px var(--sans); color: var(--mute); }
+  .tl-item .s { grid-column: 2 / -1; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-item .g { font: 500 11.5px var(--sans); letter-spacing: .1em; color: var(--dim); border: 1px solid var(--edge); border-radius: 4px; padding: 0 4px; }
   .tl-item .g.mu { color: var(--amber); border-color: var(--amber-edge); }
   .tl-chat { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
   /* his groups of chats: a section each, dragged into; Chats holds the rest */
   .tl-tools { display: flex; justify-content: flex-end; padding: 0 2px 4px; }
-  .tl-tools button { padding: 2px 9px; font-size: 11px; }
-  .tl-sec { display: flex; flex-direction: column; gap: 2px; border-radius: 10px; padding: 2px 0 4px; transition: background .15s; }
+  .tl-tools button { padding: 2px 9px; font-size: 12.5px; }
+  .tl-sec { display: flex; flex-direction: column; gap: 2px; border-radius: 14px; padding: 2px 0 4px; transition: background .15s; }
   .tl-sec.drop { background: var(--ice-soft); outline: 1px dashed var(--ice-edge); }
-  .tl-gh { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; cursor: pointer; user-select: none; font: 600 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+  .tl-gh { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; cursor: pointer; user-select: none; font: 500 14px var(--sans); color: var(--mute); }
   .tl-gh b { font: inherit; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tl-gh .car { width: 10px; color: var(--dim); }
   .tl-gh .n { color: var(--dim); letter-spacing: 0; }
   .tl-gh .wt { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
-  .tl-del { margin-left: auto; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; line-height: 1; opacity: 0; }
+  .tl-del { margin-left: auto; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 14.5px; line-height: 1; opacity: 0; }
   .tl-gh:hover .tl-del { opacity: 1; } .tl-del:hover { color: var(--red); }
-  .tl-ren { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; line-height: 1; opacity: 0; }
+  .tl-ren { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 12.5px; line-height: 1; opacity: 0; }
   .tl-gh:hover .tl-ren { opacity: 1; } .tl-ren:hover { color: var(--ice); }
   .tl-sec.dragging { opacity: .45; }
   /* where a dragged chat or group lands: a line before or after it */
   .tl-sec.drop-before { box-shadow: 0 -2px 0 var(--ice); } .tl-sec.drop-after { box-shadow: 0 2px 0 var(--ice); }
   .tl-item.drop-before { box-shadow: inset 0 2px 0 var(--ice); } .tl-item.drop-after { box-shadow: inset 0 -2px 0 var(--ice); }
-  .tl-hint { padding: 6px 10px; font-size: 11px; color: var(--dim); }
-  .tl-name { margin: 2px 4px 6px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--ice-edge); background: var(--sunk); color: var(--ink); font: 500 12px var(--sans); }
+  .tl-hint { padding: 6px 10px; font-size: 12.5px; color: var(--dim); }
+  .tl-name { margin: 2px 4px 6px; padding: 5px 8px; border-radius: 12px;  background: var(--sunk); color: var(--ink); font: 500 13.5px var(--sans); }
   .tl-name:focus { outline: none; }
   .tl-item.dragging { opacity: .4; }
   .tl-item .nm { overflow: hidden; text-overflow: ellipsis; }
@@ -657,29 +486,29 @@
   .tl-tray { display: flex; flex-wrap: wrap; gap: 6px; }
   .tl-tray[hidden] { display: none; }
   .tl-tray .tt { position: relative; }
-  .tl-tray img { height: 56px; max-width: 120px; object-fit: cover; border-radius: 7px; border: 1px solid var(--edge); cursor: zoom-in; }
-  .tl-tray button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
-  .tl-emo { width: 30px; padding: 4px 0; font-size: 15px; }
+  .tl-tray img { height: 56px; max-width: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--edge); cursor: zoom-in; }
+  .tl-tray button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 13.5px; line-height: 1; }
+  .tl-emo { width: 30px; padding: 4px 0; font-size: 16px; }
   .tl-pick { position: absolute; z-index: 5; bottom: 92px; left: 14px; width: 292px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px;
-    border-radius: 12px; border: 1px solid var(--edge); background: var(--card); box-shadow: 0 14px 40px rgba(0,0,0,.5); }
+    border-radius: 18px; border: 1px solid var(--edge); background: var(--solid); box-shadow: 0 14px 40px rgba(0,0,0,.5); }
   .tl-pick[hidden] { display: none; }
-  .tl-pick button { padding: 4px 0; border: 0; background: none; font-size: 18px; border-radius: 7px; }
+  .tl-pick button { padding: 4px 0; border: 0; background: none; font-size: 18px; border-radius: 10px; }
   .tl-pick button:hover { background: var(--card2); }
   /* a message's reactions: his own as chips under it; on hover a bar to react with */
   .tm { position: relative; }
-  .tm-react { position: absolute; top: -10px; right: 6px; display: none; gap: 1px; padding: 2px 4px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card); box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 2; }
+  .tm-react { position: absolute; top: -10px; right: 6px; display: none; gap: 1px; padding: 2px 4px; border-radius: 99px; border: 1px solid var(--edge); background: var(--solid); box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 2; }
   .tm.mine .tm-react { right: auto; left: 6px; }
   .tm:hover .tm-react, .tm:focus-within .tm-react { display: flex; }
-  .tm-react button { padding: 1px 4px; border: 0; background: none; font-size: 15px; border-radius: 6px; }
+  .tm-react button { padding: 1px 4px; border: 0; background: none; font-size: 16px; border-radius: 9px; }
   .tm-react button:hover { background: var(--card2); }
   .tm-rs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tm.mine .tm-rs { justify-content: flex-end; }
-  .tm-r { padding: 0 7px; border-radius: 99px; border: 1px solid var(--edge); background: var(--card2); font-size: 13px; line-height: 20px; }
+  .tm-r { padding: 0 7px; border-radius: 99px;  background: var(--card2); font-size: 14.5px; line-height: 20px; }
   .tm-r.mine { border-color: var(--ice-edge); background: var(--ice-soft); }
-  .tm-r span { font: 500 10.5px var(--mono); color: var(--soft); }
+  .tm-r span { font: 400 13.5px var(--sans); color: var(--soft); }
   .tl-head { padding: 12px 18px 10px; border-bottom: 1px solid var(--line); }
-  .tl-head b { font: 600 15px/1.3 var(--display); color: var(--ink); }
-  .tl-head span { display: block; font: 500 10.5px var(--mono); color: var(--mute); }
+  .tl-head b { font: 600 16px/1.3 var(--display); color: var(--ink); }
+  .tl-head span { display: block; font: 400 13.5px var(--sans); color: var(--mute); }
   /* the contact's role in one line (a profile writes it long); the whole of it on hover */
   .tl-ht span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the chat's parts never wider than their column: a one-line subtitle would widen it to its own length */
@@ -688,114 +517,113 @@
   .tl-ht { flex: 1; min-width: 0; }
   .tl-hbtns { display: contents; }
   .tl-sendi { display: none; }
-  .tl-rm { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-rm { flex: none; padding: 3px 10px; font-size: 13px; color: var(--mute); background: none; }
   .tl-rm:hover { color: var(--red); border-color: rgba(255,107,107,.45); }
-  .tl-mute { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-mute { flex: none; padding: 3px 10px; font-size: 13px; color: var(--mute); background: none; }
   .tl-mute:hover, .tl-mute.on { color: var(--amber); border-color: var(--amber-edge); }
   .tl-log { overflow-y: auto; padding: 8px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
-  .tl-day { align-self: center; margin-top: 6px; font: 500 10.5px var(--mono); color: var(--dim); letter-spacing: .04em; }
+  .tl-day { align-self: center; margin-top: 6px; font: 400 13.5px var(--sans); color: var(--dim); letter-spacing: .04em; }
   /* A run: one sender's messages in a row under one name and time (media/teams.js runsOf); the owner's on the right, ice. */
   .tl-run { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 10px; align-items: start; }
   .tl-run > .tl-av { margin-top: 2px; }
   .tl-run.mine { grid-template-columns: minmax(0, 1fr); }
   .tl-rb { min-width: 0; }
-  .tl-who { display: flex; gap: 8px; align-items: baseline; margin-bottom: 3px; font: 600 12px var(--sans); color: var(--soft); }
-  .tl-who span { font: 400 10.5px var(--mono); color: var(--dim); }
+  .tl-who { display: flex; gap: 8px; align-items: baseline; margin-bottom: 3px; font: 600 13.5px var(--sans); color: var(--soft); }
+  .tl-who span { font: 400 13.5px var(--sans); color: var(--dim); }
   .tl-run.mine .tl-who { justify-content: flex-end; }
   .tl-msgs { display: grid; gap: 3px; justify-items: start; min-width: 0; }
   .tl-run.mine .tl-msgs { justify-items: end; }
   .tm { max-width: min(560px, 100%); display: grid; gap: 4px; justify-items: start; }
   .tl-run.mine .tm { justify-items: end; }
-  .tm-b { padding: 7px 11px; border-radius: 4px 12px 12px 12px; background: var(--card); border: 1px solid var(--line); color: var(--said); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .tm + .tm .tm-b { border-radius: 4px 12px 12px 4px; }
-  .tl-run.mine .tm-b { background: #0F2236; border-color: rgba(124,200,255,.22); border-radius: 12px 4px 12px 12px; color: var(--ink); }
-  .tl-run.mine .tm + .tm .tm-b { border-radius: 12px 4px 4px 12px; }
+  .tm-b { padding: 9px 16px; border-radius: 6px 18px 18px 18px; background: var(--card); border: 0; color: var(--said); font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tm + .tm .tm-b { border-radius: 6px 18px 18px 6px; }
+  .tl-run.mine .tm-b { background: rgba(var(--light),.13); border-radius: 18px 6px 18px 18px; color: var(--ink); }
+  .tl-run.mine .tm + .tm .tm-b { border-radius: 18px 6px 6px 18px; }
   .tm.pending .tm-b { opacity: .6; }
-  .tm-pend { font: 500 10px var(--mono); color: var(--mute); }
+  .tm-pend { font: 400 13px var(--sans); color: var(--mute); }
   .tm-pics { display: flex; flex-wrap: wrap; gap: 6px; }
   .tl-run.mine .tm-pics { justify-content: flex-end; }
   /* a GIF as a GIF (Giphy's, as Teams sends them), animating on its own */
-  .tm-pics img.gif { height: auto; width: auto; max-width: min(260px, 100%); max-height: 220px; object-fit: contain; border-radius: 10px; background: #000; }
+  .tm-pics img.gif { height: auto; width: auto; max-width: min(260px, 100%); max-height: 220px; object-fit: contain; border-radius: 14px; background: #000; }
   .tm-at { color: var(--ice); background: var(--ice-soft); border-radius: 4px; padding: 0 3px; }
-  .tm-key { font: 500 12px var(--mono); color: var(--amber); border-bottom: 1px dotted rgba(255,184,107,.6); cursor: help; }
+  .tm-key { font: 400 15px var(--sans); color: var(--amber); border-bottom: 1px dotted rgba(var(--call),.6); cursor: help; }
   .tm-key.ok { color: var(--green); border-bottom-color: rgba(95,215,160,.6); }
   .tm-key.new { color: var(--soft); border-bottom-color: rgba(174,184,204,.5); }
   .tm-key[data-href] { cursor: pointer; }
   /* a Jira issue or a pull request the message names, with its status (api/teamsTab.js /teams/refs) */
-  .tm-card { width: min(400px, 100%); display: grid; gap: 3px; padding: 8px 11px; border: 1px solid var(--edge); border-left: 3px solid var(--amber); border-radius: 8px; background: #141B30; text-align: left; cursor: pointer; }
+  .tm-card { width: min(400px, 100%); display: grid; gap: 3px; padding: 8px 11px;  border-left: 3px solid var(--amber); border-radius: 12px; background: #141B30; text-align: left; cursor: pointer; }
   .tm-card.pr { border-left-color: var(--green); }
   .tm-card.ok { border-left-color: var(--green); }
   .tm-card.new { border-left-color: var(--dim); }
   .tm-card.bad { border-left-color: var(--red); }
-  .tm-card .k { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font: 600 11px var(--mono); color: var(--mute); }
-  .tm-card .ttl { color: var(--ink); font-weight: 500; font-size: 13px; }
-  .tm-card .meta { color: var(--mute); font-size: 11.5px; }
-  .tm-card:hover { border-color: rgba(200,215,255,.3); }
-  .tm-st { padding: 1px 6px; border-radius: 5px; font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; background: rgba(140,152,179,.14); color: var(--soft); }
-  .tm-st.prog { background: rgba(255,184,107,.16); color: var(--amber); }
+  .tm-card .k { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font: 500 14px var(--sans); color: var(--mute); }
+  .tm-card .ttl { color: var(--ink); font-weight: 500; font-size: 14.5px; }
+  .tm-card .meta { color: var(--mute); font-size: 13px; }
+  .tm-card:hover { border-color: rgba(var(--rim),.3); }
+  .tm-st { padding: 1px 6px; border-radius: 8px; font: 500 14.5px var(--sans); background: rgba(140,152,179,.14); color: var(--soft); }
+  .tm-st.prog { background: rgba(var(--call),.16); color: var(--amber); }
   .tm-st.ok { background: rgba(95,215,160,.14); color: var(--green); }
   .tm-st.bad { background: rgba(255,107,107,.14); color: var(--red); }
   .tl-comp { border-top: 1px solid var(--line); padding: 10px 14px 12px; display: grid; gap: 7px; }
-  .tl-comp textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 44px; max-height: 180px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--edge);
-    background: var(--sunk); color: var(--ink); font: 400 13px/1.45 var(--sans); }
+  .tl-comp textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 44px; max-height: 180px; padding: 8px 10px; border-radius: 16px; border: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.16);
+    background: var(--sunk); color: var(--ink); font: 400 14.5px/1.45 var(--sans); }
   .tl-comp textarea:focus { outline: none; border-color: var(--ice-edge); }
   .tl-acts { display: flex; align-items: center; gap: 8px; }
-  .tl-acts .tl-note { flex: 1; font: 500 10.5px var(--mono); color: var(--mute); }
-  .tl-acts .go { background: var(--ice); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
+  .tl-acts .tl-note { flex: 1; font: 400 13.5px var(--sans); color: var(--mute); }
+  .tl-acts .go { background: var(--go); color: var(--on-ice); border-color: var(--ice); font-weight: 600; }
   .tl-empty { margin: auto; color: var(--mute); }
-  .tl-ctxbtn, .tl-sessbtn { flex: none; padding: 3px 10px; font-size: 11.5px; color: var(--mute); background: none; }
+  .tl-ctxbtn, .tl-sessbtn { flex: none; padding: 3px 10px; font-size: 13px; color: var(--mute); background: none; }
   .tl-ctxbtn[aria-pressed="true"] { color: var(--ice); border-color: var(--ice-edge); }
   .tl-sessbtn:hover { color: var(--ice); border-color: var(--ice-edge); }
   /* A Claude session from the chat (orbit.js openSession): from the head, a pull request's card, a message's bar; the
      popover over the Teams pane, the kit's dialog. */
-  .o-teams { position: relative; }
-  .tl-prsess { justify-self: start; margin-top: 4px; padding: 2px 9px; border-radius: 7px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ink); font: 500 11.5px var(--sans); }
+  .tl-prsess { justify-self: start; margin-top: 4px; padding: 2px 9px; border-radius: 10px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ink); font: 500 13px var(--sans); }
   .tl-prsess:hover { border-color: var(--ice); }
-  .tm-react .tm-sess { padding: 1px 8px; font: 500 11px var(--sans); color: var(--soft); white-space: nowrap; }
+  .tm-react .tm-sess { padding: 1px 8px; font: 500 12.5px var(--sans); color: var(--soft); white-space: nowrap; }
   .tl-sess { position: absolute; inset: 0; z-index: 20; } /* over the pane, out of its grid */
   .tl-sess .ovbox { max-width: 560px; margin-top: 56px; }
-  .tl-sess textarea { min-height: 96px; font: 13px/1.45 var(--sans); }
-  .tl-sess .ovfoot .err { color: var(--red); font-size: 12px; }
+  .tl-sess textarea { min-height: 96px; font: 14.5px/1.45 var(--sans); }
+  .tl-sess .ovfoot .err { color: var(--red); font-size: 13.5px; }
   /* Replies in his voice (api/teamsTab.js /teams/insight): a head (who waits and why, DE · EN, ↻), then the three as
      cards side by side, each labelled with what it does; a click or Alt+1–3 fills the composer. */
   .tl-chips { display: grid; gap: 6px; }
   .tl-chips[hidden] { display: none; }
-  .tl-chips .lbl { margin-right: 2px; font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .tl-chips .lbl { margin-right: 2px; font: 500 14.5px var(--sans); color: var(--dim); }
   .tl-chips .lbl.ok { color: var(--green); }
-  .tl-chips .wait { font: 500 11px var(--mono); color: var(--dim); }
-  .tl-chips .sent { color: var(--soft); font-size: 12.5px; }
+  .tl-chips .wait { font: 400 14px var(--sans); color: var(--dim); }
+  .tl-chips .sent { color: var(--soft); font-size: 14px; }
   .tl-rhead { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .tl-rhead .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--soft); }
+  .tl-rhead .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--soft); }
   .tl-rhead .who b { color: var(--ink); font-weight: 600; }
-  .tl-rlang { display: inline-flex; flex: none; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
-  .tl-rlang button, .tl-ragain { min-height: 22px; padding: 0 7px; border: 0; background: none; color: var(--dim); font: 600 10px var(--mono); letter-spacing: .04em; cursor: pointer; }
+  .tl-rlang { display: inline-flex; flex: none;  border-radius: 12px; overflow: hidden; background: rgba(var(--rim),.045); }
+  .tl-rlang button, .tl-ragain { min-height: 22px; padding: 0 7px; border: 0; background: none; color: var(--dim); font: 500 13px var(--sans); letter-spacing: .04em; cursor: pointer; }
   .tl-rlang button + button { border-left: 1px solid var(--edge); }
   .tl-rlang button.on { background: var(--ice-soft); color: var(--ice); cursor: default; }
-  .tl-ragain { flex: none; border: 1px solid var(--edge); border-radius: 8px; font-size: 13px; }
+  .tl-ragain { flex: none;  border-radius: 12px; font-size: 14.5px; background: rgba(var(--rim),.045); }
   .tl-rlang button:not(.on):not(:disabled):hover, .tl-ragain:not(:disabled):hover { color: var(--ink); }
   .tl-rhead button:disabled { opacity: .45; cursor: default; }
   .tl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
   .tl-cards.busy { opacity: .5; }
-  .tl-card { position: relative; display: grid; gap: 3px; align-content: start; min-width: 0; padding: 6px 10px 7px; border-radius: 10px; border: 1px solid var(--ice-edge);
+  .tl-card { position: relative; display: grid; gap: 3px; align-content: start; min-width: 0; padding: 6px 10px 7px; border-radius: 14px; 
     background: var(--ice-soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .tl-card:disabled { cursor: default; }
-  .tl-card:not(:disabled):hover, .tl-card:focus-visible { background: rgba(124,200,255,.2); border-color: var(--ice); outline: none; }
-  .tl-card .k { display: flex; justify-content: space-between; gap: 6px; font: 600 9.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ice); }
+  .tl-card:not(:disabled):hover, .tl-card:focus-visible { background: rgba(var(--light),.2); border-color: var(--ice); outline: none; }
+  .tl-card .k { display: flex; justify-content: space-between; gap: 6px; font: 500 14px var(--sans); color: var(--ice); }
   .tl-card .k i { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dim); }
-  .tl-card .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12.5px; line-height: 1.35; }
-  .tl-card .full { display: none; position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); z-index: 5; padding: 8px 10px; border-radius: 10px;
-    border: 1px solid var(--ice-edge); background: #0d1626; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
+  .tl-card .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.35; }
+  .tl-card .full { display: none; position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); z-index: 5; padding: 8px 10px; border-radius: 14px;
+    border: 1px solid var(--ice-edge); background: #0d1626; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 14px; line-height: 1.4; pointer-events: none; }
   .tl-card.cut:hover .full { display: block; }
   /* What Kepler knows about the chat (api/teamsTab.js /teams/context): its topic, the net's facts by trust, the code,
      what is mentioned, the person. */
   .tl-ctx { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; border-left: 1px solid var(--line); padding: 12px 14px 18px; display: grid; gap: 14px; align-content: start; }
-  .tl-ctx h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; font: 600 10px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
-  .tl-ctx h3 em { font: 500 11px var(--mono); font-style: normal; letter-spacing: 0; text-transform: none; color: var(--ice); }
-  .tl-ctx .wait { color: var(--dim); font: 500 11px var(--mono); }
+  .tl-ctx h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; font: 500 14.5px var(--sans); color: var(--dim); }
+  .tl-ctx h3 em { font: 400 14px var(--sans); font-style: normal; letter-spacing: 0; text-transform: none; color: var(--ice); }
+  .tl-ctx .wait { color: var(--dim); font: 400 14px var(--sans); }
   .tl-ctxhead { display: none; }
-  .tl-topic { padding: 9px 11px; border: 1px solid var(--ice-edge); border-radius: 10px; background: var(--ice-soft); }
-  .tl-topic b { display: block; font: 600 14px var(--display); color: var(--ink); }
-  .tl-topic span { color: var(--soft); font-size: 12px; }
+  .tl-topic { padding: 9px 11px;  border-radius: 14px; background: var(--ice-soft); }
+  .tl-topic b { display: block; font: 600 15.5px var(--display); color: var(--ink); }
+  .tl-topic span { color: var(--soft); font-size: 13.5px; }
   .tl-fact { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .tl-fact:last-child { border-bottom: 0; }
   .tl-fact > i { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; }
@@ -803,7 +631,7 @@
   .tl-fact > i.plain { background: #B79BFF; }
   .tl-fact > i.doubtful { border: 1.5px solid var(--amber); }
   /* Long facts (a note's whole paragraph) show five lines; a click opens all of it. */
-  .tl-fact .tx { color: var(--said); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; cursor: pointer;
+  .tl-fact .tx { color: var(--said); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; cursor: pointer;
     display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .tl-fact .tx.open { display: block; -webkit-line-clamp: unset; }
   .tl-fact .tx code { font: 11.5px var(--mono); color: var(--ice); background: var(--ice-soft); padding: 0 3px; border-radius: 4px; }
@@ -812,241 +640,130 @@
   /* A code path or a long title wraps where it must: the column never scrolls sideways. */
   .tl-mini > * { min-width: 0; overflow-wrap: anywhere; }
   .tl-mini .k span { min-width: 0; overflow-wrap: anywhere; }
-  .tl-mini { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); text-align: left; }
+  .tl-mini { display: grid; gap: 2px; padding: 8px 10px;  border-radius: 13px; background: var(--card); text-align: left; }
   .tl-mini + .tl-mini { margin-top: 6px; }
   .tl-mini[data-href] { cursor: pointer; }
   .tl-mini[data-href]:hover { border-color: var(--edge); }
-  .tl-mini .k { display: flex; justify-content: space-between; gap: 8px; font: 600 11px var(--mono); color: var(--mute); }
+  .tl-mini .k { display: flex; justify-content: space-between; gap: 8px; font: 500 14px var(--sans); color: var(--mute); }
   .tl-mini .k > span + span { display: inline-flex; gap: 6px; }
-  .tl-mini .ttl { color: var(--ink); font-weight: 500; font-size: 12.5px; }
-  .tl-mini .sub { color: var(--mute); font-size: 11.5px; }
+  .tl-mini .ttl { color: var(--ink); font-weight: 500; font-size: 14px; }
+  .tl-mini .sub { color: var(--mute); font-size: 13px; }
   .tl-person { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; align-items: center; }
   .tl-person > .tl-av { grid-row: span 2; }
   .tl-person b { font-weight: 600; color: var(--ink); }
-  .tl-person span { color: var(--mute); font-size: 12px; }
+  .tl-person span { color: var(--mute); font-size: 13.5px; }
   .tl-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font: 11px var(--mono); color: var(--soft); }
   .tl-stats b { color: var(--ink); }
-  .o-tbtn { position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 10px; display: grid; place-items: center; color: #9AA6FF; }
-  .o-tbtn.on { box-shadow: 0 0 0 2px var(--ice); }
-  .o-tbtn.bl { color: #6FD6D0; } .o-tbtn.oc { color: var(--green); } .o-tbtn.kn { color: var(--ice); } .o-tbtn.rs { color: var(--ice); } .o-tbtn.nw { color: var(--ice); } .o-tbtn.mk-t { color: var(--ice); }
-  /* Kepler himself, rising over the planet's rim at the bottom right (the knowledge net's figure, without the net) */
-  .o-mascot { position: absolute; right: 6px; bottom: 0; width: 220px; height: 240px; z-index: 6; }
-  .o-kepler { display: block; width: 100%; height: 100%; cursor: pointer; }
-  .o-kepler:focus-visible { outline: 1px solid var(--ice-edge); outline-offset: -4px; border-radius: 14px; }
-  /* At rest (idle, do not disturb, offline) he is one frame (orbit.js keplerFrame) that breathes in scale: the compositor's. */
-  .o-kepler.rest { transform-origin: 50% 45%; animation: jbreath 2.1s ease-in-out infinite alternate; }
-  @keyframes jbreath { from { scale: .99; } to { scale: 1.01; } }
-  .stage.list .o-mascot { display: none; }
-  .stage.zoomed .o-aside { padding-bottom: 100px; } /* the column's last card scrolls clear of him */
-
-  /* Kepler himself, to talk to (orbit.js): a bar on the planet below the rim, between the day's hours and his
-     mascot, over a zoomed chat's free strip too; his thread folds open above it. Glass as the column's cards; nothing moves
-     at rest (the mic's pulse runs only while it records). Over the stage's sheets, under its pops. */
-  .o-ask { position: absolute; z-index: 7; left: 50%; bottom: 12px; translate: -50% 0; width: min(640px, calc(100% - 480px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  /* Kepler itself, to talk to (orbit.js): a line above the horizon, its thread folding open over it as glass. Over the
+     windows, under what pops up. */
+  .o-ask { position: absolute; z-index: 7000; left: 50%; bottom: 84px; translate: -50% 0; width: min(520px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 12px; pointer-events: none; transition: width .3s var(--out); }
+  .o-ask:has(.ak-panel:not([hidden])) { width: min(680px, calc(100% - 32px)); }
   .o-ask > * { pointer-events: auto; }
-  .stage.list .o-ask { width: calc(100% - 32px); }
-  .stage.list .o-orbit.list { padding-bottom: 76px; } /* the last card scrolls clear of the bar */
+  .stage.list .o-ask { bottom: 14px; }
+  .stage.list .o-orbit.list { padding-bottom: 90px; } /* the last card scrolls clear of the bar */
   .stage.list.zoomed .o-ask { display: none; } /* the chat takes the whole stage: its composer is the one */
-  .stage:is(.cockpit, .desktop) .o-ask { z-index: 7000; } /* over the desk's windows, under its pops and sheets */
-  .ak-bar { display: grid; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--edge); border-radius: 14px; background: rgba(10,14,24,.9);
-    box-shadow: 0 10px 30px rgba(0,0,0,.45); }
-  .ak-bar:focus-within { border-color: var(--ice-edge); }
+  .stage.open .o-ask { left: auto; right: 32px; translate: none; bottom: 22px; width: min(400px, 40%); }
+  .stage.open .ak-bar { background: var(--solid); }
+  .stage.open .o-ask:has(.ak-panel:not([hidden])) { width: min(640px, 60%); }
+  .ak-bar { display: grid; gap: 8px; padding: 8px 10px 8px 22px; border: 0; border-radius: 27px; background: rgba(8,14,26,.72); box-shadow: inset 0 0 0 1px rgba(var(--rim),.17); }
+  .ak-bar:focus-within { box-shadow: inset 0 0 0 1px rgba(var(--rim),.42), 0 0 50px rgba(var(--light),.10); }
   .ak-row { display: flex; align-items: flex-end; gap: 8px; }
-  .ak-orb { flex: none; align-self: center; width: 11px; height: 11px; opacity: .75; }
-  .o-ask.busy .ak-orb { opacity: 1; box-shadow: 0 0 14px var(--ice-hi); } /* he answers */
-  /* the assistant's own session: his initial, round, where one talks to him */
-  .o-own { --own: var(--k, var(--ice)); position: relative; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; font: 600 14px/1 var(--display); color: var(--on-ice); background: var(--own); outline: 1.5px solid color-mix(in srgb, var(--own) 42%, transparent); outline-offset: 2px; }
-  .o-own:is(:hover, :focus-visible) { outline-color: var(--own); }
-  .o-own i { position: absolute; right: -2px; top: -2px; width: 10px; height: 10px; box-sizing: content-box; border-radius: 50%; background: var(--green); border: 2px solid #0A0E18; }
+  /* Its light, where the text begins: brighter while it answers; the assistant's own session instead, when there is one */
+  .ak-orb { flex: none; align-self: center; width: 9px; height: 9px; margin-right: 4px; background: #8CCBFF; opacity: .8; }
+  .o-ask.busy .ak-orb { opacity: 1; box-shadow: 0 0 20px 4px rgba(var(--light),1); }
+  .o-own { --own: var(--k, rgb(var(--pale))); position: relative; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; font: 500 14px/1 var(--display); color: var(--on-ice); background: var(--own); }
+  .o-own:is(:hover, :focus-visible) { color: #000; filter: brightness(1.08); outline: 2px solid color-mix(in srgb, var(--own) 42%, transparent); outline-offset: 2px; }
+  .o-own i { position: absolute; right: -2px; top: -2px; width: 10px; height: 10px; box-sizing: content-box; border-radius: 50%; background: var(--green); border: 2px solid var(--space); }
   .o-own.waiting i { background: var(--amber); }
   .ak-own:empty { display: none; }
-  .o-ask.owns .ak-orb { display: none; }
-  .o-ask.owns .ak-bar { padding-left: 9px; }
-  .o-ask.busy .o-own { outline-color: var(--own); box-shadow: 0 0 18px var(--own); }
-  .o-ask textarea#oAkMsg { flex: 1; min-width: 0; min-height: 30px; max-height: 132px; padding: 5px 0; font: 13.5px/20px var(--sans); overflow-y: auto; }
+  .ak-own { align-self: center; } .o-ask.owns .ak-orb { display: none; } .o-ask.owns .ak-bar { padding-left: 12px; }
+  .o-ask.busy .o-own { box-shadow: 0 0 18px var(--own); }
+  .o-ask textarea#oAkMsg { flex: 1; min-width: 0; min-height: 38px; max-height: 148px; padding: 8px 0; font: 400 16.5px/22px var(--sans); overflow-y: auto; }
+  .ak-bar .icon { width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; color: var(--soft); justify-content: center; } .ak-bar .icon:hover { color: #fff; background: rgba(var(--rim),.12); }
+  .ak-bar .mic.recording { width: auto; padding: 0 12px; border-radius: 19px; color: #fff; background: var(--red); }
+  .ak-bar .c-send { background: var(--go); color: var(--on-ice); } .ak-bar .c-send:hover { background: var(--go); color: #000; } .ak-bar:has(#oAkMsg:placeholder-shown) .c-send:not(:focus-visible) { display: none; }
   .ak-tray { padding-top: 4px; }
-  .ak-new { align-self: center; flex: none; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--ice-edge); background: var(--ice-soft); color: var(--ice-hi); font: 500 10.5px var(--mono); white-space: nowrap; }
-  .ak-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: min(560px, 62vh); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden;
-    background: rgba(8,12,22,.94); box-shadow: 0 18px 48px rgba(0,0,0,.55); backdrop-filter: blur(6px); }
-  .ak-head { display: flex; align-items: center; gap: 9px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); font: 600 13px var(--display); }
+  .ak-new { align-self: center; flex: none; padding: 2px 10px; border-radius: 99px; background: rgba(var(--light),.14); color: rgb(var(--pale)); font: 400 13px var(--sans); white-space: nowrap; }
+  .ak-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: min(600px, 62vh); border-radius: 28px; overflow: hidden; background: var(--pane); box-shadow: var(--pane-edge), 0 40px 110px rgba(0,0,0,.65); }
+  .ak-panel[hidden] { display: none; }
+  .ak-head { display: flex; align-items: center; gap: 12px; padding: 18px 18px 10px 28px; font: 500 19px var(--display); color: var(--ink); }
   .ak-head .o-orb { width: 10px; height: 10px; }
-  .ak-sub { flex: 1; min-width: 0; font: 500 10.5px var(--mono); color: var(--dim); }
-  .ak-x { width: 26px; height: 26px; padding: 0; border: 0; background: none; color: var(--mute); font-size: 16px; line-height: 1; }
-  .ak-x:hover { color: var(--ink); }
-  .ak-log { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
-  .ak-empty { color: var(--mute); text-align: center; padding: 22px 0; font-size: 12.5px; }
+  .ak-sub { flex: 1; min-width: 0; font: 400 14px var(--sans); color: var(--mute); }
+  .ak-x { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--mute); font-size: 19px; line-height: 1; } .ak-x:hover { color: var(--ink); background: rgba(var(--rim),.12); }
+  .ak-log { display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto; padding: 10px 28px 26px; font: 400 15.5px/1.6 var(--sans); }
+  .ak-empty { color: var(--mute); text-align: center; padding: 26px 0; }
   .ak-e { min-width: 0; }
   .ak-e.owner { align-self: flex-end; max-width: 82%; display: grid; justify-items: end; gap: 6px; }
-  .ak-b { padding: 7px 12px; border-radius: 12px 12px 4px 12px; background: var(--card); border: 1px solid var(--edge); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ak-b { padding: 10px 18px; border-radius: 20px 20px 6px 20px; background: rgba(var(--light),.13); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
   .ak-pics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  .ak-pics img { height: 64px; max-width: 140px; object-fit: cover; border-radius: 8px; border: 1px solid var(--edge); cursor: zoom-in; }
-  .ak-e.kepler .ak-pics { justify-content: flex-start; margin-top: 6px; }
-  .ak-e.kepler .ak-pics img { height: auto; max-height: 240px; max-width: 100%; object-fit: contain; background: #fff; }
-  .ak-pic-wait { font-size: 12px; opacity: .7; }
-  .ak-e img.mmd-pic { display: block; max-width: 100%; height: auto; max-height: 360px; cursor: zoom-in; }
-  .ak-e .mmd-err { font-size: 11px; opacity: .7; }
-  .ak-e.kepler, .ak-e.proactive { display: grid; gap: 6px; padding-left: 12px; border-left: 2px solid var(--ice-edge); }
-  .ak-e.proactive { border-left-color: var(--amber-edge); }
-  .ak-e.bad { border-left-color: rgba(255,107,107,.5); }
+  .ak-pics img { height: 64px; max-width: 140px; object-fit: cover; border-radius: 12px; cursor: zoom-in; }
+  .ak-e.kepler .ak-pics { justify-content: flex-start; margin-top: 6px; } .ak-e.kepler .ak-pics img { height: auto; max-height: 240px; max-width: 100%; object-fit: contain; background: #fff; }
+  .ak-pic-wait { font-size: 13px; opacity: .7; }
+  .ak-e img.mmd-pic { display: block; max-width: 100%; height: auto; max-height: 360px; cursor: zoom-in; } .ak-e .mmd-err { font-size: 12px; opacity: .7; }
+  .ak-e.kepler, .ak-e.proactive { display: grid; gap: 6px; }
+  .ak-e.bad { color: var(--red); }
   .ak-e .md { max-width: none; }
   .ak-e a[data-file] { pointer-events: none; } /* a path: no file opens from here */
-  .ak-lb { font: 600 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--amber); }
-  .ak-tools { display: flex; flex-wrap: wrap; gap: 5px; }
-  .ak-tool { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); font: 500 10.5px var(--mono); color: var(--dim); }
-  .ak-tool.on { color: var(--ice-hi); border-color: var(--ice-edge); background: var(--ice-soft); }
-  .ak-wait { color: var(--mute); font-size: 12.5px; font-style: italic; }
-  .ak-err { color: var(--red); font-size: 12.5px; }
-  .ak-foot { display: flex; align-items: center; gap: 8px; }
-  .ak-foot .say { margin-left: 0; }
-  .ak-deep { font: 600 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  .ak-lb { font: 400 13px var(--sans); color: var(--amber); }
+  .ak-tools { display: flex; flex-wrap: wrap; gap: 5px 14px; } .ak-tool { font: 400 13px var(--sans); color: var(--dim); } .ak-tool.on { color: rgb(var(--pale)); }
+  .ak-wait { color: var(--mute); font-size: 14.5px; } .ak-err { color: var(--red); font-size: 14px; }
+  .ak-foot { display: flex; align-items: center; gap: 12px; } .ak-foot .say { margin-left: 0; } .ak-deep { font: 400 13px var(--sans); color: var(--dim); }
 
-  /* narrow: the orbit becomes a list, grouped the same way */
-  .stage.list .o-rings, .stage.list .o-core { display: none; }
+  /* ── narrow, and on the phone: the orbit as a list, its sessions cards ── */
+  .stage.list :is(.o-core, .o-beam, .o-use, .o-calm, .o-need, .o-more, .o-rings, .o-widgets, .o-make, .o-tray) { display: none; }
+  .o-scroller { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
   .stage.list .o-scroller { pointer-events: auto; overflow-y: auto; }
-  .o-orbit.list { position: static; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
-  .o-orbit.list .o-slot { position: static; width: auto; transition: none; }
-  .o-orbit.list .o-ghead { display: block; margin-top: 6px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
-  .stage.list .o-focus { grid-template-columns: minmax(0, 1fr); }
-  .stage.list .o-rail { display: none; }
-  /* the keys' hint: not on a narrow stage, not where there is no keyboard (the phone, the tablet) */
-  @media (max-width: 1100px), (hover: none) and (pointer: coarse) { .o-keys { display: none; } }
-
-  /* The cockpit (an ultrawide screen, "like a huge desktop" — no fixed columns): from 21:9 and 3000 px on every panel is
-     a window over the sky
-     (media/desk.js) — each chat, Teams, the Backlog, On-call, Kepler's widgets, the stations, his mascot — and
-     the orbit a band of its own among them (--wl, --wr: the stage left and right of it; orbit.js sets them). */
-  .stage.cockpit { --wl: clamp(380px, 22%, 1150px); --wr: clamp(560px, 28%, 1450px); }
-  /* A desktop screen (orbit.js desktopQ: the PC from 1200 px, short of the cockpit): the rail on the left, the widgets'
-     column on the right, the orbit in the middle between them; chats and stations are windows over it (media/desk.js),
-     and so is a widget taken out of the column. A column with nothing in it takes no room. */
-  .stage.desktop { --wl: 54px; --wr: 340px; }
-  .stage.desktop:has(.o-focus.bare) { --wr: 0px; }
-  .stage:is(.cockpit, .desktop) .o-scroller { left: var(--wl); right: var(--wr); }
-  .stage:is(.cockpit, .desktop) .o-rings { left: var(--wl); width: calc(100% - var(--wl) - var(--wr)); }
-  .stage:is(.cockpit, .desktop) .o-core { left: calc(var(--wl) + (100% - var(--wl) - var(--wr)) / 2); }
-  .stage:is(.cockpit, .desktop)::after { left: var(--wl); right: var(--wr); }
-  .stage:is(.cockpit, .desktop) .o-sat { display: none; } /* on-call is a widget */
-  .ocard.docked { box-shadow: 0 0 0 2px var(--ice), 0 0 28px rgba(124,200,255,.25); }
-  /* One layer for every window: none of their parents a stacking context or a box of its own. */
-  .stage:is(.cockpit, .desktop) .o-focus, .stage:is(.cockpit, .desktop) .o-focus[hidden] { display: block !important; inset: 0; z-index: auto; overflow: visible; pointer-events: none; }
-  .stage.cockpit .o-focus > .o-rail { display: none; }
-  .stage.cockpit .o-focus > .o-aside { display: contents; }
-  .stage.desktop .o-focus > .o-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 54px; box-sizing: border-box; z-index: 6; pointer-events: auto; }
-  .stage.desktop .o-focus > .o-aside { position: absolute; right: 0; top: 0; bottom: 0; width: 340px; box-sizing: border-box; z-index: 6; pointer-events: auto;
-    background: color-mix(in srgb, var(--vscode-editor-background, #0b0f17) 62%, transparent); border-left: 1px solid var(--line); }
-  .stage.desktop :is(.o-home, .o-jbtn) { display: none; } /* the orbit is always there; the column too */
-  .stage.desktop .o-stations { left: calc(var(--wl) + 22px); }
-  .stage.desktop .o-mascot { right: calc(var(--wr) + 6px); bottom: 30px; } /* clear of the horizon's rim */
-  /* Raised a little: room for the chat input under its rim (the planet's fill reaches 40 px below the svg). */
-  .stage.desktop .o-horizon { bottom: 14px; }
-  /* Centred on the stage (left: 50% as everywhere), under the horizon's apex, which spans the whole stage. */
-  .stage.desktop .o-ask { width: min(640px, calc(100% - var(--wl) - var(--wr) - 480px)); }
-  .o-float { display: contents; }
-  .stage.cockpit .dw, .stage.desktop .dw.dw-on { position: absolute; pointer-events: auto; }
-  .stage:is(.cockpit, .desktop) .o-sheet { z-index: 9000; }
-  /* Windows lie over each other here: each one opaque (through a pane of 82 % the one under it read along). */
-  .stage:is(.cockpit, .desktop) :is(.o-focus .chat, .dw-win) { background: var(--vscode-editor-background, #0b0f17); }
-  /* a chat: shown while docked */
-  .stage:is(.cockpit, .desktop) .o-focus .chat { display: none; margin: 0; }
-  .stage:is(.cockpit, .desktop) .o-focus .chat.dw-on { display: grid; }
-  .stage:is(.cockpit, .desktop) .o-focus .chat > header { cursor: grab; }
-  .stage:is(.cockpit, .desktop) .o-undock { display: inline-grid; }
-  /* a station: its bar (its name, maximize, ×) over it */
-  .dw-win { display: contents; }
-  .dw-bar { display: none; }
-  .stage:is(.cockpit, .desktop) .dw-win { display: none; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .stage:is(.cockpit, .desktop) .dw-win.dw-on { display: flex; }
-  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-teams, .o-backlog, .o-oncall, .o-knowledge, .o-research, .o-news, .o-settings, .o-holodeck, .o-git, .o-media, .o-marketplace) { flex: 1; min-height: 0; width: auto; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
-  .stage:is(.cockpit, .desktop) .dw-win > .o-teams { display: grid; }
-  .stage:is(.cockpit, .desktop) .dw-win > .o-holodeck { display: flex; }
-  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-backlog, .o-oncall, .o-knowledge, .o-research, .o-news, .o-settings, .o-marketplace) { display: block; }
-  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-git, .o-media) { display: grid; height: auto; }
-  .stage:is(.cockpit, .desktop) .dw-win > :is(.o-research, .o-news, .o-settings, .o-marketplace) { overflow-y: auto; }
-  .stage:is(.cockpit, .desktop) .dw-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); cursor: grab; user-select: none; }
-  .dw-bar b { font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
-  .dw-x { margin-left: auto; width: 24px; height: 22px; padding: 0; border: 0; background: none; color: var(--mute); font: 500 15px/1 var(--sans); }
-  .dw-x:hover { color: var(--ink); }
-  /* maximize (orbit.js maxButton): the orbit's middle, or back; its icon says which */
-  .o-maxb { display: none; }
-  .stage:is(.cockpit, .desktop) .o-maxb { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; background: none; color: var(--mute); }
-  .o-maxb:hover { color: var(--ink); }
-  .dw-bar > .o-maxb { margin-left: auto; }
-  .dw-bar > .o-maxb + .dw-x { margin-left: 0; }
-  .o-maxb .i-back, .dw-max .o-maxb .i-max { display: none; }
-  .dw-max .o-maxb .i-back { display: inline; }
-  /* Kepler's widgets (on-call, the pipelines, the knowledge questions, what he asks, who waits): each a window on the
-     cockpit; on a desktop screen the ones taken out of the column */
-  .stage.cockpit .o-as.dw, .stage.desktop .o-as.dw.dw-on { display: block; padding: 10px 12px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(5,7,13,.92);
-    box-shadow: 0 10px 28px rgba(0,0,0,.35); overflow: hidden auto; }
-  .stage.cockpit .o-as.dw:not(.dw-on), .o-float > .o-as:not(.dw-on) { display: none; }
-  .o-as > .dw-in { display: grid; gap: 8px; }
-  .stage.cockpit .o-as.dw .k, .stage.desktop .o-as.dw-on .k { cursor: grab; }
-  /* the head's button that takes a widget out onto the orbit, or back into the column (a desktop screen's) */
-  .o-pop { display: none; }
-  .stage.desktop .o-pop { display: inline-grid; place-items: center; width: 20px; height: 18px; margin-left: auto; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--mute); }
-  .stage.desktop :is(.go, .sy-every) ~ .o-pop { margin-left: 4px; }
-  .stage.desktop .o-pop:hover { color: var(--ice); background: var(--ice-soft); }
-  .stage.cockpit .o-stations { cursor: grab; }
-  .stage.cockpit .o-mascot { right: auto; bottom: auto; }
-  /* The orbit's band: its grip at the top, its edges to size it; the rest lets the orbit through. */
-  .dw-orbit { display: none; }
-  .stage.cockpit .dw-orbit { display: block; top: 0; bottom: 0; z-index: 3; pointer-events: none; border: 1px dashed transparent; border-width: 0 1px; }
-  .stage.cockpit .dw-orbit:is(.dw-moving, .dw-sizing) { border-color: var(--ice-edge); }
-  .dw-grip { position: absolute; top: 10px; left: 50%; translate: -50% 0; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); background: rgba(10,14,22,.7);
-    font: 600 9px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); cursor: grab; pointer-events: auto; opacity: .45; transition: opacity .2s; }
-  .dw-grip:hover, .dw-orbit.dw-moving .dw-grip { opacity: 1; color: var(--soft); }
-  /* the edges a window is sized at */
-  .dw-rs { display: none; }
-  .stage.cockpit .dw-rs, .stage.desktop .dw-on > .dw-rs { display: block; position: absolute; z-index: 20; pointer-events: auto; }
-  .dw-rs.dw-n { top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
-  .dw-rs.dw-s { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
-  .dw-rs.dw-e { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-  .dw-rs.dw-w { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-  .dw-rs:is(.dw-ne, .dw-nw, .dw-se, .dw-sw) { width: 12px; height: 12px; }
-  .dw-rs.dw-ne { top: 0; right: 0; cursor: nesw-resize; } .dw-rs.dw-sw { bottom: 0; left: 0; cursor: nesw-resize; }
-  .dw-rs.dw-nw { top: 0; left: 0; cursor: nwse-resize; } .dw-rs.dw-se { bottom: 0; right: 0; cursor: nwse-resize; }
-  .dw-orbit > .dw-rs:is(.dw-e, .dw-w) { top: 0; bottom: 0; width: 8px; }
-  .dw-orbit > .dw-rs.dw-e { right: -4px; } .dw-orbit > .dw-rs.dw-w { left: -4px; }
-  .dw-orbit > .dw-rs:hover { background: var(--ice-soft); }
-  .dw-moving { opacity: .94; }
-  .dw-moving, .dw-moving * { cursor: grabbing !important; }
-  html.dw-busy, html.dw-busy * { user-select: none !important; }
+  .o-orbit.list { position: static; pointer-events: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  .o-orbit.list .o-ghead { display: block; margin-top: 8px; font: 500 13px var(--sans); color: #7F94B8; }
+  .o-ghead { display: none; }
+  .ocard { --c: var(--ice); position: relative; display: grid; gap: 7px; padding: 14px 18px; border-radius: 20px; cursor: pointer; background: linear-gradient(180deg, rgba(var(--glass),.22), rgba(var(--glass-low),.34)); box-shadow: inset 0 1px 0 rgba(var(--pale),.12), inset 0 0 0 1px rgba(var(--rim),.09); }
+  .ocard:hover { background: linear-gradient(180deg, rgba(var(--glass),.32), rgba(var(--glass-low),.40)); }
+  .ocard:is(.idle, .ended) { opacity: .82; } .ocard.dormant { opacity: .62; } .ocard:is(:hover, :focus-visible) { opacity: 1; }
+  .ocard.waiting { background: linear-gradient(180deg, rgba(var(--call),.13), rgba(var(--call),.06)); box-shadow: inset 0 1px 0 rgba(255,232,200,.22), inset 0 0 0 1px rgba(var(--call),.2); }
+  .ocard.asks { background: linear-gradient(180deg, rgba(var(--light),.16), rgba(var(--light),.07)); }
+  .ocard.waking { pointer-events: none; opacity: .7; } .ocard.leaving { pointer-events: none; opacity: .25; }
+  .o-scan { display: none; }
+  .o-x { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 0; background: none; color: var(--mute); font: 400 17px/1 var(--sans); display: grid; place-items: center; cursor: pointer; opacity: 0; }
+  .ocard:is(:hover, :focus-within, :focus) .o-x { opacity: 1; } .o-x:is(:hover, :focus-visible) { color: var(--red); }
+  .o-top { display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 13px var(--sans); color: var(--mute); }
+  .o-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .o-repo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; } .o-repo:hover { color: var(--ink); }
+  .o-flag { flex: none; color: var(--dim); }
+  .o-key { margin-left: auto; flex: none; color: var(--dim); }
+  .o-title { font: 500 16.5px/1.3 var(--display); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-state { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ocard .pill { padding: 0; border: 0; background: none; color: var(--mute); } .ocard .pill.working { color: rgb(var(--pale)); } .ocard .pill.waiting { color: var(--amber); }
+  .ocard .o-el { margin-left: auto; flex: none; font: 400 13px var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; } .ocard.waiting .o-el { color: var(--amber); }
+  .o-agents { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px var(--sans); color: var(--soft); white-space: nowrap; } .o-agents i { width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
+  .o-tail { font: 400 14px/1.45 var(--sans); color: var(--soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-q { font: 500 16px/1.4 var(--display); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-cmd { font: 400 13px/1.45 var(--mono); color: var(--mute); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-lean { font: 400 13.5px var(--sans); color: rgb(var(--pale)); } .o-lean.not { color: var(--soft); }
+  .o-opts { display: flex; flex-wrap: wrap; gap: 8px; } .o-opts button { padding: 8px 18px; border: 0; border-radius: 99px; background: rgba(var(--rim),.12); color: rgb(var(--pale)); font: 500 14.5px var(--sans); }
+  .o-opts button:first-child, .ocard.asks .o-opts button.rec { background: var(--go); color: var(--on-ice); } .ocard.asks .o-opts button:first-child:not(.rec) { background: rgba(var(--rim),.12); color: rgb(var(--pale)); }
+  .o-foot { font: 400 13px var(--sans); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
 <div class="app">
   <div class="obar">
-    <div class="o-brand"><span class="o-orb" aria-hidden="true"></span><b>Orbit</b></div>
+    <div class="o-brand" data-name-text="{name}">Kepler</div>
     <div class="o-lead">
-      <div class="o-sum" id="oSum"></div>
-      <button type="button" class="o-chip mail" id="oMail" hidden></button>
-      <button type="button" class="o-chip vpn" id="oVpn" hidden></button>
-      <span class="o-meet" id="oMeet" hidden></span>
+      <button type="button" class="o-way" id="oTeamsWay" data-way="teams" hidden>Teams<b></b></button>
+      <button type="button" class="o-way" id="oBlWay" data-way="backlog" hidden>Backlog<b></b></button>
+      <button type="button" class="o-way" id="oMail" hidden></button>
+      <span class="o-way soon" id="oMeet" hidden></span>
+      <button type="button" class="o-way" id="oVpn" hidden></button>
       <span class="o-pbar" id="oPBar" hidden></span>
     </div>
     <span class="o-off" id="oOff" hidden>The server is not reachable. Reconnecting…</span>
     <span class="o-upd" id="oUpd" title="As this device kept it: the server's answer is on its way" hidden>updating…</span>
     <span class="o-grow"></span>
-    <span class="o-keys" id="oKeys">Click a session · drag to arrange · 1–9 · Esc back</span>
-    <button type="button" class="o-reload" id="oDeskReset" title="Reset the desk: every window back to where it started" aria-label="Reset the desk's layout" hidden>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM2.5 6h11M6.5 6v6.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
-    </button>
-    <button type="button" class="o-reload" id="oGit" title="Git: the repos, their branches, their sync" aria-label="Git" hidden>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.6-3.5 2.3-6 4"/></svg>
-    </button>
-    <button type="button" class="o-reload" id="oMarket" title="Marketplace: the plugins on and to get" aria-label="Marketplace" hidden>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 5.5h11l-1 8h-9z"/><path d="M5.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5"/></svg>
-    </button>
-    <button type="button" class="o-reload" id="oSettings" title="Settings" aria-label="Settings" hidden>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-    </button>
-    <button type="button" class="o-reload" id="oSaver" title="Screensaver: every screen black, the turning Earth on this one — a key or a click ends it" aria-label="Start the screensaver" hidden>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10.8 2.3a5.8 5.8 0 1 0 2.9 8.6A4.8 4.8 0 0 1 10.8 2.3z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
-    </button>
-    <button type="button" class="o-reload" id="oReload" title="Reload this view: the media files as they are now" aria-label="Reload this view">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <button type="button" class="o-new" id="oNew">New session</button>
+    <button type="button" class="o-way" id="oSearch" title="Search: sessions, places, or a question looked up (Ctrl+K)">Search</button>
+    <button type="button" class="o-way" id="oAllWay" title="Every place there is">Everything</button>
+    <button type="button" class="o-way new" id="oNew">New session</button>
+    <button type="button" class="o-way" id="oStartOver" hidden>Start over</button>
+    <button type="button" class="o-way new" id="oDone" hidden>Done</button>
   </div>
   <div class="stage" id="stage">
     <div class="c-sync o-sync" id="oSync" role="progressbar" aria-label="Catching up with the server" hidden></div>
@@ -1054,24 +771,21 @@
       <div class="o-signin" id="oSignIn" role="alert" hidden></div>
       <div class="o-greet" id="oGreet" role="status" title="Click to close" hidden></div>
     </div>
-    <canvas class="o-sky" id="oSky" aria-hidden="true" data-desk="{{skyDesk}}" data-wide="{{skyWide}}" data-phone="{{skyPhone}}"></canvas>
+    <div class="o-sky" id="oSky" aria-hidden="true"></div>
     <svg class="o-rings" id="oRings" aria-hidden="true"></svg>
-    <svg class="o-horizon" id="oHorizon" aria-label="Today's meetings"></svg>
-    <div class="o-mascot" id="oMascot"><canvas class="o-kepler" id="oKepler" role="button" tabindex="0" aria-label="The assistant: the watchdog and its questions" data-name-label="{name}: the watchdog and its questions"></canvas></div>
-    <div class="o-stations">
-      <button type="button" class="o-station" id="oStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Teams</span><span class="o-badge" hidden></span></button>
-      <button type="button" class="o-station bl" id="oBlStation" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 2.5h3v11h-3zM6.5 2.5h3v8h-3zM10.5 2.5h3v5h-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="t">Backlog</span><span class="o-n"></span></button>
-    </div>
-    <div class="o-alarm o-as" id="oAlarm" role="alert" hidden></div>
-    <button type="button" class="o-sat" id="oSat" hidden><span class="dish" aria-hidden="true"><i></i></span><span class="t"></span></button>
-    <button type="button" class="o-core" id="oCore" aria-label="The next session that needs you">
-      <span class="o-earth" aria-hidden="true"><i class="sun" id="oSun" hidden></i><i class="globe" id="oGlobe"><i class="wait" id="oEarthWait" hidden><span>Fetching the Earth…</span></i><img id="oEarth" alt="" hidden><canvas id="oEarthMap" hidden></canvas></i><svg class="o-gauges" id="oGauges" viewBox="-100 -100 200 200"></svg></span>
-      <b>You</b><span id="oWait"></span><span class="o-use" id="oUse"></span>
-    </button>
+    <svg class="o-horizon" id="oHorizon" role="img" aria-label="Today's meetings"></svg>
+    <div class="o-beam" aria-hidden="true"></div>
+    <button type="button" class="o-core" id="oCore" aria-label="The assistant: what it asks itself" data-name-label="{name}: what it asks itself"><canvas class="o-kepler" id="oKepler" aria-hidden="true"></canvas></button>
+    <div class="o-use" id="oUse"></div>
+    <div class="o-calm" id="oCalm" aria-live="polite"></div>
+    <div class="o-make" aria-hidden="true"><h2>Make it yours.</h2><p id="oMakeHow"></p></div>
     <div class="o-scroller"><div class="o-orbit instant" id="oOrbit"></div></div>
-    <div class="dw-orbit" id="oBand" aria-hidden="true"><span class="dw-grip" title="The orbit: drag to move it, its edges to size it">Orbit</span></div>
-    <div class="o-empty" id="oEmpty" hidden>No sessions yet. Start one with New session; sessions open in the Claude Code panel show up here too.</div>
-    <div class="o-sheet" id="oSheet" role="dialog" aria-label="A session in the Claude Code panel" hidden></div>
+    <button type="button" class="o-more" id="oMore" hidden></button>
+    <section class="o-need" id="oNeed" aria-live="assertive" hidden></section>
+    <div class="o-widgets" id="oWidgets"></div>
+    <div class="o-tray" id="oTray" role="toolbar" aria-label="Widgets to put on the orbit" hidden></div>
+    <div class="o-empty" id="oEmpty" hidden></div>
+    <div class="o-sheet" id="oSheet" role="dialog" aria-label="A session in another Claude client" hidden></div>
     <section class="o-focus" id="oFocus" aria-label="Session" hidden>
       <nav class="o-rail" id="oRail" aria-label="Sessions"></nav>
       <!-- the chats (media/session.js mounts one per pane): the first everywhere, more beside it on the desk — the third on
@@ -1111,19 +825,16 @@
       <section class="o-marketplace mk" id="oMarketStation" aria-label="Marketplace"></section></div>
       <div class="dw-win" data-dw="settings"><div class="dw-bar"><b>Settings</b><button type="button" class="dw-x" data-dw-close="settings" title="Close (Esc)" aria-label="Close Settings">×</button></div>
       <section class="o-settings st kit" id="oSettingsStation" aria-label="Settings"></section></div>
-      <div class="dw-win" data-dw="git"><div class="dw-bar"><b>Git</b><button type="button" class="dw-x" data-dw-close="git" title="Close (Esc)" aria-label="Close Git">×</button></div>
-      <section class="o-git gx" id="oGitStation" aria-label="Git"></section></div>
-      <div class="dw-win" data-dw="media"><div class="dw-bar"><b>Media</b><button type="button" class="dw-x" data-dw-close="media" title="Close (Esc)" aria-label="Close Media">×</button></div>
-      <section class="o-media ms" id="oMedia" aria-label="Media"></section></div>
+      <div class="dw-win" data-dw="git"><div class="dw-bar"><b>Repositories</b><button type="button" class="dw-x" data-dw-close="git" title="Close (Esc)" aria-label="Close Repositories">×</button></div>
+      <section class="o-git gx" id="oGitStation" aria-label="Repositories"></section></div>
+      <div class="dw-win" data-dw="media"><div class="dw-bar"><b>Music</b><button type="button" class="dw-x" data-dw-close="media" title="Close (Esc)" aria-label="Close Music">×</button></div>
+      <section class="o-media ms" id="oMedia" aria-label="Music"></section></div>
       <div class="dw-win" data-dw="backlog"><div class="dw-bar"><b>Backlog</b><button type="button" class="dw-x" data-dw-close="backlog" title="Close (Esc)" aria-label="Close Backlog">×</button></div>
       <section class="o-backlog bl kit" id="oBacklog" aria-label="Backlog">
         <div class="bl-main" id="oBlBoard"></div>
         <aside class="bl-sheet" id="oBlSheet"></aside>
         <div id="oBlEpic"></div>
       </section></div>
-      <aside class="o-aside" id="oAside" aria-label="Kepler"></aside>
-      <!-- a desktop screen's widgets taken out of the column onto the orbit (orbit.js drawColumn) -->
-      <div class="o-float" id="oFloat"></div>
     </section>
     <!-- The assistant itself, to talk to (orbit.js): the bar, and its thread folding open above it -->
     <section class="o-ask" id="oAsk" aria-label="Ask the assistant" data-name-label="Ask {name}">
@@ -1136,7 +847,7 @@
         <div class="tl-tray ak-tray" id="oAkTray" hidden></div>
         <div class="ak-row">
           <span class="o-orb ak-orb" aria-hidden="true"></span><span class="ak-own" id="oAkOwn"></span>
-          <textarea id="oAkMsg" rows="1" placeholder="Ask… (Ctrl+Space)" aria-label="Ask the assistant" data-name-placeholder="Ask {name}… (Ctrl+Space)" data-name-label="Ask {name}"></textarea>
+          <textarea id="oAkMsg" rows="1" placeholder="Ask, or just talk" title="Ctrl+Space" aria-label="Ask the assistant" data-name-placeholder="Ask {name}, or just talk" data-name-label="Ask {name}"></textarea>
           <span class="ak-new" id="oAkNew" hidden></span>
           <button type="button" id="oAkMic" class="icon mic ak-mic" title="Dictate: the words appear as you speak" aria-label="Dictate">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0V4A2.5 2.5 0 0 0 8 1.5Z" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>
@@ -1148,6 +859,8 @@
         </div>
       </div>
     </section>
+    <!-- The way to every place there is (media/everything.js) -->
+    <section class="o-all" id="oAll" role="dialog" aria-label="Everything" hidden></section>
   </div>
 </div>
 <script nonce="{{nonce}}" src="{{avatarUri}}"></script>
@@ -1165,7 +878,8 @@
 <script nonce="{{nonce}}" src="{{marketplaceUri}}"></script>
 <script nonce="{{nonce}}" src="{{mediaUri}}"></script>
 <script nonce="{{nonce}}" src="{{deskUri}}"></script>
-<script nonce="{{nonce}}" src="{{globeUri}}"></script>
+<script nonce="{{nonce}}" src="{{widgetsUri}}"></script>
+<script nonce="{{nonce}}" src="{{everythingUri}}"></script>
 <script nonce="{{nonce}}" src="{{keplersUri}}"></script>
 <script nonce="{{nonce}}" src="{{orbitUri}}"></script>
 <script nonce="{{nonce}}" src="{{diffUri}}"></script>

@@ -1,5 +1,5 @@
-// Hello widget, the orbit side: a section in the orbit's column (on an ultrawide desk a window of its own) with the
-// server's counter and a button. Runs in the orbit page after its own scripts; window.KeplerOrbit is the plugin API.
+// Hello widget, the orbit side: a widget with the server's counter and a button, which the owner puts where they
+// want it. Runs in the orbit page after its own scripts; window.KeplerOrbit is the plugin API.
 (() => {
   const plugin = "hello-widget";
   const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

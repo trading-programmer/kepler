@@ -5,7 +5,7 @@ Claude through the Claude Agent SDK, and serves one UI — the orbit — to VS C
 
 ```
                  ┌────────────── the orbit (one page) ──────────────┐
-  VS Code ──┐    │ sessions as cards around the Earth, the chat,    │
+  VS Code ──┐    │ Kepler, the sessions as lights around it, chats, │
   browser ──┼──► │ stations (Knowledge, Research, Git, Settings, …) │ ◄── SSE + POST per page (api/orbit.js)
   phone  ───┘    │ and widgets from plugins                          │
                  └──────────────────────────────────────────────────┘
@@ -53,7 +53,7 @@ Whether both answer your questions: write your own questions to `data/eval/knowl
 `examples/eval/knowledge-questions.example.json`) and run `node scripts/eval-knowledge.mjs` — the database read-only,
 no LLM, a score per question.
 
-**Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a card in the
+**Sessions** (`assistant/sessionHost.js`) are Claude sessions Kepler hosts through the Agent SDK: each a light in the
 orbit, a chat with tool calls, permissions, sub-agents, what it changed, bookmarks, fork and resume. A session can run
 on GitHub Copilot instead (`assistant/sessionAcp.js`, without the Claude-only fork, primer, IDE context and background
 tasks); only the providers ready on this machine are offered, and a new session starts on the chat's. A message sent into

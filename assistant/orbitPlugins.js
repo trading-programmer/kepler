@@ -19,6 +19,22 @@ export function toEveryPage(m) {
   return pages.size;
 }
 
+// A question to every open page that only some can answer (a place to open, a widget to move: assistant/tools/orbit.js): the
+// first that did it, else what one says there is; null where no page answers in time (none open, or phones alone).
+let asked = 0;
+const waits = new Map(); // request id → what a page's answer goes to
+export function askPages(m, { ms = 2500 } = {}) {
+  const rid = `o${++asked}`;
+  return new Promise((resolve) => {
+    let no = null;
+    const over = (r) => { clearTimeout(timer); waits.delete(rid); resolve(r); };
+    const timer = setTimeout(() => over(no), ms);
+    waits.set(rid, (r) => { if (r.ok) over(r); else no = r; });
+    if (!toEveryPage({ ...m, rid })) over(null);
+  });
+}
+export const pageAnswered = ({ rid, ok, name, names }) => waits.get(rid)?.({ ok: ok === true, name: String(name ?? "").slice(0, 120), names: (Array.isArray(names) ? names : []).slice(0, 60).map((n) => String(n).slice(0, 80)) });
+
 export function broadcast(pluginId, type, data) {
   if (typeof type !== "string" || !type) throw new Error(`[plugin:${pluginId}] orbit.broadcast() needs a message type`);
   const m = { type: "plugin:event", plugin: pluginId, msg: type, data: data ?? null };

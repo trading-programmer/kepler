@@ -150,7 +150,7 @@ too small or too odd. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps, for plug
 | WiZ lights | switches your lamps by voice, chat or tap, over your home network only | WiZ lamps with local communication allowed |
 | **Look and character** | | |
 | Holodeck | builds 3D holograms of systems and things while you watch | — |
-| Live Earth | shows the Earth as weather satellites see it right now | — |
+| Live Earth | puts the Earth on the screensaver, as weather satellites see it right now | — |
 | Voice studio | makes a voice for Kepler from a recording, on your computer | Windows or Linux; an Nvidia card with 6 GB |
 | Mascot evolution | lets the mascot's look grow with what you work on | an OpenAI API key |
 | Own time | gives the assistant an evening for itself, with a notebook of its own | Claude; Chrome or Edge |

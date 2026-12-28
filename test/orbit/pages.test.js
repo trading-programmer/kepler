@@ -1,20 +1,17 @@
 // The orbit's page outside VS Code (assistant/orbitPages.js): every placeholder filled for a browser and for the phone
 // app, the app's touch views, the active plugins' UI inlined with the page's nonce (a plugin's text never a placeholder
-// and never the end of its tag), and the page's choice of sky photo by the stage's aspect.
+// and never the end of its tag).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { orbitPage, sessionPage } from "../../assistant/orbitPages.js";
 
 const NONE = { scripts: [], styles: [] };
-const sky = (html) => /<canvas[^>]*id="oSky"[^>]*>/.exec(html)[0];
 
-test("a browser's page has every placeholder filled and all three sky photos under /media", () => {
+test("a browser's page has every placeholder filled, and every file it names is there", () => {
   const html = orbitPage({ transport: "browser", mediaUrl: "/media/", ui: NONE });
   assert.deepEqual(html.match(/\{\{\w+\}\}/g), null);
-  assert.match(sky(html), /data-desk="\/media\/sky\/desk\.jpg"/);
-  assert.match(sky(html), /data-wide="\/media\/sky\/wide\.jpg"/);
-  assert.match(sky(html), /data-phone="\/media\/sky\/phone\.jpg"/);
+  for (const [, f] of html.matchAll(/(?:src|href)="\/media\/([^"]+)"/g)) assert.ok(fs.existsSync(`vscode-extension/media/${f}`), f);
   assert.match(html, /data-transport="browser"/);
   assert.doesNotMatch(html, /href="[^"]*touch\.css"/);
 });
@@ -46,22 +43,6 @@ test("a session tab's page has no plugin UI and every placeholder filled", () =>
   const html = sessionPage({ transport: "browser", mediaUrl: "/media/" });
   assert.deepEqual(html.match(/\{\{\w+\}\}/g), null);
   assert.doesNotMatch(html, /data-plugin=/);
-});
-
-test("the page picks the sky photo by the stage's aspect, among those it has", () => {
-  const src = fs.readFileSync("vscode-extension/media/orbit.js", "utf8");
-  const skyPick = new Function(`return ${/const skyPick = (.+);$/m.exec(src)[1]}`)();
-  const all = { desk: "d", wide: "w", phone: "p" };
-  assert.equal(skyPick(2560 / 1390, all), "desk");
-  assert.equal(skyPick(1920 / 1000, all), "desk");
-  assert.equal(skyPick(3440 / 1390, all), "wide"); // 21:9 from 2.4
-  assert.equal(skyPick(5120 / 1390, all), "wide");
-  assert.equal(skyPick(390 / 700, all), "phone");
-  assert.equal(skyPick(1, all), "desk");
-  // a page with only the phone's photo: that one whatever the shape (the phone turned sideways)
-  const phone = { desk: "", wide: "", phone: "p" };
-  assert.equal(skyPick(2.2, phone), "phone");
-  assert.equal(skyPick(390 / 700, phone), "phone");
 });
 
 test("a picture is named by its page's address, one of a file by the file's name, whatever stands in it", async () => {

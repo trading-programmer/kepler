@@ -119,7 +119,7 @@
     x.fillStyle = vig; x.fillRect(0, 0, w, h);
   }
 
-  K.registerStation({ plugin: PLUGIN, id: "net", title: "Knowledge Net", icon: ICON, wide: true, mount });
+  K.registerStation({ plugin: PLUGIN, id: "net", title: "Knowledge net", icon: ICON, wide: true, group: "know", mount });
 
   function readPrefs() { try { return JSON.parse(localStorage.getItem("kepler.knowledgeNet") ?? "{}") ?? {}; } catch { return {}; } }
   function savePrefs(p) { try { localStorage.setItem("kepler.knowledgeNet", JSON.stringify(p)); } catch { /* a page without storage keeps them for now */ } }

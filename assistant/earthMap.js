@@ -1,4 +1,4 @@
-// assistant/earthMap.js — the whole Earth as one map for the orbit's turning globe (the live-earth plugin). Every 30
+// assistant/earthMap.js — the whole Earth as one map for the screensaver's turning globe (the live-earth plugin). Every 30
 // minutes (the plugin's interval) the newest GeoColor full disk of each of the five geostationary satellites
 // (earthMapBuild.js SATS; CIRA/RAMMB SLIDER, zoom 00: one tile each, ~2.8 MB in all; public imagery) is fetched when it
 // is new, and the map built from them in a worker (earthMapWorker.js: ~1 s of CPU, off the event loop): 2048 × 1024,

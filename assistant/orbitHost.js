@@ -16,7 +16,7 @@ import { defaultProvider, isProviderReady } from "./sessionHost.js";
 import { isPluginActive, pluginSummaries } from "../core/plugins.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
-import { handlePluginMessage, joinBroadcasts, toEveryPage } from "./orbitPlugins.js";
+import { handlePluginMessage, joinBroadcasts, pageAnswered, toEveryPage } from "./orbitPlugins.js";
 import { renameOver } from "../core/renameOver.js";
 import { mediaType } from "./mediaTool.js";
 import { listRepos } from "../git/repoRegistry.js";
@@ -63,10 +63,11 @@ export function seed({ provider, providers, initialMode, teamsGroups }) {
 }
 
 // The orbit's desks (media/desk.js — the cockpit on an ultrawide screen, the desktop on any other wide one), each its
-// own layout: where each window stands and how big (w, h null: its own size), which lies on top (z), maximized or not
-// (max: where it stood before); then the session each chat pane shows, the stations open — a built-in one by its key, a
-// plugin's as "plugin:<plugin>:<id>" — and the widgets a desktop screen has taken out of its column. One for every
-// client, kept here. A layout kept before there were two desks (rects alone) is the cockpit's.
+// own layout: where each window stands and how big, which lies on top (z), whether it stands there by itself (auto),
+// maximized or not (max: where it stood before); each desk's widgets (media/widgets.js: the side of the stage each keeps to,
+// how far off it, its size; null: never arranged); then the session each chat pane shows and the stations open — a built-in
+// one by its key, a plugin's as "plugin:<plugin>:<id>". One for every client, kept here. A layout from before the widgets had
+// places of their own has none: the page leaves its windows' places, too, and opens what was open.
 const STATIONS = new Set(["teams", "backlog", "oncall", "knowledge", "research", "news", "settings", "holodeck", "git", "media", "marketplace"]);
 const PLUGIN_STATION = /^plugin:[a-z][a-z0-9-]{1,39}:[\w-]{1,64}$/;
 const WIDGET = /^(?:[a-z]{2,20}|plugin:[a-z][a-z0-9-]{1,39}:[\w-]{1,64})$/;
@@ -81,25 +82,27 @@ export function deskOf(d) {
   const size = (v) => v === null || Number.isFinite(v);
   const place = (r) => r && Number.isFinite(r.x) && Number.isFinite(r.y) && size(r.w) && size(r.h);
   const rectsOk = (rs) => rs && typeof rs === "object" && !Array.isArray(rs)
-    && Object.values(rs).every((r) => place(r) && Number.isFinite(r.z) && (r.max === undefined || place(r.max)));
-  const layouts = d?.layouts ?? (d?.rects ? { cockpit: d.rects, desktop: {} } : null);
+    && Object.values(rs).every((r) => place(r) && Number.isFinite(r.z) && (r.max === undefined || place(r.max)) && (r.auto === undefined || typeof r.auto === "boolean"));
+  const spot = (w) => w && ["l", "c", "r"].includes(w.x) && ["t", "m", "b"].includes(w.y) && Number.isFinite(w.dx) && Number.isFinite(w.dy) && ["s", "m", "l"].includes(w.size);
+  const spotsOk = (ws) => ws === null || (typeof ws === "object" && !Array.isArray(ws) && Object.keys(ws).length <= 64 && Object.entries(ws).every(([k, w]) => WIDGET.test(k) && spot(w)));
+  const layouts = d?.layouts ?? (d?.rects ? { cockpit: d.rects, desktop: {} } : null), widgets = d?.widgets;
   const ok = d && typeof d === "object" && layouts && typeof layouts === "object" && rectsOk(layouts.cockpit) && rectsOk(layouts.desktop)
+    && (widgets === undefined || (widgets && typeof widgets === "object" && spotsOk(widgets.cockpit) && spotsOk(widgets.desktop)))
     && Array.isArray(d.chats) && d.chats.every((k) => k === null || typeof k === "string")
-    && Array.isArray(d.open) && d.open.every((k) => STATIONS.has(k) || PLUGIN_STATION.test(k))
-    && (d.popped === undefined || (Array.isArray(d.popped) && d.popped.length <= 64 && d.popped.every((k) => typeof k === "string" && WIDGET.test(k))));
+    && Array.isArray(d.open) && d.open.every((k) => STATIONS.has(k) || PLUGIN_STATION.test(k));
   if (!ok) throw new Error(`not a desk layout: ${JSON.stringify(d)?.slice(0, 200)}`);
-  return { layouts: { cockpit: layouts.cockpit, desktop: layouts.desktop }, chats: d.chats, open: d.open, popped: d.popped ?? [] };
+  return { layouts: { cockpit: layouts.cockpit, desktop: layouts.desktop }, ...(widgets && { widgets: { cockpit: widgets.cockpit, desktop: widgets.desktop } }), chats: d.chats, open: d.open };
 }
 
-// The orbit's theme, one for every client (the screensaver's too): the built-in Earth or a plugin's ("<plugin>/<theme>",
-// its manifest's themes). Kept even while its plugin is off: the orbit shows the Earth then, and the theme again once it
-// is back.
-const THEME = /^(?:earth|[a-z][a-z0-9-]{1,39}\/[\w-]{1,64})$/;
+// The orbit's theme, one for every client: one of the page's own (media/orbit.js LIGHTS) or a plugin's ("<plugin>/<theme>",
+// its manifest's themes). Kept even while its plugin is off: the orbit shows its usual light then, and the theme again once
+// it is back. "earth" was the only one of its own until the orbit's middle became Kepler: its usual light now.
+const THEME = /^(?:night|ember|moss|moon|[a-z][a-z0-9-]{1,39}\/[\w-]{1,64})$/;
 export function themeOf(t) {
   if (typeof t !== "string" || !THEME.test(t)) throw new Error(`not a theme: ${JSON.stringify(t)?.slice(0, 100)}`);
   return t;
 }
-export const orbitTheme = () => kept().theme ?? "earth";
+export const orbitTheme = () => { const t = kept().theme; return !t || t === "earth" ? "night" : t; };
 
 // The blocks of a server-sent event stream. The search for a block's end goes on where the last chunk's stopped: a
 // session's snapshot runs to megabytes and comes in many chunks.
@@ -727,23 +730,11 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
     }
 
     // The cockpit (api/cockpit.js): the meetings and the mails waiting, red runs, today's spend — the orbit's horizon,
-    // comets and gauge. Every 30 s while the orbit shows; a missed read waits for the next.
+    // its top line and the card in its middle. Every 30 s while the orbit shows; a missed read waits for the next.
     async function cockpit(onlyNew) {
       try { postPolled({ type: "orbit:cockpit", data: await api("/api/cockpit", { timeout: 8000 }) }, onlyNew); } catch { /* the next tick */ }
     }
     const cockpitTimer = every(() => { if (shown) cockpit(true); }, 30_000);
-    // The Earth at the orbit's centre (assistant/earth.js, plugin live-earth): its newest image, sent when it is not the
-    // one the page has — Kepler answers with one only then (have), and of two reads at once (the page's ready and its
-    // visible) the second finds it sent. Every minute while the orbit shows; a new one comes every 15.
-    let earthAt = null, mapWanted = false, mapAt = null, nightSent = false;
-    async function earth() {
-      if (!active("live-earth")) return;
-      try {
-        const { earth: e } = await api(`/api/orbit/earth?have=${encodeURIComponent(earthAt ?? "")}`, { timeout: 10000 });
-        if (e && e.at !== earthAt) { earthAt = e.at; post({ type: "orbit:earth", data: e }); }
-      } catch { /* the next tick */ }
-      if (mapWanted) earthMap();
-    }
     // The system's load (assistant/systemLoad.js, plugin system-monitor) for the System widget of a page that asked for
     // it (orbit:systemWanted — the PC's; the phone and the tablet have no widget for it): every 10 s while the orbit shows,
     // only when it changed. Kepler samples only while it is read.
@@ -789,21 +780,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         } catch { /* the next tick */ }
       }, 3000);
     }
-    // The whole Earth's map (assistant/earthMap.js) the globe of a desktop page turns on: only to a page that asked for it
-    // (orbit:earthMapWanted — the phone's and the tablet's do not: their Earth stays the disk, spared a 1.6 MB map every
-    // 30 min), only when it is not the one the page has; read along with the Earth's.
-    async function earthMap() {
-      try {
-        const { map } = await api(`/api/orbit/earth-map?have=${encodeURIComponent(mapAt ?? "")}`, { timeout: 15000 });
-        if (map && map.at !== mapAt) { mapAt = map.at; post({ type: "orbit:earthMap", data: map }); }
-      } catch { /* the next tick */ }
-      // The Earth at night for the globe's night side (assistant/earthMap.js nightMapImage), once a page: it never changes.
-      if (!nightSent) {
-        nightSent = true;
-        api("/api/orbit/night-map", { timeout: 15000 }).then((n) => post({ type: "orbit:nightMap", data: n })).catch(() => { nightSent = false; });
-      }
-    }
-    const earthTimer = every(() => { if (shown) earth(); }, 60_000);
     // The mascot's look (api/mascot.js): a plugin's sprite, as a data URL, for the page's figure (media/avatar.js
     // setSprite); null, the bundled one. The page starts with the bundled one ("base"): only a change is sent. Every
     // minute while the orbit shows; a failed read keeps what the figure has.
@@ -820,7 +796,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       } catch (e) { console.warn(`[orbit] the mascot's look was not read: ${e.message}`); }
     }
     const mascotTimer = every(() => { if (shown) mascot(); }, 60_000);
-    // The watchdog (brain/modules/onCall, plugin watchdog): the orbit's satellite and its block in the side column — the
+    // The watchdog (brain/modules/onCall, plugin watchdog): the orbit's On-call widget and station — the
     // whole overview for the last day's line, every 60 s while the orbit shows; { running: false } where it does not run.
     async function oncall(onlyNew) {
       if (!active("watchdog")) return;
@@ -999,7 +975,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       if (ttsDownloading || settingsTicks % 3 === 0) ttsVoicesRead(true);
     }, 5000);
     // The plugin list read again — every 10 s while the Marketplace shows (orbit:marketOpen), else every minute while the
-    // orbit does (a sign-in or a key saved elsewhere changes what needs the owner: the rail's badge) — and sent when it changed.
+    // orbit does (a sign-in or a key saved elsewhere changes what needs the owner: the Marketplace's note) — and sent when it changed.
     let marketOpen = false, marketTick = 0;
     const marketTimer = every(() => { if (shown && (marketOpen || ++marketTick % 6 === 0)) postPolled({ type: "orbit:plugins", plugins: plugins() }, true); }, 10_000);
     // The Marketplace and Settings › Plugins: a plugin switched, its settings or secrets saved, its connection tested, one installed or
@@ -1286,7 +1262,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       holoEvents();
       holoList();
       cockpit(true);
-      earth();
       mascot();
       vpn();
       oncall(true);
@@ -1308,9 +1283,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       switch (msg.type) {
         case "orbit:ready":
           sent.clear(); // a page loaded again has none of it
-          earthAt = null; // nor the Earth
           mascotAt = "base"; // nor the mascot's look: it draws the bundled one
-          mapWanted = false; mapAt = null; nightSent = false; // nor the Earth's maps: a desktop page asks for them again (orbit:earthMapWanted)
           systemWanted = false; // nor the system's load (orbit:systemWanted)
           knowledgeOpen = false; // nor the Knowledge station: it asks again (orbit:knowledgeOpen)
           settingsOpen = false; // nor Settings (orbit:settingsOpen)
@@ -1331,7 +1304,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           holoEvents();
           holoList();
           cockpit();
-          earth();
           mascot();
           oncall();
           questions();
@@ -1440,6 +1412,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           break;
         case "orbit:deskSave": keep({ desk: deskOf(msg.desk) }); break;
         // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
+        case "orbit:done": pageAnswered(msg); break; // what became of a word of the owner's (assistant/tools/orbit.js)
         case "orbit:themeSet": toEveryPage({ type: "orbit:theme", theme: keep({ theme: themeOf(msg.theme) }).theme }); break;
         // Text, with pasted screenshots as the endpoint's multipart `images` (Graph hosted contents, ≤ 6); then its thread
         // and the chats read again.
@@ -1519,7 +1492,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: "orbit:error", error: "Research: " + e.message }));
           break;
         case "orbit:researchList": researchList(); break;
-        case "orbit:earthMapWanted": mapWanted = true; if (shown) earthMap(); break;
         case "orbit:screensaver": screensaver(msg); break;
         case "orbit:systemWanted": systemWanted = true; if (shown) system(); break;
         // The Git station (media/git.js): its calls to /api/git/…, answered by its req — a pull or a sync may take
@@ -1830,7 +1802,6 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       leaveBroadcasts();
       if (feed) { feed.abort(); feed = null; }
       clearInterval(cockpitTimer);
-      clearInterval(earthTimer);
       clearInterval(mascotTimer);
       clearInterval(saverTimer);
       clearInterval(systemTimer);

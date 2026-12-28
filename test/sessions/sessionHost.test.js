@@ -1142,11 +1142,22 @@ test("the orbit's card of a session: what it asks while it waits, the tool it ru
   queries[0].emit({ type: "assistant", uuid: "u1", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm test", description: "Run the suite" } }] } });
   await tick();
   assert.deepEqual([card().status, card().tail, card().ask], ["working", "Bash · Run the suite", null]);
+  assert.equal(card().doing, "Runs the suite"); // told of it, for its light on the orbit
   assert.equal(card().models, undefined); // the card goes without the picker's lists
   const pending = queries[0].options.canUseTool("Write", { file_path: "C:/x/notes.md", content: "x" }, { requestId: "q1", toolUseID: "t2", title: "Claude wants to write notes.md", signal: new AbortController().signal });
-  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", detail: "C:/x/notes.md", options: ["Allow", "Deny"] }]);
+  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", says: "It wants to write notes.md.", detail: "C:/x/notes.md", options: ["Allow", "Deny"] }]);
   host.answer(meta.key, "q1", { allow: true });
   await pending;
+  // One question with a few answers: the card has them all, and the question whole, as its answer names it.
+  const long = `Which one? ${"Think of the old ones, too. ".repeat(9)}`.trim(), ask = (questions, id) => queries[0].options.canUseTool("AskUserQuestion", { questions }, { requestId: id, toolUseID: id, signal: new AbortController().signal });
+  const one = ask([{ question: long, options: [{ label: "Both" }, { label: "The new one" }] }], "q2");
+  assert.deepEqual([card().ask.choices, card().ask.asked === long, card().ask.options, card().ask.says], [["Both", "The new one"], true, null, null]);
+  host.answer(meta.key, "q2", { answers: { [long]: "Both" } });
+  await one;
+  const several = ask([{ question: "Which?", multiSelect: true, options: [{ label: "A" }] }], "q3");
+  assert.equal(card().ask.choices, undefined, "more than one to pick, or more than one question: the chat asks");
+  host.answer(meta.key, "q3", { answers: { "Which?": "A" } });
+  await several;
   queries[0].emit(
     { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
     { type: "assistant", uuid: "u2", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "text", text: "All 398 tests pass.\nNothing else changed." }] } },

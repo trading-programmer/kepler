@@ -207,14 +207,14 @@ function setupSection() {
   return sec("Setup", `<div class="st-pad"><p class="st-help">The setup wizard again: every step shows what is set and can change it, and a step you skipped (the voice, the phone) can be done now.</p>
     <div class="st-acts"><button type="button" class="btn sm" data-setup-open>Open the setup</button></div></div>`);
 }
-// ── General: the orbit's theme — the Earth and what the running plugins bring (their manifest's themes); one for every
-// screen, the phone's and the screensaver's too. A plugin switched on since the page loaded needs it loaded again ──
+// ── General: the orbit's theme — its own lights and what the running plugins bring (their manifest's themes); one for every
+// screen, the phone's too. A plugin switched on since the page loaded needs it loaded again ──
 function themeSection() {
   if (!themes) return "";
   const { shown, list } = themes();
   const opts = list.map((t) => `<option value="${esc(t.key)}"${t.key === shown ? " selected" : ""}${t.ready ? "" : " disabled"}>${esc(t.title)}${t.ready ? "" : " (reload the orbit)"}</option>`).join("");
   return sec("Look", `<div class="st-row t-select"><div class="st-l"><div class="st-lt"><span>Theme</span></div>
-    <div class="st-help">What the orbit shows at its centre and behind it, on every screen and the screensaver. Themes come with plugins${touch ? "." : ': <button type="button" class="st-link" data-market>find more in the Marketplace</button>.'}</div></div>
+    <div class="st-help">The orbit's light and colours, on every screen. More come with plugins${touch ? "." : ': <button type="button" class="st-link" data-market>find more in the Marketplace</button>.'}</div></div>
     <div class="st-c"><select data-orbit-theme aria-label="Theme">${opts}</select></div></div>`);
 }
 // ── General: getting to know each other (media/intro.js) — the conversation that writes the owner's profile, which

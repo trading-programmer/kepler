@@ -216,7 +216,7 @@ is installed with it, for an owner whose language is German or English and who h
 waited for. One process speaks with all live voices, so each session can have its own: the panel at the model's name, Voice.
 
 **More voices.** There is no training: a few seconds of speech are the example a voice goes on from. The Voice studio (a
-[plugin](../plugins/voice-studio/README.md), in the orbit's rail, in the setup's voice step and in the phone's app) makes one out of a recording. By hand, a folder in
+[plugin](../plugins/voice-studio/README.md), under Everything in the orbit, in the setup's voice step and in the phone's app) makes one out of a recording. By hand, a folder in
 `data/voices/` with the sound and a `live.json` is one: `label`, `language`, `sound` (the file), `words` (what is said in
 it, word for word), and if you like `pace` (0.9 is a little slower), `backup` (the offline voice that stands in, no longer
 offered on its own), `says` (names it reads wrong, each `"Jarvis = Djarvis"`) and `whose` (another recording, for whose voice it is, while `sound` stays the way of speaking).
@@ -346,6 +346,6 @@ marketplace at another registry. Changes to plugins take effect after a restart.
 
 **Coming up.** Once Kepler has started, the orbit opens in a window of its own (`start.openOrbit`), unless one is open
 already, nobody is at the computer, or Kepler only started again by itself. The first orbit after a start begins with the
-start sequence (`start.sequence`): what Kepler remembers gathers as the lights of the Earth at night, its systems come on.
+start sequence (`start.sequence`): what Kepler remembers gathers as lights and becomes the figure in the middle, its systems come on.
 Any key or click ends it. Its sound (`start.sound`) rests in silent mode, and plays only where the browser lets a page play
 one by itself.

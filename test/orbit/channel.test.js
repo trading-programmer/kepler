@@ -239,7 +239,7 @@ app.delete("/api/dictation", (req, res) => { dictationCalls.push("cancel"); res.
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 const base = `http://127.0.0.1:${server.address().port}`;
 // The Earth's image as assistant/earth.js would keep it (none until a test sets one), each read counted.
-let earthNow = null, earthReads = 0, mapNow = null, mapReads = 0;
+let mapNow = null;
 // The screensaver as the test has it: its starts, and how it stands (the test sets the greeting).
 const saver = { starts: [], now: { running: false, startedAt: null, endedAt: null, greeting: null } };
 saver.start = (p) => { saver.starts.push(p); saver.now = { running: true, startedAt: "2026-11-17T15:00:00.000Z", endedAt: null, greeting: null }; return saver.now; };
@@ -253,7 +253,7 @@ vpnFake.connect = async () => { vpnFake.logins++; return vpnFake.now; };
 // Every plugin runs here, but those a test switches off.
 const off = new Set();
 const active = (id) => !off.has(id);
-app.use("/api", createOrbitRouter({ base, retryMs: 50, active, earth: () => { earthReads++; return earthNow; }, earthMap: () => { mapReads++; return mapNow; }, nightMap: () => "data:image/jpeg;base64,NIGHT", screensaver: saver, system: () => { systemReads++; return systemNow; }, vpn: () => vpnFake }));
+app.use("/api", createOrbitRouter({ base, retryMs: 50, active, earthMap: () => mapNow, nightMap: () => "data:image/jpeg;base64,NIGHT", screensaver: saver, system: () => { systemReads++; return systemNow; }, vpn: () => vpnFake }));
 after(() => { server.closeAllConnections(); server.close(); });
 
 let n = 0;
@@ -403,74 +403,13 @@ test("the Music widget hears the player with its like; a button is the call it n
   c.close();
 });
 
-test("the Earth goes to a page once: with its load, not again while it is the one the page has, a new one when it comes", async () => {
-  earthNow = { ts: 20261116073000, at: "2026-11-16T07:30:00Z", image: "data:image/png;base64,AAAA" };
-  const c = await client("orbit");
-  const earths = () => c.got.filter((g) => g.type === "orbit:earth");
-  // Shown and ready in one batch: two reads, one image.
-  await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" });
-  assert.deepEqual((await c.next((g) => g.type === "orbit:earth")).data, { at: "2026-11-16T07:30:00Z", image: "data:image/png;base64,AAAA" });
-  const settled = async (reads) => { await c.next(() => earthReads >= reads); await new Promise((r) => setTimeout(r, 150)); };
-  await settled(2);
-  assert.equal(earths().length, 1);
-  // Shown again: read again, the same image — not sent.
-  const reads = earthReads;
-  await c.post({ type: "host:visible", visible: false }, { type: "host:visible", visible: true });
-  await settled(reads + 1);
-  assert.equal(earths().length, 1);
-  // A new one: sent; the page loaded again (it has none): sent again.
-  earthNow = { ts: 20261116074500, at: "2026-11-16T07:45:00Z", image: "data:image/png;base64,BBBB" };
-  await c.post({ type: "host:visible", visible: false }, { type: "host:visible", visible: true });
-  await c.next((g) => g.type === "orbit:earth" && g.data.at === "2026-11-16T07:45:00Z");
-  await c.post({ type: "orbit:ready" });
-  await c.next(() => earths().length === 3);
-  assert.deepEqual(earths().map((g) => g.data.at), ["2026-11-16T07:30:00Z", "2026-11-16T07:45:00Z", "2026-11-16T07:45:00Z"]);
-  // The route itself: the image only for an asker that has another (or none).
-  const ask = async (have) => (await (await fetch(`${base}/api/orbit/earth${have ? `?have=${have}` : ""}`)).json()).earth;
-  assert.equal(await ask("2026-11-16T07:45:00Z"), null);
-  assert.equal((await ask("2026-11-16T07:30:00Z")).at, "2026-11-16T07:45:00Z");
-  assert.equal((await ask()).image, "data:image/png;base64,BBBB");
-  earthNow = null;
-  await c.post({ type: "host:bye" });
-  c.close();
-});
-
-test("the whole Earth's map goes only to a page that asks for it (the PC's), once, and again when a new one comes", async () => {
-  mapNow = { at: "2026-11-17T16:30:21Z", from: "2026-11-17T16:00:00Z", image: "data:image/png;base64,MAP1" };
-  const c = await client("orbit");
-  const maps = () => c.got.filter((g) => g.type === "orbit:earthMap");
-  const nights = () => c.got.filter((g) => g.type === "orbit:nightMap");
-  // A page that does not ask (the phone's, the tablet's): its Earth, never the map.
-  await c.post({ type: "host:visible", visible: true }, { type: "orbit:ready" });
-  await c.next((g) => g.type === "orbit:earth" || earthReads > 0);
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(maps().length, 0);
-  assert.equal(mapReads, 0, "not even read");
-  assert.equal(nights().length, 0, "nor the Earth at night");
-  // The PC's page asks: the map, once.
-  await c.post({ type: "orbit:earthMapWanted" });
-  assert.deepEqual((await c.next((g) => g.type === "orbit:earthMap")).data, { at: "2026-11-17T16:30:21Z", from: "2026-11-17T16:00:00Z", image: "data:image/png;base64,MAP1" });
-  await c.post({ type: "host:visible", visible: false }, { type: "host:visible", visible: true });
-  await c.next(() => mapReads >= 2);
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(maps().length, 1, "the same map: not again");
-  // A new one comes: sent. The page loads again: it asks again, and gets it again.
-  mapNow = { ...mapNow, at: "2026-11-17T17:00:21Z", image: "data:image/png;base64,MAP2" };
-  await c.post({ type: "host:visible", visible: false }, { type: "host:visible", visible: true });
-  await c.next((g) => g.type === "orbit:earthMap" && g.data.at === "2026-11-17T17:00:21Z");
-  // The Earth at night came with the first map, once a page — again for a page loaded anew.
-  assert.equal(nights().length, 1);
-  assert.deepEqual(nights()[0].data, { image: "data:image/jpeg;base64,NIGHT" });
-  await c.post({ type: "orbit:ready" }, { type: "orbit:earthMapWanted" });
-  await c.next(() => maps().length === 3);
-  await c.next(() => nights().length === 2);
-  // The route itself: the map only for an asker that has another (or none).
+test("the whole Earth's map, for the screensaver's globe: only for an asker that has another, or none", async () => {
+  mapNow = { at: "2026-11-17T17:00:21Z", from: "2026-11-17T16:00:00Z", image: "data:image/png;base64,MAP2" };
   const ask = async (have) => (await (await fetch(`${base}/api/orbit/earth-map${have ? `?have=${have}` : ""}`)).json()).map;
   assert.equal(await ask("2026-11-17T17:00:21Z"), null);
+  assert.equal((await ask("2026-11-17T16:30:21Z")).at, "2026-11-17T17:00:21Z");
   assert.equal((await ask()).image, "data:image/png;base64,MAP2");
   mapNow = null;
-  await c.post({ type: "host:bye" });
-  c.close();
 });
 
 test("the screensaver starts at the orbit's point, and the page that started it gets Kepler's greeting when it ends", async () => {

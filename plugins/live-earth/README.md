@@ -1,6 +1,6 @@
 # Live Earth
 
-The Earth at the orbit's centre, as five weather satellites see it right now.
+The Earth on your screensaver, as five weather satellites see it right now.
 
 ## What it does
 
@@ -9,7 +9,7 @@ The Earth at the orbit's centre, as five weather satellites see it right now.
 
 ## What you need
 
-Nothing: the imagery is public and needs no account.
+The Screensaver plugin, which shows it: nothing is fetched while it is off. The imagery is public and needs no account.
 
 ## Cost
 

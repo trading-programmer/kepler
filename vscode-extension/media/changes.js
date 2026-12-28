@@ -11,7 +11,7 @@
 
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // Docked: the page's width at first, the least either side keeps, the splitter between them.
-  const DOCK_W = 760, PAGE_MIN = 420, CHAT_MIN = 380, SPLIT = 6;
+  const DOCK_W = 640, SHARE = 0.47, PAGE_MIN = 420, CHAT_MIN = 380, SPLIT = 20; // SHARE: of the whole, until the owner drags the line between them
   const RANGES = { new: "Since you last looked", day: "Today", all: "Whole session" }, SHORT = { new: "New", day: "Today", all: "All" }; // the phone's button
   const WORKS = new Set(["Bash", "PowerShell", "Edit", "MultiEdit", "Write", "NotebookEdit"]);
   const LINES = 160, BARS = 90, GROUPS_AT_ONCE = 40, FRESH_MS = 2600;
@@ -58,7 +58,7 @@
     const $ = (s) => el.querySelector(s), sky = $(".cg-sky"), feed = $(".cg-feed"), list = $(".cg-list"), nowEl = $(".cg-now"), othersEl = $(".cg-others"), menu = $(".cg-menu"), pick = $(".cg-pick");
 
     let key = null, working = false, range = "new", data = null, reqN = 0, asked = 0, target = null, told = "", timer = 0, shown = GROUPS_AT_ONCE;
-    let dockW = DOCK_W, docked = false, grown = 0;
+    let dockW = null, docked = false, grown = 0;
     try { const w = JSON.parse(localStorage.getItem("kepler.changes") ?? "{}").w; if (w > 0) dockW = w; } catch { /* storage off */ }
     const texts = new Map(); // a file's two states → { before, after } | { binary } | { large } | { error }, once asked: null
     const open = new Map();  // "<group>|<file>" opened → { by: "owner" | "live", expanded, rows }
@@ -73,13 +73,13 @@
     splitter.setAttribute("aria-orientation", "vertical");
     splitter.title = "Drag: the chat's and the changes' width";
     chat.append(splitter);
-    const fitW = (total) => Math.round(Math.max(PAGE_MIN, Math.min(dockW, total - CHAT_MIN - SPLIT)));
+    const fitW = (total) => Math.round(Math.max(PAGE_MIN, Math.min(dockW ?? total * SHARE, total - CHAT_MIN - SPLIT)));
     const setW = (w) => chat.style.setProperty("--cg-w", `${w}px`);
     const dockTold = (on) => chat.dispatchEvent(new CustomEvent("kepler:dock", { bubbles: true, detail: { on, width: grown } }));
     function dock() {
       if (touch) return;
       chat.classList.add("cg-docked");
-      grown = dockW + SPLIT;
+      grown = (dockW ?? DOCK_W) + SPLIT;
       dockTold(true); // on a desk the chat's window grows by it (media/orbit.js)
       if (chat.clientWidth < CHAT_MIN + PAGE_MIN + SPLIT) { undock(); return; }
       setW(fitW(chat.clientWidth));

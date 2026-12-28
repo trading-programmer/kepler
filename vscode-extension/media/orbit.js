@@ -1,7 +1,8 @@
-// media/orbit.js — the orbit (extension.js openOrbit): every session at a glance, each on a seat of
-// its own around the sun; what it needs of the owner shows in its colours and, waiting for the owner, a tether. A click on one of Kepler's
-// sessions zooms into its chat (media/session.js, loaded after this, shares this webview's API through
-// window.keplerVscode); one another Claude client has open opens a sheet: back to that client, or take it over.
+// media/orbit.js — the orbit (extension.js openOrbit): Kepler in the middle, every session a light on one of two orbits
+// around it, and who needs the owner as one large card (scene, needs). What somebody wants at hand stands around it where
+// they put it (media/widgets.js); every other place is behind Everything (media/everything.js). A click on one of Kepler's
+// sessions opens its chat as a pane of glass (media/desk.js; media/session.js, loaded after this, shares this webview's API
+// through window.keplerVscode); one another Claude client has open opens a sheet: back to that client, or take it over.
 (() => {
   const vscode = (window.keplerVscode = acquireVsCodeApi());
   // Who the page is of, as the server says (orbit:server): the assistant's name for what the page says about it, the
@@ -19,24 +20,19 @@
   const stage = $("stage"), orbit = $("oOrbit"), rings = $("oRings"), focusEl = $("oFocus"), rail = $("oRail"), sheet = $("oSheet");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const narrowQ = matchMedia("(max-width: 760px), (max-height: 520px)");
-  // An ultrawide (21:9 and wider, 3000 px and more): the cockpit — the chat docks beside the orbit (orbit.html .cockpit).
+  // An ultrawide (21:9 and wider, 3000 px and more): the cockpit — the orbit in the middle, windows left and right of it.
   const cockpitQ = matchMedia("(min-width: 3000px) and (min-aspect-ratio: 21/9)");
-  // A desktop screen (the PC, 1200 px and wider, short of the cockpit): the desk too, but the rail stays on the left and
-  // the widgets' column on the right, the orbit in the middle between them (orbit.html .desktop); chats and stations are
-  // windows over it, and a widget taken out of the column is one as well.
-  const desktopQ = matchMedia("(min-width: 1200px)");
   // The touch views (screens of their own for the phone and the tablet, media/touch.css): "phone" or
   // "tablet" in the app (media/host-client.js says which), null on the PC, whose views stay as they are.
   const device = document.documentElement.dataset.device ?? null;
   let touchTop = null, needN = 0; // the list's head on touch (the archive's search); how many need him
   let offline = false; // the server away (orbit:offline until its next list)
   const cockpitOn = () => stage.classList.contains("cockpit"), desktopOn = () => stage.classList.contains("desktop");
-  // Which desk the stage is (its layout is kept per desk: a desktop screen's windows are not the ultrawide's), null: none.
+  // Which desk the stage is (its layout is kept per desk: a desktop screen's windows are not the ultrawide's), null: none
+  // (a narrow page, the phone, the tablet: one thing at a time, the zoom).
   const deskMode = () => (cockpitOn() ? "cockpit" : desktopOn() ? "desktop" : null);
   const docked = () => deskMode() != null;
-  // The rail shows beside a zoomed chat, and always on a desktop screen.
-  const railShown = () => !focusEl.hidden || desktopOn();
-  // The orbit under a chat, blurred and still: zoomed, but not on a desk (there it stays in use beside the chats).
+  // The orbit under a chat, not to be seen: zoomed, but not on a desk (there it stays in use beside the chats).
   const under = () => stage.classList.contains("zoomed") && !docked();
   // The app's other Keplers beside this one, or this page as one of them (media/keplers.js).
   const many = window.KeplerMany({
@@ -53,17 +49,17 @@
   });
   if (many.guest) { document.documentElement.classList.add("t-guest"); document.documentElement.style.setProperty("--guest", JSON.stringify(`${many.guest} · `)); }
   let sessions = [], focused = vscode.getState()?.orbit?.focused ?? null, restored = !focused, sheetKey = null, sheetKind = null;
-  // The desk (the cockpit, media/desk.js): the session each chat pane shows (null: a free pane), the stations open on it,
-  // and what its kept layout has still to open (once the sessions are known, once a station has its data).
+  // The desk (media/desk.js): the session each chat pane shows (null: a free pane), the stations open on it, and what its
+  // kept layout has still to open (once the sessions are known, once a station has its data).
   let deskChats = [], deskWant = null, sessionsIn = false;
   const deskOpen = new Set();
-  // Each desk's layout (desk.js rects, by deskMode), and the widgets a desktop screen has out of its column on the orbit.
-  // As this page left them, until Kepler's come (deskHeard); a layout kept before there were two desks is the cockpit's.
+  // Each desk's windows and widgets as they were placed (desk.js rects, widgets.js layout, by deskMode). As this page left
+  // them, until Kepler's come (deskHeard).
   const deskKept = vscode.getState()?.desk;
-  let deskLayouts = { cockpit: deskKept?.layouts?.cockpit ?? deskKept?.rects ?? null, desktop: deskKept?.layouts?.desktop ?? null };
-  let popped = new Set(deskKept?.popped ?? []);
-  let cockpit = null; // api/cockpit.js: { meetings, mail } — the horizon and the comets
-  // The side column's: what Kepler asks himself (the stream's asks), on-call's overview (null where it does not run).
+  let deskLayouts = { cockpit: null, desktop: null }, deskWidgets = { cockpit: null, desktop: null };
+  if (deskKept?.widgets) { Object.assign(deskLayouts, deskKept.layouts); Object.assign(deskWidgets, deskKept.widgets); }
+  let cockpit = null; // api/cockpit.js: { meetings, mail } — the horizon, the line at the top
+  // The widgets' and the card's: what Kepler asks itself (the stream's asks), on-call's overview (null where it does not run).
   let researchItems = []; // the recent research (assistant/research.js): the widget's last three, the station's list
   let holoItems = []; // the recent holograms (assistant/holodeck/): the widget's last three, the station's list
   let newsSum = null; // the newest morning edition and the days there are (assistant/edition.js): the News widget and station
@@ -82,14 +78,13 @@
   const reserveTitle = (r) => (r.kind === "budget" ? "Today's background budget is spent: background work on Claude waits until it resets; your own chats and sessions go on."
     : r.kind === "requests" ? "Today's Copilot premium requests for background work are used: background work waits until it resets; your own chats and sessions go on."
     : `Claude refuses background work for now (${r.cause ?? r.kind}): it waits; your own chats and sessions go on.`);
-  const HORIZON = device ? 0 : 92; // px the horizon takes at the bottom (orbit.html --horizon); touch has none
   const shown = () => sessions;
   const slots = new Map(); // key → { slot, card }
   // Taken off the orbit with ×: Kepler's own session is ended, a dormant one forgotten, and one of
   // the panel's hidden by Kepler on every device until it is used again (assistant/orbitHidden.js; hiddenN of them now).
   // `all` is what Kepler sends, `sessions` what the orbit shows of it. What this page hid itself before
   // goes to the owner once.
-  let hiddenHere = vscode.getState()?.orbit?.hidden ?? null, hiddenN = 0, all = [], everything = [];
+  let hiddenHere = vscode.getState()?.orbit?.hidden ?? null, hiddenN = 0, all = [], whole = [];
   // The archive (assistant/orbitArchive.js): `known` is every session, `sessions` those of the side shown — the active ones or
   // the archived.
   let known = [], archiveOn = false, archiveFind = "";
@@ -133,9 +128,8 @@
   const byKey = (k) => sessions.find((s) => s.key === k) ?? assistants.find((s) => s.key === k) ?? null;
   // What the zoom shows when it is no session's chat: a station's pane (Teams, the Backlog, On-call).
   const PLUG_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11.5v2"/></svg>';
-  const GIT_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.6-3.5 2.3-6 4"/></svg>';
-  const MK_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 5.5h11l-1 8h-9z"/><path d="M5.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5"/></svg>';
-  const isStation = (k) => k === "teams" || k === "backlog" || k === "oncall" || k === "knowledge" || k === "research" || k === "news" || k === "settings" || k === "holodeck" || k === "git" || k === "media" || k === "marketplace" || pluginStations.has(k);
+  const STATIONS = ["teams", "backlog", "oncall", "knowledge", "research", "news", "settings", "holodeck", "git", "media", "marketplace"];
+  const isStation = (k) => STATIONS.includes(k) || pluginStations.has(k);
   // "claude-opus-5-5[1m]" or Copilot's "claude-opus-5.5" → "Opus 5.5"; "gpt-6.1-sol" → "GPT 6.1".
   function shortModel(s) {
     const id = String(s.model ?? s.modelChoice ?? "").replace(/\[1m\]$/i, "").replace(/^claude-/, "");
@@ -150,35 +144,57 @@
   // Its sub-agents at work (sessionHost digest's agents): how many, and how long the longest has run.
   const agentsChip = (s) => (s.agents?.running ? `<span class="o-agents" title="Sub-agents at work: open the chat for their details"><i></i>${s.agents.running} agent${s.agents.running === 1 ? "" : "s"} · ${Math.max(0, Math.floor((Date.now() - Date.parse(s.agents.since)) / 60_000))}m</span>` : "");
 
-  // ── the cards ──
-  function cardHTML(s, n) {
+  // ── the sessions: cards in the list (a narrow page, the phone), lights on the orbits else ──
+  const listed = () => stage.classList.contains("list");
+  const mins = (ms) => { const s = Math.max(0, Math.round(ms / 1000)), m = Math.floor(s / 60), h = Math.floor(m / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min` : h < 24 ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.floor(h / 24)} d`; };
+  // Its one line: what it does or how it stands, and since when.
+  function lineOf(s) {
+    const st = stateOf(s), time = `<i class="o-el" data-since="${esc((st === "working" || st === "waiting" ? s.since : s.lastAt ?? s.since) ?? "")}" data-kind="${st === "working" || st === "waiting" ? "for" : "ago"}"></i>`;
+    if (docked() && deskChats.includes(s.key)) return "Open here";
+    if (st === "waiting") return `Needs you, ${time}`;
+    if (st === "working") {
+      const what = s.agents?.running ? `${s.agents.running} ${s.agents.running === 1 ? "agent" : "agents"} at work` : s.doing || "At work";
+      return `${esc(what)}, ${time}`;
+    }
+    const how = st === "dormant" ? "Asleep" : st === "ended" ? "Ended" : s.kind === "panel" ? "In another client" : "Done";
+    return `${how}, ${time}`;
+  }
+  // A light with its name; in the column beside an open pane its question is under it.
+  function lightHTML(s) {
+    const q = stage.classList.contains("open") && stateOf(s) === "waiting" && !deskChats.includes(s.key) ? needOf(s) : null;
+    return `<i class="ol-d"></i><div class="ol-t"><b>${esc(titleOf(s))}</b><span>${lineOf(s)}</span>${q ? `<div class="ol-q"><p title="${esc(q.detail ?? "")}">${esc(q.question)}</p><div>${q.opts.slice(0, 2).map((o, i) => `<button type="button" data-nd="${esc(q.key)}" data-opt="${i}"${i ? "" : ' class="go"'}>${esc(o.label)}</button>`).join("")}</div></div>` : ""}</div>`
+      + `<button type="button" class="ol-m" data-do="menu" aria-label="What can be done with it" aria-haspopup="menu">⋯</button>`;
+  }
+  function cardHTML(s) {
     const st = stateOf(s);
     // kepler: Kepler drives it for the owner (a task he gave by voice or chat, assistant/operator.js).
-    const flags = [s.kind === "panel" ? "panel" : null, s.operator ? "kepler" : null, s.provider === "copilot" ? "copilot" : null].filter(Boolean);
+    const flags = [s.kind === "panel" ? "another client" : null, s.operator ? "by Kepler" : null, s.provider === "copilot" ? "Copilot" : null].filter(Boolean);
     let mid = "";
     if (s.ask) {
-      mid = `<div class="o-q">${esc(s.ask.question)}</div>${inAreas() && s.ask.detail ? `<div class="o-cmd">${esc(s.ask.detail)}</div>` : ""}<div class="o-opts">${s.ask.options
-        ? '<button type="button" data-do="allow">Allow</button><button type="button" data-do="deny">Deny</button>'
+      mid = `<div class="o-q">${esc(s.ask.says ?? s.ask.question)}</div>${s.ask.detail ? `<div class="o-cmd">${esc(s.ask.detail)}</div>` : ""}<div class="o-opts">${s.ask.options
+        ? '<button type="button" data-do="allow">Allow</button><button type="button" data-do="deny">Not now</button>'
         : '<button type="button" data-do="open">Answer…</button>'}</div>`;
     } else if (s.card) {
       const h = s.help, rec = h?.state === "done" && h.verified ? String(h.recommend ?? "") : "";
       const lean = h?.state === "done" ? `<div class="o-lean${h.verified ? "" : " not"}">${h.verified ? "Recommends" : "Leans"} ${esc(ADVICE[h.recommend] ?? h.recommend)}${h.verified ? " · verified" : " · not verified"}</div>`
         : h?.state === "running" ? '<div class="o-lean not">Help me reads the sources…</div>' : "";
       mid = `<div class="o-q">${esc(s.card.question)}</div>${lean}<div class="o-opts">${(s.card.options ?? []).slice(0, 3).map((o) => `<button type="button" data-card="${esc(o)}"${rec && rec === o.toLowerCase() ? ' class="rec"' : ""}>${esc(o)}</button>`).join("")}</div>`;
-    } else if (s.tail && (s.kind !== "dormant" || inAreas())) mid = `<div class="o-tail${st === "working" ? " live" : ""}">${esc(s.tail)}</div>`;
-    const foot = s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "panel" ? "in another Claude client" : s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
-    const x = s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
-      : s.askKind === "fact" ? "Later: laid aside until tomorrow" : s.kind === "ask" ? "Hide it here" : "Hide it here until it is used again";
+    } else if (st === "working" ? s.doing || s.tail : s.tail) mid = `<div class="o-tail">${esc(st === "working" ? s.doing || s.tail : s.tail)}</div>`;
+    const foot = s.kind === "ask" ? (s.askKind === "fact" ? "a click: Help me, Later, your own words" : "a click opens it with its context") : [shortModel(s), s.kind === "dormant" ? "a click wakes it" : null, costOf(s)].filter(Boolean).join(" · ");
+    const x = removeWord(s);
     const of = inAreas() && st === "waiting" ? `<span class="o-of">${esc(many.several() ? s.of.name : s.repo)}</span>` : ""; // whose it is; with one Kepler, where
-    return `<div class="o-top"><i class="o-dot"></i>${of}<span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<span class="o-key">${n}</span><button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
+    return `<div class="o-top"><i class="o-dot"></i>${of}<span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
       <div class="o-title">${esc(titleOf(s))}</div>
       <div class="o-state"><span class="pill ${st}">${LABEL[st]}</span>${agentsChip(s)}<span class="o-el" data-since="${esc(s.since ?? "")}" data-kind="${st}"></span></div>
-      ${mid}${foot ? `<div class="o-foot">${esc(foot)}</div>` : ""}${st === "working" ? '<i class="o-scan" aria-hidden="true"></i>' : ""}`;
+      ${mid}${foot ? `<div class="o-foot">${esc(foot)}</div>` : ""}`;
   }
+  const removeWord = (s) => (s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
+    : s.askKind === "fact" ? "Later: laid aside until tomorrow" : s.kind === "ask" ? "Hide it here" : "Hide it here until it is used again");
   // Of several Keplers (the phone's list, media/keplers.js) a card has its Kepler's name and colour.
   // Not in the list: there each Kepler has its area.
-  const placeOf = (s) => [stage.classList.contains("list") || !many.several() ? null : s.of?.name, s.repo].filter(Boolean).join(" · ");
+  const placeOf = (s) => [listed() || !many.several() ? null : s.of?.name, s.repo].filter(Boolean).join(" · ");
   const tintOf = (s) => (many.several() ? s.of?.color : null) ?? colorOf(s.repo);
+  const askLabel = (s) => vscode.postMessage({ type: "orbit:label", id: idOf(s), repo: s.repo ?? null, own: !!labels[idOf(s)] });
   function ensureSlot(s) {
     let o = slots.get(s.key);
     if (o) return o;
@@ -186,16 +202,13 @@
     slot.className = "o-slot";
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    card.addEventListener("pointerdown", (e) => grab(e, s.key, slot, card));
-    card.addEventListener("pointermove", haul);
-    card.addEventListener("pointerup", drop);
-    card.addEventListener("pointercancel", drop);
     card.addEventListener("click", (e) => {
-      if (Date.now() - dropped < 300) return;
       const cur = byKey(s.key) ?? s, b = e.target.closest("button");
+      if (b?.dataset.nd) return; // its question, answered in the column (needClick)
+      if (b?.dataset.do === "menu") { e.stopPropagation(); openMenu(cur, b.getBoundingClientRect()); return; }
       if (b?.dataset.do === "remove") { e.stopPropagation(); remove(cur); return; }
       // (Touch: the repo's name is no target of its own — a thumb hit it for the card and got the repo's question.)
-      if (!device && e.target.closest("[data-do=label]") && cur.kind !== "ask") { e.stopPropagation(); vscode.postMessage({ type: "orbit:label", id: idOf(cur), repo: cur.repo ?? null, own: !!labels[idOf(cur)] }); return; }
+      if (!device && e.target.closest("[data-do=label]") && cur.kind !== "ask") { e.stopPropagation(); askLabel(cur); return; }
       if (b?.dataset.do === "allow" || b?.dataset.do === "deny") {
         e.stopPropagation();
         const allow = b.dataset.do === "allow";
@@ -216,6 +229,7 @@
       }
       open(cur, card);
     });
+    card.addEventListener("contextmenu", (e) => { if (device || listed()) return; e.preventDefault(); openMenu(byKey(s.key) ?? s, { left: e.clientX, bottom: e.clientY }); });
     card.addEventListener("keydown", (e) => {
       if (e.target !== card) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(byKey(s.key) ?? s, card); }
@@ -227,54 +241,70 @@
     slots.set(s.key, o);
     return o;
   }
+  // What can be done with a session besides opening it: a small menu where the pointer is.
+  let menu = null;
+  function closeMenu() { menu?.remove(); menu = null; }
+  function openMenu(s, at) {
+    closeMenu();
+    const rests = (s.kind === "kepler" || s.kind === "dormant") && ringOf(s) === 2 && s.sessionId; // what works or asks stays
+    const acts = [
+      [s.kind === "dormant" ? "Wake it" : s.kind === "panel" ? "Take it over…" : "Open", () => open(s, slots.get(s.key)?.card)],
+      ["Its repository…", () => askLabel(s)],
+      ...(rests ? [[s.archived ? "Out of the archive" : "Into the archive", () => setArchived(s, !s.archived)]] : []),
+      [s.kind === "kepler" ? "End it" : s.kind === "dormant" ? "Forget it" : "Hide it", () => remove(s), s.kind === "kepler" ? "red" : ""],
+    ];
+    menu = Object.assign(document.createElement("div"), { className: "o-menu" });
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = `<small>${esc([placeOf(s), shortModel(s), costOf(s)].filter(Boolean).join(", ") || titleOf(s))}</small>` + acts.map(([t, , cls], i) => `<button type="button" role="menuitem" class="${cls ?? ""}" data-act="${i}">${t}</button>`).join("");
+    menu.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b) return; closeMenu(); acts[b.dataset.act][1](); });
+    stage.append(menu);
+    const r = stage.getBoundingClientRect();
+    menu.style.left = `${Math.max(12, Math.min(stage.clientWidth - menu.offsetWidth - 12, at.left - r.left))}px`;
+    menu.style.top = `${Math.max(12, Math.min(stage.clientHeight - menu.offsetHeight - 12, at.bottom - r.top + 6))}px`;
+    menu.querySelector("button").focus({ preventScroll: true });
+  }
+  document.addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+
   function drawCards() {
-    const order = ordered(), keys = new Set(order.map((s) => s.key)), hid = under();
-    // Under a chat the orbit is blurred, and every change there blurred again: zoomOut draws it once.
+    const order = ordered(), keys = new Set(order.map((s) => s.key)), hid = under(), list = listed();
+    // Under a chat the orbit does not show: zoomOut draws it once.
     for (const [key, o] of slots) if (!hid && !keys.has(key)) { o.slot.remove(); slots.delete(key); }
-    if (!hid) order.forEach((s, i) => {
+    if (!hid) order.forEach((s) => {
       const { card } = ensureSlot(s);
-      const cls = `ocard ${stateOf(s)}${s.kind === "panel" ? " panel" : ""}${card === waking ? " waking" : ""}${docked() && deskChats.includes(s.key) ? " docked" : ""}`, c = tintOf(s);
+      const cls = `${list ? "ocard" : "olight"} ${stateOf(s)}${s.kind === "panel" ? " panel" : ""}${card === waking ? " waking" : ""}${docked() && deskChats.includes(s.key) ? " docked" : ""}`;
       const label = `${placeOf(s)}: ${s.title ?? "session"}, ${LABEL[stateOf(s)]}`;
-      if (card.className !== cls) card.className = cls;
-      if (card.style.getPropertyValue("--c") !== c) card.style.setProperty("--c", c);
+      const side = card.classList.contains("left") ? " left" : "";
+      if (card.className !== cls + side) card.className = cls + (list ? "" : side);
+      if (list) { const c = tintOf(s); if (card.style.getPropertyValue("--c") !== c) card.style.setProperty("--c", c); }
       if (card.getAttribute("aria-label") !== label) card.setAttribute("aria-label", label);
-      if (setHTML(card, cardHTML(s, i < 9 ? i + 1 : "")) && card === waking) card.querySelector(".pill")?.replaceChildren("Waking…");
+      if (setHTML(card, list ? cardHTML(s) : lightHTML(s)) && card === waking) card.querySelector(".pill, .ol-t span")?.replaceChildren("Waking…");
     });
     // A change of state wakes the stage from still; a working session's output alone does not.
     const state = order.map((s) => `${s.key}:${stateOf(s)}${s.ask || s.card ? "?" : ""}`).join() + keplerNeeds();
     if (state !== stateWas) { stateWas = state; stir(); }
-    const n = [0, 0, 0], off = hiddenN;
-    for (const s of order) if (s.kind !== "ask") n[ringOf(s)]++;
-    n[0] += keplerNeeds(); // an on-call alert, a report's handover (their cards are not counted above)
-    needN = n[0];
-    setHTML($("oSum"), `<span class="o-chip need${n[0] ? "" : " zero"}" id="oNeed"><i></i>${n[0]} ${n[0] === 1 ? "needs" : "need"} you</span><span class="o-chip work"><i></i>${n[1]} working</span><span class="o-chip idle"><i></i>${n[2]} idle</span>`
-      + (off ? `<span class="o-chip hid" id="oHid" role="button" tabindex="0" title="Show the hidden sessions again">${off} hidden</span>` : "")
-      + (archivedN() || archiveOn ? `<span class="o-chip hid" id="oArc" role="button" tabindex="0" title="${archiveOn ? "Back to the active sessions" : "Show the archived sessions"}">${archiveOn ? "Archive · back" : `${archivedN()} archived`}</span>` : "")
-      + (reserve ? `<span class="o-chip reserve" title="${esc(reserveTitle(reserve))}"><i></i>${esc(reserveLabel(reserve))}${reserve.reset ? ` · until ${hm(Date.parse(reserve.reset))}` : ""}</span>` : ""));
-    const wait = n[0] ? `${n[0]} waiting` : "nothing waiting";
-    if ($("oWait").textContent !== wait) { $("oWait").textContent = wait; $("oWait").className = n[0] ? "" : "none"; }
+    needN = order.filter((s) => s.kind !== "ask" && ringOf(s) === 0).length + keplerNeeds(); // an on-call alert, a report's handover (their cards are not counted above)
     $("oEmpty").hidden = order.length > 0;
-    const empty = archiveOn ? archiveFind.trim() ? "Nothing found." : "Nothing here. A session goes into the archive with a swipe to the left, or by itself after a week untouched." : "No sessions yet. Start one with New session; sessions open in other Claude clients show up here too.";
+    const empty = archiveOn ? archiveFind.trim() ? "Nothing found." : "Nothing here. A session goes into the archive with a swipe to the left, or by itself after a week untouched." : NO_SESSIONS;
     if ($("oEmpty").textContent !== empty) $("oEmpty").textContent = empty;
     times();
     if (device) { drawTouch(); reportChrome(); }
   }
+  const NO_SESSIONS = "No sessions yet. Start one with New session; those you open in VS Code or a terminal show up here, too.";
   // Each second; a text only where it changed (a write is a layout and paint of its card), and none while the orbit is
-  // hidden or blurred under a chat (zoomOut counts again).
+  // hidden or under a chat (zoomOut counts again).
   function times() {
     if (!visible || document.hidden || under()) return;
     const now = Date.now();
     document.querySelectorAll(".o-el[data-since]").forEach((el) => {
       const t = Date.parse(el.dataset.since), k = el.dataset.kind;
-      const text = !t ? "" : k === "waiting" ? `${inAreas() ? "" : "waiting "}${dur(now - t)}` : k === "working" ? dur(now - t) : inAreas() ? ago(now - t).replace(/ ago$/, "") : ago(now - t); // short in the Keplers' areas
+      const text = !t ? "" : k === "for" ? mins(now - t) : k === "waits" ? `waits ${mins(now - t)}` : k === "ago" ? (now - t < 60_000 ? "just now" : `${mins(now - t).replace(/ h \d+ min$/, " h")} ago`)
+        : k === "waiting" || k === "working" ? dur(now - t) : inAreas() ? ago(now - t).replace(/ ago$/, "") : ago(now - t); // the list's cards; short in the Keplers' areas
       if (el.textContent !== text) el.textContent = text;
     });
   }
-
-  // ── where the cards stand (cards that changed rings with their state were restless to the eye):
-  // each session keeps the seat it got when it came — the inner ring first, each ring filled spread around it — and
-  // its state shows in its colours and its tether to the sun, not in its place. Seats are kept over reloads; one whose
-  // session has been gone 10 minutes is free again. Overlapping cards push each other apart. ──
+  // ── where the lights stand: each session keeps the seat it got when it came — its side of Kepler and its order there
+  // (scene) — and its state shows in its light, not in its place. Seats are kept over reloads; one whose session has been
+  // gone 10 minutes is free again. ──
   const SEAT_HOLD_MS = 10 * 60_000;
   // Seats for the sessions shown; true when one was given or freed, or a minute passed (`seen` is kept over a reload).
   function seatAll(list) {
@@ -296,46 +326,6 @@
     }
     if (changed) seatsSaved = now;
     return changed;
-  }
-  // The order a ring's n places fill in: each next one in the widest gap left (0, n/2, n/4, 3n/4, …).
-  function spread(n) {
-    const out = [];
-    for (let k = 0; out.length < n; k++) {
-      let f = 0;
-      for (let x = k, d = 0.5; x; x >>= 1, d /= 2) if (x & 1) f += d;
-      const p = Math.floor(f * n);
-      if (!out.includes(p)) out.push(p);
-    }
-    return out;
-  }
-  // Seat i → [ring, degrees]: as many places on a ring as its cards fit around it (orbit.html .o-slot.ring0–2 widths);
-  // more sessions than places sit on the outer ring between its places.
-  const WIDTH = [272, 238, 208], BASE = [180, 300, 90];
-  function placesFor(n, R) {
-    const perim = ([a, b]) => Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
-    const cap = R.map((r, i) => Math.max(2, Math.floor(perim(r) / (WIDTH[i] + 36))));
-    const out = [];
-    cap.forEach((c, r) => spread(c).forEach((p) => out.push([r, BASE[r] + (p * 360) / c])));
-    const outer = spread(cap[2]);
-    for (let j = 0; out.length < n; j++) out.push([2, BASE[2] + ((outer[j % cap[2]] + 0.5) * 360) / cap[2]]);
-    return out;
-  }
-  function resolve(rs, W, H) {
-    const gap = 14, pad = 12;
-    for (let it = 0; it < 160; it++) {
-      let moved = false;
-      for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
-        const a = rs[i], b = rs[j];
-        const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + gap, oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + gap;
-        if (ox <= 0 || oy <= 0) continue;
-        moved = true;
-        const wa = a.fixed ? 0 : b.fixed ? 1 : 0.5, wb = b.fixed ? 0 : a.fixed ? 1 : 0.5;
-        if (ox < oy) { const d = a.x + a.w / 2 >= b.x + b.w / 2 ? 1 : -1; a.x += d * ox * wa; b.x -= d * ox * wb; }
-        else { const d = a.y + a.h / 2 >= b.y + b.h / 2 ? 1 : -1; a.y += d * oy * wa; b.y -= d * oy * wb; }
-      }
-      for (const r of rs) if (!r.fixed) { r.x = Math.max(pad, Math.min(W - pad - r.w, r.x)); r.y = Math.max(pad, Math.min(H - pad - r.h, r.y)); }
-      if (!moved) break;
-    }
   }
   const heads = (device ? [] : ["Needs you", "Working", "Idle"]).map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
   // The groups of the list, and of the tablet's beside a chat: there the asleep apart from the idle.
@@ -405,32 +395,24 @@
     orbit.append(dock);
     rings.innerHTML = ringsWas = "";
   }
-  let placed = ""; // the stage's size and each card's seat at the last placing: a change of state alone moves nothing
-  let coreWas = 0; // the Earth's box as last set (--core)
-  let earthMap = null; // the whole Earth's map the globe turns on, its pixels read once a map: { px, w, h, at, from } (drawGlobe)
-  let nightMap = null; // the Earth at night for its night side (orbit:nightMap), read once a page: { px, w, h }
+  let placed = ""; // the list's groups at the last placing: a change of state alone moves nothing there
   let sysView = null; // the system's load as last read (orbit:system, systemWidget)
   function layout(instant = false) {
-    const list = narrowQ.matches, order = ordered(), was = deskMode(), turned = list !== stage.classList.contains("list");
+    const list = narrowQ.matches, order = ordered(), was = deskMode(), turned = list !== listed();
     stage.classList.toggle("list", list);
     orbit.classList.toggle("list", list);
-    stage.classList.toggle("cockpit", cockpitQ.matches && !list);
-    stage.classList.toggle("desktop", !device && desktopQ.matches && !cockpitQ.matches && !list);
-    // Onto the desk, what was open becomes a window of it; off it, its first chat is the zoom (the cards go under it);
-    // from one desk to the other, the windows take the other's layout.
+    stage.classList.toggle("cockpit", !device && cockpitQ.matches && !list);
+    stage.classList.toggle("desktop", !device && !cockpitQ.matches && !list);
+    // Onto the desk, what was open becomes a window of it; off it, its first chat is the zoom; from one desk to the other,
+    // the windows take the other's layout.
     const now = deskMode();
     if (was !== now) {
       if (was && now) deskSwitch(was);
       else if (now) deskEnter();
       else deskLeave(was);
-      drawCards();
-      drawAside();
-      drawRail();
     }
-    if (turned && device) drawCards(); // a card says other things in the list than off it
-    // Under a chat only the form above follows (the chat's own layout depends on it): the orbit there is blurred, and
-    // its cards wait for zoomOut (drawCards draws none meanwhile).
-    if (under()) return;
+    if (turned || was !== now) { drawCards(); drawAside(); }
+    if (under()) return; // under a chat the orbit does not show: zoomOut lays it out
     if (secs.size && !list) { // back to the orbit: the cards out of the Keplers' areas
       for (const { slot } of slots.values()) { slot.hidden = false; orbit.append(slot); }
       for (const sec of secs.values()) sec.el.remove();
@@ -444,124 +426,270 @@
       const sig = `list|${order.map((s) => `${s.key}@${ringOf(s)}`).join(",")}`;
       if (sig === placed) return;
       placed = sig;
+      for (const { slot } of slots.values()) { slot.style.transform = ""; }
       for (const r of heads.keys()) {
         const inRing = order.filter((s) => ringOf(s) === r);
         heads[r].hidden = !inRing.length;
         orbit.append(heads[r]);
-        inRing.forEach((s) => {
-          const { slot } = slots.get(s.key);
-          slot.className = "o-slot";
-          slot.style.left = slot.style.top = "";
-          orbit.append(slot);
-        });
+        inRing.forEach((s) => { const { slot } = slots.get(s.key); slot.className = "o-slot"; orbit.append(slot); });
       }
-      rings.innerHTML = ringsWas = "";
       return;
     }
-    // The planet's horizon (the day) takes the bottom band: the orbit is laid out above it.
-    const W = orbit.clientWidth, H = orbit.clientHeight - HORIZON, cx = W / 2, cy = H / 2, R = radii(W, H), pad = 12;
-    const core = coreSize(R);
-    if (core !== coreWas) { coreWas = core; stage.style.setProperty("--core", `${core}px`); if (earthMap) requestAnimationFrame(drawGlobe); }
-    const size = `${W}x${H}`, sig = `${size}|${order.map((s) => `${s.key}@${seatOf(s)}${seats[s.key]?.at ? `:${seats[s.key].at}` : ""}`).join(",")}`;
-    if (sig !== placed) {
-      // A card stands where it stood on a stage of this size (its seat keeps it: over a reload, and for a session that
-      // came back under a new key); a card that came or went pushed its neighbours along. A new one finds room around
-      // them; a new size places them all afresh. A card the owner put somewhere (`at`: its top left as a share of the
-      // stage — the top, so a card grown by a question stays put) stands there.
-      placed = sig;
-      if (instant) { orbit.classList.add("instant"); requestAnimationFrame(() => requestAnimationFrame(() => orbit.classList.remove("instant"))); }
-      const places = placesFor(Math.max(0, ...order.map(seatOf)) + 1, R);
-      // The Earth with its gauges, "You" and the usage line below, as they stand (an estimate let a card cover the line).
-      const cr = $("oCore").getBoundingClientRect(), or = orbit.getBoundingClientRect();
-      const rects = [{ x: cr.left - or.left - 6, y: cr.top - or.top - 6, w: cr.width + 12, h: cr.height + 12, fixed: true }];
-      // The on-call satellite, where it shows, is no place for a card either.
-      const sat = $("oSat");
-      for (const el of [sat, $("oStation")]) if (!el.hidden) { const r = el.getBoundingClientRect(); rects.push({ x: r.left - or.left - 6, y: r.top - or.top - 6, w: r.width + 12, h: r.height + 12, fixed: true }); }
-      for (const s of order) {
-        const { slot } = slots.get(s.key), [r, deg] = places[seatOf(s)], a = (deg * Math.PI) / 180, seat = seats[s.key], was = seat?.px;
-        slot.style.transition = "none";
-        slot.className = `o-slot ring${r}`;
-        const w = slot.offsetWidth, h = slot.offsetHeight;
-        slot.style.transition = "";
-        const box = { key: s.key, slot, w, h, fixed: !!(seat?.at || was?.size === size) };
-        if (seat?.at) Object.assign(box, { x: Math.max(pad, Math.min(W - pad - w, seat.at[0] * W)), y: Math.max(pad, Math.min(H - pad - h, seat.at[1] * H)) });
-        else if (was?.size === size) Object.assign(box, { x: was.x, y: was.y });
-        else Object.assign(box, { x: cx + R[r][0] * Math.cos(a) - w / 2, y: cy + R[r][1] * Math.sin(a) - h / 2 });
-        rects.push(box);
-      }
-      resolve(rects, W, H);
-      for (const q of rects) {
-        if (!q.slot) continue;
-        q.slot.style.left = `${Math.round(q.x)}px`;
-        q.slot.style.top = `${Math.round(q.y)}px`;
-        seats[q.key].px = { size, x: Math.round(q.x), y: Math.round(q.y) };
-      }
-      save();
-    }
-    drawRings(order);
+    placed = "";
+    scene(instant);
   }
-  const radii = (W, H) => [[0.21, 0.2], [0.34, 0.33], [0.45, 0.42]].map(([a, b]) => [a * W, b * H]);
-  // The rings and the tethers, as the cards stand now (a dragged card's tether follows it); drawn again only when a ring
-  // or a tether moved, or one came or went.
-  let ringsWas = "";
-  function drawRings(order = ordered()) {
-    const W = orbit.clientWidth, H = orbit.clientHeight - HORIZON, cx = W / 2, cy = H / 2;
-    let svg = radii(W, H).map(([rx, ry], i) => `<ellipse class="r${i}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join("");
-    // A session that needs the owner is tied to the sun, wherever it sits.
-    for (const s of order) {
-      if (stateOf(s) !== "waiting") continue;
-      const { slot } = slots.get(s.key);
-      svg += `<line class="tether" x1="${cx}" y1="${cy}" x2="${parseFloat(slot.style.left) + slot.offsetWidth / 2}" y2="${parseFloat(slot.style.top) + slot.offsetHeight / 2}"/>`;
+
+  // ── the scene: where Kepler stands and how large, the orbits, the lights on them, the card, the words, the widgets — for
+  // what the moment is: calm (Kepler large in the middle), someone asks (the card under it), a pane open beside (Kepler
+  // small at the left, the sessions a column under it), arranging, Everything. All of it by transform, moved softly. ──
+  const RINGS = [[430, 104, -7], [500, 152, 5]]; // rx, ry, tilt of the two orbits on a stage 1600 px wide
+  const setVar = (k, v) => { if (stage.style.getPropertyValue(k) !== v) stage.style.setProperty(k, v); };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let ringsWas = "", openWas = false;
+  // A point of a tilted orbit at the height y, on one side of its middle.
+  function onRing([rx, ry, tilt], cx, cy, y, left) {
+    const a = (tilt * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    let best = null;
+    for (let d = 0; d < 360; d += 2) {
+      const t = (d * Math.PI) / 180, ex = rx * Math.cos(t), ey = ry * Math.sin(t), x = ex * c - ey * s, py = ex * s + ey * c;
+      if (x < 0 !== left || Math.abs(x) < rx * 0.34) continue;
+      const off = Math.abs(cy + py - y);
+      if (!best || off < best.off) best = { x: cx + x, y: cy + py, off };
     }
-    const box = `0 0 ${W} ${H + HORIZON}`; // the svg spans the stage, horizon band included
-    if (box + svg === ringsWas) return;
-    ringsWas = box + svg;
-    rings.setAttribute("viewBox", box);
-    rings.innerHTML = svg;
+    return best;
   }
-  // Laid out at once, not moving there (a push, a resize); a placing only when the stage's size or a seat
-  // changed. Nothing while the orbit is hidden (it may measure 0): orbit:visible lays it out.
+  function scene(instant = false) {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    if (!W || !H) return;
+    const wide = cockpitOn(), u = clamp(Math.min(H / 1000, W / 1450), 0.8, 1.12), px = (v) => `${Math.round(v)}px`;
+    const arranging = widgets.arranging, all = everything.shown, open = desktopOn() && windowsOpen() > 0;
+    drawNeed(open);
+    const asking = !needEl.hidden && !open;
+    for (const [c, on] of [["open", open], ["asks", asking], ["arranging", arranging], ["all", all]]) stage.classList.toggle(c, on);
+    if (open !== openWas) { openWas = open; drawCards(); } // the lights say other things in the column
+    setVar("--u", u.toFixed(3));
+    const ask = $("oAsk").offsetHeight ? 138 : 84, floor = H - ask - 16; // the line to talk to, the horizon under it
+    const col = columnOf(W);
+    let kx = W / 2, ky, kz;
+    if (instant) for (const el of moving) el.style.transition = "none";
+    if (all) { ky = clamp(H * 0.104, 74, 110); kz = 0.44; }
+    else if (open) { kx = col.w ? col.x + col.w / 2 - 6 : -200; ky = 74 + 112 * u; kz = 0.62 * u; }
+    else if (arranging) { ky = Math.max(150, H * 0.226); kz = 0.72 * u; setVar("--calm", px(ky + 150 * u)); }
+    else if (asking) {
+      const nw = Math.min(640 * Math.max(u, 0.9), W - 48), more = needEl.querySelector(".nd-n") ? 40 : 0;
+      setVar("--nw", px(nw));
+      const nh = needEl.offsetHeight, top = Math.max(150, Math.min(H * 0.446, floor - more - nh)), use = top - 52 * u; // the usage's line stands between the two
+      const room = use - 58;
+      kz = clamp(Math.min(0.76 * u, room / 215), 0.3, 1);
+      ky = 58 + room / 2 - 4;
+      setVar("--need", px(top));
+      setVar("--use", px(use));
+    } else {
+      ky = Math.max(190 * u, H * 0.356);
+      kz = 1.02 * u;
+      const words = Math.min(H * 0.606, floor - 170 * u);
+      setVar("--calm", px(words));
+      setVar("--use", px(words + 128 * u));
+    }
+    setVar("--kx", px(kx));
+    setVar("--ky", px(ky));
+    setVar("--kz", kz.toFixed(3));
+
+    // The orbits: drawn again only as they move.
+    const [l, r] = wide ? wings() : [24, W - 24], half = Math.min(kx - l, r - kx), f = Math.min(1, (half * 0.56) / RINGS[1][0]) * (wide ? 1.06 : 1);
+    const orbits = RINGS.map(([rx, ry, t]) => [rx * f, ry * Math.max(f, 0.8) * (asking && H < 860 ? 0.82 : 1), t]);
+    const svg = open || all ? "" : `<defs><linearGradient id="oRing"><stop stop-color="rgb(var(--pale))" stop-opacity="0"/><stop offset=".18" stop-color="rgb(var(--pale))" stop-opacity=".42"/><stop offset=".5" stop-color="rgb(var(--pale))" stop-opacity=".07"/><stop offset=".82" stop-color="rgb(var(--pale))" stop-opacity=".42"/><stop offset="1" stop-color="rgb(var(--pale))" stop-opacity="0"/></linearGradient></defs>`
+      + orbits.map(([rx, ry, t]) => `<ellipse cx="${kx}" cy="${Math.round(ky)}" rx="${Math.round(rx)}" ry="${Math.round(ry)}" transform="rotate(${t} ${kx} ${Math.round(ky)})"/>`).join("");
+    if (svg !== ringsWas) { ringsWas = svg; rings.innerHTML = svg; }
+
+    // The lights. A session keeps its side and its order there (its seat: seatAll); the one the card speaks for is in it.
+    const inCard = asking ? needShown : null, order = ordered().filter((s) => s.key !== inCard), more = $("oMore");
+    let rest = 0;
+    const stand = widgets.rects(); // a name ends where a widget begins
+    const put = (s, x, y, left, room) => {
+      if (!open) for (const w of stand) if (w.y < y + 34 * u && w.y + w.h > y - 16 * u) { if (left && w.x + w.w < x) room = Math.min(room, x - w.x - w.w - 44); if (!left && w.x > x) room = Math.min(room, w.x - x - 44); }
+      const { slot, card } = slots.get(s.key);
+      slot.hidden = false;
+      slot.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      card.classList.toggle("left", left);
+      card.style.setProperty("--room", px(Math.max(90, room)));
+    };
+    for (const s of ordered()) if (!order.includes(s)) slots.get(s.key).slot.hidden = true;
+    let colEnd = 0;
+    if (open) {
+      const x = col.x + 14, bottom = H - 74;
+      let y = ky + 122 * u;
+      const first = [...order].sort((a, b) => Number(!deskChats.includes(a.key)) - Number(!deskChats.includes(b.key)) || ringOf(a) - ringOf(b)); // the open ones, who asks, who works
+      const step = clamp((bottom - 130 - y) / Math.max(1, first.length), 52 * u + 4, 76 * u);
+      for (const s of first) slots.get(s.key).slot.hidden = false; // hidden, a question has no height
+      first.forEach((s) => {
+        const t = slots.get(s.key).card.querySelector(".ol-t");
+        slots.get(s.key).card.style.setProperty("--room", px(col.w - 44));
+        const h = Math.max(step, t.offsetHeight + 26 * u);
+        if (!col.w || y + h - 20 > bottom) { slots.get(s.key).slot.hidden = true; rest++; return; }
+        put(s, x, y, false, col.w - 44);
+        y += h;
+      });
+      colEnd = y;
+      if (rest && col.w) { more.style.transform = `translate(${x + 24}px, ${Math.round(y - 8)}px)`; colEnd += 26; }
+    } else {
+      const span = Math.max(...orbits.map(([, ry]) => ry)) * 0.94, least = 52 * u, most = Math.floor((2 * span) / least) + 1;
+      // A side where widgets leave no room for a name gives its lights to the other one, while that has the room.
+      const tight = (left) => stand.some((w) => w.y < ky + span && w.y + w.h > ky - span && (left ? w.x < kx && kx - orbits[1][0] - w.x - w.w < 170 : w.x + w.w > kx && w.x - kx - orbits[1][0] < 170));
+      const [tl, tr] = [tight(true), tight(false)], sideOf = new Map(order.map((s, i) => [s, tl === tr ? seatOf(s) % 2 === 0 : tl ? i >= most : i < most]));
+      for (const left of [true, false]) {
+        const side = order.filter((s) => sideOf.get(s) === left);
+        rest += Math.max(0, side.length - most);
+        side.slice(most).forEach((s) => { slots.get(s.key).slot.hidden = true; });
+        const here = side.slice(0, most), step = Math.min(108 * u, here.length > 1 ? (2 * span) / (here.length - 1) : 0);
+        here.forEach((s, i) => {
+          const off = here.length === 1 ? span * (left ? 0.42 : -0.14) : clamp((i - (here.length - 1) / 2) * step + (here.length < 4 ? (left ? 14 : -10) * u : 0), -span, span);
+          const p = onRing(orbits[(i + (left ? 0 : 1)) % 2], kx, ky, ky + off, left) ?? onRing(orbits[1], kx, ky, ky, left);
+          put(s, p.x, ky + off, left, Math.min(340 * Math.max(u, 0.94), left ? p.x - l - 40 : r - p.x - 40));
+        });
+      }
+      if (rest) more.style.transform = `translate(calc(${px(kx)} - 50%), ${px(ky + span + 34)})`;
+    }
+    more.hidden = !rest || (open && !col.w) || all || arranging;
+    if (!more.hidden) more.textContent = `and ${rest} more`;
+
+    // The widgets: none under the card, none under a pane; beside a pane the column's free part.
+    const n = needEl.getBoundingClientRect(), st = stage.getBoundingClientRect();
+    const taken = asking ? [{ x: (W - n.width) / 2, y: parseFloat(stage.style.getPropertyValue("--need")), w: n.width, h: n.height }] : [];
+    if (!asking && !open && !arranging) taken.push({ x: W / 2 - 300 * u, y: ky - 150 * kz, w: 600 * u, h: parseFloat(stage.style.getPropertyValue("--calm")) + 90 * u - ky + 150 * kz }); // Kepler and its words
+    if (wide) for (const id of shownWindows()) { const q = desk.rect(id); if (q) taken.push(q); }
+    widgets.fit({ taken, column: open && col.w ? { x: col.x, y: colEnd + 6, h: H - 70 - colEnd - 6 } : null });
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of moving) el.style.transition = ""; orbit.classList.remove("instant"); }));
+    keplerNow();
+  }
+  const moving = [$("oCore"), $("oUse"), $("oCalm"), $("oNeed"), document.querySelector(".o-beam"), $("oMore")];
+  $("oMore").addEventListener("click", () => everything.open(true));
+  // Laid out at once, not moving there (a push, a resize). Nothing while the orbit is hidden (it may measure 0):
+  // orbit:visible lays it out.
+  let sizeWas = "";
   function relayout() {
     if (!visible || !stage.clientWidth) return;
-    layout(true);
+    const size = `${stage.clientWidth}x${stage.clientHeight}`, instant = size !== sizeWas;
+    sizeWas = size;
+    if (instant) orbit.classList.add("instant");
+    layout(instant);
   }
 
-  // ── arranging: a card dragged stays where it is dropped — its place kept with its seat, over
-  // reloads, as a share of the stage so a resize keeps the picture. A press without a drag is a click. ──
-  let drag = null, dropped = 0;
-  function grab(e, key, slot, card) {
-    if (e.button !== 0 || e.target.closest("button") || orbit.classList.contains("list")) return;
-    drag = { key, slot, card, id: e.pointerId, x0: e.clientX, y0: e.clientY, left: parseFloat(slot.style.left) || 0, top: parseFloat(slot.style.top) || 0, moved: false };
-  }
-  function haul(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-    if (!drag.moved) {
-      if (Math.hypot(dx, dy) < 5) return;
-      drag.moved = true;
-      drag.card.setPointerCapture(drag.id);
-      drag.slot.classList.add("dragging");
+  // ── who needs the owner: one at a time, the one that waits longest first, as the card in the middle — a session's
+  // question, on-call's alert, a report's handover, an offer, a red pipeline. The others stand under it; a click brings one
+  // forward. A fact check blocks no work: it comes only when the owner asks for it (the calm words lead to it). ──
+  const needEl = $("oNeed");
+  let needSince = 0, needIs = null; // when the question that shows came, and which it is
+  let needPick = null, needShown = null, needFirst = null; // the one the owner brought forward; whose card shows; the one that came first, held while it waits
+  const said = (t) => String(t ?? "").trim();
+  function needOf(s) {
+    const far = many.away(s) ? (act) => () => many.send(s, { ...act, key: s.ownKey }) : null; // another Kepler's, on the tablet: answered there
+    const base = { key: s.key, title: titleOf(s), where: placeOf(s), since: s.since, tone: "", go: () => open(s, slots.get(s.key)?.card) };
+    if (s.ask) {
+      const answer = (body) => (far ? far({ do: "answer", id: s.ask.id, allow: body.allow === true }) : () => vscode.postMessage({ type: "orbit:answer", key: s.key, id: s.ask.id, body }));
+      if (s.ask.options) return { ...base, id: s.ask.id, question: s.ask.says ?? s.ask.question, detail: s.ask.detail, hint: true, opts: [{ label: "Allow", do: answer({ allow: true }) }, { label: "Not now", title: "It is not allowed: the session goes on without it", do: answer({ allow: false }) }] };
+      const picks = (far ? [] : s.ask.choices ?? []).map((label) => ({ label, do: answer({ answers: { [s.ask.asked]: label } }) }));
+      return { ...base, id: s.ask.id, question: s.ask.question, opts: picks.length ? picks : [{ label: "Answer…", do: base.go }], pick: picks.length > 0 };
     }
-    const { slot } = drag, W = orbit.clientWidth, H = orbit.clientHeight - HORIZON, pad = 12;
-    slot.style.left = `${Math.round(Math.max(pad, Math.min(W - pad - slot.offsetWidth, drag.left + dx)))}px`;
-    slot.style.top = `${Math.round(Math.max(pad, Math.min(H - pad - slot.offsetHeight, drag.top + dy)))}px`;
-    drawRings();
+    if (s.card) return { ...base, id: s.card.id, question: s.card.question, pick: true, opts: (s.card.options ?? []).slice(0, 4).map((label) => ({ label, do: far ? far({ do: "card", text: label }) : () => vscode.postMessage({ type: "orbit:card", id: s.card.id, text: label }) })) };
+    return { ...base, id: s.key, question: s.tail ?? "It waits for you.", opts: [{ label: "Open", do: base.go }] };
   }
-  function drop(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    const d = drag;
-    drag = null;
-    if (!d.moved) return;
-    d.slot.classList.remove("dragging");
-    dropped = Date.now(); // the click that ends a drag opens nothing
-    const W = orbit.clientWidth, H = orbit.clientHeight - HORIZON;
-    seats[d.key].at = [parseFloat(d.slot.style.left) / W, parseFloat(d.slot.style.top) / H];
-    save();
-    layout();
+  function needs() {
+    const list = [...ordered(), ...assistants].filter((s) => stateOf(s) === "waiting" && s.kind !== "ask" && !(docked() && deskChats.includes(s.key))).map(needOf);
+    for (const a of asks) {
+      if (a.kind === "operator") continue; // a session it drives asks: that session's own card carries it
+      const h = a.help, quiet = a.kind === "fact";
+      const tell = (text) => vscode.postMessage({ type: "orbit:card", id: a.id, text, oncall: a.kind === "oncall" });
+      const extra = [];
+      if (quiet) {
+        if (h?.state === "idle" || h?.state === "failed") extra.push({ label: "Help me", do: () => vscode.postMessage({ type: "orbit:help", id: a.id }), stays: true });
+        extra.push({ label: "Later", title: "Laid aside until tomorrow", do: () => { needPick = null; vscode.postMessage({ type: "orbit:later" }); } });
+      }
+      const rec = h?.state === "done" && h.verified ? h.recommend : null;
+      const adv = h?.state === "running" ? "Reads the sources…" : h?.state === "failed" ? h.error ?? "Help me failed"
+        : h?.state === "done" ? { b: `${h.verified ? "Recommends" : "Leans"} ${ADVICE[h.recommend] ?? h.recommend}`, t: [h.verified ? "verified" : "not verified", h.reason, h.recommend === "text" ? h.text : null].filter(Boolean).join(" · "), src: h.source } : null;
+      list.push({ key: `ask:${a.id}`, id: a.id, title: a.title ?? ASK_TITLE[a.kind] ?? a.label ?? `${Who()} asks`, where: a.kind === "oncall" ? "On-call" : Who(), since: a.createdAt, tone: quiet ? "asks" : "", quiet, question: a.question, ctx: a.result, adv, bad: h?.state === "failed",
+        pick: true, opts: [...(a.options ?? []).slice(0, 4).map((label) => ({ label, rec: rec === label.toLowerCase(), do: () => tell(label) })), ...extra], free: { hint: quiet ? "or what is right" : "or in your words", do: tell, value: h?.recommend === "text" ? h.text : "" } });
+    }
+    const offer = cockpit?.offer;
+    if (offer) list.push({ key: `offer:${offer.id}`, id: offer.id, title: "An idea", where: Who(), until: offer.expiresAt, tone: "asks", question: offer.message, opts: [{ label: "Yes", do: () => vscode.postMessage({ type: "orbit:offer", accept: true }) }, { label: "No", do: () => vscode.postMessage({ type: "orbit:offer", accept: false }) }] });
+    for (const g of cockpit?.github ?? []) {
+      list.push({ key: `ci:${g.repo}:${g.runId}`, id: g.runId, title: g.repo, where: g.branch, tone: "red", question: `${g.name || "A workflow"} is red.`, detail: g.cause || null, opts: [
+        ...(g.url ? [{ label: "Open the run", do: () => vscode.postMessage({ type: "orbit:openLink", url: g.url }), stays: true }] : []),
+        { label: "Seen", title: "Off the orbit until the next red one", do: () => vscode.postMessage({ type: "orbit:ack", repo: g.repo, runId: Number(g.runId) }) },
+        ...(g.name ? [{ label: "Mute it", title: "This pipeline never comes up again (Settings, GitHub hears it again)", do: () => vscode.postMessage({ type: "orbit:pipelineMute", repo: g.repo, workflow: g.name, muted: true }) }] : []),
+      ] });
+    }
+    return list.sort((a, b) => (Date.parse(a.since) || Infinity) - (Date.parse(b.since) || Infinity));
   }
-
+  let needList = [];
+  const answered = new Map(); // what was answered here, until the next list has it answered: key → its question's id
+  function drawNeed(open) {
+    needList = inAreas() ? [] : needs().filter((n) => answered.get(n.key) !== n.id);
+    if (open) { needEl.hidden = true; needShown = null; return; } // beside a pane the question stands in the column
+    const loud = needList.filter((n) => !n.quiet);
+    if (needPick && !needList.some((n) => n.key === needPick)) needPick = null;
+    if (!loud.some((n) => n.key === needFirst)) needFirst = loud[0]?.key ?? null; // it stays in front while it waits, whoever comes later
+    const n = needList.find((x) => x.key === (needPick ?? needFirst)) ?? null;
+    drawCalm(loud.length === 0 && !n);
+    needEl.hidden = !n;
+    needShown = n?.key ?? null;
+    if (needIs !== (n?.id ?? null)) { needIs = n?.id ?? null; needSince = performance.now(); }
+    if (!n) { painted.delete(needEl); needEl.innerHTML = ""; return; }
+    const len = n.question.length + (n.adv?.t?.length ?? 0) / 3;
+    needEl.className = `o-need${n.tone ? ` ${n.tone}` : ""}${len > 330 ? " longer" : len > 130 ? " long" : ""}`;
+    const go = n.pick ? n.opts.findIndex((o) => o.rec) : 0, rest = loud.filter((x) => x.key !== n.key), id = esc(n.key);
+    const html = `<div class="nd-w"><i class="nd-l"></i><button type="button" data-nd-go title="${n.go ? "Open its chat" : ""}"${n.go ? "" : " disabled"}>${esc(n.title)}</button>${n.where && n.where !== n.title ? `<span>${esc(n.where)}</span>` : ""}${n.until ? `<i class="o-el" title="It is off the orbit then">until ${esc(hm(Date.parse(n.until)))}</i>` : n.since ? `<i class="o-el" data-since="${esc(n.since)}" data-kind="waits"></i>` : ""}</div>
+      <h2>${esc(n.question)}</h2>${n.detail ? `<code>${esc(n.detail)}</code>` : ""}${n.ctx ? `<div class="nd-c">${esc(n.ctx)}</div>` : ""}
+      ${n.adv ? `<div class="nd-c${n.bad ? " bad" : ""}">${typeof n.adv === "string" ? esc(n.adv) : `<b>${esc(n.adv.b)}</b> · ${esc(n.adv.t)}${n.adv.src ? `<span class="src">${esc(n.adv.src)}</span>` : ""}`}</div>` : ""}
+      <div class="nd-b">${n.opts.map((o, i) => `<button type="button" data-nd="${id}" data-opt="${i}"${i === go ? ' class="go"' : n.pick && !o.stays && !["Later", "Help me"].includes(o.label) ? ' class="also"' : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${esc(o.label)}</button>`).join("")}${n.hint ? "<em>or say “go ahead”</em>" : ""}</div>
+      ${n.free ? `<input class="nd-f" type="text" data-draft="${esc(n.id)}" data-nd-free="${id}" placeholder="${n.free.hint}, Enter sends it" value="${esc(drafts[n.id] ?? n.free.value ?? "")}" autocomplete="off">` : ""}
+      ${rest.length ? `<div class="nd-n">${rest.slice(0, 3).map((x) => `<button type="button" data-nd-pick="${esc(x.key)}">${esc(x.title)}</button>`).join("")}${rest.length > 3 ? `<button type="button" data-nd-pick="${esc(rest[3].key)}">${rest.length - 3} more</button>` : ""}</div>` : ""}`;
+    const act = document.activeElement, keep = needEl.contains(act) && act.dataset.draft ? act.selectionStart : null;
+    if (setHTML(needEl, html)) { if (keep !== null) { const i = needEl.querySelector("[data-draft]"); i?.focus(); i?.setSelectionRange(keep, keep); } times(); }
+  }
+  // A click on an answer, in the card or under a light of the column; true when it was one.
+  function needClick(e) {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return false;
+    if (b.dataset.ndPick) { needPick = b.dataset.ndPick; scene(); return true; }
+    if (b.hasAttribute("data-nd-go")) { needList.find((n) => n.key === needShown)?.go?.(); return true; }
+    const n = b.dataset.nd !== undefined ? needList.find((x) => x.key === b.dataset.nd) : null, o = n?.opts[Number(b.dataset.opt)];
+    if (!o) return false;
+    if (needEl.contains(b) && performance.now() - needSince < 600) return true; // a double click answers one question, not the next that stands there already
+    o.do();
+    if (!o.stays) settle(n);
+    return true;
+  }
+  // Answered: the card goes at once, the next comes forward; what the server refused comes back with its next list.
+  function settle(n) {
+    answered.set(n.key, n.id);
+    setTimeout(() => { if (answered.get(n.key) === n.id) { answered.delete(n.key); if (visible) relayout(); } }, 8000);
+    delete drafts[n.id];
+    if (needPick === n.key) needPick = null;
+    drawCards();
+    relayout();
+  }
+  needEl.addEventListener("click", needClick);
+  orbit.addEventListener("click", (e) => { if (!listed() && needClick(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
+  needEl.addEventListener("input", (e) => { const i = e.target.closest("[data-draft]"); if (i) drafts[i.dataset.draft] = i.value; });
+  needEl.addEventListener("keydown", (e) => {
+    const i = e.target.closest?.("[data-nd-free]");
+    if (!i || e.key !== "Enter" || !said(i.value)) return;
+    e.preventDefault();
+    const n = needList.find((x) => x.key === i.dataset.ndFree);
+    if (n) { n.free.do(said(i.value)); settle(n); }
+  });
+  // Nothing needs the owner: said, and how many are at work; a question that can wait is a word in it.
+  const COUNT = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+  function drawCalm(shown) {
+    if (!shown) return;
+    const works = ordered().filter((s) => stateOf(s) === "working").length, quiet = needList.filter((n) => n.quiet);
+    const line = works ? `${COUNT[works] ?? works} ${works === 1 ? "is" : "are"} at work. I'll call you.` : sessions.length ? "Nothing is at work." : sessionsIn ? NO_SESSIONS : "";
+    setHTML($("oCalm"), sessionsIn || works ? `<h2>${archiveOn ? "The archive." : "Nothing needs you."}</h2><p>${archiveOn ? 'These rest. <button type="button" data-calm="back">Back to the ones at work</button>' : esc(line)}${quiet.length && !archiveOn ? ` <button type="button" data-calm="${esc(quiet[0].key)}">${quiet.length === 1 ? "One question" : `${COUNT[quiet.length] ?? quiet.length} questions`} for a quiet minute.</button>` : ""}</p>` : "");
+  }
+  $("oCalm").addEventListener("click", (e) => { const k = e.target.closest("[data-calm]")?.dataset.calm; if (k === "back") showArchive(false); else if (k) { needPick = k; scene(); } });
   // ── zooming in and out ──
-  const rectOf = (el) => el.getBoundingClientRect();
   const metaOf = (s) => ({ key: s.key, provider: s.provider, sessionId: s.sessionId, cwd: s.cwd, title: s.title, status: s.status, ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }) });
   // A card: Kepler's session zooms in, the panel's opens its sheet; a dormant one (a Kepler restart ended it) is woken
   // on its transcript as it ran, and its chat opens from its card once it runs (orbit:focus).
@@ -590,41 +718,23 @@
     focused = meta.key;
     save();
     closeSheet();
-    focusEl.classList.toggle("teams", meta.station === "teams");
-    focusEl.classList.toggle("backlog", meta.station === "backlog");
-    focusEl.classList.toggle("oncall", meta.station === "oncall");
-    focusEl.classList.toggle("knowledge", meta.station === "knowledge");
-    focusEl.classList.toggle("research", meta.station === "research");
-    focusEl.classList.toggle("holodeck", meta.station === "holodeck");
-    focusEl.classList.toggle("news", meta.station === "news");
-    focusEl.classList.toggle("settings", meta.station === "settings");
-    focusEl.classList.toggle("git", meta.station === "git");
-    focusEl.classList.toggle("marketplace", meta.station === "marketplace");
-    focusEl.classList.toggle("media", meta.station === "media");
+    for (const k of STATIONS) focusEl.classList.toggle(k, meta.station === k);
     focusEl.classList.toggle("pstation", pluginStations.has(meta.station));
-    for (const [k, st] of pluginStations) st.root.classList.toggle("on", k === meta.station);
+    for (const w of focusEl.querySelectorAll(":scope > .dw-win")) w.classList.toggle("on", w.dataset.dw === meta.station);
     if (!meta.station) focusChat(meta, 0); // a station's pane binds no session
-    drawAside();
-    drawRail();
-    const dock = () => {
-      if (!reduce) (pluginStations.get(meta.station)?.root ?? focusEl.querySelector(meta.station ? `.o-${meta.station}` : ".chat"))?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "ease-out" });
+    const shownEl = () => focusEl.querySelector(meta.station ? ".dw-win.on" : ".chat");
+    if (switching) {
+      drawAside();
+      if (!reduce) shownEl()?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "ease-out" });
       if (!device) setTimeout(() => window.keplerChat?.focus(), 50); // on touch the keyboard comes with a tap in the field
-    };
-    if (switching) { dock(); return; }
+      return;
+    }
     focusEl.hidden = false;
     stage.classList.add("zoomed");
-    // Touch: the next screen slides in (a short push, transform and opacity only); no flight from the card.
-    if (device) { if (!reduce) focusEl.animate([{ opacity: 0, transform: "translateX(28px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" }); return; }
-    const to = rectOf(focusEl), card = from ?? slots.get(meta.key)?.card;
-    if (!reduce && card) {
-      const f = rectOf(card);
-      focusEl.animate([
-        { transform: `translate(${f.left - to.left}px, ${f.top - to.top}px) scale(${f.width / to.width}, ${f.height / to.height})`, borderRadius: "14px" },
-        { transform: "none", borderRadius: "0px" },
-      ], { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" });
-      for (const c of focusEl.children) c.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], { duration: 520 });
-    } else focusEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
-    setTimeout(() => window.keplerChat?.focus(), reduce ? 0 : 460);
+    drawAside();
+    // Touch: the next screen slides in (a short push, transform and opacity only).
+    if (!reduce) focusEl.animate(device ? [{ opacity: 0, transform: "translateX(28px)" }, { opacity: 1, transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+    if (!device) setTimeout(() => window.keplerChat?.focus(), 50);
   }
   // A chat pane pointed at a session: drawn at once from the page's cache where its chat has it (media/session.js
   // restore), and the host told what it has — only the rest comes; without, as before (the host's init).
@@ -655,7 +765,7 @@
     restoreAtLoad();
     if (stale) window.keplerPainted?.("cache");
   });
-  // Each pane's × (the desk's only): its window closes, its stream ends.
+  // Each pane's ×: on the desk its window closes, its stream ends; on a narrow page back to the list.
   function undockButton(p) {
     const b = document.createElement("button");
     b.type = "button";
@@ -663,7 +773,7 @@
     b.title = "Close (Esc)";
     b.setAttribute("aria-label", "Close this chat");
     b.textContent = "×";
-    b.addEventListener("click", () => deskChatClose(Number(p.dataset.pane)));
+    b.addEventListener("click", () => { if (docked()) deskChatClose(Number(p.dataset.pane)); else zoomOut(); });
     p.querySelector("header .h-side")?.append(maxButton(`chat-${p.dataset.pane}`), b);
   }
   focusEl.querySelectorAll(".o-pane").forEach(undockButton);
@@ -675,66 +785,25 @@
   }
   // Whether a station shows: its window on the desk, else the zoom.
   const stationOpen = (k) => (docked() ? deskOpen.has(k) : focused === k && !focusEl.hidden);
-  // The chat pane an element is in; outside them (the column, the page) the first's — as media/session.js counts it.
+  // The chat pane an element is in; outside them (the page) the first's — as media/session.js counts it.
   const paneOf = (el) => Number(el?.closest?.(".o-pane")?.dataset.pane ?? 0);
   function zoomOut() {
     if (focusEl.hidden) return;
     stage.classList.remove("zoomed");
     drawCards(); // what changed under the chat, drawn once
-    relayout();
     const card = focused && slots.get(focused)?.card;
-    focusEl.classList.remove("aside-open");
     leaveStation();
-    const done = () => { focusEl.hidden = true; card?.focus({ preventScroll: true }); };
     focused = null;
     save();
+    focusEl.hidden = true;
+    relayout();
     drawAside();
-    if (device) { $("oTeams").classList.remove("chat-open"); done(); reportChrome(); return; } // touch: back at once
-    if (reduce || !card) { done(); return; }
-    const to = rectOf(card), from = rectOf(focusEl);
-    const fades = [...focusEl.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
-    const a = focusEl.animate([
-      { transform: "none", opacity: 1 },
-      { opacity: 1, offset: 0.75 },
-      { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`, borderRadius: "14px", opacity: 0 },
-    ], { duration: 420, easing: "cubic-bezier(.5,0,.2,1)", fill: "forwards" });
-    a.onfinish = () => { done(); a.cancel(); fades.forEach((f) => f.cancel()); };
+    if (device) { $("oTeams").classList.remove("chat-open"); reportChrome(); return; }
+    card?.focus({ preventScroll: true });
   }
-  // A click on the free space beside the chat — the orbit shows through it — goes back to the orbit (:
-  // not always the button). Free: the zoom's own background, the column's between its cards, the stage under them. Only
-  // a click that began there too: a text selected in the chat and let go outside is no click on the orbit.
-  let downFree = false;
-  const isFree = (t) => t === focusEl || t === $("oAside") || t === stage;
-  stage.addEventListener("pointerdown", (e) => { downFree = isFree(e.target); });
-  stage.addEventListener("click", (e) => {
-    // The cockpit keeps its chat docked: the orbit beside it is the orbit itself.
-    if (!downFree || !isFree(e.target) || focusEl.hidden || docked()) return;
-    if (focusEl.classList.contains("aside-open")) focusEl.classList.remove("aside-open"); // narrow: the column first
-    else zoomOut();
-  });
-  // The rail: Kepler's sessions to switch between without the orbit; the panel's are the orbit's. At its foot, on a
-  // narrow stage, J opens Kepler's column over the chat, with how much waits there. On a desk it marks each window open.
-  const isOn = (k) => (docked() ? deskChats.includes(k) || deskOpen.has(k) : k === focused);
-  function drawRail() {
-    if (device === "tablet") { setHTML(rail, tabletList()); return; }
-    const there = asks.length + (cockpit?.offer ? 1 : 0) + sessions.filter((s) => s.key !== focused && (s.ask || s.card)).length;
-    setHTML(rail, '<button type="button" class="o-home" data-home title="Back to the orbit (Esc)" aria-label="Back to the orbit">◎</button>'
-      + ordered().filter((s) => s.kind === "kepler").map((s) => `<button type="button" class="o-rb ${stateOf(s)}${isOn(s.key) ? " on" : ""}" style="--c: ${colorOf(s.repo)}" data-key="${esc(s.key)}" title="${esc(`${s.repo ?? ""}: ${s.title ?? ""}`)}" aria-label="${esc(`${s.repo ?? ""}: ${s.title ?? ""}`)}">${esc((s.repo ?? "?").slice(0, 2).toUpperCase())}</button>`).join("")
-      + (teamsChats.length ? `<button type="button" class="o-tbtn${isOn("teams") ? " on" : ""}" data-teams title="Teams" aria-label="Teams"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>${teamsNeed() ? `<span class="o-badge">${teamsNeed()}</span>` : ""}</button>` : "")
-      + (blOn ? `<button type="button" class="o-tbtn bl${isOn("backlog") ? " on" : ""}" data-backlog title="Backlog" aria-label="Backlog"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 2.5h3v11h-3zM6.5 2.5h3v8h-3zM10.5 2.5h3v5h-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg></button>` : "")
-      + (oncallO?.status ? `<button type="button" class="o-tbtn oc${isOn("oncall") ? " on" : ""}" data-oncall title="On-call" aria-label="On-call"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 8l3.2-3.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></button>` : "")
-      + (questions ? `<button type="button" class="o-tbtn kn${isOn("knowledge") ? " on" : ""}" data-knowledge title="Knowledge" aria-label="Knowledge">${KN_ICON}</button>` : "")
-      + `<button type="button" class="o-tbtn rs${isOn("research") ? " on" : ""}" data-research title="Research" aria-label="Research">${RS_ICON}</button>`
-      + (!device && on("holodeck") ? `<button type="button" class="o-tbtn holo${isOn("holodeck") ? " on" : ""}" data-holodeck title="Holodeck" aria-label="Holodeck">${HD_ICON}</button>` : "")
-      + (newsOn() ? `<button type="button" class="o-tbtn nw${isOn("news") ? " on" : ""}" data-news title="News" aria-label="News">${NW_ICON}</button>` : "")
-      + (!device ? `<button type="button" class="o-tbtn gx-t${isOn("git") ? " on" : ""}" data-git title="Git" aria-label="Git">${GIT_ICON}</button>` : "")
-      + (!device ? `<button type="button" class="o-tbtn mk-t${isOn("marketplace") ? " on" : ""}" data-market title="Marketplace" aria-label="Marketplace">${MK_ICON}${marketNeeds ? `<span class="o-badge">${marketNeeds}</span>` : ""}</button>` : "")
-      + (mediaOn() ? `<button type="button" class="o-tbtn ms-t${isOn("media") ? " on" : ""}" data-media title="Media" aria-label="Media">${MS_ICON}</button>` : "")
-      + [...pluginStations].map(([k, st]) => `<button type="button" class="o-tbtn ps${isOn(k) ? " on" : ""}" data-pstation="${esc(k)}" title="${esc(st.title)}" aria-label="${esc(st.title)}">${st.icon}</button>`).join("")
-      + `<button type="button" class="o-jbtn" data-aside title="${esc(Who())}: the watchdog, its questions, who waits" aria-label="${esc(Who())}">${esc(Who().slice(0, 1))}${there ? `<span class="o-badge">${there}</span>` : ""}</button>`);
-  }
-  // The tablet's master beside a chat (the design's): every session by what it does, the open one marked — a tap opens
-  // one as its card does; Orbit back to the rings, + a new session.
+  // The tablet's master beside a chat: every session by what it does, the open one marked — a tap opens
+  // one as its card does; Orbit back to the orbit, + a new session.
+  function drawRail() { if (device === "tablet" && !focusEl.hidden) setHTML(rail, tabletList()); }
   function tabletList() {
     const now = Date.now(), order = ordered();
     const when = (s) => { const st = stateOf(s), t = Date.parse(s.since ?? s.lastAt); return !t ? "" : st === "working" ? dur(now - t).replace(/ \d+s$/, "") : ago(now - t).replace(" ago", "").replace(" min", "m").replace(" h", "h").replace(" d", "d"); };
@@ -749,21 +818,8 @@
     if (b.hasAttribute("data-new")) { $("oNew").click(); return; }
     if (b.hasAttribute("data-home")) { zoomOut(); return; }
     if (b.dataset.assistant) { if (b.dataset.assistant !== focused) openAssistant(b.dataset.assistant); return; }
-    if (device === "tablet" && b.dataset.key) { const s = byKey(b.dataset.key); if (s && s.key !== focused) open(s, null); return; }
-    if (b.hasAttribute("data-aside")) { focusEl.classList.toggle("aside-open"); return; }
-    if (b.hasAttribute("data-teams")) { if (focused !== "teams") zoomTeams(); return; }
-    if (b.hasAttribute("data-backlog")) { if (focused !== "backlog") zoomBacklog(); return; }
-    if (b.hasAttribute("data-oncall")) { if (focused !== "oncall") zoomOncall(); return; }
-    if (b.hasAttribute("data-knowledge")) { if (focused !== "knowledge") zoomKnowledge(); return; }
-    if (b.hasAttribute("data-research")) { if (focused !== "research") zoomResearch(); return; }
-    if (b.hasAttribute("data-holodeck")) { if (focused !== "holodeck") zoomHolodeck(); return; }
-    if (b.hasAttribute("data-news")) { if (focused !== "news") zoomNews(); return; }
-    if (b.hasAttribute("data-git")) { if (focused !== "git") zoomGit(); return; }
-    if (b.hasAttribute("data-market")) { if (focused !== "marketplace") zoomMarket(); return; }
-    if (b.hasAttribute("data-media")) { if (focused !== "media") zoomMedia(); return; }
-    if (b.dataset.pstation) { if (focused !== b.dataset.pstation) zoomPluginStation(b.dataset.pstation); return; }
     const s = byKey(b.dataset.key);
-    if (s && s.key !== focused) zoomIn(metaOf(s));
+    if (s && s.key !== focused) open(s, null);
   });
 
   // ── a session another Claude client (VS Code's Claude panel, a terminal) has open: back to it there, or take it over ──
@@ -806,8 +862,8 @@
   function show() {
     // A waiting Teams chat is no card (the owner, 2026-12-01: "not every message should pop up in the orbit"): the Teams
     // station's badge counts them, its head names them. On touch what Kepler asks is in the owner's chips.
-    everything = device ? [...all] : [...all, ...askCards()];
-    const merged = many.merge(everything.map(labelled));
+    whole = listed() && !device ? [...all, ...askCards()] : [...all]; // on the orbit the card in the middle asks (needs)
+    const merged = many.merge(whole.map(labelled));
     assistants = merged.filter((s) => s.owner);
     known = merged.filter((s) => !s.owner);
     drawAsker();
@@ -816,9 +872,7 @@
     if (seatAll(sessions)) save();
     drawCards();
     relayout();
-    drawStation();
     drawAside(); // who waits changed with the list (a Teams chat opened)
-    if (railShown()) drawRail();
   }
   sheet.addEventListener("focusout", (e) => { if (sheetKind === "box") many.rename(e); }); // changed or not: the field goes
   sheet.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-kname]")) e.target.blur(); });
@@ -857,7 +911,7 @@
     closeSheet();
   });
 
-  // ── the bar, the centre, the keys ──
+  // ── the line at the top, Kepler, the keys ──
   const nextWaiting = () => [...ordered(), ...assistants].find((s) => stateOf(s) === "waiting");
   function drawAsker() {
     const s = device ? null : assistants[0];
@@ -866,21 +920,70 @@
   }
   $("oAkOwn").addEventListener("click", (e) => { const b = e.target.closest("[data-assistant]"); if (b) openAssistant(b.dataset.assistant); });
   // The next one that needs the owner: a session, else what Kepler needs of the owner (an on-call alert, a report).
-  const openNext = () => { const s = nextWaiting(); if (s) open(s, slots.get(s.key)?.card); else if (keplerNeeds() || (device && stationLines().length)) openKeplerSheet(); };
-  $("oCore").addEventListener("click", openNext);
-  $("oSum").addEventListener("click", (e) => {
-    if (e.target.closest("#oNeed")) openNext();
-    if (e.target.closest("#oHid")) vscode.postMessage({ type: "orbit:unhide" });
-    if (e.target.closest("#oArc")) showArchive(!archiveOn);
-  });
+  const openNext = () => { const s = nextWaiting(); if (s) open(s, slots.get(s.key)?.card); else openKeplerSheet(); };
+  $("oCore").addEventListener("click", () => { if (device) openNext(); else openKeplerSheet(); });
   $("oNew").addEventListener("click", () => { if (many.several()) many.openNew(); else vscode.postMessage({ type: "orbit:new" }); });
-  // A session with the owner's Chrome as its browser (a colleague's questionnaire gone through for the owner).
-  $("oReload").addEventListener("click", () => vscode.postMessage({ type: "orbit:reload" }));
-  // The screensaver (; assistant/screensaver.js): every screen black, the turning Earth on the one this
-  // orbit is on — its window's middle, in screen coordinates, says which.
-  $("oSaver").addEventListener("click", () => vscode.postMessage({
-    type: "orbit:screensaver", x: Math.round(window.screenX + window.outerWidth / 2), y: Math.round(window.screenY + window.outerHeight / 2),
-  }));
+  // The screensaver (assistant/screensaver.js): every screen black, the turning Earth on the one this orbit is on — its
+  // window's middle, in screen coordinates, says which.
+  const startSaver = () => vscode.postMessage({ type: "orbit:screensaver", x: Math.round(window.screenX + window.outerWidth / 2), y: Math.round(window.screenY + window.outerHeight / 2) });
+  // The places the line names, with how much waits there.
+  function drawWays() {
+    const way = (el, on, n, open) => { el.hidden = !!device || !on; if (el.lastElementChild) el.lastElementChild.textContent = n || ""; el.classList.toggle("on", open); };
+    way($("oTeamsWay"), teamsChats.length > 0, teamsNeed(), stationOpen("teams"));
+    way($("oBlWay"), blOn, blMark, stationOpen("backlog"));
+    drawMailChip();
+  }
+  $("oTeamsWay").addEventListener("click", () => zoomTeams());
+  $("oBlWay").addEventListener("click", () => zoomBacklog());
+
+  // ── Everything (media/everything.js): every place there is, in four groups; a plugin's stations say which is theirs. ──
+  function places() {
+    const p = (group, title, go, { note = "", hot = false, words = "", on: there = true } = {}) => (there ? [{ group, title, go, note, hot, words }] : []);
+    const wait = teamsNeed(), mail = cockpit?.mail?.length ?? 0, oc = oncallO?.status ? ocState(oncallO) : null, ask = questions?.forOwner ?? 0;
+    const station = (group) => [...pluginStations].filter(([k, st]) => st.group === group && k !== MAIL_STATION).flatMap(([k, st]) => {
+      const n = st.note?.() ?? null;
+      return p(group, st.title, () => zoomPluginStation(k), { note: typeof n === "string" ? n : n?.text ?? "", hot: !!n?.hot, words: st.plugin });
+    });
+    const playing = music?.state?.isPlaying ? "plays" : "";
+    return [
+      ...p("people", "Teams", () => zoomTeams(), { on: teamsChats.length > 0, note: wait ? `${wait} ${wait === 1 ? "waits" : "wait"}` : "", hot: wait > 0, words: "chat messages" }),
+      ...p("people", "Mail", () => zoomPluginStation(MAIL_STATION), { on: pluginStations.has(MAIL_STATION), note: mail ? `${mail} for you` : "", hot: mail > 0, words: "outlook inbox" }),
+      ...station("people"),
+      ...p("work", "Backlog", () => zoomBacklog(), { on: blOn, note: blMark, words: "stories board tickets" }),
+      ...p("work", "Repositories", () => zoomGit(), { on: !device, words: "git branches sync commit" }),
+      ...p("work", "On-call", () => zoomOncall(), { on: !!oc, note: oc?.cls === "ok" ? "all quiet" : oc?.short ?? "", hot: oc?.cls === "alert", words: "watchdog alerts" }),
+      ...station("work"),
+      ...p("know", "Knowledge", () => zoomKnowledge(), { on: !!questions, note: ask ? `${ask} for you` : "", hot: ask > 0, words: "facts atlas questions" }),
+      ...p("know", "Research", () => zoomResearch(), { words: "look up search sources" }),
+      ...p("know", "News", () => zoomNews(), { on: newsOn(), note: newsSum?.pending ? "being written" : newsSum?.edition ? "" : "", words: "morning edition paper" }),
+      ...station("know"),
+      ...p("around", "Music", () => zoomMedia(), { on: mediaOn(), note: playing, words: "spotify playlists podcasts media" }),
+      ...p("around", "Holodeck", () => zoomHolodeck(), { on: !device && on("holodeck"), words: "3d hologram" }),
+      ...station("around"),
+      ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins" }),
+      ...p("around", "Settings", () => zoomSettings(), { words: "options setup connections voice" }),
+      ...p("around", "Make it yours", () => arrange(true), { on: docked(), note: "arrange the orbit", words: "widgets layout customize arrange move" }),
+      ...p("around", "Windows back in place", () => desk.reset(), { on: docked() && desk.touched(), words: "reset desk layout" }),
+      ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { on: hiddenN > 0, note: `show ${hiddenN} again` }),
+      ...p("around", "Archive", () => showArchive(!archiveOn), { on: archivedN() > 0 || archiveOn, note: archiveOn ? "shown, back to the others" : `${archivedN()} rest` }),
+      ...p("around", "Screensaver", startSaver, { on: !device && on("screensaver"), words: "lock black earth" }),
+      ...p("around", "Load again", () => vscode.postMessage({ type: "orbit:reload" }), { words: "reload refresh" }),
+    ];
+  }
+  function sessionRows() {
+    const now = Date.now(), at = (s) => Date.parse(s.lastAt ?? s.since) || 0;
+    return known.filter((s) => s.kind !== "ask").sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || ringOf(a) - ringOf(b) || at(b) - at(a)).map((s) => {
+      const st = stateOf(s);
+      return { title: titleOf(s), note: [placeOf(s), st === "working" ? s.doing || "at work" : st === "waiting" ? "needs you" : s.archived ? "in the archive" : ""].filter(Boolean).join(", "),
+        tone: st === "waiting" ? "am" : st === "working" ? "" : "dim", when: at(s) && st !== "working" ? `${mins(now - at(s)).replace(/ h \d+ min$/, " h")} ago` : "", words: `session ${s.repo ?? ""} ${s.tail ?? ""}`, go: () => open(s, slots.get(s.key)?.card) };
+    });
+  }
+  const everything = window.KeplerEverything({
+    el: $("oAll"), places, sessions: sessionRows, name: () => Who(), ask: (t) => pluginAsk(t), lookUp: (t) => research(t), talk: () => $("oAkMic").click(),
+    changed(shown) { $("oAllWay").textContent = shown ? "Close" : "Everything"; $("oSearch").hidden = $("oNew").hidden = shown; for (const el of [orbit, needEl, $("oWidgets"), focusEl, $("oAsk"), $("oCore"), $("oCalm")]) el.inert = shown; if (shown) arrange(false); relayout(); },
+  });
+  $("oAllWay").addEventListener("click", () => { if (everything.shown) everything.close(); else everything.open(); });
+  $("oSearch").addEventListener("click", () => everything.open(true));
   // The greeting when it ends, at the stage's top for a minute (a click closes it).
   let greetTimer = null;
   function greet(text) {
@@ -896,7 +999,11 @@
   // Esc: the sheet, then — when the chat does not take it (its panel, a dictation, a turn to stop) — back to the orbit.
   const closedPicture = () => { const c = Object.values(window.keplerChats ?? {}).find((x) => x.pictureOpen()); c?.closePicture(); return !!c; }; // a chat's large picture first
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !device) { e.preventDefault(); if (everything.shown) everything.close(); else everything.open(true); return; }
     if (e.key === "Escape") {
+      if (menu) { e.preventDefault(); closeMenu(); return; }
+      if (everything.shown) { e.preventDefault(); e.stopImmediatePropagation(); everything.close(); return; }
+      if (widgets.arranging) { e.preventDefault(); arrange(false); return; }
       if (closedPicture()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (sess) { e.preventDefault(); e.stopImmediatePropagation(); closeSession(); return; } // the Teams session popover, and only it
       if (!sheet.hidden) { e.preventDefault(); closeSheet(); return; }
@@ -911,7 +1018,6 @@
       if (focused === "media" && !focusEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); if (!mediaStation.escape()) zoomOut(); return; }
       if ((focused === "oncall" || focused === "knowledge" || focused === "research" || focused === "news" || focused === "settings") && !focusEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); zoomOut(); return; }
       if (pluginStations.has(focused) && !focusEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); if (!pluginStations.get(focused).inst?.escape?.()) zoomOut(); return; }
-      if (focusEl.classList.contains("aside-open") && !window.keplerChat?.takesEscape()) { e.preventDefault(); focusEl.classList.remove("aside-open"); return; }
       const pane = paneOf(document.activeElement);
       if (!focusEl.hidden && !window.keplerChats?.[pane]?.takesEscape()) { e.preventDefault(); zoomOut(); }
       return;
@@ -1037,7 +1143,6 @@
         stage.classList.toggle("away", !visible || document.hidden);
         if (!visible) break;
         if (missed) { missed = false; drawSessions(); } else relayout();
-        if (earthMap) drawGlobe(); // turned on while the orbit did not show
         times();
         drawDay();
         stir();
@@ -1063,13 +1168,12 @@
         break;
       case "orbit:cockpit": {
         // What it adds to "need you" (the owner's offer, a red pipeline) changed: the count and the cards drawn again.
-        const needs = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => g.runId)]);
-        const was = needs(cockpit), mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
+        const needy = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => g.runId)]);
+        const was = needy(cockpit), mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
         cockpit = m.data;
-        if (needs(cockpit) !== was) { if (visible) show(); else missed = true; }
+        if (needy(cockpit) !== was) { if (visible) show(); else missed = true; }
         if (JSON.stringify(cockpit?.githubMuted ?? []) !== mutedWas) settingsStation.render(); // its muted pipelines
         drawDay();
-        drawMailChip();
         drawAside();
         break;
       }
@@ -1120,17 +1224,16 @@
       case "orbit:holoFailed": holoStation.failed(m.subject, m.error); break;
       case "orbit:holoChangeFailed": holoStation.changeFailed(m.id, m.change, m.error); break;
       case "orbit:holoRemoveFailed": holoStation.removeFailed(m.id, m.error); break;
-      case "orbit:news": newsSum = m.data; newsStation.receive(m.data); drawAside(); drawRail(); break;
+      case "orbit:news": newsSum = m.data; newsStation.receive(m.data); drawAside(); break;
       case "orbit:newsDay": newsStation.day(m); break;
-      case "orbit:earth": takeEarth(m.data); break;
       case "orbit:mascot": window.KeplerAvatar?.setSprite(m.image); break;
-      case "orbit:earthMap": takeEarthMap(m.data); break;
-      case "orbit:nightMap": takeNightMap(m.data); break;
       case "orbit:greeting": greet(m.text); break;
+      case "orbit:widget": widgetByWord(m); break; // the assistant moves one ("music to the right, small")
+      case "orbit:go": goByWord(m); break; // or opens a place ("show me the backlog")
       case "orbit:system": takeSystem(m.data); break;
       case "orbit:vpn": vpnState = m.data; drawVpn(); drawTouch(); break;
       case "orbit:teamsLogin": signIn = m.login; drawSignIn(); drawTouch(); break;
-      case "orbit:spotify": { const was = mediaOn(); music = m.data; musicAt = Date.now(); drawAside(); mediaStation.player(music); musicTick(); if (was !== mediaOn()) drawRail(); break; }
+      case "orbit:spotify": { music = m.data; musicAt = Date.now(); drawAside(); mediaStation.player(music); musicTick(); break; }
       case "orbit:spotifyNote": musicNote = { text: m.text, bad: !!m.bad, until: Date.now() + 6000 }; drawAside(); mediaStation.note(m.text, !!m.bad); setTimeout(() => { if (musicNote && Date.now() >= musicNote.until) { musicNote = null; drawAside(); } }, 6100); break;
       // The desk's layout as Kepler keeps it (data/orbit-host.json), sent before the sessions.
       case "orbit:desk": deskHeard(m.desk); break;
@@ -1158,173 +1261,9 @@
     }
   });
 
-  // ── space: painted once (and again after a resize), so it costs nothing while it shows. A fixed seed: the same sky
-  // after every reload. Stars only (the made-up Milky Way, nebulae and galaxy went with the sun) ──
-  function rng(seed) {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6D2B79F5) >>> 0;
-      let t = Math.imul(a ^ (a >>> 15), a | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  const blob = (g, x, y, rad, inner, outer) => {
-    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
-    gr.addColorStop(0, inner);
-    gr.addColorStop(1, outer);
-    g.fillStyle = gr;
-    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-  };
-  // Stars as they are: mostly white and blue-white, some yellow, fewer orange and red.
-  const STAR = [["207,224,255", 0.25], ["255,255,255", 0.35], ["255,241,200", 0.22], ["255,210,160", 0.13], ["255,178,150", 0.05]];
-  // The sky's photo: NASA/Goddard SVS Deep Star Maps 2020, the galactic centre in the band behind the
-  // Earth (CLAUDE.md: how it was made). One per stage shape (the canvas's data-*: the phone's page has only its own) —
-  // from 2.4 the cockpit's, upright the phone's, else the desk's — decoded once, drawn cover-fit and centred, SKY_DIM
-  // darker so the cards and the text over it stay readable; the drawn stars until it is decoded and if it does not load.
-  const SKY_DIM = 0.3;
-  const skyPick = (aspect, has) => [aspect > 2.4 ? "wide" : aspect < 1 ? "phone" : "desk", "phone"].find((n) => has[n]);
-  const skies = {};
-  function skyPhoto(W, H) {
-    const has = $("oSky").dataset, url = has[skyPick(W / H, has)];
-    if (!url) return null;
-    if (!skies[url]) {
-      const img = new Image(), sky = (skies[url] = { img, ready: false });
-      img.src = url;
-      img.decode().then(() => { sky.ready = true; paintSky(); }, () => {});
-    }
-    return skies[url].ready ? skies[url].img : null;
-  }
-  function paintSky() {
-    const c = $("oSky"), W = stage.clientWidth, H = stage.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (!W || !H || device) return; // the app has a plain background (touch.css): no photo to decode
-    c.width = Math.round(W * dpr);
-    c.height = Math.round(H * dpr);
-    const g = c.getContext("2d"), r = rng(20261030), M = Math.min(W, H);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const photo = skyPhoto(W, H);
-    if (photo) {
-      const s = Math.max(W / photo.naturalWidth, H / photo.naturalHeight), w = photo.naturalWidth * s, h = photo.naturalHeight * s;
-      g.imageSmoothingQuality = "high";
-      g.drawImage(photo, (W - w) / 2, (H - h) / 2, w, h);
-      g.fillStyle = `rgba(2,3,8,${SKY_DIM})`;
-      g.fillRect(0, 0, W, H);
-      return;
-    }
-    const deep = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.hypot(W, H) / 2);
-    deep.addColorStop(0, "#0a1020");
-    deep.addColorStop(0.5, "#050813");
-    deep.addColorStop(1, "#020308");
-    g.fillStyle = deep;
-    g.fillRect(0, 0, W, H);
-    // The stars; the brightest with a halo and fine spikes.
-    const n = Math.round((W * H) / 650);
-    const tint = () => { let x = r(); for (const [c, w] of STAR) if ((x -= w) <= 0) return c; return STAR[1][0]; };
-    for (let i = 0; i < n; i++) {
-      const x = r() * W, y = r() * H, bright = r() < 0.012, col = tint();
-      const rad = bright ? 0.9 + r() * 0.8 : 0.22 + r() ** 2 * 0.75, a = bright ? 0.95 : 0.22 + r() * 0.6;
-      if (bright) {
-        blob(g, x, y, rad * 7, `rgba(${col},.22)`, `rgba(${col},0)`);
-        g.strokeStyle = `rgba(${col},.28)`;
-        g.lineWidth = 0.5;
-        g.beginPath();
-        g.moveTo(x - rad * 7, y); g.lineTo(x + rad * 7, y);
-        g.moveTo(x, y - rad * 7); g.lineTo(x, y + rad * 7);
-        g.stroke();
-      }
-      g.fillStyle = `rgba(${col},${a})`;
-      g.beginPath();
-      g.arc(x, y, rad, 0, Math.PI * 2);
-      g.fill();
-    }
-    const vignette = g.createRadialGradient(W / 2, H / 2, M * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
-    vignette.addColorStop(0, "rgba(0,0,0,0)");
-    vignette.addColorStop(1, "rgba(0,0,0,.55)");
-    g.fillStyle = vignette;
-    g.fillRect(0, 0, W, H);
-  }
-  // ── the Earth at the centre (the live Meteosat 0° image for the sun — first the same day as a
-  // horizon along the bottom, where the owner's large screens showed its pixels): the whole disk (orbit:earth, assistant/earth.js),
-  // shown once decoded — until then the dark sphere under it (orbit.html .o-earth). Whose image it is and when it was
-  // taken: its title ──
-  // While Live Earth runs and no picture shows yet: the globe waits visibly (orbit.html .wait); after 3 min it says so
-  // and stands still. Without Live Earth the dark sphere is all there is.
-  const EARTH_WAIT_MS = 3 * 60_000, pageAt = Date.now();
-  function drawEarthWait() {
-    const el = $("oEarthWait"), shown = !$("oEarth").hidden || !$("oEarthMap").hidden;
-    el.hidden = shown || !on("live-earth");
-    const stuck = Date.now() - pageAt > EARTH_WAIT_MS;
-    if (el.classList.contains("stuck") !== stuck) {
-      el.classList.toggle("stuck", stuck);
-      el.querySelector("span").textContent = stuck ? "No picture yet" : "Fetching the Earth…";
-    }
-  }
-  setTimeout(drawEarthWait, EARTH_WAIT_MS + 1000);
-  function takeEarth(d) {
-    const img = $("oEarth"), day = new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    img.src = d.image;
-    // Only the whole disk, a square: a Kepler not yet restarted still sends the horizon's wide strip, which drawn round
-    // is squashed — the dark sphere stays until the disk comes. Under the turning globe it stays hidden.
-    img.decode().then(() => { img.hidden = !!earthMap || img.naturalWidth !== img.naturalHeight; drawEarthWait(); });
-    if (!earthMap) $("oGlobe").title = `Meteosat (EUMETSAT) · GeoColor via CIRA/RAMMB SLIDER · ${day}, ${hm(d.at)}\n${SKY_CREDIT}`;
-  }
-  const SKY_CREDIT = "Milky Way: NASA/Goddard SVS, Deep Star Maps 2020";
-  // ── the Earth turning (Africa all day drove the owner mad — one turn a day): on the PC the globe is drawn
-  // from the whole Earth's map (orbit:earthMap, assistant/earthMap.js: the five geostationary satellites' newest pictures
-  // put together every 30 min), lit as the Sun stands now and seen from a satellite on a 12-hour orbit (the owner,
-  //; media/globe.js): the day side, the night side with its city lights (orbit:nightMap), and the Sun where
-  // the satellite sees it (#oSun, placed where draw says; under the globe when the Earth hides it). Drawn again every
-  // 30 s (the satellite moves half a degree a minute): no animation, 25–40 ms a draw. The phone and the tablet never
-  // ask for the map (the page's start): theirs stays the Meteosat disk. ──
-  function takeEarthMap(d) {
-    const img = new Image();
-    img.onload = () => {
-      earthMap = { ...window.KeplerGlobe.readMap(img), at: d.at, from: d.from };
-      drawGlobe();
-    };
-    img.src = d.image;
-  }
-  function takeNightMap(d) {
-    const img = new Image();
-    img.onload = () => { nightMap = window.KeplerGlobe.readMap(img); if (earthMap) drawGlobe(); };
-    img.src = d.image;
-  }
-  // The globe (media/globe.js) into its canvas at the box's device pixels, and the Sun where it stands beside it.
-  function drawGlobe() {
-    const c = $("oEarthMap"), box = $("oGlobe"), sun = $("oSun");
-    if (!earthMap || !box.clientWidth || stage.dataset.theme) return;
-    const at = window.KeplerGlobe.draw(c, earthMap, Math.round(box.clientWidth * Math.min(2, window.devicePixelRatio || 1)), Date.now(), nightMap);
-    // The Sun where the satellite sees it, in the globe's radii (media/globe.js sunScreen): behind the satellite not
-    // drawn; seen sideways, at 3.5 radii in its direction (past the core, on the stage); behind the Earth its disk is
-    // under the globe, its glow at the limb.
-    const R = box.clientWidth / 2;
-    sun.hidden = at.state === "behind-you";
-    if (!sun.hidden) {
-      sun.style.setProperty("--ox", `${(at.x * R).toFixed(1)}px`);
-      sun.style.setProperty("--oy", `${(at.y * R).toFixed(1)}px`);
-      sun.classList.toggle("near", at.r < 1.4);
-    }
-    c.hidden = false;
-    $("oEarth").hidden = true;
-    drawEarthWait();
-    const day = new Date(earthMap.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    box.title = `GOES-East, GOES-West, Himawari-9, Meteosat 0° and IODC · GeoColor via CIRA/RAMMB SLIDER · ${day}, ${hm(earthMap.from)}–${hm(earthMap.at)}\nFrom a satellite on a 12-hour orbit (26,560 km, 30° inclined), lit as the Sun stands now · Night: NASA Earth Observatory, Black Marble 2016\n${SKY_CREDIT}`;
-  }
-  setInterval(() => { if (earthMap && visible && !document.hidden) drawGlobe(); }, 30_000);
-  // Its box with the gauges around it (the Earth 76 % of it, ~200 px on a desktop stage — twice the sun it replaced, so
-  // continents and clouds show): as large as the inner ring leaves room for, 160 to 395 px.
-  const coreSize = ([[rx, ry]]) => Math.round(Math.max(160, Math.min(395, 2 * (Math.min(rx, ry) - 18))));
-  // ── what runs out: a gauge around the Earth — today's background spend against the daily budget (config
-  // budget.dailyUsd, assistant/claudeReserve.js budgetQuota) — a 300° arc with its gap under the Earth for "You", ice until
-  // 80 % (amber) and 95 % (red); nearly spent, the Earth's air glows hot. The numbers in a line under "You", the reset
-  // on hover. ──
-  const GAUGES = [{ label: "Today", r: 88, color: "#7CC8FF", src: "claude", of: (q) => q, name: "Background spend today" }];
-  const START = 120, SPAN = 300;
-  const at = (deg, r) => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)];
-  const arc = (r, from, sweep) => {
-    const [x0, y0] = at(from, r), [x1, y1] = at(from + sweep, r);
-    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-  };
+  // ── what runs out: today's background spend against the daily budget (config budget.dailyUsd,
+  // assistant/claudeReserve.js budgetQuota), a word under Kepler, amber from 80 %, red from 95 %; the reset on hover. ──
+  const GAUGES = [{ label: "Today", color: "#7CC8FF", src: "claude", of: (q) => q, name: "Background spend today" }];
   function resetIn(iso) {
     const t = Date.parse(iso);
     if (!t) return "";
@@ -1341,116 +1280,85 @@
       const q = g.of(src);
       return q && Number.isFinite(Number(q.percentUsed)) ? { ...g, src, q } : null;
     }).filter(Boolean);
-    const tone = (p) => (p >= 95 ? "#FF6B6B" : p >= 80 ? "#FFB86B" : null);
-    setHTML($("oGauges"), shown.map((g) => {
-      if (!g.q) return `<path class="track unknown" d="${arc(g.r, START, SPAN)}"/>`;
-      const p = Math.max(0, Math.min(100, Number(g.q.percentUsed))), col = tone(p) ?? g.color, sweep = (SPAN * p) / 100;
-      return `<path class="track" d="${arc(g.r, START, SPAN)}"/>${p > 0.5 ? `<path class="glow" stroke="${col}" d="${arc(g.r, START, sweep)}"/><path class="fill" stroke="${col}" d="${arc(g.r, START, sweep)}"/>` : ""}`;
-    }).join(""));
-    setHTML($("oUse"), shown.map((g) => {
-      if (!g.q) return `<span class="unknown"><i></i>${g.label} ?</span>`;
-      const p = Number(g.q.percentUsed), cls = [p >= 95 ? "over" : p >= 80 ? "warn" : "", g.src.failed ? "stale" : ""].join(" ").trim();
-      return `<span class="${cls}"><i style="background: ${tone(p) ?? g.color}"></i>${g.label} ${Math.round(p)}%</span>`;
-    }).join(""));
-    const lines = shown.map((g) => {
+    const tip = (g) => {
       if (!g.q) return `${g.name}: not read yet — ${g.src.error}`;
       const q = g.q, amount = q.unit === "usd" ? ` ($${Number(q.used).toFixed(2)} of $${Number(q.entitlement).toFixed(2)})` : "";
       const asOf = g.src.failed && g.src.readAt ? `, as of ${hm(g.src.readAt)} — the last read failed: ${g.src.failed}` : "";
       return `${g.name}: ${Math.round(Number(q.percentUsed))} % used${amount}, ${resetIn(q.reset)}${asOf}`;
-    });
-    $("oCore").title = lines.join("\n");
-    $("oCore").classList.toggle("hot", Number(quotas.claude?.percentUsed) >= 85);
+    };
+    setHTML($("oUse"), shown.map((g) => {
+      const p = g.q ? Number(g.q.percentUsed) : null, cls = p === null ? "stale" : [p >= 95 ? "over" : p >= 80 ? "warn" : "", g.src.failed ? "stale" : ""].join(" ").trim();
+      return `<span class="${cls}" title="${esc(tip(g))}">${esc(g.label)}<b>${p === null ? "?" : `${Math.round(p)}%`}</b></span>`;
+    }).join("") + (reserve ? `<span class="held" title="${esc(reserveTitle(reserve))}">${esc(reserveLabel(reserve))}${reserve.reset ? `, until ${hm(Date.parse(reserve.reset))}` : ""}</span>` : ""));
   }
-  // ── the day: the horizon of a planet below — its rim the hours, 07:00 to 20:00 or wider for an
-  // earlier or later meeting; today's meetings on it, "now" a light on it — and the next meeting in the bar with its
-  // countdown, amber within 15 minutes ──
+  // ── the day: a horizon of light below, its hours from 07:00 to 20:00, or wider for an earlier or later meeting and for
+  // now; today's meetings are stretches of it with their time and name under them, "now" a light on it. A meeting that
+  // begins within 15 minutes, or runs, is also said in the line at the top. ──
   const hm = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   const inMin = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
   const cut = (t, n) => (String(t ?? "").length > n ? `${String(t).slice(0, n - 1)}…` : String(t ?? ""));
-  function drawDay() {
+  // Today's meetings and tomorrow's first (the cockpit's `today`, its past ones too, and `meetings`, from now).
+  function dayOfMeetings() {
     const now = Date.now(), day0 = new Date();
     day0.setHours(0, 0, 0, 0);
-    const d0 = day0.getTime(), d1 = d0 + 86_400_000;
-    // The whole of today (the cockpit's `today`, its past meetings too) and what comes after it (`meetings`, from now).
-    const seen = new Set();
-    const meetings = [...(cockpit?.today ?? []), ...(cockpit?.meetings ?? [])]
+    const d0 = day0.getTime(), d1 = d0 + 86_400_000, seen = new Set();
+    const all = [...(cockpit?.today ?? []), ...(cockpit?.meetings ?? [])]
       .filter((m) => { const k = `${m.startAt}|${m.subject}`; if (seen.has(k)) return false; seen.add(k); return true; })
-      .map((m) => ({ ...m, s: Date.parse(m.startAt), e: Date.parse(m.endAt) }))
-      .sort((a, b) => a.s - b.s);
-    const today = meetings.filter((m) => !m.isAllDay && m.s < d1 && m.e > d0);
-    const allDay = meetings.filter((m) => m.isAllDay && m.s < d1 && m.e > d0);
-    const tomorrow = meetings.find((m) => !m.isAllDay && m.s >= d1);
-    const current = today.find((m) => m.s <= now && now < m.e), next = today.find((m) => m.s > now);
-    // The bar: the meeting on now, else the next today, else tomorrow's first.
-    const chip = $("oMeet");
-    chip.className = "o-meet";
-    if (current) { chip.textContent = `Now · ${current.subject} · until ${hm(current.e)}`; chip.classList.add("now"); }
-    else if (next) { chip.textContent = `${hm(next.s)} · ${next.subject} · ${inMin(next.s - now)}`; if (next.s - now <= 15 * 60000) chip.classList.add("soon"); }
-    else if (tomorrow) chip.textContent = `Tomorrow ${hm(tomorrow.s)} · ${tomorrow.subject}`;
-    chip.hidden = !(current || next || tomorrow);
-    chip.title = (current ?? next ?? tomorrow)?.location ?? "";
+      .map((m) => ({ ...m, s: Date.parse(m.startAt), e: Date.parse(m.endAt) })).sort((a, b) => a.s - b.s);
+    const today = all.filter((m) => !m.isAllDay && m.s < d1 && m.e > d0);
+    return { now, d0, today, allDay: all.filter((m) => m.isAllDay && m.s < d1 && m.e > d0), tomorrow: all.filter((m) => !m.isAllDay && m.s >= d1), current: today.find((m) => m.s <= now && now < m.e), next: today.find((m) => m.s > now) };
+  }
+  function drawDay() {
+    const { now, d0, today, allDay, current, next } = dayOfMeetings(), chip = $("oMeet"), soon = next && next.s - now <= 15 * 60000 ? next : null;
+    chip.hidden = !(soon || current || (device && next));
+    chip.className = `o-way${soon ? " soon" : ""}`;
+    chip.textContent = soon ? `${cut(soon.subject, 40)} ${inMin(soon.s - now)}` : current ? `${cut(current.subject, 40)}, until ${hm(current.e)}` : next ? `${hm(next.s)} ${cut(next.subject, 40)}` : "";
+    chip.title = [(soon ?? current ?? next)?.location, allDay[0] && `All day: ${allDay.map((m) => m.subject).join(", ")}`].filter(Boolean).join("\n");
 
-    // The horizon: a circle's top through the apex (W/2, top) and the two edges just off the bottom corners.
-    const svg = $("oHorizon"), W = stage.clientWidth, Hs = 150;
-    if (!W) return;
-    // The rim stays above the bottom edge all along (lower, the hours at its ends fell off the view).
-    const top = Hs - 78, edge = Hs - 24, half = W / 2 + 24, sag = edge - top, R = (half * half + sag * sag) / (2 * sag), cyc = top + R;
-    const rimY = (x) => cyc - Math.sqrt(Math.max(0, R * R - (x - W / 2) ** 2));
+    const svg = $("oHorizon"), W = stage.clientWidth, Hs = 190;
+    if (!W || listed()) return;
+    // A wide arc of light: its top a little above the edge, its ends below it.
+    const top = Hs - 62, sag = 96, y = (x) => top + sag * ((x - W / 2) / (W / 2 + 60)) ** 2;
     const hours = (t) => (t - d0) / 3_600_000;
-    // 07:00 to 20:00, wider for an earlier or later meeting, and for now (in the evening "now" had no place on it).
     const from = Math.max(0, Math.min(7, Math.floor(hours(now)), ...today.map((m) => Math.floor(hours(m.s)))));
     const to = Math.min(24, Math.max(20, Math.ceil(hours(now)), ...today.map((m) => Math.ceil(hours(m.e)))));
-    // The day ends before Kepler at the bottom right (the mascot stands on the rim there).
-    const x0 = W * 0.05, x1 = Math.min(W * 0.95, W - (jcan.offsetWidth ? jcan.offsetWidth + 20 : 0));
-    const xOf = (t) => x0 + ((x1 - x0) * (Math.min(to, Math.max(from, hours(t))) - from)) / (to - from);
-    const along = (xa, xb) => { let p = ""; for (let x = xa; x < xb; x += 3) p += `${p ? "L" : "M"}${x.toFixed(1)} ${rimY(x).toFixed(1)}`; return `${p}L${xb.toFixed(1)} ${rimY(xb).toFixed(1)}`; };
-    const arcPath = `M -24 ${edge} A ${R.toFixed(1)} ${R.toFixed(1)} 0 0 1 ${W + 24} ${edge}`;
-    let out = `<defs><linearGradient id="oPlanet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1a33"/><stop offset=".5" stop-color="#060b18"/><stop offset="1" stop-color="#020309"/></linearGradient></defs>
-      <path d="${arcPath} L ${W + 24} ${Hs + 40} L -24 ${Hs + 40} Z" fill="url(#oPlanet)"/><path class="haze" d="${arcPath}"/><path class="rim" d="${arcPath}"/>`;
-    const step = to - from > 16 ? 3 : 2;
-    for (let hr = Math.ceil(from); hr <= Math.floor(to); hr++) {
-      const x = xOf(d0 + hr * 3_600_000), y = rimY(x);
-      out += `<line class="tick" x1="${x}" y1="${y}" x2="${x}" y2="${y + (hr % step ? 3 : 6)}"/>`;
-      if (hr % step === 0) out += `<text class="hour" x="${x}" y="${y + 15}" text-anchor="middle">${String(hr).padStart(2, "0")}</text>`;
+    const x0 = W * 0.17, x1 = W * 0.83, xOf = (t) => x0 + ((x1 - x0) * (Math.min(to, Math.max(from, hours(t))) - from)) / (to - from); // where the arc is in sight
+    const along = (a, b) => { let p = ""; for (let x = a; x < b; x += 6) p += `${p ? "L" : "M"}${x.toFixed(1)} ${y(x).toFixed(1)}`; return `${p}L${b.toFixed(1)} ${y(b).toFixed(1)}`; };
+    const arc = along(-60, W + 60);
+    let out = `<defs><linearGradient id="oHz"><stop stop-color="rgb(var(--light))" stop-opacity="0"/><stop offset=".5" stop-color="rgb(var(--pale))"/><stop offset="1" stop-color="rgb(var(--light))" stop-opacity="0"/></linearGradient>
+      <filter id="oHzA" x="-5%" y="-300%" width="110%" height="700%"><feGaussianBlur stdDeviation="16"/></filter><filter id="oHzB" x="-5%" y="-150%" width="110%" height="400%"><feGaussianBlur stdDeviation="4"/></filter></defs>
+      <path d="${arc}" fill="none" stroke="url(#oHz)" stroke-width="26" opacity=".5" filter="url(#oHzA)"/><path d="${arc}" fill="none" stroke="url(#oHz)" stroke-width="7" opacity=".7" filter="url(#oHzB)"/><path d="${arc}" fill="none" stroke="url(#oHz)" stroke-width="2.2"/>`;
+    // The words under it, one row: now first, then the meetings from the next on; one that has no room keeps its title for the pointer.
+    const words = [], free = (x, w) => words.every(([a, b]) => x + w / 2 < a - 10 || x - w / 2 > b + 10);
+    const say = (x, text, cls, w = text.length * 6.6) => { const at = Math.max(x0 - 40 + w / 2, Math.min(x1 + 40 - w / 2, x)); if (!free(at, w)) return ""; words.push([at - w / 2, at + w / 2]); return `<text x="${at.toFixed(1)}" y="${(Math.max(y(at - w / 2), y(at), y(at + w / 2)) + 21).toFixed(1)}" class="${cls}">${esc(text)}</text>`; };
+    const nx = xOf(now);
+    let labels = "";
+    if (current) labels += say((xOf(current.s) + Math.max(xOf(current.s) + 6, xOf(current.e))) / 2, `${hm(now)} ${cut(current.subject, 30)}`, "on");
+    else labels += say(nx, hm(now), "on");
+    for (const m of [...today].sort((a, b) => Number(a.e <= now) - Number(b.e <= now) || a.s - b.s)) {
+      const a = xOf(m.s), b = Math.max(a + 6, xOf(m.e)), st = m.e <= now ? "past" : m.s - now <= 15 * 60000 && m.s > now ? "soon" : m.s <= now ? "on" : "later";
+      const d = along(a, b);
+      out += `<path class="mglow ${st}" d="${d}" filter="url(#oHzB)"/><path class="meet ${st}" d="${d}"><title>${esc(`${hm(m.s)}–${hm(m.e)} ${m.subject}${m.location ? ` · ${m.location}` : ""}`)}</title></path>`;
+      if (st !== "on" || m !== current) labels += say((a + b) / 2, `${hm(m.s)} ${cut(m.subject, 30)}`, st);
     }
-    // The meetings: arcs along the rim; their labels above, in two rows so they do not run into each other.
-    const rows = [-Infinity, -Infinity];
-    for (const m of today) {
-      const xa = xOf(m.s), xb = Math.max(xa + 4, xOf(m.e));
-      const state = m.e <= now ? "past" : m.s <= now ? "now" : m.s - now <= 15 * 60000 ? "soon" : "later";
-      out += `<path class="meet ${state}" d="${along(xa, xb)}"><title>${esc(`${hm(m.s)}–${hm(m.e)} ${m.subject}${m.location ? ` · ${m.location}` : ""}`)}</title></path>`;
-      // A label ends where the day ends: a late meeting's ran into the mascot.
-      const text = `${hm(m.s)} ${cut(m.subject, 28)}`, w = text.length * 6.2, lx = Math.max(x0, Math.min(xa, x1 - w));
-      const row = rows.findIndex((end) => end < lx - 8);
-      if (row < 0) continue;
-      rows[row] = lx + w;
-      // Above the rim's highest point under the label: on a curve its left end alone let the rows touch.
-      const base = Math.min(rimY(lx), rimY(Math.min(lx + w, x1)), rimY(Math.max(lx, Math.min(W / 2, lx + w))));
-      out += `<text class="label ${state}" x="${lx}" y="${base - 10 - row * 16}">${esc(text)}</text>`;
-    }
-    if (allDay.length) out += `<text class="note" x="${x0}" y="${rimY(x0) - 44}">${esc(`All day · ${cut(allDay[0].subject, 40)}${allDay.length > 1 ? ` (+${allDay.length - 1})` : ""}`)}</text>`;
-    if (!current && !next && tomorrow) out += `<text class="note" x="${x1}" y="${rimY(x1) - 44}" text-anchor="end">${esc(`Tomorrow ${hm(tomorrow.s)} · ${cut(tomorrow.subject, 34)}`)}</text>`;
-    // Now: a light on the rim, while the day's span holds it.
-    if (hours(now) >= from && hours(now) <= to) {
-      const x = xOf(now), y = rimY(x);
-      out += `<line class="nowline" x1="${x}" y1="${y - 30}" x2="${x}" y2="${y}"/><circle class="nowglow" cx="${x}" cy="${y}" r="9"/><circle class="nowdot" cx="${x}" cy="${y}" r="3.2"><title>Now, ${hm(now)}</title></circle>`;
-    }
+    out += `${labels}<circle cx="${nx.toFixed(1)}" cy="${y(nx).toFixed(1)}" r="9" fill="rgba(var(--light),.45)" filter="url(#oHzB)"/><circle cx="${nx.toFixed(1)}" cy="${y(nx).toFixed(1)}" r="4.5" fill="#fff"><title>Now, ${hm(now)}</title></circle>`;
     svg.setAttribute("viewBox", `0 0 ${W} ${Hs}`);
-    svg.innerHTML = out;
+    setHTML(svg, out);
   }
 
-  // ── the mails waiting for the owner: a chip in the bar ("2 mails for you"; amber with a deadline, one handed over or an
+  // ── the mails waiting for the owner: in the line at the top (amber with a deadline, one handed over or an
   // important one); a click opens the Mail station (the mail-calendar plugin's) ──
   const MAIL_STATION = "plugin:mail-calendar:mail";
   function drawMailChip() {
-    const list = cockpit?.mail ?? [], chip = $("oMail");
-    chip.hidden = !list.length;
-    chip.classList.toggle("urgent", list.some((m) => m.importance === "high" || m.pinned || m.due));
-    chip.textContent = `${list.length} ${list.length === 1 ? "mail" : "mails"} for you`;
+    const list = cockpit?.mail ?? [], chip = $("oMail"), there = pluginStations.has(MAIL_STATION);
+    chip.hidden = device ? !list.length : !there;
+    chip.classList.toggle("need", list.some((m) => m.importance === "high" || m.pinned || m.due));
+    chip.classList.toggle("on", stationOpen(MAIL_STATION));
+    setHTML(chip, `Mail<b>${list.length || ""}</b>`);
   }
   $("oMail").addEventListener("click", () => { if (pluginStations.has(MAIL_STATION)) zoomPluginStation(MAIL_STATION); });
 
-  // ── His VPN (; assistant/vpn.js): a chip in the bar — until when the VPN gateway lets the session run,
+  // ── His VPN (; assistant/vpn.js): in the line at the top — until when the VPN gateway lets the session run,
   // the login under way, or off: a click logs in (FortiClient's SAML Login; Duo's push on the owner's phone). The phone and the
   // tablet show it among their chips while it is not up — a login from the road. ──
   const VPN_STEPS = { starting: "starting", gui: "starting FortiClient", clicked: "logging in", password: "confirm Duo on your phone", page: "logging in" };
@@ -1468,9 +1376,9 @@
     const el = $("oVpn"), v = vpnView(vpnState);
     el.hidden = !!device || !v;
     if (!v) return;
-    el.className = `o-chip vpn ${v.cls}`;
+    el.className = `o-way vpn ${v.cls}`;
     el.title = v.title;
-    setHTML(el, `<i></i>${esc(v.text)}`);
+    setHTML(el, esc(v.text));
   }
   const vpnLogin = () => { if (vpnState?.available && !vpnState.connected && !vpnState.busy) vscode.postMessage({ type: "orbit:vpnLogin" }); };
   $("oVpn").addEventListener("click", vpnLogin);
@@ -1490,11 +1398,8 @@
   const teamsSignIn = () => { if (signIn) vscode.postMessage({ type: "orbit:teamsSignIn", code: signIn.code, url: signIn.url }); };
   $("oSignIn").addEventListener("click", (e) => { if (e.target.closest("[data-signin]")) teamsSignIn(); });
 
-  // ── Kepler's side column (the chat needs only its reading width): beside a session's chat what is no
-  // session — on-call (brain/modules/onCall: its overview, orbit:oncall), what Kepler asks himself (a fact check, a
-  // report's handover: the stream's `asks`; the owner's offer: the cockpit's), the other sessions waiting for the owner (the day's
-  // meetings stay in sight on the horizon below). Over the orbit, on-call is a satellite and a question of Kepler's a moon by the sun; either opens the same
-  // as a sheet. An on-call alert and a report count as needing the owner; a fact check does not (it blocks no work). ──
+  // ── what Kepler asks itself, on-call and the red pipelines: on the PC the card in the middle speaks for each (needs); a
+  // click on Kepler, and the phone's sheet, show them all together, with the context and the free word. ──
   const RCLS = { running: "run", quiet: "ok", held: "alert", kept: "alert", alerted: "alert", failed: "fail", unreached: "dim" };
   const ADVICE = { true: "True", false: "False", backlog: "Backlog", text: "In other words", unknown: "Don't know" };
   const drafts = {}; // ask id → what he typed, over the redraws
@@ -1570,41 +1475,9 @@
   }
   const offerCard = (o) => `<div class="j-card ice"><div class="lb">Offer · expires ${esc(inMin(Date.parse(o.expiresAt) - Date.now()))}</div><div class="q">${esc(o.message)}</div>
       <div class="j-opts"><button type="button" data-offer="yes">Yes</button><button type="button" data-offer="no">No</button></div></div>`;
-  function waitCard(s) {
-    const opts = s.ask?.options ? s.ask.options.map((o) => `<button type="button" data-sans="${o === "Allow" ? "allow" : "deny"}">${esc(o)}</button>`).join("")
-      : s.card ? (s.card.options ?? []).slice(0, 4).map((o) => `<button type="button" data-cans="${esc(o)}">${esc(o)}</button>`).join("") : "";
-    return `<div class="j-card amber" data-skey="${esc(s.key)}"><div class="lb"><i style="background: ${colorOf(s.repo)}"></i>${esc(`${s.repo ?? ""} · ${titleOf(s)}`)}</div>
-      <div class="q">${esc(s.ask?.question ?? s.card?.question ?? s.tail ?? "")}</div><div class="j-opts">${opts}<button type="button" class="quiet" data-go>Open</button></div></div>`;
-  }
-  // The column's sections, [widget, html]: a widget each on the desk. Over the orbit (the sheet) only on-call and what
-  // Kepler asks — the rest is the orbit itself.
-  function asideParts(pre, overOrbit = false) {
+  // The sheet's sections, [id, html].
+  function sheetParts(pre) {
     const parts = [];
-    // Research: a term or a question, Enter looks it up (the station opens); the last three again.
-    if (!overOrbit) parts.push(["research", `<div class="k">Research<button type="button" class="go" data-research-open>open</button></div>
-      <input class="j-free" id="${pre}research" data-draft="research" placeholder="A term or a question — Enter looks it up" value="${esc(drafts.research ?? "")}" autocomplete="off">
-      ${researchItems.slice(0, 3).map((i) => `<button type="button" class="j-recent" data-research-id="${esc(i.id)}" title="${esc(i.q)}">${esc(i.q)}</button>`).join("")}`]);
-    // Holodeck: a system or a thing, Enter builds it (the station opens); the last three again. Not on touch yet.
-    if (!overOrbit && !device && on("holodeck")) parts.push(["holodeck", `<div class="k">Holodeck<button type="button" class="go" data-holo-open>open</button></div>
-      <input class="j-free" id="${pre}holodeck" data-draft="holodeck" placeholder="A system or a thing — Enter builds it" value="${esc(drafts.holodeck ?? "")}" autocomplete="off">
-      ${holoItems.slice(0, 3).map((i) => `<button type="button" class="j-recent" data-holo-id="${esc(i.id)}" title="${esc(i.subject)}">${esc(i.title || i.subject)}</button>`).join("")}`]);
-    // Music: what Spotify plays — its controls, the volume, the device, a like, Kepler Radio with its genres and a
-    // rating, a free text played.
-    if (!overOrbit && music) parts.push(["music", musicWidget(pre)]);
-    // System: the PC's load and Kepler's part of it (the PC only: orbit:system comes to the page that asked).
-    if (!overOrbit && sysView) parts.push(["system", systemWidget()]);
-    // News: the newest edition's front page and desks, a headline each, in the language the station shows (the station
-    // opens on the page clicked); today's not out yet though due: a line saying so over the last one's.
-    if (!overOrbit && newsOn() && newsSum) {
-      const e = newsSum.edition, de = newsStation.lang() === "de", side = e ? e[newsStation.lang()] ?? e.de : { pages: [] };
-      const pending = newsSum.pending && (newsSum.pending === "network"
-        ? (de ? "Heutige Ausgabe wartet auf journalistischen Input" : "Today's edition awaits journalistic input")
-        : (de ? "Heutige Ausgabe im Druck" : "Today's edition is at the press"));
-      parts.push(["news", `<div class="k">News<button type="button" class="go" data-news-open>open</button></div>
-        ${pending ? `<div class="j-npend">${esc(pending)}</div>` : ""}
-        ${e ? `<div class="j-ndate">${esc(new Date(`${e.date}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }))} · ${side.pages.length} page${side.pages.length === 1 ? "" : "s"}</div>` : newsSum.next && !pending ? `<div class="j-ndate">${esc(de ? "Noch keine Ausgabe — die erste erscheint" : "No edition yet — the first comes out")} ${esc(new Date(newsSum.next).toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" }))}</div>` : ""}
-        ${side.pages.map((p) => `<button type="button" class="j-nrow${p.key === "front" ? " lead" : ""}" data-news-page="${esc(p.key)}" title="${esc(`${p.title}: ${p.headline}`)}"><span class="k2">${esc(p.title)}</span><span class="h">${esc(p.headline)}</span></button>`).join("")}`]);
-    }
     // On touch on-call has no place of its own: the alerts to answer are all of it there, each of them, and with or without
     // its overview (not read yet, or on-call has stopped since).
     const alerts = asks.filter((a) => a.kind === "oncall"), oc = oncallO?.status ? ocState(oncallO) : null;
@@ -1612,31 +1485,12 @@
       parts.push(["oncall", `<div class="k">On-call${device ? "" : '<button type="button" class="go" data-oncall-open>open</button>'}</div>
         ${oc ? `<div class="o-oc ${oc.cls}"><div class="st"><i></i>${esc(oc.head)}</div><div class="sub">${esc(oc.sub)}</div>${ocLine(oncallO)}</div>` : ""}${(device ? alerts : alerts.slice(0, 1)).map((a) => askCard(a, pre)).join("")}`]);
     }
-    // Red pipelines: in the sheet only — on the orbit they pop up over the Earth (pipelinesHTML, #oAlarm), where a
-    // widget slot behind the others would hide them.
     const red = pipelinesHTML();
-    if (overOrbit && red) parts.push(["pipelines", red]);
+    if (red) parts.push(["pipelines", red]);
     const know = knowledgeCard();
     if (know) parts.push(["knowledge", `<div class="k">Knowledge<button type="button" class="go" data-knowledge-open>open</button></div>${know}`]);
     const mine = asks.filter((a) => a.kind !== "oncall"), offer = cockpit?.offer;
     if (mine.length || offer) parts.push(["asks", `<div class="k">${esc(Who())} asks</div>${offer ? offerCard(offer) : ""}${mine.map((a) => (a.kind === "fact" ? factCard(a, pre) : askCard(a, pre))).join("")}`]);
-    if (!overOrbit) {
-      // Once each (one question three times): what Kepler asks has its own section above, the owner's card
-      // stands for the question of a session he drives.
-      const shown = (k) => (docked() ? deskChats.includes(k) : k === focused);
-      const waiting = sessions.filter((s) => !shown(s.key) && s.kind !== "ask" && !(s.operator && s.ask)
-        && (s.ask || s.card));
-      if (waiting.length) parts.push(["waiting", `<div class="k">Waiting for you<span class="n">${waiting.length}</span></div>${waiting.map(waitCard).join("")}`]);
-    }
-    // The plugins' widgets (KeplerOrbit.registerWidget): each its own HTML, shown while it has some; a plugin with a
-    // station has its "open" in the head, as the built-in widgets do.
-    if (!overOrbit) for (const [k, w] of pluginWidgets) {
-      let html = "";
-      try { html = String(w.render(w.state) ?? ""); } catch (e) { console.error(`[plugin:${w.plugin}] widget ${w.id}: ${e.message}`); html = `<div class="j-hint">This widget failed: ${esc(e.message)}</div>`; }
-      const st = [...pluginStations].find(([, s]) => s.plugin === w.plugin)?.[0];
-      const open = st ? `<button type="button" class="go" data-pstation-open="${esc(st)}">open</button>` : "";
-      if (html) parts.push([k, `<div class="k">${esc(w.title)}${open}</div><div class="o-pw" data-pw="${esc(k)}">${html}</div>`]);
-    }
     return parts;
   }
   // Red pipelines (the cockpit's GitHub runs): open the run, or seen — off the list until the next red one.
@@ -1646,7 +1500,6 @@
         <div class="lb">CI · ${esc(g.repo)}</div><div class="q">${esc(g.name || "workflow")} is red</div><div class="ctx">${esc([g.branch, g.cause || "cause not parsed yet"].filter(Boolean).join(" · "))}</div>
         <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button>${g.name ? `<button type="button" class="quiet" data-mute-repo="${esc(g.repo)}" data-mute-wf="${esc(g.name)}" title="Mute this pipeline — it never pops up again (Settings › GitHub hears it again)">Mute</button>` : ""}</div></div>`).join("")}` : "";
   }
-  const asideHTML = (pre, overOrbit = false) => asideParts(pre, overOrbit).map(([, h]) => `<section class="o-as">${h}</section>`).join("");
   // The knowledge questions (assistant/factChecks.js): Kepler researches each itself and settles it; only an important one
   // no source decides waits for the owner (on the deck, one at a time). The card opens the Knowledge station.
   function knowledgeCard() {
@@ -1655,64 +1508,111 @@
     const line = [q.forOwner && `${q.forOwner} for you`, q.checking && `${q.checking} being researched`, q.queued && `${q.queued} queued${q.waitsFor ? ` (waits for ${q.waitsFor})` : ""}`, q.settledToday && `${q.settledToday} settled today`].filter(Boolean).join(" · ");
     return `<button type="button" class="j-card ice" data-knowledge-open title="The knowledge net, the fact checks, the atlas"><div class="q">${esc(line || "Nothing open")}</div></button>`;
   }
-  const keplerSheetHTML = () => `<h2>${esc(Who())}</h2><div class="o-aside">${asideHTML("js-", true) || `<p>Nothing from the watchdog or ${esc(assistant)} right now.</p>`}</div>${device ? stationLines().map((l) => `<div class="t-kl"><div>${esc(l.title)}${l.note ? `<small>${esc(l.note)}</small>` : ""}</div><button type="button" data-pstation-open="${esc(l.id)}">${esc(l.button)}</button></div>`).join("") : ""}<div class="o-acts"><button type="button" data-sheet="close">Close</button></div>`;
+  const keplerSheetHTML = () => `<h2>${esc(Who())}</h2><div class="o-aside">${sheetParts("js-").map(([, h]) => `<section class="o-as">${h}</section>`).join("") || `<p>Nothing from the watchdog or ${esc(assistant)} right now.</p>`}</div>${device ? stationLines().map((l) => `<div class="t-kl"><div>${esc(l.title)}${l.note ? `<small>${esc(l.note)}</small>` : ""}</div><button type="button" data-pstation-open="${esc(l.id)}">${esc(l.button)}</button></div>`).join("") : ""}<div class="o-acts"><button type="button" data-sheet="close">Close</button></div>`;
   function openKeplerSheet() {
     sheetKey = null;
     sheetKind = "kepler";
     sheet.setAttribute("aria-label", Who());
-    sheet.innerHTML = keplerSheetHTML();
+    sheet.innerHTML = sheetWas = keplerSheetHTML();
     sheet.hidden = false;
   }
-  // Drawn again when what it shows changed (the satellite and the moon draw from the same); what he types and where the owner's
-  // cursor is stay. A click in it may change it in place (a button disabled): drawn afresh the next time then.
-  let asideWas = null;
-  function drawAside() {
-    if (railShown()) drawRail();
-    const parts = asideParts("ja-"), html = parts.map(([, h]) => `<section class="o-as">${h}</section>`).join("");
-    const jsheet = !sheet.hidden && sheetKind === "kepler" ? keplerSheetHTML() : "";
-    const alarm = device ? "" : pipelinesHTML();
-    const was = `${deskMode()}|${[...popped].join(",")}|${html}${jsheet}${alarm}`;
-    if (was === asideWas) return;
-    asideWas = was;
-    const act = document.activeElement, keep = act?.dataset?.draft ? { id: act.id, at: act.selectionStart } : null;
-    const bare = focusEl.classList.contains("bare");
-    if (cockpitOn()) drawWidgets(parts);
-    else if (desktopOn()) drawColumn(parts);
-    else { $("oFloat").replaceChildren(); $("oAside").innerHTML = html; }
-    // On a desktop screen the column takes no room while it has nothing (or everything is out on the orbit): the middle
-    // grows, and a maximized window with it.
-    focusEl.classList.toggle("bare", desktopOn() ? !parts.some(([id]) => !popped.has(id)) : !html);
-    if (bare !== focusEl.classList.contains("bare")) requestAnimationFrame(() => { relayout(); desk.fit(); });
-    if (jsheet) sheet.innerHTML = jsheet;
-    const alarmEl = $("oAlarm");
-    alarmEl.hidden = !alarm;
-    alarmEl.innerHTML = alarm;
-    if (keep) { const i = document.getElementById(keep.id); if (i) { i.focus(); i.setSelectionRange(keep.at, keep.at); } }
-    // Over the orbit: the satellite.
-    const sat = $("oSat");
-    sat.hidden = !oncallO?.status;
-    if (!sat.hidden) {
-      const st = ocState(oncallO);
-      sat.className = `o-sat ${st.cls}`;
-      sat.querySelector(".t").textContent = `On-call · ${st.short}`;
-      sat.title = `On-call: ${st.head} — ${st.sub}`;
+  let sheetWas = "";
+
+  // ── the widgets (media/widgets.js): the page's own and the plugins', each at one of three sizes, words and light. What
+  // has nothing to show is not there. ──
+  const line = (b, span = "", attr = "", cls = "") => `<button type="button" class="wd-r${cls ? ` ${cls}` : ""}" ${attr}><b>${esc(b)}</b>${span ? `<span>${esc(span)}</span>` : ""}</button>`;
+  const LINES = { s: 1, m: 3, l: 7 }; // how many of them a size shows
+  function widgetDefs() {
+    const defs = [];
+    if (music) defs.push({ id: "music", title: "Music", open: true, bare: () => true, html: musicWidget });
+    if (newsOn() && newsSum) defs.push({ id: "news", title: "News", open: true, html: newsWidget });
+    const { today, tomorrow, allDay, now } = dayOfMeetings();
+    if (cockpit) defs.push({ id: "calendar", title: "Calendar", html: (size) => {
+      const left = [...allDay.map((m) => ({ ...m, when: "All day" })), ...today.filter((m) => m.e > now).map((m) => ({ ...m, when: m.s <= now ? `until ${hm(m.e)}` : hm(m.s) })), ...tomorrow.map((m) => ({ ...m, when: `${new Date(m.s).toLocaleDateString("en-GB", { weekday: "short" })} ${hm(m.s)}` }))];
+      return left.slice(0, LINES[size]).map((m) => `<div class="wd-r"><b>${esc(m.subject)}</b><span>${esc([m.when, m.location].filter(Boolean).join(", "))}</span></div>`).join("") || "<p>No meetings today.</p>";
+    } });
+    const oc = oncallO?.status ? ocState(oncallO) : null;
+    if (oc) defs.push({ id: "oncall", title: "On-call", open: true, html: (size) => line(oc.cls === "ok" ? "All quiet" : oc.head, size === "s" ? oc.sub : "", "data-oncall-open", oc.cls === "alert" ? "am" : "") + (size === "s" ? "" : `${ocLine(oncallO)}<p>${esc(oc.sub)}</p>`)
+      + (size === "l" ? (oncallO.rounds ?? []).slice(0, 5).map((r) => line(r.verdict?.title ?? `A ${r.kind} round`, `${r.state}, ${whenText(r.createdAt)}`, "data-oncall-open")).join("") : "") });
+    if (questions) defs.push({ id: "knowledge", title: "Knowledge", open: true, sizes: ["s", "m"], html: (size) => {
+      const q = questions, rows = [[q.forOwner, "for you", "am"], [q.checking, "being looked into", ""], [q.queued, `queued${q.waitsFor ? `, waits for ${q.waitsFor}` : ""}`, ""], [q.settledToday, "settled today", ""]].filter(([n]) => n);
+      return rows.slice(0, LINES[size]).map(([n, t, cls]) => line(`${n} ${n === 1 ? "question" : "questions"}`, t, "data-knowledge-open", cls)).join("") || line("Nothing open", "", "data-knowledge-open");
+    } });
+    defs.push({ id: "research", title: "Research", open: true, html: (size) => `<input type="text" data-draft="research" placeholder="Look something up" aria-label="Look something up" value="${esc(drafts.research ?? "")}" autocomplete="off">${size === "s" ? "" : `<div style="margin-top: 14px">${researchItems.slice(0, size === "m" ? 3 : 8).map((i) => `<button type="button" class="wd-r" data-research-id="${esc(i.id)}"><b>${esc(i.q)}</b></button>`).join("")}</div>`}` });
+    if (!device && on("holodeck")) defs.push({ id: "holodeck", title: "Holodeck", open: true, html: (size) => `<input type="text" data-draft="holodeck" placeholder="Build a system or a thing" aria-label="Build a system or a thing" value="${esc(drafts.holodeck ?? "")}" autocomplete="off">${size === "s" ? "" : `<div style="margin-top: 14px">${holoItems.slice(0, size === "m" ? 3 : 8).map((i) => `<button type="button" class="wd-r" data-holo-id="${esc(i.id)}"><b>${esc(i.title || i.subject)}</b></button>`).join("")}</div>`}` });
+    if (sysView) defs.push({ id: "system", title: "System", html: systemWidget });
+    // The plugins' (KeplerOrbit.registerWidget): its own HTML for the size, there while it has some; with a station of its
+    // own its title leads there.
+    for (const [k, w] of pluginWidgets) {
+      const render = (size) => { try { return String(w.render(w.state, { size }) ?? ""); } catch (e) { console.error(`[plugin:${w.plugin}] widget ${w.id}: ${e.message}`); return `<p class="wd-bad">This widget failed: ${esc(e.message)}</p>`; } };
+      defs.push({ id: k, title: w.title, sizes: w.sizes, empty: !render(w.sizes[0]), open: [...pluginStations.values()].some((s) => s.plugin === w.plugin), html: (size) => `<div class="o-pw" data-pw="${esc(k)}">${render(size)}</div>` });
     }
-    if (device) drawTouch();
+    return defs;
   }
+  function newsWidget(size) {
+    const e = newsSum.edition, de = newsStation.lang() === "de", side = e ? e[newsStation.lang()] ?? e.de : null;
+    const pending = newsSum.pending && (newsSum.pending === "network" ? (de ? "Heutige Ausgabe wartet auf journalistischen Input" : "Today's edition awaits journalistic input") : (de ? "Heutige Ausgabe im Druck" : "Today's edition is at the press"));
+    if (!side) return `<p>${esc(pending || (newsSum.next ? `${de ? "Die erste Ausgabe erscheint" : "The first edition comes out"} ${new Date(newsSum.next).toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" })}.` : ""))}</p>`;
+    const n = LINES[size] - (pending ? 1 : 0);
+    return (pending ? `<p>${esc(pending)}</p>` : "") + side.pages.slice(0, Math.max(1, n)).map((p) => `<button type="button" class="wd-r" data-news-page="${esc(p.key)}" title="${esc(p.headline)}"><b>${esc(p.headline)}</b><span>${esc(p.title)}</span></button>`).join("");
+  }
+  const widgets = window.KeplerWidgets({ stage, box: $("oWidgets"), tray: $("oTray"), ghost: stage.appendChild(Object.assign(document.createElement("div"), { className: "wd-ghost", hidden: true })), changed: () => deskSave(), more: () => { arrange(false); zoomMarket(); } });
+  // Arranging: the widgets in their frames, a tray with those there are; the windows stand aside meanwhile.
+  function arrange(yes) {
+    if (yes === widgets.arranging || !docked()) return;
+    everything.close();
+    closeSheet();
+    widgets.arrange(yes);
+    $("oDone").hidden = $("oStartOver").hidden = !yes;
+    $("oSearch").hidden = $("oAllWay").hidden = $("oNew").hidden = yes;
+    $("oMakeHow").textContent = `Drag a widget to where you want it. Or tell ${Who()}: “music to the right, small”.`;
+    for (const id of shownWindows()) desk.el(id).classList.toggle("dw-aside", yes);
+    relayout();
+  }
+  $("oDone").addEventListener("click", () => arrange(false));
+  $("oStartOver").addEventListener("click", () => widgets.reset());
+  // One placed by word (the assistant's tool: assistant/tools/orbit.js, orbit:widget).
+  const byWord = (list, q, words = () => "") => { const s = String(q ?? "").trim().toLowerCase(); return s && (list.find((x) => x.title.toLowerCase() === s) ?? list.find((x) => x.title.toLowerCase().includes(s) || s.includes(x.title.toLowerCase())) ?? list.find((x) => words(x).toLowerCase().split(" ").includes(s))); };
+  function widgetByWord(m) {
+    if (!docked()) return; // the PC's
+    const all = widgets.ids(), w = byWord(all, m.widget);
+    if (w) widgets.put(w.id, { size: m.size ?? null, x: m.x ?? null, y: m.y ?? null, away: !!m.away });
+    vscode.postMessage({ type: "orbit:done", rid: m.rid, ok: !!w, name: w?.title, names: all.map((x) => x.title) });
+  }
+  // A place or a session opened by word (orbit:go).
+  function goByWord(m) {
+    if (!docked()) return;
+    const all = places(), p = byWord(all, m.place, (x) => x.words) ?? byWord(sessionRows(), m.place);
+    if (p) p.go();
+    vscode.postMessage({ type: "orbit:done", rid: m.rid, ok: !!p, name: p?.title, names: all.map((x) => x.title) });
+  }
+  const OPENS = { music: () => zoomMedia(), news: () => zoomNews(), oncall: () => zoomOncall(), knowledge: () => zoomKnowledge(), research: () => zoomResearch(), holodeck: () => zoomHolodeck() };
+  // Drawn again when what they show changed; what is typed in one and where its cursor is stay.
+  function drawAside() {
+    drawRail();
+    if (sheetKind === "kepler" && !sheet.hidden && !sheet.contains(document.activeElement?.closest("input"))) setSheet();
+    if (device) { drawTouch(); return; }
+    drawWays();
+    if (everything.shown) everything.draw();
+    if (listed() || !visible) return;
+    const act = document.activeElement, keep = act?.dataset?.draft && $("oWidgets").contains(act) ? { w: act.closest(".wd").dataset.w, at: act.selectionStart } : null;
+    widgets.draw(widgetDefs());
+    musicTick();
+    if (keep) { const i = $("oWidgets").querySelector(`[data-w="${CSS.escape(keep.w)}"] [data-draft]`); if (i && i !== document.activeElement) { i.focus(); i.setSelectionRange(keep.at, keep.at); } }
+  }
+  function setSheet() { const html = keplerSheetHTML(); if (sheetWas !== html) sheet.innerHTML = sheetWas = html; }
   function answerAsk(card, text) {
     const t = String(text ?? "").trim();
     if (!t) return;
     card.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
-    asideWas = null;
     delete drafts[card.dataset.ask];
     vscode.postMessage({ type: "orbit:card", id: card.dataset.ask, text: t, oncall: card.hasAttribute("data-oncall") });
   }
-  // A click in the column or the sheet; true when it was the column's.
+  // A click in a widget or the sheet; true when it was theirs.
   function asideClick(e) {
-    const b = e.target.closest("button");
+    const b = e.target.closest("button, img[data-media-open]");
     if (!b || b.disabled) return false;
-    asideWas = null;
-    if (b.dataset.pop) { popWidget(b.dataset.pop); return true; }
+    if (b.dataset.open) { const st = OPENS[b.dataset.open] ?? (() => { const w = pluginWidgets.get(b.dataset.open), k = [...pluginStations].find(([, x]) => x.plugin === w?.plugin)?.[0]; if (k) zoomPluginStation(k, b); }); st(); return true; }
     const card = b.closest("[data-ask]"), sk = b.closest("[data-skey]");
     const off = () => b.closest(".j-card")?.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
     if (b.hasAttribute("data-oncall-open")) { closeSheet(); zoomOncall(); return true; }
@@ -1724,7 +1624,6 @@
     if (b.dataset.holoId) { zoomHolodeck(); holoStation.open(b.dataset.holoId); return true; }
     if (b.dataset.mu) { musicButton(b.dataset.mu); return true; }
     if (b.dataset.muRate) { musicRate(Number(b.dataset.muRate)); return true; }
-    if (b.hasAttribute("data-mu-find")) { musicFind = !musicFind; drawAside(); if (musicFind) document.querySelector("[data-draft=music]")?.focus(); return true; }
     if (b.hasAttribute("data-media-open")) { zoomMedia(); return true; }
     if (b.hasAttribute("data-mu-connect")) { vscode.postMessage({ type: "orbit:mediaConnect" }); return true; }
     if (b.hasAttribute("data-mu-setup")) { zoomMarket(); marketStation.show("spotify"); return true; }
@@ -1760,20 +1659,17 @@
     e.preventDefault();
     if (i.dataset.draft === "research") { research(i.value); drafts.research = ""; i.value = ""; return; }
     if (i.dataset.draft === "holodeck") { holodeck(i.value); drafts.holodeck = ""; i.value = ""; return; }
-    if (i.dataset.draft === "music") { if (i.value.trim()) vscode.postMessage({ type: "orbit:spotifyCtl", action: "text", q: i.value.trim() }); drafts.music = ""; i.value = ""; return; }
     answerAsk(i.closest("[data-ask]"), i.value);
   };
   const asideInput = (e) => { const i = e.target.closest?.("[data-draft]"); if (i) drafts[i.dataset.draft] = i.value; };
-  // The column, the sheet, and the widgets a desktop screen has taken out onto the orbit (#oFloat).
-  for (const el of [$("oAside"), $("oFloat"), sheet]) { el.addEventListener("keydown", asideKey); el.addEventListener("input", asideInput); }
+  for (const el of [$("oWidgets"), sheet]) { el.addEventListener("keydown", asideKey); el.addEventListener("input", asideInput); }
   // The Music widget's slider and device list: the volume once the slider is let go, the device as it is picked.
   const asideChange = (e) => {
     if (e.target.matches?.("[data-mu-vol]")) vscode.postMessage({ type: "orbit:spotifyCtl", action: "volume", percent: Number(e.target.value) });
     if (e.target.matches?.("[data-mu-dev]") && e.target.value) vscode.postMessage(e.target.value === "here" ? { type: "orbit:spotifyCtl", action: "here" } : { type: "orbit:spotifyCtl", action: "transfer", deviceId: e.target.value });
   };
-  for (const el of [$("oAside"), $("oFloat")]) { el.addEventListener("change", asideChange); el.addEventListener("click", asideClick); }
-  $("oAlarm").addEventListener("click", asideClick);
-  $("oSat").addEventListener("click", () => zoomOncall($("oSat")));
+  $("oWidgets").addEventListener("change", asideChange);
+  $("oWidgets").addEventListener("click", asideClick);
   // ── On-call (the Kepler view's tab, a station now): the module's whole overview (media/oncall.js),
   // the host's poll of it (every 30 s while the station shows, every minute else for the satellite). ──
   const ocKept = () => vscode.getState()?.oncall ?? {};
@@ -1792,7 +1688,6 @@
 
   // ── Knowledge: the knowledge net, the fact checks, the atlas, their care and use (media/knowledge.js)
   // — from the Knowledge widget or the rail; the host polls it every 60 s while it shows. ──
-  const KN_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="4" cy="4.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="5.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7.5" cy="12" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 5l4.7.4M5 6l1.8 4.4M11.2 7l-2.6 3.6" stroke="currentColor" stroke-width="1.2"/></svg>';
   const knowledgeStation = mountKnowledge({ root: $("oKnowledge"), active: () => stationOpen("knowledge") });
   function zoomKnowledge(from) {
     zoomIn({ key: "knowledge", station: "knowledge" }, from);
@@ -1802,7 +1697,6 @@
 
   // ── Research ("like the Google widget on the phones"): a term or a question looked up in every
   // source this PC has, written up (media/research.js, assistant/research.js) — from the Research widget or the rail. ──
-  const RS_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2l3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   const researchStation = mountResearch({ root: $("oResearch"), post: (m) => vscode.postMessage(m), active: () => stationOpen("research") });
   function zoomResearch(from) {
     zoomIn({ key: "research", station: "research" }, from);
@@ -1819,7 +1713,6 @@
   // ── The Holodeck ("a super fast 3D object renderer", Tony Stark's hologram workshop): a system or a
   // thing, streamed part by part and drawn as each part arrives (media/holodeck.js, assistant/holodeck/), the owner's own systems
   // from the atlas and the knowledge net — from the Holodeck widget, the rail, a voice or chat turn (orbit:holoShow). ──
-  const HD_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z M2.6 4.9L8 8l5.4-3.1M8 8v6.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
   const holoStation = mountHolodeck({ root: $("oHolodeck"), post: (m) => vscode.postMessage(m), active: () => stationOpen("holodeck") && visible });
   function zoomHolodeck(from) {
     zoomIn({ key: "holodeck", station: "holodeck" }, from);
@@ -1844,54 +1737,42 @@
     like: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13.5S2.5 10 2.5 6.2A2.7 2.7 0 0 1 8 5a2.7 2.7 0 0 1 5.5 1.2C13.5 10 8 13.5 8 13.5z" fill="currentColor"/></svg>',
   };
   const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-  // Compact since the Media station: what plays and its controls; the radio's genres, the search and
-  // the playlists are the station's ("open"); "What should play?" folds behind the magnifier, Enter plays it as before.
-  let musicFind = false;
-  const MU_FIND = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.4 10.4l3.2 3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   const MU_DEVICE = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.4" y="1.6" width="7.2" height="12.8" rx="1.6"/><circle cx="8" cy="9.8" r="2"/></svg>';
-  const MU_MIC = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="6" y="1.8" width="4" height="7.6" rx="2"/><path d="M3.7 7.6a4.3 4.3 0 0 0 8.6 0M8 11.9v2.4"/></svg>';
   MU_ICON.back = '<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 8.2a5 5 0 1 0 1.6-3.7"/><path d="M2.6 2.4v2.8h2.8"/><text x="8.2" y="10.4" font-size="5.2" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">15</text></svg>';
   MU_ICON.fwd = '<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13 8.2a5 5 0 1 1-1.6-3.7"/><path d="M13.4 2.4v2.8h-2.8"/><text x="7.8" y="10.4" font-size="5.2" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial" font-weight="700">30</text></svg>';
-  function musicWidget(pre) {
+  // What plays and its controls: small in one line, medium with where it stands, large with the volume, the device, the
+  // radio and the owner's rating of its pick. Playlists, podcasts and the search are the Music station's.
+  function musicWidget(size) {
     // Not signed in to Spotify yet: the way there (the browser's consent on the PC), nothing else — without the app's keys
     // first those, on the plugin's page in the Marketplace.
-    if (music.connected === false && music.keys === false) return `<div class="k">Music</div>
-      <div class="mu-idle"><span>${device ? "Spotify needs its app's keys — set them up on the PC" : "Spotify needs its app's keys first"}</span>${device ? "" : '<button type="button" class="mu-conn" data-mu-setup title="The Spotify plugin\'s page in the Marketplace">Set up</button>'}</div>`;
-    if (music.connected === false) return `<div class="k">Music${device ? "" : '<button type="button" class="go" data-media-open>open</button>'}</div>
-      <div class="mu-idle"><span>${device ? "Spotify is not connected — connect it on the PC" : "Spotify is not connected yet"}</span>${device ? "" : '<button type="button" class="mu-conn" data-mu-connect title="Sign in to Spotify in your browser">Connect</button>'}</div>`;
-    const st = music.state, devices = music.devices ?? [];
-    const active = devices.find((d) => d.isActive);
-    const vol = active?.volumePercent ?? null;
-    const radio = music.radio;
-    const radioBtn = radio ? `<button type="button" class="mu-radio${radio.on ? " on" : ""}" data-mu="radio" title="${radio.on ? "The radio plays: the next songs are picked as you listen" : "The radio: the next song always, picked for your taste"}${radio.picking ? " — picking now" : ""}">Radio</button>` : "";
-    const head = `<div class="k">Music<button type="button" class="go mu-find" data-mu-find title="What should play?" aria-label="What should play?">${MU_FIND}</button><button type="button" class="go" data-media-open>open</button></div>`;
-    const find = musicFind ? `<input class="j-free mu-free" id="${pre}music" data-draft="music" placeholder="What should play? — Enter plays it" value="${esc(drafts.music ?? "")}" autocomplete="off">` : "";
+    if (music.connected === false) return music.keys === false
+      ? '<p>Spotify needs its app\'s keys first.</p><div class="wd-b"><button type="button" data-mu-setup>Set it up</button></div>'
+      : '<p>Spotify is not connected yet.</p><div class="wd-b"><button type="button" data-mu-connect>Connect it</button></div>';
+    const st = music.state, devices = music.devices ?? [], active = devices.find((d) => d.isActive), radio = music.radio;
     const note = musicNote && Date.now() < musicNote.until ? `<div class="mu-note${musicNote.bad ? " bad" : ""}">${esc(musicNote.text)}</div>` : "";
-    // New podcast episodes (the station's Podcasts, from Kepler's last read of the owner's shows): one amber line while any wait.
-    const pc = music.podcasts, more = pc ? pc.shows.length - 2 : 0;
-    const pods = pc?.newCount ? `<button type="button" class="mu-pod" data-media-pods title="Open the new episodes">${MU_MIC}<span><b>${pc.newCount} new episode${pc.newCount === 1 ? "" : "s"}</b> · ${esc(pc.shows.slice(0, 2).join(", "))}${more > 0 ? ` +${more}` : ""}</span><span class="go">›</span></button>` : "";
+    const btn = (attr, title, icon, cls = "") => `<button type="button" class="mu-btn${cls}" ${attr} title="${title}" aria-label="${title}">${icon}</button>`;
     // The device list, this PC in it (api/spotify.js here): named so while its Spotify runs, else offered to start it.
     const here = music.here, offerHere = here && !here.deviceId;
     const where = devices.length || offerHere
-      ? `<label class="mu-devw" title="Plays on: ${esc(active ? (active.id === here?.deviceId ? `This PC · ${active.name}` : active.name) : "pick a device")}">${MU_DEVICE}<select data-mu-dev aria-label="Device">${active ? "" : '<option value="">Pick a device</option>'}${devices.map((d) => `<option value="${esc(d.id)}"${d.isActive ? " selected" : ""}>${esc(d.id === here?.deviceId ? `This PC · ${d.name}` : d.name)}</option>`).join("")}${offerHere ? '<option value="here">This PC — start Spotify</option>' : ""}</select></label>`
+      ? `<label class="mu-devw" title="Plays on: ${esc(active ? (active.id === here?.deviceId ? `This PC, ${active.name}` : active.name) : "pick a device")}">${MU_DEVICE}<select data-mu-dev aria-label="Device">${active ? "" : '<option value="">Pick a device</option>'}${devices.map((d) => `<option value="${esc(d.id)}"${d.isActive ? " selected" : ""}>${esc(d.id === here?.deviceId ? `This PC, ${d.name}` : d.name)}</option>`).join("")}${offerHere ? '<option value="here">This PC, start Spotify</option>' : ""}</select></label>`
       : "";
-    if (!st?.trackName) return `${head}${find}<div class="mu-idle"><span>${devices.length ? "Nothing playing" : "No Spotify device is open"}</span>${where}${radioBtn}</div>${pods}${note}`;
-    const episode = st.itemType === "episode";
-    const now = `<div class="mu-now">${st.albumImageUrl ? `<img class="mu-cover" src="${esc(st.albumImageUrl)}" alt="">` : '<div class="mu-cover none">♪</div>'}
-        <div class="mu-t"><b title="${esc(st.trackName)}">${esc(st.trackName)}</b><span title="${esc(st.artistName ?? "")}">${esc(st.artistName ?? "")}${radio?.on ? ' · <span class="mu-jv">✦ Radio</span>' : ""}</span></div>
-        ${st.trackUri?.startsWith("spotify:track:") ? `<button type="button" class="mu-btn mu-like${music.liked ? " on" : ""}" data-mu="like" title="${music.liked ? "In your liked songs" : "Add to your liked songs"}" aria-label="Like">${MU_ICON.like}</button>` : ""}</div>
-      <div class="mu-prog"><span data-mu-at></span><div class="mu-bar"><i></i></div><span>${mmss(st.durationMs ?? 0)}</span></div>`;
-    const play = `<button type="button" class="mu-btn mu-play" data-mu="${st.isPlaying ? "pause" : "play"}" title="${st.isPlaying ? "Pause" : "Play"}" aria-label="${st.isPlaying ? "Pause" : "Play"}">${st.isPlaying ? MU_ICON.pause : MU_ICON.play}</button>`;
-    // An episode: back 15 s and on 30 s where a track has shuffle and its neighbours.
-    const ctl = `<div class="mu-ctl">${episode
-      ? `<button type="button" class="mu-btn" data-mu-seek="-15000" title="Back 15 s" aria-label="Back 15 seconds">${MU_ICON.back}</button>${play}
-        <button type="button" class="mu-btn" data-mu-seek="30000" title="On 30 s" aria-label="Forward 30 seconds">${MU_ICON.fwd}</button>`
-      : `<button type="button" class="mu-btn${st.shuffleState ? " on" : ""}" data-mu="shuffle" title="Shuffle ${st.shuffleState ? "on" : "off"}" aria-label="Shuffle">${MU_ICON.shuffle}</button>
-        <button type="button" class="mu-btn" data-mu="previous" title="Previous" aria-label="Previous">${MU_ICON.previous}</button>${play}
-        <button type="button" class="mu-btn" data-mu="next" title="Next" aria-label="Next">${MU_ICON.next}</button>`}
-        ${vol != null ? `<input type="range" class="mu-vol" min="0" max="100" value="${vol}" data-mu-vol title="Volume" aria-label="Volume">` : ""}<span class="mu-sp"></span>${where}${radioBtn}
-      </div>`;
-    return `${head}${find}${now}${ctl}${musicRating()}${pods}${note}`;
+    const radioBtn = radio ? `<button type="button" class="wd-link${radio.on ? " on" : ""}" data-mu="radio" title="${radio.on ? "The radio plays: the next songs are picked as you listen" : "The next song always, picked for your taste"}">${radio.on ? "Radio plays" : "Radio"}</button>` : "";
+    if (!st?.trackName) return `<div class="mu-now"><button type="button" class="mu-cover" data-media-open aria-label="Open Music" style="border: 0"></button><div class="mu-t"><b>Nothing plays</b><span>${devices.length ? "" : "No Spotify device is open"}</span></div>${where}</div>${size === "s" ? "" : `<div class="wd-b">${radioBtn}<button type="button" data-media-open>Choose something</button></div>`}${note}`;
+    const episode = st.itemType === "episode", pc = music.podcasts;
+    const back = episode ? btn('data-mu-seek="-15000"', "Back 15 seconds", MU_ICON.back) : btn('data-mu="previous"', "The one before", MU_ICON.previous);
+    const fwd = episode ? btn('data-mu-seek="30000"', "On 30 seconds", MU_ICON.fwd) : btn('data-mu="next"', "The next one", MU_ICON.next);
+    const play = btn(`data-mu="${st.isPlaying ? "pause" : "play"}"`, st.isPlaying ? "Pause" : "Play", st.isPlaying ? MU_ICON.pause : MU_ICON.play);
+    const cover = st.albumImageUrl ? `<img class="mu-cover" src="${esc(st.albumImageUrl)}" alt="" data-media-open style="cursor: pointer">` : '<div class="mu-cover"></div>';
+    const what = `<div class="mu-t" title="${esc(`${st.trackName}\n${st.artistName ?? ""}`)}"><b>${esc(st.trackName)}</b><span>${esc(st.artistName ?? "")}</span></div>`;
+    if (size === "s") return `<div class="mu-now">${cover}${what}<div class="mu-ctl">${back}${play}${fwd}</div></div><div class="mu-prog"><div class="mu-bar"><i></i></div></div>${note}`;
+    const like = st.trackUri?.startsWith("spotify:track:") ? btn('data-mu="like"', music.liked ? "In your liked songs" : "Add to your liked songs", MU_ICON.like, ` mu-q mu-like${music.liked ? " on" : ""}`) : "";
+    const top = `<div class="mu-now">${cover}${what}</div><div class="mu-prog"><div class="mu-bar"><i></i></div><div class="mu-time"><span data-mu-at></span><span>${mmss(st.durationMs ?? 0)}</span></div></div>
+      <div class="mu-ctl">${episode ? "" : btn('data-mu="shuffle"', `Shuffle ${st.shuffleState ? "on" : "off"}`, MU_ICON.shuffle, ` mu-q${st.shuffleState ? " on" : ""}`)}${back}${play}${fwd}${like}</div>`;
+    if (size === "m") return `${top}${note}`;
+    const vol = active?.volumePercent ?? null, more = pc ? pc.shows.length - 2 : 0;
+    return `${top}<div class="mu-more">${vol != null ? `<input type="range" class="mu-vol" min="0" max="100" value="${vol}" data-mu-vol title="Volume" aria-label="Volume">` : '<span style="flex: 1"></span>'}${where}</div>${musicRating()}
+      <div class="wd-b">${radioBtn}<button type="button" data-media-open>Playlists</button></div>
+      ${pc?.newCount ? `<div style="margin-top: 16px">${line(`${pc.newCount} new ${pc.newCount === 1 ? "episode" : "episodes"}`, `${pc.shows.slice(0, 2).join(", ")}${more > 0 ? ` and ${more} more` : ""}`, "data-media-pods")}</div>` : ""}${note}`;
   }
   // ── System (; assistant/systemLoad.js): the PC's CPU (the last 10 min as a curve, Kepler's part in it)
   // and RAM, Kepler's part — the owner's server with its helpers, the owner's sessions, this orbit — and the three busiest programs
@@ -1921,25 +1802,14 @@
     const area = (key) => (pts.length < 2 ? "" : `M${x(0)},${h} ${pts.map((p, i) => `L${x(i)},${y(p[key])}`).join(" ")} L${w},${h} Z`);
     return `<svg class="sy-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><title>CPU, the last 10 min (0–${Math.min(100, top)} %): all, and Kepler's part</title><path class="all" d="${area("total")}"/><path class="j" d="${area("kepler")}"/></svg>`;
   }
-  function systemWidget() {
-    const v = sysView, o = v.orbit ?? { cpu: 0, ram: 0 };
-    const jCpu = v.cpu.kepler + o.cpu, jRam = v.ram.kepler + o.ram;
-    const share = v.cpu.total > 0 ? Math.min(100, (jCpu / v.cpu.total) * 100) : 0;
-    const usedPct = (v.ram.used / v.ram.total) * 100, jPct = Math.min(usedPct, (jRam / v.ram.total) * 100);
-    const row = (cls, name, cpu, ram) => `<div class="sy-r${cls}"><span class="n">${esc(name)}</span><span class="c">${sysPct(cpu)}</span><span class="m">${sysBytes(ram)}</span></div>`;
-    return `<div class="k">System<span class="sy-every">every 10 s</span></div>
-      <div class="sy-row"><span class="sy-l">CPU</span><span class="sy-v">${Math.round(v.cpu.total)}<small>%</small></span>${sysSpark(v.history)}</div>
-      <div class="sy-sub">Kepler <b>${sysPct(jCpu)}</b> · ${Math.round(share)} % of the load</div>
-      <div class="sy-row"><span class="sy-l">RAM</span><span class="sy-v">${(v.ram.used / 2 ** 30).toFixed(1)}<small>GB</small></span>
-        <div class="sy-bar" title="${sysBytes(v.ram.used)} of ${sysBytes(v.ram.total)} in use"><i class="j" style="width: ${jPct.toFixed(1)}%"></i><i class="o" style="width: ${(usedPct - jPct).toFixed(1)}%"></i></div></div>
-      <div class="sy-sub" title="What Kepler holds in RAM">of ${(v.ram.total / 2 ** 30).toFixed(1)} · Kepler holds <b>${sysBytes(jRam)}</b></div>
-      <div class="sy-tree">
-        ${row(" top", "Kepler", jCpu, jRam)}
-        ${row(" in", "Server", v.kepler.server.cpu, v.kepler.server.ram)}
-        ${row(" in", `Sessions (${v.kepler.sessions.count})`, v.kepler.sessions.cpu, v.kepler.sessions.ram)}
-        ${row(" in", "Orbit (this view)", o.cpu, o.ram)}
-        ${v.top.length ? `<div class="sy-k2">Also busy</div>${v.top.map((t) => row("", t.name, t.cpu, t.ram)).join("")}` : ""}
-      </div>`;
+  function systemWidget(size) {
+    const v = sysView, o = v.orbit ?? { cpu: 0, ram: 0 }, jCpu = v.cpu.kepler + o.cpu, jRam = v.ram.kepler + o.ram;
+    const top = `<div class="sy"><div class="sy-v">${Math.round(v.cpu.total)}<small>% CPU</small></div><div class="sy-v">${(v.ram.used / 2 ** 30).toFixed(1)}<small>of ${Math.round(v.ram.total / 2 ** 30)} GB</small></div><div class="sy-l">${esc(Who())} ${sysPct(jCpu)}</div><div class="sy-l" title="What it holds in RAM">${esc(Who())} ${sysBytes(jRam)}</div></div>`;
+    if (size === "s") return top;
+    const row = (name, cpu, ram, cls = "") => `<tr${cls}><td>${esc(name)}</td><td>${sysPct(cpu)}</td><td>${sysBytes(ram)}</td></tr>`;
+    const busy = v.top.slice(0, 3).map((t) => row(t.name, t.cpu, t.ram)).join("");
+    if (size === "m") return `${top}${sysSpark(v.history)}<table class="sy-t">${v.top.slice(0, 2).map((t) => row(t.name, t.cpu, t.ram)).join("")}</table>`;
+    return `${top}${sysSpark(v.history)}<table class="sy-t">${row(Who(), jCpu, jRam)}${row("Server", v.kepler.server.cpu, v.kepler.server.ram, ' class="in"')}${row(`Sessions (${v.kepler.sessions.count})`, v.kepler.sessions.cpu, v.kepler.sessions.ram, ' class="in"')}${row("This view", o.cpu, o.ram, ' class="in"')}${busy}</table>`;
   }
   // A track Kepler picked and not rated yet: the owner's 1 to 10 for it, what the radio learns the owner's taste from (changing it later
   // is the station's); none says nothing.
@@ -1976,7 +1846,6 @@
 
   // ── News (plugin morning-edition): the morning edition — the front page, a page per
   // area of work (media/news.js, assistant/edition.js) — from the News widget or the rail, once there is one. ──
-  const NW_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h9v9.5h-8a1 1 0 0 1-1-1zM11.5 6h2v6a1 1 0 0 1-2 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M4.5 6h5M4.5 8.5h5M4.5 11h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
   const newsOn = () => on("morning-edition"); // with the plugin, before its first edition too (the station says when it comes)
   const newsStation = mountNews({ root: $("oNews"), post: (m) => vscode.postMessage(m), active: () => stationOpen("news"), changed: () => drawAside() });
   function zoomNews(from) {
@@ -1986,7 +1855,7 @@
 
   // ── Settings: every setting Kepler reads, the plugins and the marketplace, the connections, pairing a phone, the
   // service on this PC (VS Code only: the extension runs it), the muted Teams chats, the background tasks
-  // (media/settings.js) — from the gear. The host reads it while it shows; "Show advanced" and the group are kept. On
+  // (media/settings.js) — from Everything. The host reads it while it shows; "Show advanced" and the group are kept. On
   // touch a screen a level, the app's own settings (keplerApp.settings) its first row; another Kepler's on its page. ──
   const inVsCode = !device && !document.querySelector("script[data-transport]");
   const stKept = () => vscode.getState()?.settings ?? {};
@@ -2017,22 +1886,18 @@
     zoomOut();
     if (settingsOver !== "sessions") window.keplerTouch.go(settingsOver);
   }
-  $("oSettings").hidden = !!device;
   // ── Git ("EGit is the only good tool to manage repos — build one for the orbit, with sync jobs"):
-  // every repo under the repo folders, its branches, its sync (media/git.js, git/ in Kepler) — from the bar and the rail.
+  // every repo under the repo folders, its branches, its sync (media/git.js, git/ in Kepler); the PC's.
   const gitStation = mountGit({ root: $("oGitStation"), post: (m) => vscode.postMessage(m), active: () => stationOpen("git") });
   function zoomGit(from) {
     zoomIn({ key: "git", station: "git" }, from);
     gitStation.render();
   }
-  $("oGit").hidden = !!device; // the PC's repos
-  $("oGit").addEventListener("click", () => zoomGit($("oGit")));
   // ── Marketplace ("like an online shop where I put my Kepler together, not an endless list"): the plugins on and to
-  // get, each one's page with its setup as a checklist (media/marketplace.js) — from the bag in the bar and the rail, the
-  // PC's. A plugin's own station opens from its page; its settings stay in Settings › Plugins. ──
+  // get, each one's page with its setup as a checklist (media/marketplace.js); the PC's. A plugin's own station opens from its page; its settings stay in Settings › Plugins. ──
   // The station a plugin brings, where it can open now: the built-in ones by their plugin, a plugin's own (KeplerOrbit).
   function pluginStationOf(id) {
-    const own = { teams: ["Teams", teamsChats.length > 0, () => zoomTeams(teamsSel)], spotify: ["Media", mediaOn(), () => zoomMedia()],
+    const own = { teams: ["Teams", teamsChats.length > 0, () => zoomTeams(teamsSel)], spotify: ["Music", mediaOn(), () => zoomMedia()],
       holodeck: ["Holodeck", !device && on("holodeck"), () => zoomHolodeck()], "morning-edition": ["News", newsOn(), () => zoomNews()],
       watchdog: ["On-call", !!oncallO?.status, () => zoomOncall()] }[id];
     if (own) return own[1] ? { title: own[0], open: own[2] } : null;
@@ -2053,12 +1918,9 @@
     vscode.postMessage({ type: "orbit:marketOpen" });
     marketStation.render();
   }
-  $("oMarket").hidden = !!device;
-  $("oMarket").addEventListener("click", () => zoomMarket($("oMarket")));
   // ── Media ("the Spotify widget smaller, and a Media station with more"): Kepler Radio, playlists
-  // Kepler builds, every playlist, search, the player (media/media.js, api/spotify.js) — from the Music widget's open
-  // and the rail, where Spotify is connected; the PC's for now, as the widget was. ──
-  const MS_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6 12.2V3.6l7-1.6v8.6"/><circle cx="4.4" cy="12.2" r="1.8"/><circle cx="11.4" cy="10.6" r="1.8"/></svg>';
+  // Kepler builds, every playlist, search, the player (media/media.js, api/spotify.js) — where Spotify is
+  // connected; the PC's for now, as the widget is. ──
   const mediaOn = () => !device && !!music;
   const mediaStation = mountMedia({ root: $("oMedia"), post: (m) => vscode.postMessage(m), active: () => stationOpen("media"), setUp: () => { zoomMarket(); marketStation.show("spotify"); } });
   function zoomMedia(from) {
@@ -2066,8 +1928,6 @@
     mediaStation.player(music);
     mediaStation.render();
   }
-  $("oSaver").hidden = true; // the PC's screens only, while the screensaver plugin runs (orbit:plugins)
-  $("oSettings").addEventListener("click", () => zoomSettings($("oSettings")));
 
   // ── Teams: a station in the sky's top left; a 1:1 waiting for the owner's answer a card in the orbit (it needs
   // the owner) until he opened it; zoomed, a pane like the chat's — the chats on its left, the open one with its messages and a
@@ -2551,18 +2411,7 @@
     const a = e.target.closest("[data-href]");
     if (a) vscode.postMessage({ type: "openLink", url: a.dataset.href });
   });
-  function drawStation() {
-    const st = $("oStation"), n = teamsNeed();
-    st.hidden = !teamsChats.length;
-    st.classList.toggle("need", n > 0);
-    st.querySelector(".o-badge").hidden = !n;
-    if (st.querySelector(".o-badge").textContent !== String(n)) st.querySelector(".o-badge").textContent = n; // each push: a repaint of the sky's corner
-    st.title = n ? `Teams: ${n} ${n === 1 ? "chat waits" : "chats wait"} for your answer` : "Teams";
-    const bl = $("oBlStation");
-    bl.hidden = !blOn;
-    if (bl.querySelector(".o-n").textContent !== blMark) bl.querySelector(".o-n").textContent = blMark;
-    bl.title = blMark ? `Backlog: ${blMark}` : "Backlog";
-  }
+  function drawStation() { drawAside(); }
   // The Teams pane, on a chat (else the one open last, else the latest that waits for nothing): what waits is in the
   // stories, not opened (and so read) unasked.
   function zoomTeams(chatId, from) {
@@ -2792,7 +2641,6 @@
     $("oTNote").textContent = `${Who()} writes a draft…`;
     vscode.postMessage({ type: "orbit:teamsDraft", chatId: teamsSel });
   });
-  $("oStation").addEventListener("click", () => zoomTeams(null, $("oStation")));
   function onTeams(m) {
     switch (m.type) {
       case "orbit:teams":
@@ -2896,7 +2744,6 @@
     vscode.postMessage({ type: "orbit:backlogOpen" });
     backlog.render();
   }
-  $("oBlStation").addEventListener("click", () => zoomBacklog($("oBlStation")));
 
   function onBacklog(m) {
     if (m.type === "orbit:board" && blOn !== m.data.enabled) {
@@ -2904,7 +2751,6 @@
       reportChrome(); // the app's Backlog tab: only with a board
       if (!blOn && stationOpen("backlog")) { if (docked()) deskStationClose("backlog"); else zoomOut(); }
       drawStation();
-      if (railShown()) drawRail();
     }
     backlog.receive({ ...m, type: m.type.slice("orbit:".length) });
     if (!restored && focused === "backlog" && blOn) { restored = true; zoomBacklog(); }
@@ -3282,12 +3128,11 @@
   });
   akDrawBar();
 
-  // ── Kepler himself at the bottom right (the knowledge net's mascot, without the net, and only if it
-  // keeps the fan quiet): media/avatar.js (a frame is one image and a few gradients), drawn on every k-th vsync as the owner's
-  // state needs it — some 30 frames a second speaking or thinking, 15 idle (it floats and blinks) or linking — and at rest
-  // (dnd, offline) one frame once he has settled, the loop stopped until the owner's state changes (orbit.html lets that
-  // frame breathe); never while the orbit is hidden, at most 1.5 device pixels per pixel. A click opens on-call and the
-  // owner's questions (the sheet; zoomed, the column). ──
+  // ── Kepler itself in the middle: media/avatar.js (a frame is one image and a few gradients), drawn on every k-th vsync
+  // as its state needs it — some 30 frames a second speaking or thinking, 15 idle (it floats and blinks) or linking — and at
+  // rest (dnd, offline, or idle with nobody there for a while, .still, and always on the phone and the tablet) one frame once it has settled, the loop stopped until its state
+  // changes or somebody comes (orbit.html lets that frame breathe); never while the orbit is hidden, at most 1.5 device
+  // pixels per pixel of what shows. ──
   const FPS = { speaking: 30, listening: 30, thinking: 30, idle: 15, linking: 15 };
   const SETTLE_MS = 1500; // a state at rest is eased into first (the glow fades), at 15 frames a second
   const jcan = $("oKepler"), jctx = jcan.getContext("2d");
@@ -3301,35 +3146,30 @@
     // evenly spaced, where a timer's wait for the next frame was not.
     if (jlast) vsync = Math.max(4, Math.min(now - jlast, vsync + 0.02));
     jlast = now;
-    const fps = FPS[jmode] ?? (now < jsettle ? 15 : 0);
+    const calm = (device || stage.classList.contains("still")) && (jmode === "idle" || jmode === "linking");
+    const fps = (calm ? 0 : FPS[jmode]) || (now < jsettle ? 15 : 0);
     if (fps && jtick++ % Math.max(1, Math.round(1000 / fps / vsync))) { jframe = requestAnimationFrame(keplerFrame); return; }
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1), W = jcan.clientWidth, H = jcan.clientHeight;
+    const size = Math.max(0.4, Number(stage.style.getPropertyValue("--kz")) || 1), dpr = Math.min(1.5, window.devicePixelRatio || 1) * Math.min(1.1, size), W = jcan.clientWidth, H = jcan.clientHeight;
     if (jcan.width !== Math.round(W * dpr) || jcan.height !== Math.round(H * dpr)) { jcan.width = Math.round(W * dpr); jcan.height = Math.round(H * dpr); }
     jctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     jctx.clearRect(0, 0, W, H);
-    window.KeplerAvatar.frame(jctx, W, H, now, NO_NET, { lite: true });
+    window.KeplerAvatar.frame(jctx, W, H, now, NO_NET, { lite: true, status: false });
     jcan.classList.toggle("rest", !fps);
     if (fps) jframe = requestAnimationFrame(keplerFrame);
     else jlast = 0;
   }
-  // Now, not at the next tick: a new state (he starts to speak), the orbit shown again, the stage wide again after the list.
+  // Now, not at the next tick: a new state (it starts to speak), the orbit shown again, the stage wide again after the list.
   function keplerNow() { if (!jframe) { jtick = 0; jframe = requestAnimationFrame(keplerFrame); } }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) keplerNow(); });
-  const keplerClick = () => { if (!focusEl.hidden && !docked()) focusEl.classList.toggle("aside-open"); else openKeplerSheet(); };
-  jcan.addEventListener("click", keplerClick);
-  jcan.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); keplerClick(); } });
-
-  let skyTimer = null;
-  const repaintSky = () => { clearTimeout(skyTimer); skyTimer = setTimeout(paintSky, 200); };
   document.addEventListener("visibilitychange", () => stage.classList.toggle("away", !visible || document.hidden));
 
-  // ── still (the owner: no fan for a pretty background): 15 s without the owner's pointer or keys and without a change of state
-  // (drawCards, the mascot's mode), every animation on the stage rests (orbit.html .stage.still); the next one wakes it ──
+  // ── still (no fan for a pretty background): 30 s without the owner's pointer or keys and without a change of state
+  // (drawCards, Kepler's mode), every animation on the stage rests (orbit.html .stage.still); the next one wakes it ──
   let stillTimer = 0, stateWas = "";
   function stir() {
-    if (stage.classList.contains("still")) stage.classList.remove("still");
+    if (stage.classList.contains("still")) { stage.classList.remove("still"); keplerNow(); }
     clearTimeout(stillTimer);
-    stillTimer = setTimeout(() => stage.classList.add("still"), 15_000);
+    stillTimer = setTimeout(() => { stage.classList.add("still"); jsettle = performance.now() + SETTLE_MS; }, 30_000);
   }
   for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) document.addEventListener(type, stir, { passive: true });
 
@@ -3603,79 +3443,74 @@
     };
   }
 
-  // ── the desk (the cockpit "like a huge desktop", media/desk.js): each chat, Teams, the Backlog,
-  // On-call, each of Kepler's widgets, the stations, the mascot and the orbit's band a window — moved, sized and
-  // on top as he leaves them. Kepler keeps the layout (data/orbit-host.json, orbit:deskSave) with the chats and stations
-  // open: the next page opens them again (a chat only while its session runs — after a restart they sleep, and a click
-  // wakes them, not a reload). The first time, every window stands where the cockpit's columns stood. ──
-  const sw = () => stage.clientWidth, sh = () => stage.clientHeight;
-  const wingL = (W) => Math.min(1150, Math.max(380, 0.22 * W)), wingR = (W) => Math.min(1450, Math.max(560, 0.28 * W));
-  let deskHeardIt = false, deskTimer = 0, bandFrame = 0, restoring = false;
-  // The orbit's middle, what a maximized window fills: the cockpit's band; on a desktop screen what the rail and the
-  // column leave. Above the horizon either way: the day's meetings and the bar to talk to stay in sight (as the zoom's).
-  const ASK_ROOM = 118;
-  function deskArea() {
-    const W = sw(), h = Math.max(0, sh() - ASK_ROOM);
-    if (cockpitOn()) { const b = desk.rect("band"); return b ? { x: b.x, y: 0, w: b.w, h } : { x: 0, y: 0, w: W, h }; }
-    const st = stage.getBoundingClientRect(), l = rail.getBoundingClientRect(), a = $("oAside").getBoundingClientRect();
-    const x = l.width ? l.right - st.left : 0, right = a.width ? a.left - st.left : W;
-    return { x, y: 0, w: Math.max(0, right - x), h };
+  // ── the desk (media/desk.js): on the PC each chat and each station is a window of glass. Where nobody moved it, it
+  // stands where the scene has room for it: on a desktop screen right of Kepler's column, side by side while they fit; on an
+  // ultrawide left and right of the orbit. Moved or sized by hand, it stays there. Kepler keeps the layout (data/orbit-host.json,
+  // orbit:deskSave) with the chats and stations open and the widgets' places: the next page opens them again (a chat only
+  // while its session runs — after a restart they sleep, and a click wakes them, not a reload). ──
+  let deskHeardIt = false, deskTimer = 0, restoring = false;
+  const docks = new Set(); // the panes whose chat has what it changed beside it (media/changes.js)
+  const shownWindows = () => [...deskChats.flatMap((k, p) => (k == null ? [] : [`chat-${p}`])), ...deskOpen];
+  const windowsOpen = () => (docked() ? shownWindows().length : 0);
+  // Kepler's column beside open windows, on a desktop screen; none where there is no room for both.
+  const columnOf = (W) => (W < 1000 ? { x: 24, w: 0 } : { x: 46, w: Math.round(Math.min(300, Math.max(232, W * 0.176))) });
+  // The free middle of an ultrawide, [left, right]: what the windows left and right of it leave.
+  function wings() {
+    const W = stage.clientWidth, half = Math.min(850, Math.max(560, W * 0.227));
+    return [W / 2 - half, W / 2 + half];
   }
+  // Where windows stand by themselves: one stretch on a desktop screen, two on an ultrawide (between the widgets at its
+  // edges and the orbit).
+  function zones() {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    if (cockpitOn()) { const [l, r] = wings(), y = 104, h = H - y - 150; return [{ x: 400, y, w: l - 420, h }, { x: r + 20, y, w: W - r - 420, h }]; }
+    const c = columnOf(W), x = c.w ? c.x + c.w + 28 : 24;
+    return [{ x, y: 72, w: W - x - 32, h: H - 72 - 86 }];
+  }
+  const MIN = { teams: [560, 320], backlog: [560, 320], oncall: [420, 260], knowledge: [420, 300], research: [520, 360], news: [560, 360], settings: [560, 360], holodeck: [560, 420], git: [900, 480], media: [760, 460], marketplace: [620, 420] };
+  const minOf = (id) => (id.startsWith("chat-") ? [docks.has(Number(id.slice(5))) ? 900 : 440, 280] : MIN[id] ?? [420, 260]);
+  const WIDE = new Set(["teams", "backlog", "git", "media", "marketplace", "holodeck"]); // these use whatever there is; the others keep a reading width
+  const mostOf = (id) => (id.startsWith("chat-") ? (docks.has(Number(id.slice(5))) ? 2200 : 1100) : WIDE.has(id) || pluginStations.has(id) ? 1700 : 1180);
+  function homeOf(id) {
+    const zs = zones(), auto = shownWindows().filter((x) => !desk.own(x));
+    // On an ultrawide a chat goes left, the next right, and so on; a station begins on the right.
+    const side = (x) => (zs.length < 2 ? 0 : (x.startsWith("chat-") ? Number(x.slice(5)) : 1 + shownWindows().filter((y) => !y.startsWith("chat-")).indexOf(x)) % 2);
+    const z = zs[side(id)], gap = 20, here = auto.filter((x) => side(x) === side(id)), GAP_MIN = 440;
+    const many = Math.max(1, Math.min(here.length, Math.floor((z.w + gap) / (GAP_MIN + gap))));
+    const i = here.indexOf(id), slot = Math.min(i, many - 1), weight = (x) => (docks.has(Number(x.slice(5))) && x.startsWith("chat-") ? 2 : 1), row = here.slice(0, many);
+    const all = row.reduce((n, x) => n + weight(x), 0), w1 = (z.w - gap * (many - 1)) / all;
+    const w = w1 * weight(row[slot] ?? id);
+    if (many === 1 || w < minOf(id)[0]) { const full = Math.min(z.w, mostOf(id)); return { x: z.x + (z.w - full) / 2, y: z.y, w: full, h: z.h }; } // alone, or too narrow so: all of it, over the others
+    return { x: z.x + row.slice(0, slot).reduce((n, x) => n + w1 * weight(x) + gap, 0), y: z.y, w, h: z.h };
+  }
+  // What a maximized window fills: all there is above the horizon.
+  const deskArea = () => ({ x: 14, y: 56, w: stage.clientWidth - 28, h: stage.clientHeight - 56 - 74 });
   const desk = window.KeplerDesk({ stage, changed: () => deskSave(), area: deskArea });
-  // A window's maximize button (beside its ×): the middle, or back where it stood.
+  // A window's maximize button (beside its ×): all there is, or back where it stood.
   function maxButton(id) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "o-maxb";
     b.title = "Maximize (double-click its head)";
     b.setAttribute("aria-label", "Maximize or restore");
-    b.innerHTML = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect class="i-max" x="1.5" y="1.5" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path class="i-back" d="M3.5 3.5V1.5h7v7h-2M1.5 3.5h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
-    b.addEventListener("click", () => desk.maximize(typeof id === "function" ? id() : id));
+    b.innerHTML = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect class="i-max" x="1.5" y="1.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path class="i-back" d="M3.5 3.5V1.5h7v7h-2M1.5 3.5h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+    b.addEventListener("click", () => desk.maximize(id));
     return b;
   }
-  // A chat that docks what it changed beside it (media/changes.js): on the desk its window grows by that page's width, and
-  // gives it back when it closes. Zoomed, the chat widens to its column by itself (orbit.html .cg-docked).
+  // A chat that has what it changed beside it needs twice the room: where nobody moved it the windows are laid out anew;
+  // one placed by hand grows by that page's width, and gives it back when it closes.
   stage.addEventListener("kepler:dock", (e) => {
-    if (desk.on) desk.grow(`chat-${paneOf(e.target)}`, e.detail.on ? e.detail.width : -e.detail.width);
+    const p = paneOf(e.target), id = `chat-${p}`;
+    if (e.detail.on) docks.add(p); else docks.delete(p);
+    if (!desk.on) return;
+    if (desk.own(id)) { const zs = zones(), left = zs[0].x, last = zs.at(-1); desk.grow(id, e.detail.on ? e.detail.width : -e.detail.width, { left, right: last.x + last.w }); }
+    else desk.fit();
   });
-  // A chat at first: the cockpit's right wing; on a desktop screen the middle's right part, the orbit's left in sight.
-  const chatHome = (p) => {
-    if (desktopOn()) { const a = deskArea(), w = Math.round(Math.min(860, Math.max(420, a.w * 0.62))); return { x: Math.max(a.x + 12, a.x + a.w - w - 12 - p * 36), y: 12 + p * 36, w, h: Math.max(320, a.h - 24 - p * 36) }; }
-    const W = sw(), r = wingR(W);
-    return { x: W - r - p * 36, y: 10 + p * 36, w: r - 12, h: Math.max(300, sh() - 140) };
-  };
-  // The orbit's band: the stage left and right of it are the cockpit's --wl and --wr (orbit.html); the cards are laid
-  // out in it again once a frame.
-  desk.add("band", $("oBand"), {
-    handle: ".dw-grip", axis: "x", layer: 3, min: [480, 0],
-    home: () => { const W = sw(), l = wingL(W); return { x: l, y: 0, w: W - l - wingR(W), h: null }; },
-    placed: (r) => {
-      if (r) { stage.style.setProperty("--wl", `${Math.round(r.x)}px`); stage.style.setProperty("--wr", `${Math.round(sw() - r.x - r.w)}px`); }
-      else { stage.style.removeProperty("--wl"); stage.style.removeProperty("--wr"); }
-      cancelAnimationFrame(bandFrame);
-      bandFrame = requestAnimationFrame(relayout);
-    },
-  });
-  desk.add("stations", document.querySelector(".o-stations"), { resize: false, home: () => ({ x: wingL(sw()) + 22, y: 16, w: null, h: null }) });
-  desk.add("kepler", $("oMascot"), {
-    min: [120, 130], placed: () => keplerNow(), // drawn at its new size
-    // At first on the planet's rim (112 px over it, as the cockpit had the owner, stood too high).
-    home: () => { const W = sw(); return { x: W - wingR(W) - 226, y: Math.max(0, sh() - 280), w: 220, h: 240 }; },
-  });
-  const STATION_MIN = { teams: [560, 320], backlog: [560, 320], oncall: [420, 260], knowledge: [420, 300], research: [520, 360], news: [560, 360], settings: [560, 360], holodeck: [560, 420], git: [900, 480], media: [760, 460], marketplace: [620, 420] };
-  // A station at first beside the first chat, over the orbit's right: both in sight. On a desktop screen the middle has
-  // no room for both side by side: the station over its left part, wide as it needs.
-  const stationHome = () => {
-    if (desktopOn()) { const a = deskArea(), w = Math.round(Math.min(1100, Math.max(560, a.w * 0.7))); return { x: a.x + 12, y: 12, w: Math.min(w, a.w - 24), h: Math.max(320, a.h - 24) }; }
-    const c = chatHome(0), w = Math.min(c.w, 1100);
-    return { ...c, x: Math.max(0, c.x - w - 10), w };
-  };
   for (const w of focusEl.querySelectorAll(".dw-win")) {
-    desk.add(w.dataset.dw, w, { handle: ".dw-bar", min: STATION_MIN[w.dataset.dw], home: stationHome });
+    desk.add(w.dataset.dw, w, { handle: ".dw-bar", min: MIN[w.dataset.dw], home: () => homeOf(w.dataset.dw) });
     w.querySelector(".dw-x")?.before(maxButton(w.dataset.dw));
   }
-  focusEl.addEventListener("click", (e) => { const k = e.target.closest("[data-dw-close]")?.dataset.dwClose; if (k) deskStationClose(k); });
-  $("oDeskReset").addEventListener("click", () => desk.reset());
+  focusEl.addEventListener("click", (e) => { const k = e.target.closest("[data-dw-close]")?.dataset.dwClose; if (k) { if (docked()) deskStationClose(k); else zoomOut(); } });
 
   // A chat pane for the desk: the first two are in the page, the next made from the template and mounted as they are.
   function deskPane(p) {
@@ -3690,18 +3525,21 @@
       window.keplerMountChat(el, i);
     }
     const id = `chat-${p}`;
-    if (!desk.has(id)) desk.add(id, focusEl.querySelector(`.o-pane[data-pane="${p}"] > .chat`), { handle: "header", min: [380, 280], home: () => chatHome(p) });
+    if (!desk.has(id)) desk.add(id, focusEl.querySelector(`.o-pane[data-pane="${p}"] > .chat`), { handle: "header", min: [380, 280], home: () => homeOf(id) });
     return id;
   }
-  const appear = (el) => { if (!reduce) el?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "ease-out" }); };
-  // A card, a station, the host's word (hint: the pane it names): its window, on top. A session shows in one window.
+  const appear = (el) => { if (!reduce) el?.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" }); };
+  // One came or went: the others take their share anew, the orbit makes room.
+  function rearrange() { desk.fit(); drawCards(); drawAside(); relayout(); }
+  // A light, a station, the host's word (hint: the pane it names): its window, on top. A session shows in one window.
   function deskZoom(meta, hint) {
     closeSheet();
+    everything.close();
+    arrange(false);
     if (meta.station) {
       const k = meta.station;
-      if (!deskOpen.has(k)) { deskOpen.add(k); desk.show(k, true); appear(focusEl.querySelector(`.dw-win[data-dw="${k}"]`)); deskSave(); }
+      if (!deskOpen.has(k)) { deskOpen.add(k); desk.show(k, true); rearrange(); appear(desk.el(k)); deskSave(); }
       if (!restoring) desk.front(k);
-      drawAside();
       return;
     }
     let p = hint ?? deskChats.indexOf(meta.key);
@@ -3713,11 +3551,10 @@
       deskChats[p] = meta.key;
       focusChat(meta, p);
       desk.show(id, true);
-      appear(focusEl.querySelector(`.o-pane[data-pane="${p}"] > .chat`));
+      rearrange();
+      appear(desk.el(id));
       deskSave();
     }
-    drawCards();
-    drawAside();
     if (restoring) return;
     desk.front(id);
     setTimeout(() => window.keplerChats?.[p]?.focus(), 50);
@@ -3728,18 +3565,18 @@
     while (deskChats.length && deskChats[deskChats.length - 1] == null) deskChats.pop();
     vscode.postMessage({ type: "orbit:release", pane: p });
     desk.show(`chat-${p}`, false);
-    drawCards();
-    drawAside();
+    rearrange();
     deskSave();
   }
   function deskStationClose(k) {
     if (!deskOpen.delete(k)) return;
     leaveStation(k);
     desk.show(k, false);
-    drawAside();
+    rearrange();
     deskSave();
   }
-  // Esc in a window: its own first (the Backlog's form, a picture, a turn to stop), else the window closes.
+  // Esc in a window: its own first (the Backlog's form, a picture, a turn to stop), else the window closes; outside of one
+  // the one on top does.
   function deskEscape(e) {
     const el = document.activeElement, k = el?.closest?.(".dw-win")?.dataset.dw, pane = el?.closest?.(".o-pane");
     if (k) {
@@ -3751,145 +3588,51 @@
       return;
     }
     const p = pane ? Number(pane.dataset.pane) : null;
-    if (p != null && deskChats[p] != null && !window.keplerChats?.[p]?.takesEscape()) { e.preventDefault(); deskChatClose(p); }
+    if (p != null && deskChats[p] != null) { if (!window.keplerChats?.[p]?.takesEscape()) { e.preventDefault(); deskChatClose(p); } return; }
+    if (el && el !== document.body && !orbit.contains(el)) return; // in the line to talk to: that one's
+    const top = desk.top(shownWindows());
+    if (!top) return;
+    e.preventDefault();
+    if (top.startsWith("chat-")) deskChatClose(Number(top.slice(5))); else deskStationClose(top);
   }
 
-  // Kepler's widgets: the column's sections, each a window (its head moves it), shown while it has something to say.
-  // At first they stand in the left column's place, in as many columns as fit, each under the shortest.
-  const WIDGETS = ["research", "holodeck", "music", "news", "oncall", "knowledge", "asks", "waiting", "system"];
-  const allWidgets = () => [...WIDGETS, ...pluginWidgets.keys()];
-  const widgets = new Map();
-  function widgetHome(id) {
-    // A desktop screen: one taken out stands at first by the column's edge, under the others out there.
-    if (desktopOn()) {
-      const a = deskArea(), w = 300, x = a.x + a.w - w - 12;
-      let y = 12;
-      for (const o of popped) { const r = o !== id && desk.rect(`w-${o}`); if (r && Math.abs(r.x - x) < 40) y = Math.max(y, r.y + r.h + 12); }
-      return { x, y, w, h: null };
-    }
-    const wl = wingL(sw()), cols = wl >= 2 * 280 + 3 * 14 ? 2 : 1, cw = Math.floor((wl - 14 * (cols + 1)) / cols), bottoms = Array(cols).fill(12);
-    for (const o of allWidgets()) {
-      const r = o !== id && desk.rect(`w-${o}`);
-      if (!r) continue;
-      const c = Math.round((r.x - 14) / (cw + 14));
-      if (c >= 0 && c < cols) bottoms[c] = Math.max(bottoms[c], r.y + r.h + 14);
-    }
-    const c = bottoms.indexOf(Math.min(...bottoms));
-    return { x: 14 + c * (cw + 14), y: bottoms[c], w: cw, h: null };
-  }
-  function widgetEl(id) {
-    let el = widgets.get(id);
-    if (!el) {
-      el = Object.assign(document.createElement("section"), { className: "o-as" });
-      el.dataset.w = id;
-      el.append(Object.assign(document.createElement("div"), { className: "dw-in" }));
-      widgets.set(id, el);
-      desk.add(`w-${id}`, el, { handle: ".k", min: [220, 60], max: false, home: () => widgetHome(id) });
-    }
-    return el;
-  }
-  // Its content; on a desktop screen its head also has the button that takes it out onto the orbit, or back in.
-  const POP_OUT = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M5 1.5H1.5v9h9V7M7 1.5h3.5V5M10.5 1.5 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const POP_IN = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M5 1.5H1.5v9h9V7M10.5 1.5 6 6M6 2.8V6h3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  function fillWidget(el, id, html) {
-    setHTML(el.firstChild, html);
-    const k = desktopOn() && html && el.firstChild.querySelector(":scope > .k");
-    if (!k) return;
-    let b = k.querySelector(":scope > .o-pop");
-    if (!b) {
-      b = Object.assign(document.createElement("button"), { type: "button", className: "o-pop" });
-      b.dataset.pop = id;
-      k.append(b);
-    }
-    const out = String(popped.has(id));
-    if (b.dataset.out === out) return;
-    b.dataset.out = out;
-    b.title = out === "true" ? "Back into the column" : "Take it out onto the orbit";
-    b.setAttribute("aria-label", b.title);
-    b.innerHTML = out === "true" ? POP_IN : POP_OUT;
-  }
-  function drawWidgets(parts) {
-    const got = new Map(parts), box = $("oAside");
-    for (const c of [...box.children]) if (!c.dataset.w) c.remove(); // the column as it was off the desk
-    for (const id of allWidgets()) {
-      const el = widgetEl(id);
-      if (el.parentNode !== box) box.append(el);
-      const html = got.get(id) ?? "";
-      fillWidget(el, id, html);
-      desk.show(`w-${id}`, !!html);
-    }
-  }
-  // A desktop screen's column: the widgets in their order, each that has something to say; one taken out stands on the
-  // orbit as a window of the desk (in #oFloat, beside the column: the column's box would hold it in).
-  function drawColumn(parts) {
-    const got = new Map(parts), box = $("oAside"), float = $("oFloat");
-    for (const c of [...box.children]) if (!c.dataset.w) c.remove(); // the column as it was off the desk
-    const inCol = [];
-    for (const id of allWidgets()) {
-      const el = widgetEl(id), html = got.get(id) ?? "", out = popped.has(id);
-      fillWidget(el, id, html);
-      if (out) {
-        if (el.parentNode !== float) float.append(el);
-        desk.show(`w-${id}`, !!html);
-      } else {
-        desk.show(`w-${id}`, false);
-        if (html) inCol.push(el);
-        else el.remove();
-      }
-    }
-    // moved only when the order changed: a widget moved loses what has the focus in it
-    if (inCol.some((el, i) => box.children[i] !== el) || box.children.length !== inCol.length) box.replaceChildren(...inCol);
-  }
-  // Out of the column onto the orbit (beside the column, at first), or back into it.
-  function popWidget(id) {
-    if (!desktopOn()) return;
-    if (popped.has(id)) popped.delete(id);
-    else popped.add(id);
-    asideWas = null;
-    drawAside();
-    if (popped.has(id)) desk.front(`w-${id}`);
-    deskSave();
-  }
-
-  // Onto a desk (the stage grew past 1200 px or onto the ultrawide, or the page loaded so): what the zoom showed is a
-  // window now. The orbit's band, the stations' bar and the mascot are windows on the cockpit only: a desktop
-  // screen keeps them where the orbit has them, between the rail and the column.
+  // Onto the desk (the stage grew, or the page loaded so): what the zoom showed is a window now.
   function deskEnter() {
     restored = true; // the desk opens what it kept itself
     const was = focusEl.hidden ? null : focused;
     focusEl.hidden = true;
     stage.classList.remove("zoomed");
-    focusEl.classList.remove("teams", "backlog", "oncall", "aside-open");
+    for (const k of STATIONS) focusEl.classList.remove(k);
     focused = null;
     save();
-    $("oDeskReset").hidden = false;
     desk.load(deskLayouts[deskMode()]);
-    for (const id of ["band", "stations", "kepler"]) desk.show(id, cockpitOn());
+    widgets.load(deskWidgets[deskMode()]);
     desk.enable(true);
     if (was && isStation(was)) { deskOpen.add(was); desk.show(was, true); }
     else if (was) { deskPane(0); deskChats[0] = was; desk.show("chat-0", true); } // its pane is bound to it already
     deskRestore();
   }
   // From one desk to the other (the window moved to the other screen): the windows open stay open, each where that desk
-  // has it; the widgets are windows on the cockpit, the column's on a desktop screen.
+  // has it.
   function deskSwitch(was) {
     deskLayouts[was] = desk.rects();
+    deskWidgets[was] = widgets.layout();
     desk.enable(false);
     desk.load(deskLayouts[deskMode()]);
-    for (const id of ["band", "stations", "kepler"]) desk.show(id, cockpitOn());
+    widgets.load(deskWidgets[deskMode()]);
     desk.enable(true);
-    asideWas = null;
   }
   // Off it: the first chat stays open as the zoom; the other chats and the stations close (the layout kept stays).
   function deskLeave(was) {
     deskLayouts[was] = desk.rects();
+    deskWidgets[was] = widgets.layout();
+    if (widgets.arranging) { widgets.arrange(false); $("oDone").hidden = $("oStartOver").hidden = true; $("oSearch").hidden = $("oAllWay").hidden = $("oNew").hidden = false; }
     const first = deskChats[0] ?? null;
     deskChats.forEach((k, p) => { if (k != null && p > 0) vscode.postMessage({ type: "orbit:release", pane: p }); desk.show(`chat-${p}`, false); });
     for (const k of deskOpen) { leaveStation(k); desk.show(k, false); }
     deskChats = [];
     deskOpen.clear();
     desk.enable(false);
-    $("oDeskReset").hidden = true;
     const s = first && byKey(first);
     if (s) zoomIn(metaOf(s));
   }
@@ -3916,16 +3659,16 @@
     }
     if (!w.open.size && !w.chats) deskWant = null;
   }
-  // The layout to keep: where each window stands, the chats and stations open — what the kept one has still to open
-  // counts as open. To Kepler only once the owner's came: the places a page took before it would overwrite the owner's.
+  // The layout to keep: where each window and each widget stands, the chats and stations open — what the kept one has still
+  // to open counts as open. To Kepler only once the owner's came: the places a page took before it would overwrite the owner's.
   function deskState() {
     const chats = Array.from(deskChats, (k) => k ?? null);
     deskWant?.chats?.forEach((k, p) => { if (k && chats[p] == null && !chats.includes(k)) chats[p] = k; });
     const mode = deskMode();
-    if (mode) deskLayouts[mode] = desk.rects();
+    if (mode) { deskLayouts[mode] = desk.rects(); deskWidgets[mode] = widgets.layout(); }
     return {
-      layouts: { cockpit: deskLayouts.cockpit ?? {}, desktop: deskLayouts.desktop ?? {} }, chats: Array.from(chats, (k) => k ?? null),
-      open: [...new Set([...deskOpen, ...(deskWant?.open ?? [])])], popped: [...popped],
+      layouts: { cockpit: deskLayouts.cockpit ?? {}, desktop: deskLayouts.desktop ?? {} }, widgets: { cockpit: deskWidgets.cockpit ?? null, desktop: deskWidgets.desktop ?? null },
+      chats: Array.from(chats, (k) => k ?? null), open: [...new Set([...deskOpen, ...(deskWant?.open ?? [])])],
     };
   }
   // ── who the page is of (orbit:server) and which plugins run (orbit:plugins) ──
@@ -3937,7 +3680,6 @@
     nameUi();
     settingsStation.identity({ assistant });
     drawSetup();
-    drawRail();
     drawAside();
     drawTouch();
     reportChrome();
@@ -3987,46 +3729,53 @@
     settingsStation.plugins(list);
     marketStation.plugins(list);
     marketNeeds = marketStation.needs();
-    $("oSaver").hidden = !!device || !on("screensaver");
-    drawEarthWait();
     themesDeclared = list.filter((p) => p.state === "active").flatMap((p) => (p.themes ?? []).map((t) => ({ key: `${p.id}/${t.id}`, title: t.title })));
     drawTheme();
     if (!on("holodeck") && stationOpen("holodeck")) { if (docked()) deskStationClose("holodeck"); else zoomOut(); }
-    drawRail();
     drawAside();
     deskRestore();
   }
 
-  // ── themes: what the orbit shows at its centre and behind it — the built-in Earth or a plugin's (its manifest's themes,
-  // its look by KeplerOrbit.registerTheme). One for every client, kept by the host (orbit:theme); picked in Settings ›
-  // General (media/settings.js themeSection). A theme this page cannot show (its plugin off, or switched on after the
-  // page loaded its scripts) leaves the Earth. Under a theme the globe is not drawn (drawGlobe). ──
-  const themeLooks = new Map(); // "<plugin>/<theme>" → apply({ stage, globe }) → undo()
+  // ── themes: the light, the colours and what lies behind the orbit — the page's own ones or a plugin's (its manifest's
+  // themes, its look by KeplerOrbit.registerTheme). One for every client, kept by the host (orbit:theme); picked in
+  // Settings › General (media/settings.js themeSection). A theme is a set of the variables orbit.html names (the light, the
+  // sky, a pane's glass …), and may draw into the sky. Kepler stays in the middle and takes the light on. A theme this page
+  // cannot show (its plugin off, or switched on after the page loaded its scripts) leaves the usual light. ──
+  const LIGHTS = {
+    night: { title: "Night", vars: {} },
+    ember: { title: "Ember", vars: { "--space": "#0A0605", "--light": "255,158,92", "--pale": "255,226,200", "--deep": "150,66,28", "--glass": "130,70,44", "--glass-low": "46,24,18", "--rim": "255,190,150", "--meet": "255,172,196", "--call": "255,214,120", "--go": "linear-gradient(180deg, #FFF3E8, #FFC79B)", "--ice": "#FFB98A", "--ice-hi": "#FFE0C8", "--ice-soft": "rgba(255,158,92,.12)", "--ice-edge": "rgba(255,190,150,.34)", "--on-ice": "#200E05", "--kepler-filter": "hue-rotate(178deg) saturate(.92) brightness(1.06)" } },
+    moss: { title: "Moss", vars: { "--space": "#040907", "--light": "104,224,178", "--pale": "206,250,230", "--deep": "24,112,84", "--glass": "34,104,84", "--glass-low": "12,38,32", "--rim": "140,236,204", "--meet": "186,206,255", "--go": "linear-gradient(180deg, #ECFFF7, #A2EFCF)", "--ice": "#7FE3BE", "--ice-hi": "#CFFBE8", "--ice-soft": "rgba(104,224,178,.12)", "--ice-edge": "rgba(140,236,204,.32)", "--on-ice": "#04150F", "--kepler-filter": "hue-rotate(-52deg) saturate(.86)" } },
+    moon: { title: "Moon", vars: { "--space": "#08090B", "--light": "206,216,230", "--pale": "240,244,250", "--deep": "84,96,116", "--glass": "92,104,122", "--glass-low": "26,30,38", "--rim": "200,212,228", "--meet": "214,200,240", "--go": "linear-gradient(180deg, #FFFFFF, #CFD7E1)", "--ice": "#CBD6E4", "--ice-hi": "#F0F4FA", "--ice-soft": "rgba(206,216,230,.11)", "--ice-edge": "rgba(200,212,228,.32)", "--on-ice": "#12161C", "--kepler-filter": "saturate(.16) brightness(1.14)" } },
+  };
+  const themeLooks = new Map(); // "<plugin>/<theme>" → { vars, apply }
   const themeStarts = new Map(); // "<plugin>/<theme>" → what the start sequence shows for it, or null
-  let themesDeclared = [], themeKept = "earth", themeShown = { key: "earth", undo: null };
-  // What Settings lists: the Earth and every running plugin's themes, ready once this page has their look.
+  let themesDeclared = [], themeKept = "night", themeShown = { key: "night", undo: null };
+  // What Settings lists: the page's own and every running plugin's themes, ready once this page has their look.
   const themeChoice = () => ({
     shown: themeShown.key,
-    list: [{ key: "earth", title: "Earth", ready: true }, ...themesDeclared.map((t) => ({ ...t, ready: themeLooks.has(t.key) }))],
+    list: [...Object.entries(LIGHTS).map(([key, l]) => ({ key, title: l.title, ready: true })), ...themesDeclared.map((t) => ({ ...t, ready: themeLooks.has(t.key) }))],
   });
+  const lookOf = (key) => LIGHTS[key] ?? (themesDeclared.some((t) => t.key === key) ? themeLooks.get(key) : null) ?? null;
   function drawTheme() {
-    const want = themeKept === "earth" || themeLooks.has(themeKept) && themesDeclared.some((t) => t.key === themeKept) ? themeKept : "earth";
+    const want = lookOf(themeKept) ? themeKept : "night";
     if (want === themeShown.key) { settingsStation.render(); return; }
     try { themeShown.undo?.(); } catch (e) { console.error(`[theme ${themeShown.key}] taking it off: ${e.stack ?? e.message}`); }
-    themeShown = { key: "earth", undo: null };
+    const root = document.documentElement, put = ({ vars = {}, apply = null }) => {
+      for (const [k, v] of Object.entries(vars)) { if (!k.startsWith("--")) throw new Error(`a theme sets variables ("--light"), not "${k}"`); root.style.setProperty(k, v); }
+      const undo = apply?.({ stage, sky: $("oSky") });
+      if (apply && typeof undo !== "function") throw new Error("apply() must return a function that takes the theme off again");
+      return () => { for (const k of Object.keys(vars)) root.style.removeProperty(k); undo?.(); };
+    };
+    themeShown = { key: "night", undo: null };
     delete stage.dataset.theme;
-    if (want !== "earth") {
+    if (want !== "night") {
       stage.dataset.theme = want;
-      try {
-        const undo = themeLooks.get(want)({ stage, globe: $("oGlobe") });
-        if (typeof undo !== "function") throw new Error("apply() must return a function that takes the theme off again");
-        themeShown = { key: want, undo };
-      } catch (e) {
+      try { themeShown = { key: want, undo: put(lookOf(want)) }; } catch (e) {
         delete stage.dataset.theme;
+        for (const k of Object.keys(lookOf(want).vars ?? {})) root.style.removeProperty(k);
         console.error(`[theme ${want}] ${e.stack ?? e.message}`);
       }
     }
-    if (!stage.dataset.theme) drawGlobe(); // the Earth back: not drawn while the theme stood
     settingsStation.render();
   }
 
@@ -4126,11 +3875,14 @@
   window.KeplerOrbit = Object.freeze({
     send: (plugin, msg, data) => pluginSend(plugin, msg, data),
     on: (plugin, msg, fn) => pluginOn(plugin, msg, fn),
-    // { plugin, id, title, render(state) → html, events?, state? } → { state, set(patch), refresh() }
-    registerWidget({ plugin, id, title, render, events = {}, state = {} }) {
+    // { plugin, id, title, render(state, { size }) → html, sizes?, events?, state? } → { state, set(patch), refresh() }. size:
+    // "s", "m" or "l" (300 px wide, 104, 228 or 476 high, its title in it); sizes: the ones it has, all three by default. No
+    // widget grows: what is more than its size scrolls. While render gives nothing the widget does not show.
+    registerWidget({ plugin, id, title, render, sizes = ["s", "m", "l"], events = {}, state = {} }) {
       const k = keyOf(plugin, id, "registerWidget");
-      if (typeof render !== "function") throw new Error("KeplerOrbit.registerWidget needs render(state) → html");
-      const w = { plugin, id, title: String(title ?? id), render, events, state };
+      if (typeof render !== "function") throw new Error("KeplerOrbit.registerWidget needs render(state, { size }) → html");
+      if (!sizes.length || sizes.some((z) => !["s", "m", "l"].includes(z))) throw new Error('KeplerOrbit.registerWidget: sizes are "s", "m" and "l"');
+      const w = { plugin, id, title: String(title ?? id), render, sizes, events, state };
       pluginWidgets.set(k, w);
       drawAside();
       return {
@@ -4159,12 +3911,15 @@
     startSession: ({ prompt, cwd, title = null, files = [] } = {}) => vscode.postMessage({ type: "orbit:pluginSession", prompt: String(prompt ?? ""), cwd: cwd ?? null, title, files }),
     // A web address in the owner's browser (http and https only).
     open: (url) => { if (/^https?:\/\//.test(String(url ?? ""))) vscode.postMessage({ type: "orbit:openLink", url: String(url) }); },
-    // { plugin, id, title, icon (an <svg>), wide?, mount(root, api) → { render?(at), escape?, close? }, touch?() } →
-    // { open(), refresh() }. touch: on the phone, its line in this Kepler's sheet — { title?, note?, button?, busy? }, busy a
-    // word under the Kepler's name while it is at work (a tap on it renders at "busy") —, or null for none; refresh() asks again.
-    registerStation({ plugin, id, title, icon, wide = false, mount, touch = null }) {
+    // { plugin, id, title, icon (an <svg>), wide?, group?, note?, mount(root, api) → { render?(at), escape?, close? }, touch?() } →
+    // { open(), refresh() }. group: where Everything lists it — "people", "work", "know" or "around" (the default); note():
+    // what it says beside its name there, a text or { text, hot } (hot: something waits there), or null. touch: on the phone, its
+    // line in this Kepler's sheet — { title?, note?, button?, busy? }, busy a word under the Kepler's name while it is at work
+    // (a tap on it renders at "busy") —, or null for none; refresh() asks both again.
+    registerStation({ plugin, id, title, icon, wide = false, group = "around", note = null, mount, touch = null }) {
       const k = keyOf(plugin, id, "registerStation");
       if (typeof mount !== "function") throw new Error("KeplerOrbit.registerStation needs mount(root, api)");
+      if (!["people", "work", "know", "around"].includes(group)) throw new Error(`KeplerOrbit.registerStation: "${group}" is no group (people, work, know, around)`);
       const name = String(title ?? id);
       const win = Object.assign(document.createElement("div"), { className: "dw-win" });
       win.dataset.dw = k;
@@ -4174,21 +3929,22 @@
       if (wide) root.dataset.wide = "";
       root.setAttribute("aria-label", name);
       win.append(root);
-      focusEl.insertBefore(win, $("oAside"));
-      desk.add(k, win, { handle: ".dw-bar", min: [420, 260], home: stationHome });
+      focusEl.append(win);
+      desk.add(k, win, { handle: ".dw-bar", min: [420, 260], home: () => homeOf(k) });
       win.querySelector(".dw-x").before(maxButton(k));
-      pluginStations.set(k, { plugin, id, title: name, icon: String(icon ?? "").trim().startsWith("<svg") ? icon : PLUG_ICON, mount, touch, inst: null, win, root });
-      drawRail();
+      pluginStations.set(k, { plugin, id, title: name, icon: String(icon ?? "").trim().startsWith("<svg") ? icon : PLUG_ICON, group, note, mount, touch, inst: null, win, root });
+      drawAside();
       deskRestore();
-      return { open: () => zoomPluginStation(k), refresh: () => { if (device) { drawTouch(); drawAside(); } } };
+      return { open: () => zoomPluginStation(k), refresh: () => { if (device) drawTouch(); drawAside(); } };
     },
-    // { plugin, id, apply({ stage, globe }) → undo(), start? }: the look of a theme the plugin's manifest lists (themes);
-    // the stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's styles. start: what the start
-    // sequence shows instead of the Earth (media/boot.js) — { colors: [cold, warm] as #rrggbb, points() → [[x, y, z], …] }.
-    registerTheme({ plugin, id, apply, start = null }) {
+    // { plugin, id, vars?, apply?({ stage, sky }) → undo(), start? }: the look of a theme the plugin's manifest lists
+    // (themes). vars: the variables of orbit.html it sets ({ "--light": "255,158,92", … }, docs/plugins.md); apply: what it
+    // draws into the sky behind the orbit. The stage carries data-theme="<plugin>/<id>" while it stands, for the plugin's
+    // styles. start: what the start sequence shows (media/boot.js) — { colors: [cold, warm] as #rrggbb, points() → [[x, y, z], …] }.
+    registerTheme({ plugin, id, vars = {}, apply = null, start = null }) {
       keyOf(plugin, id, "registerTheme");
-      if (typeof apply !== "function") throw new Error("KeplerOrbit.registerTheme needs apply({ stage, globe }) → undo()");
-      themeLooks.set(`${plugin}/${id}`, apply);
+      if (apply !== null && typeof apply !== "function") throw new Error("KeplerOrbit.registerTheme: apply must be a function ({ stage, sky }) → undo()");
+      themeLooks.set(`${plugin}/${id}`, { vars, apply });
       themeStarts.set(`${plugin}/${id}`, start);
       drawTheme();
     },
@@ -4202,22 +3958,21 @@
   function deskHeard(d) {
     deskHeardIt = true;
     if (d) {
-      deskLayouts = { cockpit: d.layouts?.cockpit ?? null, desktop: d.layouts?.desktop ?? null };
-      popped = new Set(d.popped ?? []);
-      if (deskMode()) desk.load(deskLayouts[deskMode()]);
+      // Kept before the orbit had widgets of their own places (their layout is not there): its windows stood where that
+      // orbit had room; here they begin where this one has it.
+      if (d.widgets) { deskLayouts = { cockpit: d.layouts?.cockpit ?? null, desktop: d.layouts?.desktop ?? null }; deskWidgets = { cockpit: d.widgets.cockpit ?? null, desktop: d.widgets.desktop ?? null }; }
+      if (deskMode()) { desk.load(deskLayouts[deskMode()]); widgets.load(deskWidgets[deskMode()]); }
       deskWant = { chats: d.chats ?? [], open: new Set(d.open ?? []) };
-      asideWas = null;
       drawAside();
       deskRestore();
     }
     deskSave();
   }
 
-  paintSky();
   stir();
   keplerNow();
   setInterval(times, 1000);
-  new ResizeObserver(() => { relayout(); desk.fit(); repaintSky(); drawDay(); keplerNow(); }).observe(stage);
+  new ResizeObserver(() => { relayout(); desk.fit(); drawDay(); keplerNow(); }).observe(stage);
   setInterval(() => { if (visible) drawDay(); }, 30_000); // "now" moves along the horizon, the countdown counts down
   // The list as the cache kept it, at once (keepSessions): Kepler's own replaces it as it comes.
   const listKept = cache?.get("sessions");
@@ -4232,14 +3987,13 @@
   if (!window.KeplerBoot) try { sessionStorage.setItem("orbit-seen", "1"); } catch { /* storage off */ } // open already when Kepler starts anew: no film over it
   // The first orbit after a start: Kepler comes up over it (media/boot.js) while it loads underneath.
   window.KeplerBoot?.start({
-    globe: () => $("oGlobe"),
-    theme: (key) => (themeLooks.has(key) ? themeStarts.get(key) ?? {} : null),
+    figure: () => $("oCore"),
+    look: (key) => { const v = lookOf(key)?.vars ?? {}; return { light: v["--light"] ?? "110,190,255", pale: v["--pale"] ?? "207,233,255", ...(themeStarts.get(key) ?? {}) }; },
     sessions: () => (sessionsIn ? { all: sessions.length, need: sessions.filter((s) => s.kind !== "ask" && ringOf(s) === 0).length } : null),
     today: () => (cockpit ? (cockpit.today ?? []).filter((m) => !m.isAllDay).length : null),
   });
   vscode.postMessage({ type: "orbit:ready" });
-  if (!device) vscode.postMessage({ type: "orbit:earthMapWanted" }); // the turning globe, on the PC only (drawGlobe)
-  if (!device) vscode.postMessage({ type: "orbit:systemWanted" }); // the System widget, on the PC only (systemWidget)
+  if (!device) vscode.postMessage({ type: "orbit:systemWanted" }); // the System widget, on the PC only
   vscode.postMessage({ type: "orbit:researchList" }); // the Research widget's last questions
   if (!device) vscode.postMessage({ type: "orbit:holoList" }); // the Holodeck widget's last holograms
   vscode.postMessage({ type: "orbit:newsRead" }); // the News widget's edition

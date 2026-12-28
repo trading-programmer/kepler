@@ -25,16 +25,15 @@ import { createChannels } from "../assistant/orbitChannel.js";
 import { MEDIA, orbitPage, sessionPage } from "../assistant/orbitPages.js";
 import { bootShown, bootStory, orbitAsked } from "../assistant/boot.js";
 import { playSpeakers, readySpeakers } from "../assistant/bootSound.js";
-import { earthImage } from "../assistant/earth.js";
 import { earthMapImage, nightMapImage } from "../assistant/earthMap.js";
 import { createScreensaver } from "../assistant/screensaver.js";
 import { systemLoad } from "../assistant/systemLoad.js";
 import { sharedVpn } from "../assistant/vpn.js";
 
-// retryMs: how soon the hosts ask a failed read again; active(id): whether a plugin runs (core/plugins.js); earth,
+// retryMs: how soon the hosts ask a failed read again; active(id): whether a plugin runs (core/plugins.js);
 // earthMap, nightMap, screensaver, system, vpn: a test's own (the plugins' modules otherwise; the screensaver is made
 // only while its plugin runs: making it restores what a run left).
-export default function createOrbitRouter({ base, retryMs, active = isPluginActive, earth = earthImage, earthMap = earthMapImage, nightMap = nightMapImage,
+export default function createOrbitRouter({ base, retryMs, active = isPluginActive, earthMap = earthMapImage, nightMap = nightMapImage,
   screensaver = active("screensaver") ? createScreensaver({ base }) : null, system = systemLoad, vpn = sharedVpn, ui = pluginUi }) {
   const router = express.Router();
   const { createHost } = createOrbitHosts({ base, retryMs, active });
@@ -74,20 +73,14 @@ export default function createOrbitRouter({ base, retryMs, active = isPluginActi
   // with its page's nonce; a browser's and the app's page have them inlined already (assistant/orbitPages.js).
   router.get("/orbit/plugin-ui", (req, res) => res.json(ui()));
 
-  // The Earth at the orbit's centre (assistant/earth.js, plugin live-earth): the newest image, { earth: { at, image } } —
-  // null when there is none yet or it is the one the asker has (have: its time).
-  router.get("/orbit/earth", of("live-earth"), (req, res) => {
-    const e = earth();
-    res.json({ earth: e && e.at !== req.query.have ? { at: e.at, image: e.image } : null });
-  });
-  // The whole Earth's map the desktop's globe turns on (assistant/earthMap.js): { map: { at, from, image } } — null when
+  // The whole Earth's map the screensaver's globe turns on (assistant/earthMap.js): { map: { at, from, image } } — null when
   // there is none yet or it is the one the asker has (have: its time).
   router.get("/orbit/earth-map", of("live-earth"), (req, res) => {
     const m = earthMap();
     res.json({ map: m && m.at !== req.query.have ? { at: m.at, from: m.from, image: m.image } : null });
   });
 
-  // The Earth at night for the globe's night side: { image }, the same each time — a desktop page asks once.
+  // The Earth at night for the globe's night side: { image }, the same each time.
   router.get("/orbit/night-map", of("live-earth"), (req, res) => res.json({ image: nightMap() }));
 
   // The system's load for the System widget (assistant/systemLoad.js, plugin system-monitor): { system } — null until its

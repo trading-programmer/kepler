@@ -348,13 +348,13 @@
   function choose(title, detail, options, { input = null } = {}) {
     return new Promise((resolve) => {
       const d = document.createElement("dialog");
-      d.style.cssText = "max-width:min(520px,92vw);padding:18px;border-radius:14px;border:1px solid rgba(200,215,255,.18);background:#0D1220;color:#E6EBF2;font:13px/1.5 system-ui,sans-serif";
+      d.style.cssText = "width:min(480px,92vw);box-sizing:border-box;padding:28px 30px 24px;border:0;border-radius:28px;background:var(--pane,#0C1626);box-shadow:var(--pane-edge,none),0 40px 120px rgba(0,0,0,.7);color:#EAF1FB;font:400 15.5px/1.5 var(--sans,system-ui),sans-serif";
       const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-      const btn = "padding:6px 12px;border-radius:8px;border:1px solid rgba(200,215,255,.2);background:#0F1526;color:#E6EBF2;cursor:pointer;text-align:left";
-      d.innerHTML = `<div style="font-weight:600;margin-bottom:6px">${esc(title)}</div>${detail ? `<div style="color:#AEB8CC;margin-bottom:10px">${esc(detail)}</div>` : ""}`
-        + `<div style="display:grid;gap:6px;max-height:50vh;overflow:auto">${options.map((o, i) => `<button type="button" data-i="${i}" style="${btn}">${esc(o.label)}</button>`).join("")}</div>`
-        + (input != null ? `<input style="margin-top:10px;width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(124,200,255,.4);background:#0A0E18;color:#E6EBF2" placeholder="${esc(input)}">` : "")
-        + `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px">${input != null ? `<button type="button" data-ok style="${btn};border-color:#7CC8FF;color:#9FD6FF">OK</button>` : ""}<button type="button" data-cancel style="${btn}">Cancel</button></div>`;
+      const btn = "padding:11px 18px;border-radius:18px;border:0;background:rgba(140,195,255,.09);color:#DCE8F8;font:400 15.5px var(--sans,system-ui),sans-serif;cursor:pointer;text-align:left", word = "height:44px;padding:0 10px;border:0;background:none;color:#A3B6D4;font:500 16px var(--display,system-ui),sans-serif;cursor:pointer";
+      d.innerHTML = `<div style="font:500 21px/1.35 var(--display,system-ui),sans-serif;margin-bottom:14px">${esc(title)}</div>${detail ? `<div style="color:#A3B6D4;margin-bottom:14px">${esc(detail)}</div>` : ""}`
+        + `<div style="display:grid;gap:8px;max-height:50vh;overflow:auto">${options.map((o, i) => `<button type="button" data-i="${i}" style="${btn}">${esc(o.label)}</button>`).join("")}</div>`
+        + (input != null ? `<input style="margin-top:14px;width:100%;box-sizing:border-box;height:46px;padding:0 20px;border-radius:23px;border:0;outline:0;box-shadow:inset 0 0 0 1px rgba(140,195,255,.3);background:rgba(6,12,22,.5);color:#EAF1FB;font:400 15.5px var(--sans,system-ui),sans-serif" placeholder="${esc(input)}">` : "")
+        + `<div style="display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:20px"><button type="button" data-cancel style="${word}">Cancel</button>${input != null ? `<button type="button" data-ok style="${word};padding:0 32px;border-radius:22px;background:var(--go,#A6D6FF);color:#06101F">OK</button>` : ""}</div>`;
       let value = null;
       d.addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -376,7 +376,7 @@
   function toast(text, level) {
     const t = document.createElement("div");
     t.textContent = text;
-    t.style.cssText = `position:fixed;left:50%;bottom:18px;translate:-50% 0;z-index:99;max-width:min(640px,90vw);padding:9px 14px;border-radius:10px;font:13px system-ui,sans-serif;background:#0F1526;color:${level === "error" ? "#FF6B6B" : "#E6EBF2"};border:1px solid rgba(200,215,255,.18);box-shadow:0 10px 30px rgba(0,0,0,.5)`;
+    t.style.cssText = `position:fixed;left:50%;bottom:18px;translate:-50% 0;z-index:99;max-width:min(640px,90vw);padding:13px 24px;border-radius:24px;font:400 15px var(--sans,system-ui),sans-serif;background:var(--pane,#0C1626);color:${level === "error" ? "#FF8B82" : "#EAF1FB"};box-shadow:var(--pane-edge,none),0 20px 60px rgba(0,0,0,.55)`;
     document.body.append(t);
     setTimeout(() => t.remove(), level === "error" ? 9000 : 5000);
   }

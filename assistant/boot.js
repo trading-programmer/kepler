@@ -61,7 +61,7 @@ export function bootStory(now = new Date()) {
   return {
     name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: bootSoundOn(cfg) && !inMuteWindow(cfg) && !inMeetingNow(),
     greeting: openingFor(partOfDay(now)).text, lines: Object.fromEntries(["none", "one", "more"].map((k) => [k, phrase(PHRASES, k, { n: "{n}" })])),
-    theme: orbitTheme() === "earth" ? null : orbitTheme(),
+    theme: orbitTheme(),
     systems: activePlugins().map((p) => p.manifest.name),
     mind: onCopilot ? { text: cfg.copilot?.model ? modelName(cfg.copilot.model) : "Copilot", unit: "GitHub Copilot" } : { text: modelName(chatModel(cfg)), unit: "Claude" },
     ...(repos && { atlas: repos }), ...(v && { voice: v }),

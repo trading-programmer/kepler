@@ -9,7 +9,7 @@
   const ICON = `<svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M22 20h26M22 32h26M22 44h18"/></g><g fill="currentColor"><circle cx="13" cy="20" r="3.2"/><circle cx="13" cy="32" r="3.2"/><circle cx="13" cy="44" r="3.2"/></g></svg>`;
   const ago = (iso) => { if (!iso) return "never"; const m = Math.round((Date.now() - Date.parse(iso)) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
 
-  const handle = K.registerStation({ plugin: PLUGIN, id: "wire", title: "Wire", icon: ICON, wide: true, mount });
+  const handle = K.registerStation({ plugin: PLUGIN, id: "wire", title: "Wire", icon: ICON, wide: true, group: "know", note: () => (U.unread() ? `${U.unread()} new` : null), mount });
   window.KeplerWireStation = handle;
 
   function mount(root, api) {
@@ -21,6 +21,7 @@
     async function load() {
       try {
         st.data = await api.send("station");
+        if (U.wanted.id) { st.pick = U.wanted.id; U.wanted.id = null; }
         st.pick ??= st.data.stories[0]?.id ?? null;
         const unseen = st.data.stories.filter((s) => !s.seen).map((s) => s.id);
         if (unseen.length && api.active()) api.send("seen", { all: true }).catch(() => {});

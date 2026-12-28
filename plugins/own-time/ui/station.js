@@ -28,7 +28,7 @@
     return html;
   }
 
-  K.registerStation({ plugin: PLUGIN, id: "own-time", title: "Own time", icon: ICON, mount });
+  K.registerStation({ plugin: PLUGIN, id: "own-time", title: "Own time", icon: ICON, group: "know", mount });
 
   function mount(root, api) {
     const v = { d: null, pick: null, run: null, book: null, note: "", sure: null, answer: "", way: false };

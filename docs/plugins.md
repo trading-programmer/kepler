@@ -1,7 +1,7 @@
 # Writing a Kepler plugin
 
-Everything optional in Kepler is a plugin: Jira, Teams, Spotify, the watchdog, the morning edition, the Live Earth at
-the orbit's centre. A plugin can add background tasks, HTTP routes, chat tools, context for the assistant's turns,
+Everything optional in Kepler is a plugin: Jira, Teams, Spotify, the watchdog, the morning edition, the Earth on the
+screensaver. A plugin can add background tasks, HTTP routes, chat tools, context for the assistant's turns,
 sources for research and the morning edition, and widgets or whole stations to the orbit.
 
 The smallest working plugin is in [`examples/plugins/hello-widget`](../examples/plugins/hello-widget). Copy it to
@@ -74,7 +74,7 @@ Settings › System › Plugins (config `pluginDirs`), and every subfolder there
 | `settings[].choices` | a `list` the owner picks from: `true` loads them on a click, `"auto"` as soon as the setting shows. `server.js` exports `choices(key)` → `[{ value, label?, group?, first? }]`, or `{ unavailable: "why", plugin: "<id>" }` when what they need is not there yet (another plugin not connected) |
 | `secrets[].env` | an environment variable name; stored in `data/secrets.env`, never shown again |
 | `setup` | what the setup wizard and Settings show: a summary, what it costs, a docs link, markdown steps; `{{origin}}` in them is this Kepler's own address (`http://127.0.0.1:<port>`), for a redirect URI |
-| `themes` | up to 8 themes for the orbit's centre and background instead of the Earth: `[{ "id", "title", "screensaver"? }]` — see [Themes](#themes) |
+| `themes` | up to 8 themes for the orbit's light, its colours and what lies behind it: `[{ "id", "title", "screensaver"? }]` — see [Themes](#themes) |
 
 Settings are kept in `data/config.json` under `plugins.<id>`. Switching a plugin on or off, and installing one, takes
 effect at the next start (the Marketplace has a restart button).
@@ -164,16 +164,19 @@ skipped, so a read's window may overlap the last one. For a rate limit throw an 
 
 ## ui.js
 
-The orbit page loads the plugin's scripts and styles inline. Register widgets (small sections in the orbit's column)
-and stations (a full pane with a button in the rail):
+The orbit page loads the plugin's scripts and styles inline. Register widgets (what somebody puts on their orbit to have it
+at hand) and stations (a pane of their own, listed under Everything):
 
 ```js
 KeplerOrbit.registerWidget({
   plugin: "my-plugin",
   id: "status",
   title: "Example",
-  render: (state) => `<div class="k">Example</div><button type="button" data-act="refresh">Refresh</button>`,
-  events: { click: (target) => { if (target.dataset.act === "refresh") KeplerOrbit.send("my-plugin", "refresh", {}); } },
+  sizes: ["s", "m", "l"],                   // those it has; all three without this
+  render: (state, { size }) => state.items.slice(0, { s: 1, m: 3, l: 7 }[size])
+    .map((i) => `<button type="button" class="wd-r" data-id="${i.id}"><b>${i.title}</b><span>${i.where}, ${i.when}</span></button>`).join(""),
+  events: { click: (target) => { const row = target.closest("[data-id]"); if (row) KeplerOrbit.send("my-plugin", "open", { id: row.dataset.id }); } },
+  state: { items: [] },
 });
 
 KeplerOrbit.registerStation({
@@ -181,6 +184,8 @@ KeplerOrbit.registerStation({
   id: "main",
   title: "Example",
   icon: '<svg viewBox="0 0 24 24">…</svg>',
+  group: "work",                            // where Everything lists it: "people", "work", "know" or "around" (the default)
+  note: () => (failed ? { text: `${failed} failed`, hot: true } : null),  // what it says beside its name there; hot: something waits
   mount: (root, api) => ({ render() { root.innerHTML = "…"; }, escape() { return false; } }),
 });
 
@@ -197,9 +202,16 @@ KeplerOrbit.open("https://example.com/build/42");                           // t
 
 Keep styles under a class of your own (`.my-plugin …`) so they don't touch the orbit's, and give your elements class
 names of your own too (`my-plugin-…`): the orbit styles some short names on the whole page (`.ghost`, `.hd`), and
-those rules reach a plugin's elements as well. A widget whose plugin registers a station gets the station's `open` in
-its head, as the built-in widgets have. A station is at most 1100 px wide and scrolls; `wide: true` gives it the
-pane's whole width and leaves the scrolling to it (a canvas, a map).
+those rules reach a plugin's elements as well. A station's pane scrolls; `wide: true` leaves the scrolling to it (a canvas, a
+map).
+
+**Widgets** stand where their owner puts them, without a box: words and light, on the orbit itself. Each is 300 px wide and
+104 (`"s"`), 228 (`"m"`) or 476 px (`"l"`) high, its title (27 px) in it, and none grows: `render` shows what fits the size it
+is given, and what is more scrolls in it. While `render` gives nothing the widget does not show. Its title leads to the
+plugin's station, when it has one. For a look like the others' use the page's own: `.wd-r` is a row with a `<b>` and a
+quieter `<span>` under it (`hi`: brighter, `am`: its second line amber, an `.r` in it at the right), `<p>` a sentence, `.wd-b` a
+line of buttons. Colours come from the page's variables (`--ink`, `--soft`, `--mute`, `--amber`, `--red`,
+`rgba(var(--light), .2)`), so that the themes reach it.
 
 In the phone's app (`window.keplerApp` is there then) a station has no button by itself. With `touch: () => ({ title, note,
 button, busy })` it gets a line in the Kepler's sheet; `busy`, a few words, shows under the Kepler's name in the list while
@@ -208,36 +220,51 @@ returns `refresh()` to ask again. The station then has the whole screen, and Bac
 
 ## Themes
 
-A theme replaces what the orbit shows at its centre and behind it; the built-in one is the Earth. The manifest lists
-a plugin's themes, its `ui.js` gives each its look:
+A theme changes the orbit's light, its colours and what lies behind it; Kepler stays in the middle and takes the light on.
+The orbit has four of its own (Night, Ember, Moss, Moon). The manifest lists a plugin's, its `ui.js` gives each its look:
 
 ```json
 "ui": { "scripts": ["theme.js"], "styles": ["theme.css"] },
-"themes": [{ "id": "night", "title": "Night", "screensaver": "theme.js" }]
+"themes": [{ "id": "dawn", "title": "Dawn", "screensaver": "saver.js" }]
 ```
 
 ```js
 KeplerOrbit.registerTheme({
   plugin: "my-plugin",
-  id: "night",
-  apply: ({ stage, globe }) => {          // the stage, and the round box at its centre where the Earth was
-    const el = Object.assign(document.createElement("i"), { className: "my-plugin-moon" });
-    globe.append(el);
-    return () => el.remove();             // taking it off again: leave the page as it was
+  id: "dawn",
+  vars: { "--space": "#0B0710", "--light": "255,150,190", "--pale": "255,226,236", "--deep": "140,50,90" },
+  apply: ({ stage, sky }) => {              // optional: something of its own in the sky behind the orbit
+    const el = Object.assign(document.createElement("i"), { className: "my-plugin-stars" });
+    sky.append(el);
+    return () => el.remove();               // taking it off again: leave the page as it was
   },
-  start: { colors: ["#7cc8ff", "#ffbe78"], points: () => [[0, 0, 1]] },  // optional: how Kepler comes up with this theme
+  start: { colors: ["#ff96be", "#ffe2ec"] },  // optional: how Kepler comes up with this theme
 });
 ```
 
-While a theme stands, the stage carries `data-theme="<plugin>/<id>"` (scope the styles to it), the Earth's pictures
-and its Sun are hidden and the globe is not drawn. Settings › General › Look lists the Earth and every
-running plugin's themes to pick from. The pick is one for every client — the PC, the phone, the tablet — and kept
-while the plugin is off (the Earth shows then). `screensaver` is a script the screensaver loads instead of drawing the
-Earth: it has the black page to itself (put what it draws before `#warm`, the night filter), `KeplerOrbit` is not there.
+The variables a theme may set; what it leaves out stays as it is. Those as `r,g,b` are used at several strengths.
 
-Before the first orbit after a start, Kepler comes up: what it remembers gathers as points of light and becomes the
-Earth, or with a theme a plain ball in the orbit's blue. `start` makes that the theme's own: `colors` for the light and for
-the memories, `points` for a shape of up to a few thousand `[x, y, z]` within 1 of the centre (seen from +x, z up).
+| Variable | What it is |
+|----------|------------|
+| `--space` | the background, a colour |
+| `--light`, `--pale` | the light of Kepler, the sessions and the horizon, and the same at its brightest (`r,g,b`) |
+| `--deep` | its glow in the sky (`r,g,b`) |
+| `--glass`, `--glass-low`, `--rim` | a pane at its top, below, and at its edge (`r,g,b`) |
+| `--meet`, `--call` | the day's meetings on the horizon; what needs the owner (`r,g,b`) |
+| `--go`, `--on-ice` | the one button that matters (a background) and the words on it |
+| `--ice`, `--ice-hi`, `--ice-soft`, `--ice-edge` | links and what is switched on, brighter, as a background, as an edge |
+| `--kepler-filter` | a CSS filter for the figure, `hue-rotate(178deg)` for instance |
+
+While a plugin's theme stands, the stage carries `data-theme="<plugin>/<id>"` (scope the styles to it). Settings › General ›
+Look lists the orbit's own and every running plugin's. The pick is one for every client — the PC, the phone, the tablet —
+and kept while the plugin is off (the orbit shows Night then). `screensaver` is a script the screensaver loads instead of
+drawing the Earth: it has the black page to itself (put what it draws before `#warm`, the night filter), `KeplerOrbit` is not
+there.
+
+Before the first orbit after a start, Kepler comes up: what it remembers gathers as points of light and becomes the figure
+in the middle, in the theme's `--light` and `--pale`. `start` makes that the theme's own: `colors` for the light and for the
+memories, `points` for another shape, a function that gives up to a few thousand `[x, y, z]` within 1 of the centre (seen from
++x, z up).
 
 ## Publishing to the marketplace
 

@@ -1,19 +1,20 @@
 // media/boot.js — how Kepler comes up: the first orbit opened after a start begins in the dark, a light goes on, everything
-// Kepler knows flies in and becomes the lights of the Earth at night — one light a memory, as many as there are —, its
-// systems come on around it by their names, then the camera draws back, the globe takes its place in the orbit and a wave
-// of light uncovers the page that has been loading underneath all the while. Nothing in it is made up: numbers, names and
-// the greeting are this Kepler's own. Any key or click ends it.
-//   The lights are drawn from the night map (sky/lights.bin: land as an even net, cities by their brightness; made by
-// scripts/build-boot.py), seen from where the globe is seen (media/globe.js view), so they land where its cities are. One WebGL
-// canvas over the page holds all of it: what is dark there is its own alpha, so the page shows through without being touched.
+// Kepler knows flies in and becomes Kepler itself — one light a memory, as many as there are —, its systems come on around
+// it by their names, then the camera draws back, the figure takes its place in the orbit and a wave of light uncovers the
+// page that has been loading underneath all the while. Nothing in it is made up: numbers, names and the greeting are this
+// Kepler's own. Any key or click ends it.
+//   The lights are drawn from the figure's own picture (media/mascot.webp), seen where the page's figure is, so they land
+// on it. Before the setup it is the Earth at night instead, without a light yet (hello): sky/lights.bin, land as an even net,
+// cities by their brightness (made by scripts/build-boot.py), seen from where media/globe.js sees it. One WebGL canvas over
+// the page holds all of it: what is dark there is its own alpha, so the page shows through without being touched.
 //
 // KeplerBoot.play({ host, lights, view, sun, place, facts, story, fonts, clock }) → { done: Promise, skip(), frame(T) }
 //   host: the element to cover; lights: ArrayBuffer; view: { E, N, F }; sun: the angle on screen the light comes from;
-//   place(): where the page's own globe is, { x, y, r } in CSS px of the host; facts: how many memories; story: { name,
+//   place(): where it ends on the page, { x, y, r } in CSS px of the host; facts: how many memories; story: { name,
 //   version, systems: [name], calls: [{ n | text, unit, label, side, late? }], greeting, line }; ready(): whether the page may be
 //   uncovered; at: other times; wake: the words that ask for a click before it begins; say: [{ from, to, text }] in the
 //   middle of it; first: when the only light goes on, for one who has no memories yet; shape: { net, dots }
-//   instead of the Earth (free: not a ball), cold and warm its colours. start(…): on the orbit's own page.
+//   instead of the Earth (free: not a ball; bare: no air around it), cold and warm its colours. start(…): on the orbit's own page.
 (() => {
   const RADII = 4.17, TAN = Math.tan(Math.asin(1 / RADII)); // as in media/globe.js
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), mix = (a, b, k) => a + (b - a) * k;
@@ -229,7 +230,7 @@
         use(0, now.tex, at.tex); use(1, b2.tex, at.bloom);
         gl.uniform2f(at.res, sky.width, sky.height); gl.uniform2f(at.centre, cx, cy);
         gl.uniform1f(at.T, T % 10); gl.uniform1f(at.R, R); gl.uniform1f(at.dpr, dpr); gl.uniform1f(at.sun, sun); gl.uniform3fv(at.cold, cold); gl.uniform3fv(at.warm, warm); gl.uniform3fv(at.haze, haze);
-        gl.uniform1f(at.dawn, step(AT.dawn, AT.dawn + 1.6, T)); gl.uniform1f(at.solid, (shape?.free ? 0.35 : 1) * step(1.7, 3.3, T) * (1 - step(AT.placed, AT.placed + 0.35, T)));
+        gl.uniform1f(at.dawn, step(AT.dawn, AT.dawn + 1.6, T)); gl.uniform1f(at.solid, (shape?.bare ? 0 : shape?.free ? 0.35 : 1) * step(1.7, 3.3, T) * (1 - step(AT.placed, AT.placed + 0.35, T)));
         gl.uniform1f(at.open, step(AT.placed - 0.1, AT.placed + 0.25, T)); gl.uniform1f(at.waveOn, w > 0 ? (w < 1 ? 1 : 0.0001) : 0);
         gl.uniform1f(at.wave, w > 0 ? mix(R * 0.9, reach, w ** 1.35) + (w >= 1 ? 1e5 : 0) : 0);
         gl.uniform1f(at.star, step(0.12, 0.62, T) * (1 - step(0.85, 1.9, T)) * (asleep ? 0.62 + 0.38 * Math.sin(performance.now() / 620) : 0.8 + 0.2 * Math.sin(T * 30)));
@@ -316,7 +317,7 @@
     }
     function greet(T) {
       const on = step(AT.greet, AT.greet + 0.5, T) * (1 - step(AT.end - 0.7, AT.end, T));
-      if (on > 0 && !hello.dataset.said) { hello.dataset.said = "1"; hello.querySelector("span").textContent = typeof story.line === "function" ? story.line() : story.line ?? ""; }
+      if (on > 0 && !hello.dataset.said) { hello.dataset.said = "1"; hello.style.top = story.above?.() ?? ""; hello.querySelector("span").textContent = typeof story.line === "function" ? story.line() : story.line ?? ""; }
       hello.style.opacity = on;
       hello.style.setProperty("--in", out(clamp((T - AT.greet) / 0.9)));
     }
@@ -385,18 +386,33 @@
   }
 
   // ── on the orbit's page: the first one after a start (assistant/boot.js put its story into the page) ──
+  const triple = (v, or) => { const n = String(v).split(",").map((x) => Number(x) / 255); return n.length === 3 && n.every(Number.isFinite) ? n : or; }; // "110,190,255", as the light's variables are written
   const hex = (c, or) => { if (c && !/^#[0-9a-f]{6}$/i.test(c)) console.warn(`[boot] a theme's colour is "${c}": #rrggbb, please`); return [1, 3, 5].map((i) => parseInt((/^#[0-9a-f]{6}$/i.test(c ?? "") ? c : or).slice(i, i + 2), 16) / 255); };
-  // A theme without a shape of its own: a ball of even points, and its lights strewn over it.
-  function ball() {
-    const net = new Float32Array(9000 * 3), dots = new Float32Array(24000 * 3);
-    for (let i = 0; i < net.length / 3; i++) { const z = 1 - (2 * i + 1) / (net.length / 3), a = i * 2.399963, r = Math.sqrt(1 - z * z); net.set([Math.cos(a) * r, Math.sin(a) * r, z], i * 3); }
-    // on great circles through each other: threads of light around the ball
-    for (let i = 0; i < dots.length / 3; i++) {
-      const c = i % 23, tilt = Math.acos(1 - (2 * c + 1) / 23), turn = c * 2.399963, a = Math.random() * 2 * Math.PI, w = (Math.random() + Math.random() - 1) * 0.05;
-      const p = [Math.cos(a), Math.sin(a) * Math.cos(tilt) - w * Math.sin(tilt), Math.sin(a) * Math.sin(tilt) + w * Math.cos(tilt)], l = Math.hypot(...p);
-      dots.set([(p[0] * Math.cos(turn) - p[1] * Math.sin(turn)) / l, (p[0] * Math.sin(turn) + p[1] * Math.cos(turn)) / l, p[2] / l], i * 3);
-    }
-    return { net, dots };
+  // Kepler's figure as points: strewn over its picture by how bright it is there, its eyes where the picture leaves them out
+  // (media/avatar.js EYES), a thin net over all of it for the lights to lie on. In its unit the figure with its ring just
+  // fits the circle: UNIT of the picture's 1024 px.
+  const UNIT = 392, MIDDLE = [512, 500];
+  async function kepler() {
+    const img = new Image();
+    img.src = new URL("mascot.webp", document.querySelector('script[src*="boot.js"]').src).href;
+    await img.decode();
+    const N = 256, c = Object.assign(document.createElement("canvas"), { width: N, height: N }), g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, N, N);
+    const px = g.getImageData(0, 0, N, N).data, net = new Float32Array(9000 * 3), dots = new Float32Array(24000 * 3);
+    const at = (u, v) => [0, ((u * 1024) / N - MIDDLE[0]) / UNIT * 1.03, -((v * 1024) / N - MIDDLE[1]) / UNIT * 1.03]; // depth, right, up
+    const lum = (i) => (px[i + 3] / 255) * Math.min(1, (0.3 * px[i] + 0.55 * px[i + 1] + 0.35 * px[i + 2]) / 255);
+    // Its face is dark, its eyes are the brightest of it: so many of each ninth, the rest where its picture is light.
+    const strew = (to, n, by) => {
+      for (let i = 0; i < n;) {
+        const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random());
+        if (i % 9 === 0) { to.set(at(((i % 2 ? 410 : 592) + Math.cos(a) * r * 27) * N / 1024, (488 + Math.sin(a) * r * 42) * N / 1024), i++ * 3); continue; }
+        const u = Math.random() * N, v = Math.random() * N;
+        if (Math.random() < lum(((v | 0) * N + (u | 0)) * 4) ** by) to.set(at(u, v), i++ * 3);
+      }
+    };
+    strew(net, 9000, 1.3);
+    strew(dots, 24000, 1.7);
+    return { net, dots, free: true, bare: true };
   }
   function own(points) {
     const flat = Float32Array.from(points.flat()), n = flat.length / 3, dots = new Float32Array(24000 * 3);
@@ -440,7 +456,9 @@
   const root = document.documentElement;
   let finished = null;
   const over = new Promise((resolve) => { finished = resolve; }); // it has played, or it does not: the page is seen
-  function start({ globe, theme, sessions, today }) {
+  // figure(): the page's Kepler, its box of 320 px (orbit.html .o-core); look(key): the theme that stands, { light, pale } as
+  // the page writes them, and what a plugin's theme shows instead ({ colors, points }).
+  function start({ figure, look: lookOf, sessions, today }) {
     const told = document.getElementById("bootStory"), light = () => root.removeAttribute("data-boot");
     let been = null;
     // A tab that was open before (the server started again, the page loads anew) just goes on.
@@ -448,11 +466,11 @@
     if (!told || been || matchMedia("(prefers-reduced-motion: reduce)").matches) { light(); finished(); return; }
     const story = JSON.parse(told.textContent);
     const go = async () => {
-      const css = getComputedStyle(document.body), look = story.theme ? theme(story.theme) : null;
-      const [lights] = await Promise.all([look ? null : fetch("/media/sky/lights.bin").then((r) => { if (!r.ok) throw new Error(`lights.bin: HTTP ${r.status}`); return r.arrayBuffer(); }), ...["500 12px", "400 12px"].map((f) => document.fonts.load(`${f} ${css.getPropertyValue("--mono")}`)), document.fonts.load(`500 40px ${css.getPropertyValue("--display")}`)]);
-      const t = Date.now(), up = window.KeplerGlobe.sunScreen(t), place = () => {
-        const b = globe().getBoundingClientRect();
-        return b.width > 20 && globe().checkVisibility({ opacityProperty: true }) ? { x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 } : { x: innerWidth / 2, y: innerHeight * 0.46, r: Math.min(innerHeight, innerWidth) * 0.12 };
+      const css = getComputedStyle(document.body), look = lookOf(story.theme), own_ = look.points ? own(look.points()) : null;
+      const [shape] = await Promise.all([own_ ?? kepler(), ...["500 12px", "400 12px"].map((f) => document.fonts.load(`${f} ${css.getPropertyValue("--mono")}`)), document.fonts.load(`500 40px ${css.getPropertyValue("--display")}`)]);
+      const place = () => {
+        const b = figure().getBoundingClientRect(); // the page's transform has sized it
+        return b.width > 20 ? { x: b.x + b.width / 2, y: b.y + b.height * (0.45 - 0.0119), r: (b.width * 0.19 * 5.5 * UNIT) / 1024 } : { x: innerWidth / 2, y: innerHeight * 0.36, r: Math.min(innerHeight, innerWidth) * 0.12 };
       };
       const count = (n, one, many) => (n === 1 ? one : many);
       const calls = [
@@ -466,10 +484,10 @@
       fetch("/api/orbit/boot", { method: "POST" }).catch(() => {});
       const heard = story.sound ? sound(story.systems.length) : null;
       const film = play({
-        host: document.body, lights, facts: story.facts, place, sound: heard, view: look ? { E: [0, 1, 0], N: [0, 0, 1], F: [1, 0, 0] } : window.KeplerGlobe.view(t),
-        sun: Number.isFinite(up.r) ? Math.atan2(up.y, up.x) : -2.4, ready: () => sessions() !== null,
-        ...(look && { shape: look.points ? own(look.points()) : ball(), cold: hex(look.colors?.[0], "#7cc8ff"), warm: hex(look.colors?.[1], "#dfebfc") }),
-        story: { ...story, calls, line: () => { const n = sessions()?.need ?? 0; return story.lines[n === 0 ? "none" : n === 1 ? "one" : "more"].replace("{n}", n); } },
+        host: document.body, shape, facts: story.facts, place, sound: heard, view: { E: [0, 1, 0], N: [0, 0, 1], F: [1, 0, 0] }, ready: () => sessions() !== null,
+        cold: look.colors ? hex(look.colors[0], "#7cc8ff") : triple(look.light, [0.43, 0.75, 1]), warm: look.colors ? hex(look.colors[1], "#dfebfc") : triple(look.pale, [0.81, 0.91, 1]),
+        // Under the page's card, when one asks there already
+        story: { ...story, calls, above: () => { const c = document.querySelector(".stage.asks .o-need")?.getBoundingClientRect(); return c && `${Math.min(innerHeight - 90, Math.max(c.bottom + 70, innerHeight * 0.76))}px`; }, line: () => { const n = sessions()?.need ?? 0; return story.lines[n === 0 ? "none" : n === 1 ? "one" : "more"].replace("{n}", n); } },
         fonts: { mono: css.getPropertyValue("--mono"), display: css.getPropertyValue("--display") }, began: light,
       });
       if (!film) light();

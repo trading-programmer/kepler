@@ -1,13 +1,1 @@
-/* The Swarm widget (ui/swarm.js): a summary under .swm, the orbit's colours — the team ice, public amber. */
-.swm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 12px; color: var(--said); }
-.swm-s { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: 500 11px var(--mono); color: var(--mute); }
-.swm-s span { display: inline-flex; align-items: center; gap: 6px; }
-.swm-s i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
-.swm-s i.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
-.swm-s b { color: var(--ink); font-weight: 600; }
-.swm-s .wait b { color: var(--amber); }
-.swm-r { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.swm-r b { flex: none; font: 600 9px var(--mono); letter-spacing: .4px; text-transform: uppercase; color: var(--amber); }
-.swm-r b.team { color: var(--ice); }
-/* The last lesson shared, one line; the whole one is its title. */
-.swm-r span { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-height: 1.35; overflow-wrap: anywhere; }
+/* The Swarm widget (ui/swarm.js) has nothing of its own: the page's rows (.wd-r). */

@@ -2,9 +2,10 @@
 
 The orbit and the session tabs of [Kepler](../README.md), your self-hosted assistant, inside VS Code.
 
-- **Orbit** (`Kepler: Orbit`, Ctrl+Alt+O): every Claude session at a glance, each a card on its own seat; a click zooms
-  into its chat. Around it the stations — Backlog, Knowledge, Research, Git, Settings — and the widgets and
-  stations of the plugins you switched on (Teams, Spotify, the morning edition, …).
+- **Orbit** (`Kepler: Orbit`, Ctrl+Alt+O): every Claude session at a glance, each a light around Kepler; what needs you
+  comes forward as one card, and a click opens a session's chat. Behind Everything are the stations — Backlog, Knowledge,
+  Research, Repositories, Settings — and those of the plugins you switched on (Teams, Spotify, the morning edition, …);
+  the widgets stand where you put them.
 - **Session tabs** (`Kepler: New Session`, `Kepler: Open Session…`): a full Claude session per editor tab, run by the
   Kepler server, so it survives a window reload. Edits open in VS Code's diff editor; the session can read the
   Problems panel.

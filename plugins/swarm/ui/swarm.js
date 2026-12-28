@@ -1,25 +1,24 @@
-// The Swarm widget, a summary: the relays per circle, what this Kepler shared and took in, the lessons waiting for the
-// owner's OK, the topics shared per circle, and the lesson shared last. Topics, the OK, sharing and revocation are the
-// station's (its "open").
+// The Swarm widget, a summary: the lessons waiting for the owner's OK, what this Kepler shared and took in, the lessons shared
+// last. Topics, the OK, sharing and revocation are the station's.
 (() => {
   const K = window.KeplerOrbit;
   if (!K) return;
   const PLUGIN = "swarm";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const relaysLine = (label, list) => (list.length ? `<span><i class="${list.some((r) => r.up) ? "ok" : ""}"></i>${esc(label)} ${list.filter((r) => r.up).length}/${list.length}</span>` : "");
 
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "swarm", title: "Swarm",
     state: { data: null },
-    render: ({ data }) => {
+    render: ({ data }, { size }) => {
       if (!data) return "";
-      const team = data.team?.name ?? null;
-      const pub = data.topics.filter((t) => t.state === "public").length, tm = data.topics.filter((t) => t.state === "team").length;
-      const topics = [pub ? `${pub} public` : "", tm ? `${tm} ${esc(team ?? "team")}` : ""].filter(Boolean).join(" · ");
-      const last = data.recent.find((r) => !r.revoked);
-      return `<div class="swm">
-        <div class="swm-s">${relaysLine("public", data.relays.public)}${relaysLine(team ?? "team", data.relays.team)}<span><b>${data.shared}</b> shared · <b>${data.received}</b> in${data.receivedToday ? ` (+${data.receivedToday} today)` : ""}</span>${data.pending ? `<span class="wait"><b>${data.pending}</b> waiting for your OK</span>` : ""}${topics ? `<span>topics: ${topics}</span>` : ""}</div>
-        ${last ? `<div class="swm-r"><b class="${last.circle}">${last.circle === "team" ? esc(team ?? "team") : "public"}</b><span title="${esc(last.lesson)}">${esc(last.lesson)}</span></div>` : ""}</div>`;
+      const row = (b, span, hi = false) => `<div class="wd-r${hi ? " hi am" : ""}"><b>${b}</b>${span ? `<span>${span}</span>` : ""}</div>`;
+      const all = [...data.relays.public, ...data.relays.team], up = all.filter((r) => r.up).length;
+      const rows = [
+        ...(data.pending ? [row(`${data.pending} ${data.pending === 1 ? "lesson waits" : "lessons wait"} for your OK`, "in the station", true)] : []),
+        row(`${data.shared} shared, ${data.received} taken in`, `${data.receivedToday ? `${data.receivedToday} today, ` : ""}${all.length ? `${up} of ${all.length} relays reached` : "no relay"}`),
+        ...data.recent.filter((r) => !r.revoked).slice(0, 6).map((r) => row(esc(r.lesson), r.circle === "team" ? `to ${esc(data.team?.name ?? "the team")}` : "to everyone")),
+      ];
+      return rows.slice(0, { s: 1, m: 3, l: 7 }[size]).join("");
     },
   });
   // Read now, every minute, and again half a minute after a read that failed.

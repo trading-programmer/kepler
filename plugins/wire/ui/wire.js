@@ -1,8 +1,6 @@
-// The Wire widget and its line in the orbit's top bar. The widget: the last two hours' pulse, filters, the stories
-// newest first — a headline, a line of context, who, where, when; a click unfolds a story's items and its actions
-// (open, ask the assistant, start a session). An important story that arrives lights up once; nothing pops up. The bar
-// line: one headline at a time, the next every few seconds, and how many are new; a click opens the station.
-// The shared drawing (window.KeplerWireUI) is the station's too (ui/station.js).
+// The Wire widget: the newest stories, a headline each with who or where and when; a click opens the station on one. An
+// important one that arrives lights up once; nothing pops up.
+// The shared drawing (window.KeplerWireUI) is the station's too (ui/station.js); wanted: the story it is to open on.
 (() => {
   const K = window.KeplerOrbit;
   if (!K) return;
@@ -53,67 +51,32 @@
     else if (what === "ask") K.ask((await K.send(PLUGIN, "ask", { id: s.id })).text);
     else if (what === "session") K.startSession(await K.send(PLUGIN, "session", { id: s.id }));
   }
-  window.KeplerWireUI = Object.freeze({ esc, code, name, hhmm, dayOf, head, storyHTML, muteHTML, pulseHTML, chipsHTML, filterOf, act });
+  window.KeplerWireUI = Object.freeze({ wanted: { id: null }, unread: () => data?.unread ?? 0, esc, code, name, hhmm, dayOf, head, storyHTML, muteHTML, pulseHTML, chipsHTML, filterOf, act });
 
   // ── the widget ──
-  const WIDGET_STORIES = 12;
+  const ROWS = { s: 1, m: 3, l: 7 };
   const seenAt = new Map(); // story id → when it first came in this page's life (for its one flash)
-  let data = null, filter = "all", open = null, first = true, muting = null;
-  const flashing = (s) => (Date.now() - (seenAt.get(s.id) ?? 0) < 2400);
+  let data = null, first = true;
+  const flashing = (s) => s.level === "high" && Date.now() - (seenAt.get(s.id) ?? 0) < 2400;
+  const since = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  const about = (s) => label(s) ?? s.place ?? name(s.items.at(-1)?.source);
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "wire", title: "Wire",
-    state: {},
-    render: () => {
+    render: (state, { size }) => {
       if (!data) return "";
-      const shown = data.stories.filter(filterOf(filter)).slice(0, WIDGET_STORIES);
-      return `<div class="wr">
-        <div class="wr-top">${pulseHTML(data.pulse)}<span class="wr-meta">${data.unread ? `<b>${data.unread} new</b> · ` : ""}${hhmm(data.now)}</span></div>
-        ${chipsHTML(data.stories, filter)}
-        <ul class="wr-list">${shown.map((s) => storyHTML(s, { open: s.id === open, flash: flashing(s), muting: s.id === muting })).join("") || '<li class="wr-none">Nothing new here in the last day.</li>'}</ul></div>`;
+      return data.stories.filter((s) => s.level !== "low").slice(0, ROWS[size]).map((s) =>
+        `<button type="button" class="wd-r${s.seen ? "" : " hi"}${s.level === "high" && !s.seen ? " am" : ""}${flashing(s) ? " wr-new" : ""}" data-wr="${s.id}" title="${esc([head(s), s.context].filter(Boolean).join("\n"))}"><b>${esc(head(s))}</b><span>${esc(about(s))}, ${since(s.at)}</span></button>`).join("")
+        || "<p>Nothing new in the last day.</p>";
     },
     events: {
-      click: async (t) => {
-        const f = t.closest("[data-wr-f]");
-        if (f) { filter = f.dataset.wrF; widget.refresh(); return; }
-        const story = t.closest("[data-wr]"), s = story && data?.stories.find((x) => x.id === Number(story.dataset.wr));
+      click: (t) => {
+        const s = data?.stories.find((x) => x.id === Number(t.closest("[data-wr]")?.dataset.wr));
         if (!s) return;
-        const mute = t.closest("[data-wr-mute]");
-        if (mute) {
-          muting = null;
-          if (mute.dataset.wrMute !== "cancel") { try { await K.send(PLUGIN, "mute", { id: s.id, mode: mute.dataset.wrMute }); await read(); } catch (e) { console.warn(`[wire] ${e.message}`); } }
-          widget.refresh();
-          return;
-        }
-        const a = t.closest("[data-wr-act]");
-        if (a?.dataset.wrAct === "mute") { muting = muting === s.id ? null : s.id; widget.refresh(); return; }
-        if (a) { try { await act(a.dataset.wrAct, s); } catch (e) { console.warn(`[wire] ${e.message}`); } return; }
-        open = open === s.id ? null : s.id;
-        if (!s.seen) { s.seen = true; data.unread = Math.max(0, data.unread - 1); K.send(PLUGIN, "seen", { ids: [s.id] }).catch(() => {}); }
-        widget.refresh();
-        bar.refresh();
+        window.KeplerWireUI.wanted.id = s.id;
+        window.KeplerWireStation?.open();
       },
-      keydown: (t, e) => { if (e.key === "Enter" && t.matches("[data-wr]")) t.click(); },
     },
   });
-
-  // ── the bar's line: the latest important headlines, one at a time ──
-  const coarse = window.matchMedia?.("(pointer: coarse)").matches;
-  let turn = 0;
-  const lineOf = () => {
-    const pick = data?.stories.filter((s) => Date.now() - Date.parse(s.at) < 3 * 3_600_000 && (s.level === "high" || s.mine)).slice(0, 4) ?? [];
-    const list = pick.length ? pick : data?.stories.slice(0, 3) ?? [];
-    return list.length ? list[turn % list.length] : null;
-  };
-  const bar = K.registerBar({
-    plugin: PLUGIN, id: "wire",
-    render: () => {
-      const s = !coarse && lineOf();
-      if (!s) return "";
-      return `<button type="button" class="wrb" data-wrb title="Open the Wire"><span class="wrb-l"><i></i>WIRE</span><span class="wrb-x" data-turn="${turn}">${esc(name(s.items.at(-1)?.source))} · ${esc(head(s))}</span>${data.unread ? `<span class="wrb-n">${data.unread} new</span>` : ""}</button>`;
-    },
-    events: { click: (t) => { if (t.closest("[data-wrb]")) window.KeplerWireStation?.open(); } },
-  });
-  setInterval(() => { if (data?.stories.length > 1 && !document.hidden) { turn++; bar.refresh(); } }, 6000);
 
   // Read now, every minute, at once when the server says something changed; a read that failed again in half a minute.
   let timer = null;
@@ -125,7 +88,6 @@
       first = false;
       data = d;
       widget.refresh();
-      bar.refresh();
       timer = setTimeout(read, 60_000);
     } catch { timer = setTimeout(read, 30_000); }
   }

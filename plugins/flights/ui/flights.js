@@ -41,6 +41,11 @@
     if (now === null || now === undefined || was === null || was === undefined || now === was) return "";
     return `<span class="flw-mv ${now < was ? "down" : "up"}">${now < was ? "▼" : "▲"} ${esc(money(Math.abs(now - was), s.latest.currency))}</span>`;
   };
+  // The same in the widget's words: ", down €12".
+  const moved = (s) => {
+    const now = s.latest?.price, was = s.previous;
+    return now == null || was == null || now === was ? "" : `, ${now < was ? "down" : "up"} ${esc(money(Math.abs(now - was), s.latest.currency))}`;
+  };
   const state = (s) => s.endedAt ? "ended" : s.running ? "running…" : s.queued ? "queued" : s.paused ? "paused" : s.lastError && !s.latest ? "failed" : null;
 
   window.KeplerFlightsUI = { PLUGIN, esc, money, day, dates, clock, stops, hours, slot, ago, move, state, pick: null };
@@ -48,17 +53,14 @@
   let data = null;
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "flights", title: "Flights",
-    render: () => {
+    render: (_, { size }) => {
       if (!data) return "";
       const live = data.searches.filter((s) => !s.endedAt);
-      if (!live.length) return `<div class="flw"><p class="flw-none">No flight watched yet. <button type="button" class="flw-link" data-flw-open>Set one up</button></p></div>`;
-      return `<div class="flw"><ul class="flw-list">${live.slice(0, 5).map((s) => {
+      if (!live.length) return `<p>No flight watched yet.</p><div class="wd-b"><button type="button" data-flw-open>Watch one</button></div>`;
+      return live.slice(0, { s: 1, m: 3, l: 7 }[size]).map((s) => {
         const st = state(s);
-        return `<li class="flw-it" data-flw="${s.id}" tabindex="0">
-          <div class="flw-r"><b>${esc(s.origin)} → ${esc(s.destination)}</b><span class="flw-p">${esc(money(s.latest?.price, s.latest?.currency))}</span></div>
-          <div class="flw-m"><span>${esc(dates(s))}</span>${st ? `<span class="flw-st${st === "failed" ? " bad" : ""}">${esc(st)}</span>` : move(s)}</div>
-        </li>`;
-      }).join("")}</ul></div>`;
+        return `<button type="button" class="wd-r" data-flw="${s.id}"><i class="r" style="font-style: normal">${esc(money(s.latest?.price, s.latest?.currency))}</i><b>${esc(s.origin)} to ${esc(s.destination)}</b><span${st === "failed" ? ' class="wd-bad"' : ""}>${esc(dates(s))}${st ? `, ${esc(st)}` : moved(s)}</span></button>`;
+      }).join("");
     },
     events: {
       click: (t) => {
@@ -67,7 +69,6 @@
         window.KeplerFlightsUI.pick = it ? Number(it.dataset.flw) : "new";
         window.KeplerFlightsStation?.open();
       },
-      keydown: (t, e) => { if (e.key === "Enter" && t.closest("[data-flw]")) { window.KeplerFlightsUI.pick = Number(t.closest("[data-flw]").dataset.flw); window.KeplerFlightsStation?.open(); } },
     },
   });
 

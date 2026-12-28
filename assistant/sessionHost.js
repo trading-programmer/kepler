@@ -37,6 +37,7 @@ import { createBookmarks } from "./sessionBookmarks.js";
 import { markHostedSession } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { primeSession, recordPrimer } from "./sessionPrimer.js";
+import { doing, wants } from "./sessionWords.js";
 import { createRounds, NO_ROUNDS, IN_SHELL } from "./sessionRounds.js";
 
 // The prompt of a long-lived session: the SDK reads it as a stream that ends only when the session closes.
@@ -1446,14 +1447,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     };
     const question = ask && (ask.tool === "AskUserQuestion" ? ask.input?.questions?.[0]?.question : ask.title || `Wants to use ${ask.tool}`);
     const now = s.status === "working" && tool?.state === "running" ? `${tool.name} · ${what(tool)}` : null;
-    const line = (t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 160) || null;
+    const line = (t, n = 160) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, n) || null;
+    // One question with a few answers to pick one of: the orbit's card shows them as they are (the chat has the rest).
+    const only = ask?.tool === "AskUserQuestion" && ask.input?.questions?.length === 1 ? ask.input.questions[0] : null;
+    const choices = only && !only.multiSelect && only.options?.length <= 4 ? only.options.map((o) => o.label) : null;
     // Its sub-agents at work (the card's chip): how many, and since when the longest has run.
     const running = s.items.filter((i) => i.agent?.state === "running");
     const agents = running.length ? { running: running.length, since: running.map((i) => i.agent.startedAt).sort()[0] } : null;
     return {
       ...meta(s), rev: undefined, models: undefined, providers: undefined, modeChoices: undefined, since: s.since ?? s.startedAt, lastAt: s.lastAt ?? s.startedAt, agents,
+      doing: now ? doing(tool.name, { ...tool.input, ...(tool.agent?.summary && { description: tool.agent.summary }) }) : null,
       tail: line(question ?? now ?? (s.status === "idle" ? saidLast(s) : null) ?? said?.text),
-      ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), detail: line(ask.input?.command ?? ask.input?.file_path ?? ask.input?.url), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
+      ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), says: ask.tool === "AskUserQuestion" ? null : wants(ask.tool, ask.input, ask.title), ...(choices && { choices, asked: only.question }), detail: line(ask.input?.command ?? ask.input?.file_path ?? ask.input?.url, 600), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
     };
   }
   const overview = () => [...sessions.values()].map(digest);

@@ -20,12 +20,12 @@
   const size = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
 
   let pick = null; // the mail shown; a mail handed over sets it before the station opens
-  const station = K.registerStation({ plugin: PLUGIN, id: "mail", title: "Mail", icon: ICON, wide: true, mount });
+  const station = K.registerStation({ plugin: PLUGIN, id: "mail", title: "Mail", icon: ICON, wide: true, group: "people", mount });
   // A mail handed over: the station opens on it (the PC only — the phone is not where the file was saved).
   K.on(PLUGIN, "changed", (d) => { if (d?.took && !device && !document.hidden) { pick = d.took; station.open(); } });
 
-  // The widget (the column, a window on the desk): the mails that want the owner — handed over, or needing him —, five
-  // at most; a click opens the station on one. Shown while there is one.
+  // The widget: the mails that want the owner — handed over, or needing them; a click opens the station on one. Shown
+  // while there is one.
   let wanted = null;
   async function readWanted() {
     try { wanted = (await K.send(PLUGIN, "list")).mails.filter((m) => m.dropped || m.relevance === "needs_you"); } catch { wanted = null; }
@@ -33,15 +33,10 @@
   }
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "mail", title: "Mail",
-    render: () => (wanted?.length
-      ? `<ul class="ml-list mlw">${wanted.slice(0, 5).map((m) => `<li data-ml-open="${esc(m.id)}" tabindex="0" class="${m.relevance === "needs_you" ? "you" : ""}">`
-        + `<span class="ml-top"><b>${esc(nameOf(m.from))}</b><span class="ml-when">${esc(when(m.receivedAt))}</span></span>`
-        + `<span class="ml-subj">${m.dropped ? '<i class="ml-tag">handed over</i>' : ""}${esc(m.subject || "(no subject)")}</span></li>`).join("")}</ul>`
-        + `${wanted.length > 5 ? `<p class="mlw-more">${wanted.length - 5} more in the station</p>` : ""}`
-      : ""),
+    render: (state, { size }) => (wanted ?? []).slice(0, { s: 1, m: 3, l: 7 }[size]).map((m) =>
+      `<button type="button" class="wd-r hi" data-ml-open="${esc(m.id)}" title="${esc(m.subject || "")}"><b>${esc(nameOf(m.from))}</b><span>${m.dropped ? "handed over: " : ""}${esc(m.subject || "(no subject)")}</span></button>`).join(""),
     events: {
       click: (t) => { const o = t.closest("[data-ml-open]"); if (o) { pick = o.dataset.mlOpen; station.open(); } },
-      keydown: (t, e) => { if (e.key === "Enter" && t.matches("[data-ml-open]")) t.click(); },
     },
   });
   K.on(PLUGIN, "changed", () => readWanted());

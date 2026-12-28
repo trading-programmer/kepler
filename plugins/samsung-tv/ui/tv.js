@@ -23,7 +23,7 @@
       <label class="stv-w">Your favourites, one a line<textarea rows="4" data-stv-favourites placeholder="The Matrix">${esc(f.favourites.join("\n"))}</textarea></label>
       <div class="stv-w" role="group" aria-label="Your streaming services">Your streaming services: tap those you have<div class="stv-s">${f.offered.map((s) => `<button type="button" data-stv="service" data-name="${esc(s)}" aria-pressed="${has(f, s)}">${esc(s)}</button>`).join("")}</div></div><button type="button" data-stv="films">Tick the films and series you have seen</button><p>Suggestions go by it. What you already know is not suggested again: tick it, or just say so.</p>` : ""}</div>`;
   const widget = K.registerWidget({
-    plugin: PLUGIN, id: "tv", title: "TV",
+    plugin: PLUGIN, id: "tv", title: "TV", sizes: ["m", "l"],
     render: () => {
       if (later && !writing()) { data = later; later = null; }
       const err = [note, data?.failed].filter(Boolean).map((t) => `<p class="stv-err" role="alert">${esc(t)}</p>`).join("");

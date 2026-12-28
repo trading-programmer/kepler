@@ -90,13 +90,14 @@
       return `<div class="mn-offer"><p><b>${esc(st.offer.app)}</b> is using the microphone. Take notes of this meeting?</p>
         <div class="mn-row"><button type="button" class="mn-pri" data-mn="start-offer">Take notes</button><button type="button" data-mn="decline">Not this one</button></div></div>`;
     }
-    return `<div class="mn-row"><button type="button" class="mn-pri" data-mn="start">● Take notes</button></div>`;
+    return `<div class="mn-row"><button type="button" class="mn-pri" data-mn="start">Take notes</button></div>`;
   }
   const recentHTML = (list) => (list.length ? `<ul class="mn-list">${list.map((m) => `<li data-mn-open="${m.id}" tabindex="0" class="${m.state}"><span class="mn-t">${esc(m.title)}</span><span class="mn-m">${dayOf(m.startedAt)} ${hhmm(m.startedAt)} · ${esc(stateLine(m))}</span></li>`).join("")}</ul>` : "");
 
   const widget = K.registerWidget({
     plugin: PLUGIN, id: "meetings", title: "Meeting notes",
-    render: () => (st ? `<div class="mn">${controlHTML()}${note ? `<p class="mn-err">${esc(note)}</p>` : ""}${recentHTML(st.recent.filter((m) => m.id !== st.recording?.id).slice(0, 4))}</div>` : ""),
+    render: (state, { size }) => (st ? `<div class="mn mnw">${controlHTML()}${note ? `<p class="mn-err">${esc(note)}</p>` : ""}</div>${size === "s" || (size === "m" && (st.recording || !st.setup.ready)) ? "" : `<div class="mnw-r">${st.recent.filter((m) => m.id !== st.recording?.id).slice(0, size === "m" ? 2 : 6).map((m) =>
+      `<button type="button" class="wd-r" data-mn-open="${m.id}"><b>${esc(m.title)}</b><span>${dayOf(m.startedAt)}, ${esc(stateLine(m).replace(" · ", ", "))}</span></button>`).join("")}</div>`}` : ""),
     events: {
       click: (t) => {
         const b = t.closest("[data-mn]");
@@ -104,7 +105,6 @@
         const o = t.closest("[data-mn-open]");
         if (o) { pick = Number(o.dataset.mnOpen); station.open(); }
       },
-      keydown: (t, e) => { if (e.key === "Enter" && t.matches("[data-mn-open]")) t.click(); },
     },
   });
 
@@ -113,8 +113,8 @@
     plugin: PLUGIN, id: "meetings",
     render: () => {
       if (!st?.setup.ready && !st?.recording) return "";
-      if (st.recording) return `<span class="mnb"><button type="button" class="mnb-l" data-mnb="open" title="Meeting notes"><i class="mn-dot"></i>NOTES <span data-mn-clock="${esc(st.recording.startedAt)}">${clock(st.recording.startedAt)}</span></button><button type="button" class="mnb-b" data-mnb="stop">Stop</button></span>`;
-      if (st.offer) return `<span class="mnb"><span class="mnb-x">${esc(st.offer.app)} meeting — take notes?</span><button type="button" class="mnb-b pri" data-mnb="start">Yes</button><button type="button" class="mnb-b" data-mnb="decline">No</button></span>`;
+      if (st.recording) return `<span class="mnb"><button type="button" class="mnb-l" data-mnb="open" title="Meeting notes"><i class="mn-dot"></i>Notes <span data-mn-clock="${esc(st.recording.startedAt)}">${clock(st.recording.startedAt)}</span></button><button type="button" class="mnb-b" data-mnb="stop">Stop</button></span>`;
+      if (st.offer) return `<span class="mnb"><span class="mnb-x">${esc(st.offer.app)} meeting. Take notes?</span><button type="button" class="mnb-b pri" data-mnb="start">Yes</button><button type="button" class="mnb-b" data-mnb="decline">No</button></span>`;
       return "";
     },
     events: {
@@ -192,7 +192,7 @@
 
   // ── the station ──
   let pick = null;
-  const station = K.registerStation({ plugin: PLUGIN, id: "meetings", title: "Meeting notes", icon: ICON, mount });
+  const station = K.registerStation({ plugin: PLUGIN, id: "meetings", title: "Meeting notes", icon: ICON, group: "people", note: () => (st?.recording ? "takes notes now" : null), mount });
 
   function mount(root, api) {
     const v = { list: null, m: null, transcript: false, confirm: false, q: "", note: "" };
