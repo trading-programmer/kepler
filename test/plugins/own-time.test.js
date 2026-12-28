@@ -89,7 +89,7 @@ test("its eyes open views and press nothing else", async () => {
   const shots = [], pressed = [];
   const look = createLook({ base: "http://127.0.0.1:1", sessions: () => sessions, shoot: async (o) => {
     shots.push(o);
-    const found = await o.prepare({ sleep: async () => {}, value: async (js) => { if (!js.includes("click()")) return ["Repositories", "Backlog", "Settings"]; pressed.push(js); return js.includes("#oAllWay") || js.includes('"repositories"'); } });
+    const found = await o.prepare({ sleep: async () => {}, value: async (js) => { if (!js.includes("click()")) return ["Repositories", "Backlog"]; pressed.push(js); return js.includes("#oAllWay") || js.includes('"repositories"'); } });
     return { data: Buffer.from("png"), mime: "image/png", found };
   } });
   const a = await look({ view: "Repositories", phone: true });

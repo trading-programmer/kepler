@@ -786,6 +786,7 @@
     zoomIn(metaOf(s), from);
   }
   function zoomIn(meta, from, hint) {
+    everything.close(); // opened by word or by a sign in the bar it would stand under it
     // The desk: a window of its own (hint: the pane the host names).
     if (docked()) { deskZoom(meta, hint); return; }
     if (device) queueMicrotask(reportChrome); // the app's bar: where the page is now, a detail or not
@@ -1016,7 +1017,7 @@
 
   // ── Everything (media/everything.js): every place there is, in four groups; a plugin's stations say which is theirs. ──
   function places() {
-    const p = (group, title, go, { note = "", hot = false, words = "", does = false, on: there = true } = {}) => (there ? [{ group, title, go, note, hot, words, does }] : []); // does: it does something, no view opens
+    const p = (group, title, go, { note = "", hot = false, words = "", does = false, bar = false, on: there = true } = {}) => (there ? [{ group, title, go, note, hot, words, does, bar }] : []); // does: it does something, no view opens; bar: it has its sign there, so it is only found, not listed
     const wait = teamsNeed(), mail = cockpit?.mail?.length ?? 0, oc = oncallO?.status ? ocState(oncallO) : null, ask = questions?.forOwner ?? 0;
     const station = (group) => [...pluginStations].filter(([k, st]) => st.group === group && k !== MAIL_STATION).flatMap(([k, st]) => {
       const n = st.note?.() ?? null;
@@ -1040,7 +1041,7 @@
       ...p("around", "Holodeck", () => zoomHolodeck(), { on: !device && on("holodeck"), words: "3d hologram" }),
       ...station("around"),
       ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins" }),
-      ...p("around", "Settings", () => zoomSettings(), { words: "options setup connections voice" }),
+      ...p("around", "Settings", () => zoomSettings(), { bar: window.innerWidth > 520, words: "options setup connections voice" }),
       ...p("around", "Windows back in place", () => desk.reset(), { does: true, on: docked() && desk.touched(), words: "reset desk layout" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
       ...p("around", archiveOn ? "Without the archive" : "With the archive", () => showArchive(!archiveOn), { does: true, on: narrowQ.matches && archivedN() > 0, words: "archived sessions" }), // else its sign in the bar

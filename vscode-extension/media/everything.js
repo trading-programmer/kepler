@@ -3,7 +3,7 @@
 // them is looked up, or asked of the assistant.
 //
 // KeplerEverything({ el, places, sessions, ask, lookUp, talk, name, changed }) → { open(search?), close(), draw(), shown }
-//   places(): [{ group: "people"|"work"|"know"|"around", title, note?, hot?, words?, does?, go() }]; hot: something waits there;
+//   places(): [{ group: "people"|"work"|"know"|"around", title, note?, hot?, words?, does?, bar?, go() }]; hot: something waits there; bar: found by its name, not listed;
 //   words: what else it may be called. sessions(): [{ title, note, tone, when, words, go() }], the open ones first.
 //   ask(text), lookUp(text): what no place is; talk(): said to the assistant instead; changed(shown): the orbit makes room (Kepler stands above the field).
 (() => {
@@ -30,7 +30,7 @@
       let html;
       if (!q && !find) {
         const all = places();
-        rows = GROUPS.flatMap(([g]) => all.filter((p) => p.group === g));
+        rows = GROUPS.flatMap(([g]) => all.filter((p) => p.group === g && !p.bar));
         html = `<div class="al-g">${GROUPS.map(([g, title]) => { const its = rows.filter((p) => p.group === g); return its.length ? `<div><h3>${title}</h3>${its.map((p) => item(p, rows.indexOf(p))).join("")}</div>` : ""; }).join("")}</div>`;
       } else {
         const text = field.value.trim();

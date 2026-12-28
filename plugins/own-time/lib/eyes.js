@@ -25,9 +25,10 @@ export function opener(open) {
     const all = !open?.changes && await value(everything);
     if (all) await sleep(400);
     const names = all ? await value(`${PLACES}.map((b) => b.querySelector("b").textContent)`) ?? [] : [];
+    if (all && !names.includes("Settings")) names.push("Settings"); // its sign in the bar
     if (open?.station) {
       const want = JSON.stringify(open.station.toLowerCase());
-      const ok = await value(press(`${PLACES}.find((b) => b.querySelector("b").textContent.toLowerCase() === ${want})`));
+      const ok = await value(want === '"settings"' ? press('document.querySelector("#oSetSign")') : press(`${PLACES}.find((b) => b.querySelector("b").textContent.toLowerCase() === ${want})`));
       if (!ok) throw new Error(`Kepler has no view "${open.station}"; there are: orbit, ${names.join(", ")}`);
       await sleep(2500);
     } else if (all) await value(everything); // only read: closed again
