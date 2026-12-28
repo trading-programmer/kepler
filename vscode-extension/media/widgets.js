@@ -22,6 +22,15 @@
   const at = (x, dy, size = "m") => ({ x, dx: EDGE, y: "t", dy, size });
   const FIRST_WIDE = { "plugin:wire:wire": at("l", 170), "plugin:mail-calendar:mail": at("l", 450), calendar: at("l", 730), music: at("r", 170), news: at("r", 450), oncall: at("r", 730) };
 
+  // Those over each other at one side ([{ y, h }]) moved apart, each as little as it takes, between lo and hi, `gap` between
+  // two → their new y in the same order; null: they do not all fit there.
+  function stacked(its, lo, hi, gap) {
+    const row = its.map((r, i) => ({ i, y: r.y, h: r.h })).sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2));
+    row.forEach((r, k) => { r.y = Math.max(r.y, k ? row[k - 1].y + row[k - 1].h + gap : lo); });
+    for (let k = row.length - 1; k >= 0; k--) row[k].y = Math.min(row[k].y, (k === row.length - 1 ? hi : row[k + 1].y - gap) - row[k].h);
+    return row[0].y < lo ? null : row.sort((a, b) => a.i - b.i).map((r) => r.y);
+  }
+
   window.KeplerWidgets = function widgets({ stage, box, tray, ghost, changed, more }) {
     let defs = [], layout = null, arranging = false, taken = [], column = null, drag = null;
     const els = new Map(); // id → its element
@@ -157,11 +166,19 @@
       draw();
       changed();
     }
+    // One that now stands on others at its side: they make room, as far as the side has it.
+    function apart(id) {
+      const r = rect(own()[id]), beside = Object.keys(placed()).filter((o) => def(o) && !(o !== id && def(o).empty)).map((o) => ({ id: o, ...rect(placed()[o]) })).filter((q) => q.x < r.x + r.w && r.x < q.x + q.w);
+      if (!beside.some((q) => q.id !== id && meets(q, r))) return;
+      const ys = stacked(beside, 64, H() - low(r.x), 30);
+      if (ys) beside.forEach((q, i) => { layout[q.id] = { ...anchor({ ...q, y: ys[i] }), size: layout[q.id].size }; });
+    }
     function away(id) { delete own()[id]; draw(); changed(); }
     function resize(id, size) {
       if (own()[id].size === size) return;
       layout[id] = { ...layout[id], size };
       layout[id] = { ...anchor(rect(layout[id])), size };
+      apart(id);
       draw();
       changed();
     }
@@ -209,7 +226,7 @@
       ghost.hidden = true;
       d.el.classList.remove("drag");
       document.documentElement.classList.remove("dw-busy");
-      if (d.moved && e.type === "pointerup") { layout[d.id] = { ...anchor(d.to), size: layout[d.id].size }; changed(); }
+      if (d.moved && e.type === "pointerup") { layout[d.id] = { ...anchor(d.to), size: layout[d.id].size }; apart(d.id); changed(); }
       place();
     }
     // A chip of the tray: pressed it goes onto the orbit or off it; pulled out, it comes along.
@@ -265,6 +282,7 @@
           for (let i = 0, at = to.y; i < 60 && at > 60 && at < H() - h - 20; i++, at += dir) if (!others.some((o) => meets({ ...to, y: at }, o, 30))) { to.y = at; break; }
           layout[id] = { ...anchor(to), size: p.size };
         }
+        apart(id);
         toColumn();
         draw();
         changed();
@@ -272,4 +290,5 @@
       ids: () => defs.map((d) => ({ id: d.id, title: d.title, placed: !!placed()[d.id], size: placed()[d.id]?.size ?? null })),
     };
   };
+  window.KeplerWidgets.stacked = stacked;
 })();
