@@ -10,8 +10,8 @@ html[data-device] body { overscroll-behavior: none; background: var(--space); }
 html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
 /* The areas of a list and what lies raised in them: opaque, a swiped row hides its actions */
 html[data-device] { --area: color-mix(in srgb, rgb(var(--glass)) 13%, var(--space)); --lift: color-mix(in srgb, rgb(var(--glass)) 30%, var(--space)); }
-/* The list has a plain background with a breath of light at its top; the orbit and its sky are the tablet's */
-html[data-device] .stage.list .o-sky { background: radial-gradient(120% 300px at 50% -60px, rgba(var(--deep),.30), transparent 75%); }
+/* The list has a plain background: a light at its top began at the head's edge and read as a bar. The orbit and its sky are the tablet's */
+html[data-device] .stage.list .o-sky { background: none; }
 html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oMakeWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .ol-m) { display: none !important; }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
@@ -220,7 +220,7 @@ html[data-device] .o-sheet .o-acts button { min-height: 44px; padding: 0 16px; b
 
 /* ── the phone ── */
 /* the bar: the header alone (the offline line under it); a detail has a bar of its own */
-html[data-device=phone] .obar { height: 60px; flex-wrap: nowrap; padding: 0 6px 0 20px; border-bottom: 0; }
+html[data-device=phone] .obar { height: 60px; background: linear-gradient(#070a12, var(--space)); /* from the app's own strip above it (Theme.kt Bg) */ flex-wrap: nowrap; padding: 0 6px 0 20px; border-bottom: 0; }
 html[data-device=phone] .obar > :not(.t-head, #oOff) { display: none !important; }
 html[data-device=phone].t-detail .obar { display: none; }
 html[data-device] .stage { grid-row: 2; } /* its row whether the bar shows or not (.app: auto, 1fr) */
