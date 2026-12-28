@@ -1399,7 +1399,7 @@
 
   // ── what runs out: today's background spend against the daily budget (config budget.dailyUsd,
   // assistant/claudeReserve.js budgetQuota), a word under Kepler, amber from 80 %, red from 95 %; the reset on hover. ──
-  const GAUGES = [{ label: "Today", color: "#7CC8FF", src: "claude", of: (q) => q, name: "Background spend today" }];
+  const GAUGES = [{ label: "Budget today", color: "#7CC8FF", src: "claude", of: (q) => q, name: "Background spend today" }];
   function resetIn(iso) {
     const t = Date.parse(iso);
     if (!t) return "";
