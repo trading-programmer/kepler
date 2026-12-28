@@ -91,7 +91,7 @@
       el.className = "wd";
       el.dataset.w = id;
       el.innerHTML = '<div class="wd-h"></div><div class="wd-in"></div><div class="wd-g"></div>';
-      el.addEventListener("pointerdown", (e) => { if (arranging && e.button === 0 && !e.target.closest(".wd-g")) take(e, id, seenAt.get(id) ?? rect(own()[id])); });
+      el.addEventListener("pointerdown", (e) => { if (arranging && e.button === 0 && !e.target.closest(".wd-g")) { const p = own()[id]; take(e, id, seenAt.get(id) ?? rect(p)); } });
       el.addEventListener("keydown", (e) => {
         const step = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
         if (!arranging || e.target !== el) return;
