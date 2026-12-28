@@ -435,10 +435,16 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // and Reject answer it as the chat's buttons do; answered either way, or dropped, the diff closes. Whether one is
   // open is the ask's (diff), not the asking's: one the chat's Open diff opened later (showDiff — no window was there
   // as it was asked) closes too, else its Accept and Reject stayed with "no longer open".
+  // The question that waits first, and since when it is the first: an answer meant for the one before it must not hit it.
+  function inFront(s) {
+    const id = s.asks.keys().next().value ?? null;
+    if (s.front?.id !== id) s.front = { id, since: Date.now() };
+  }
   function openAsk(s, item, { respond, cancel }) {
     const a = { diff: EDIT_TOOLS.has(item.tool) && showAskDiff(s, item) };
     const done = () => { if (a.diff) ide.closeDiff(item.id); };
     s.asks.set(item.id, Object.assign(a, { respond: (x) => { done(); respond(x); }, cancel: (why) => { done(); cancel(why); upsert(s, { ...item, state: "dropped" }); } }));
+    inFront(s);
     upsert(s, item);
     refresh(s);
   }
@@ -468,6 +474,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         const a = s.asks.get(id);
         if (!a) return;
         s.asks.delete(id);
+        inFront(s);
         a.cancel("Interrupted.");
         refresh(s);
       }, { once: true });
@@ -928,6 +935,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (s.compaction && !s.compaction.boundary) upsert(s, { ...itemOf(s, s.compaction.id), state: "failed", error: "the session ended" });
       for (const a of s.asks.values()) a.cancel("The session ended.");
       s.asks.clear();
+      inFront(s);
       refresh(s);
       emit(s, "meta", meta(s));
     }
@@ -1212,6 +1220,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (!a) throw fail(404, "that question is no longer open");
     if (plan != null && (item?.tool !== "ExitPlanMode" || !allow || typeof plan !== "string" || !plan.trim())) throw fail(400, "only an approved plan can be edited, and not to nothing");
     s.asks.delete(id);
+    inFront(s);
     a.respond({ allow, always, message, answers, plan });
     upsert(s, { ...item, state: answers || allow ? "allowed" : "denied", always: !!always, answers: answers ?? null, reason: message ?? null, ...(plan != null ? { edited: true } : {}), ...(from ? { from } : {}) });
     const tool = plan != null ? itemOf(s, item.toolUseId) : null;
@@ -1594,6 +1603,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
 
   // A session's open questions as asked (the operator answers them), and its latest words after an item.
   const asksOf = (key) => [...get(key).asks.keys()].map((id) => itemOf(get(key), id)).filter(Boolean);
+  const inFrontFor = (key) => { const f = get(key).front; return f?.id ? Date.now() - f.since : 0; }; // for how long the first of them has been it, ms
   // After a message sent while it worked: since a request took it in. Until then nothing is — the words that end the turn
   // before it went out as its answer, to another Kepler too (2026-12-24).
   function itemsAfter(key, id) {
@@ -1702,11 +1712,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
+  return { mediaOf, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
 }
 
 const host = createSessionHost();
-export const { mediaOf, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
+export const { mediaOf, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

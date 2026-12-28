@@ -65,6 +65,7 @@
   .o-sign i { font: 400 13px/1 var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; }
   .o-sign:is(.on, [aria-pressed=true]), .o-sign[aria-pressed=true] i { color: rgb(var(--pale)); } .o-sign[aria-pressed=true] svg { filter: drop-shadow(0 0 6px rgba(var(--light),.9)); }
   .o-sign[hidden] { display: none; } .o-sign + .o-sign { margin-left: -8px; }
+  html:not([data-device]) .obar > #oHeldWay { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; } html:not([data-device]) .obar > #oHeldWay[hidden] { display: none; } /* gives way first */
   .o-lead > :is(.soon, .off) { order: -1; } /* what is due or not right first: what does not fit falls off at the end */
   html:not([data-device]) .obar > .o-off { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 520px) { html:not([data-device]) .obar { gap: 16px; padding-inline: 16px; } html:not([data-device]) :is(.o-brand, #oSearch, .o-sign) { display: none; } }
@@ -196,6 +197,7 @@
   .ol-q code { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font: 400 13px/1.45 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
   :is(.ol-q code, .o-need code, .ocard .o-cmd).all { display: block; max-height: 38vh; overflow-y: auto; }
   .ocard .o-whole, .o-need .o-whole, .ol-q .o-whole { justify-self: start; align-self: flex-start; height: auto; min-height: 0; margin: 6px 0 0; padding: 0; border: 0; background: none; box-shadow: none; font: 400 13px var(--sans); color: rgb(var(--pale)); text-align: left; }
+  .o-whole[hidden] { display: none !important; }
   .o-whole:hover { background: none !important; color: #fff !important; text-decoration: underline; text-underline-offset: 3px; }
   .ol-q div { display: flex; align-items: center; gap: 14px; }
   .ol-q button { padding: 0; border: 0; background: none; font: 500 15px var(--display); color: var(--soft); }

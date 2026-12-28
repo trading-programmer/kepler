@@ -4,7 +4,7 @@ Say "light off in the living room", "bedroom to 30 percent", "make it warmer" or
 or in the chat, or tap a room in the **Lights** widget. Kepler talks to the lamps directly, over your home network.
 
 - **Voice and chat.** On and off, brightness, one step brighter, darker, warmer or cooler, a white in Kelvin, a colour, a
-  scene, for a room, one lamp or the whole home. Said through an Echo of the Rooms plugin without a room, it is the room you
+  scene, for a room, one lamp or the whole home. Said to a microphone in a room without naming one, it is the room you
   speak in, once both have the same name.
 - **The widget.** Each room with a switch; a click on its name opens brightness, white, colour, scenes and its lamps.
 - **What others switch shows here too.** The lamps are asked once a minute what they do, so the WiZ app, Alexa or a wall

@@ -165,8 +165,12 @@
   const wholeCmd = new Set(); // the questions whose command stands open
   function cmdHTML(id, text, cls) {
     if (!text) return "";
-    const lines = text.split("\n").length, long = lines > 3 || text.length > 170, all = wholeCmd.has(id);
-    return `<code class="${cls}${all ? " all" : ""}">${esc(text)}</code>${long ? `<button type="button" class="o-whole" data-all="${esc(id)}" aria-expanded="${all}">${all ? "Less" : lines > 3 ? `All ${lines} lines` : `All ${text.length} characters`}</button>` : ""}`;
+    const lines = text.split("\n").length, all = wholeCmd.has(id);
+    return `<code class="${cls}${all ? " all" : ""}">${esc(text)}</code><button type="button" class="o-whole" data-all="${esc(id)}" aria-expanded="${all}">${all ? "Less" : lines > 3 ? `All ${lines} lines` : `All ${text.length} characters`}</button>`;
+  }
+  // The button goes only where all of it is seen to stand there: measured, once it has its width.
+  function wholeSeen(root) {
+    for (const b of root.querySelectorAll("[data-all]")) { const c = b.previousElementSibling; if (c.clientHeight) b.hidden = !c.classList.contains("all") && c.scrollHeight <= c.clientHeight + 2; }
   }
   function allClick(e) {
     const id = e.target.closest?.("[data-all]")?.dataset.all;
@@ -346,7 +350,7 @@
     if (changed) seatsSaved = now;
     return changed;
   }
-  const heads = (device ? [] : ["Needs you", "Working", "Idle"]).map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
+  const heads = (device ? [] : ["Needs you", "Working", "Idle", "Archived"]).map((t) => { const h = document.createElement("div"); h.className = "o-ghead"; h.textContent = t; orbit.append(h); return h; });
   // The groups of the list, and of the tablet's beside a chat: there the asleep apart from the idle.
   const groupOf = (s) => (s.archived ? 4 : device && stateOf(s) === "dormant" ? 3 : ringOf(s));
   // Several Keplers on the phone: an area each, always in the same place; in it what works, then the rest by when it was last
@@ -410,7 +414,8 @@
       own.filter((s) => !s.archived).forEach(one);
       el.append(more, arch);
       const old = own.filter((s) => s.archived); // under a line of their own, the last ones used first
-      arch.hidden = !old.length;
+      arch.hidden = !old.length && !(archiveOn && archiveFind.trim());
+      arch.textContent = old.length ? "Archived" : "Nothing archived is called so";
       old.forEach(one);
       orbit.append(el);
     }
@@ -448,12 +453,12 @@
     if (list && device) { layoutAreas(order); return; }
     if (list) {
       // grouped again only when a card came, went or changed its group
-      const sig = `list|${order.map((s) => `${s.key}@${ringOf(s)}`).join(",")}`;
+      const part = (s) => (s.archived ? 3 : ringOf(s)), sig = `list|${order.map((s) => `${s.key}@${part(s)}`).join(",")}`;
       if (sig === placed) { drawUnseen(); return; }
       placed = sig;
       for (const { slot } of slots.values()) { slot.style.transform = ""; }
       for (const r of heads.keys()) {
-        const inRing = order.filter((s) => ringOf(s) === r);
+        const inRing = order.filter((s) => part(s) === r);
         heads[r].hidden = !inRing.length;
         orbit.append(heads[r]);
         inRing.forEach((s) => { const { slot } = slots.get(s.key); slot.className = "o-slot"; orbit.append(slot); });
@@ -484,7 +489,8 @@
     }
     return best;
   }
-  function scene(instant = false) {
+  let standWas = "";
+  function scene(instant = false, again = false) {
     const W = stage.clientWidth, H = stage.clientHeight;
     if (!W || !H) return;
     const wide = cockpitOn(), u = clamp(Math.min(H / 1000, W / 1450), 0.8, 1.12), px = (v) => `${Math.round(v)}px`;
@@ -504,6 +510,7 @@
     else if (asking) {
       const nw = Math.min(640 * Math.max(u, 0.9), W - 48), more = needEl.querySelector(".nd-n") ? 40 : 0;
       setVar("--nw", px(nw));
+      wholeSeen(needEl);
       const nh = needEl.offsetHeight, top = Math.max(H < 520 ? 12 : 150, Math.min(H * 0.446, floor - more - nh)), use = top - 52 * u; // the usage's line stands between the two
       const room = use - 58;
       kz = clamp(Math.min(0.76 * u, room / 215), 0.3, 1);
@@ -555,6 +562,7 @@
       first.forEach((s) => {
         const t = slots.get(s.key).card.querySelector(".ol-t");
         slots.get(s.key).card.style.setProperty("--room", px(col.w - 44));
+        wholeSeen(t);
         const h = Math.max(step, t.offsetHeight + 26 * u);
         if (!col.w || y + h - 20 > bottom) { slots.get(s.key).slot.hidden = true; rest++; return; }
         put(s, x, y, false, col.w - 44);
@@ -564,26 +572,30 @@
       if (rest && col.w) { more.style.transform = `translate(${x + 24}px, ${Math.round(y - 8)}px)`; colEnd += 26; }
     } else {
       const span = Math.max(...orbits.map(([, ry]) => ry)) * 0.94, least = 52 * u, most = Math.floor((2 * span) / least) + 1;
+      // A side where widgets leave no room for a name gives its lights to the other one, while that has the room; both so, the
+      // lights stand above the widgets: how far down they go there.
+      const tight = (left) => stand.some((w) => w.y < ky + span && w.y + w.h > ky - span && (left ? w.x < kx && kx - orbits[1][0] - w.x - w.w < 170 : w.x + w.w > kx && w.x - kx - orbits[1][0] < 170));
+      const [tl, tr] = [tight(true), tight(false)];
+      const downTo = (left) => (tl && tr ? clamp(Math.min(...stand.filter((w) => w.y > ky && (left ? w.x < kx : w.x > kx)).map((w) => w.y - ky - 46 * u)), -span, span) : span);
+      const down = { true: downTo(true), false: downTo(false) }, mostOf = (left) => Math.min(most, Math.floor((down[left] + span) / least) + 1);
       // More than there is room for: who asks and who works stand there, then the ones last used; each keeps its order.
-      const at = (s) => Date.parse(s.lastAt ?? s.since) || 0, over = order.length > 2 * most;
-      const there = over ? new Set([...order].sort((a, b) => ringOf(a) - ringOf(b) || Number(!!a.archived) - Number(!!b.archived) || at(b) - at(a)).slice(0, 2 * most)) : null;
+      const at = (s) => Date.parse(s.lastAt ?? s.since) || 0, fits = mostOf(true) + mostOf(false);
+      const there = order.length > fits ? new Set([...order].sort((a, b) => ringOf(a) - ringOf(b) || Number(!!a.archived) - Number(!!b.archived) || at(b) - at(a)).slice(0, fits)) : null;
       const lit = there ? order.filter((s) => there.has(s)) : order;
       if (there) { rest = order.length - lit.length; for (const s of order) if (!there.has(s)) slots.get(s.key).slot.hidden = true; }
-      // A side where widgets leave no room for a name gives its lights to the other one, while that has the room.
-      const tight = (left) => stand.some((w) => w.y < ky + span && w.y + w.h > ky - span && (left ? w.x < kx && kx - orbits[1][0] - w.x - w.w < 170 : w.x + w.w > kx && w.x - kx - orbits[1][0] < 170));
-      const [tl, tr] = [tight(true), tight(false)], sideOf = new Map(lit.map((s, i) => [s, tl === tr ? seatOf(s) % 2 === 0 : tl ? i >= most : i < most]));
+      const sideOf = new Map(lit.map((s, i) => [s, tl === tr ? seatOf(s) % 2 === 0 : tl ? i >= most : i < most]));
       for (const left of [true, false]) { // one side too full gives to the other, the last first
         const side = lit.filter((s) => sideOf.get(s) === left);
-        if (lit.length - side.length < most) for (const s of side.slice(Math.max(most, lit.length - most))) sideOf.set(s, !left);
+        if (lit.length - side.length < mostOf(!left)) for (const s of side.slice(Math.max(mostOf(left), lit.length - mostOf(!left)))) sideOf.set(s, !left);
       }
       for (const left of [true, false]) {
         const side = lit.filter((s) => sideOf.get(s) === left);
-        rest += Math.max(0, side.length - most);
-        side.slice(most).forEach((s) => { slots.get(s.key).slot.hidden = true; });
-        const here = side.slice(0, most), step = Math.min(108 * u, here.length > 1 ? (2 * span) / (here.length - 1) : 0);
+        const n = mostOf(left);
+        rest += Math.max(0, side.length - n);
+        side.slice(n).forEach((s) => { slots.get(s.key).slot.hidden = true; });
+        const here = side.slice(0, n), step = Math.min(108 * u, here.length > 1 ? (down[left] + span) / (here.length - 1) : 0);
         const offOf = (i) => (here.length === 1 ? span * (left ? 0.42 : -0.14) : clamp((i - (here.length - 1) / 2) * step + (here.length < 4 ? (left ? 14 : -10) * u : 0), -span, span));
-        // Widgets low on both sides with no room for a name beside them: the lights stand above.
-        const under = tl && tr ? Math.min(...stand.filter((w) => w.y > ky && (left ? w.x < kx : w.x > kx)).map((w) => w.y - ky - 46 * u)) : Infinity, up = Math.max(0, offOf(here.length - 1) - under);
+        const up = Math.max(0, offOf(here.length - 1) - down[left]);
         here.forEach((s, i) => {
           const off = Math.max(-span, offOf(i) - up);
           const p = onRing(orbits[(i + (left ? 0 : 1)) % 2], kx, ky, ky + off, left) ?? onRing(orbits[1], kx, ky, ky, left);
@@ -602,6 +614,8 @@
     if (open && !col.w) taken.push({ x: 0, y: 0, w: W, h: H }); // the pane has it all
     if (wide) for (const id of shownWindows()) { const q = desk.rect(id); if (q) taken.push(q); }
     widgets.fit({ taken, mid: { x: W / 2 - 170 * u, y: midY - 153 * u, w: 340 * u, h: midWords + 303 * u - midY }, column: open && col.w ? { x: col.x, w: col.w + 14, y: colEnd + 6, h: H - 70 - colEnd - 6 } : null });
+    const stands = JSON.stringify(widgets.rects());
+    if (stands !== standWas) { standWas = stands; if (!again && !arranging) { scene(instant, true); return; } } // the lights and the words make room for where the widgets are now
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of moving) el.style.transition = ""; orbit.classList.remove("instant"); }));
     keplerNow();
   }
@@ -616,6 +630,7 @@
     sizeWas = size;
     if (instant) orbit.classList.add("instant");
     layout(instant);
+    if (listed()) wholeSeen(orbit);
   }
 
   // ── who needs the owner: one at a time, the one that waits longest first, as the card in the middle — a session's
@@ -744,7 +759,7 @@
     const held = over && reserve && !device ? reserveLabel(reserve) : "";
     if ($("oHeldWay").textContent !== held) { $("oHeldWay").textContent = held; $("oHeldWay").title = reserve ? reserveTitle(reserve) : ""; }
     $("oHeldWay").hidden = !held;
-    const seen = (n) => { const o = slots.get(n.key)?.slot; return !!o && !o.hidden && o.isConnected && !under(); };
+    const seen = (n) => { const o = (slots.get(n.key) ?? slots.get(`ask:${n.key}`))?.slot; /* an offer's card has a name of its own */ return !!o && !o.hidden && o.isConnected && !under(); };
     const gone = device || !over ? [] : needs().filter((n) => !n.quiet && answered.get(n.key) !== n.id && !seen(n));
     if (called && !gone.length) called = false;
     b.hidden = !gone.length;
@@ -755,6 +770,7 @@
     if (!gone.some((n) => n.key === needPick)) needPick = gone[0].key;
     drawNeed(true);
     setVar("--nw", `${Math.min(640, stage.clientWidth - 32)}px`);
+    wholeSeen(needEl);
     setVar("--called", `${Math.round(clamp((stage.clientHeight - needEl.offsetHeight) * 0.3, 20, 160))}px`);
   }
   const uncall = () => { called = false; needPick = null; relayout(); };
@@ -791,6 +807,8 @@
   }
   function zoomIn(meta, from, hint) {
     everything.close(); // opened by word or by a sign in the bar it would stand under it
+    called = false; // and under the card that led there
+    stage.classList.remove("called");
     // The desk: a window of its own (hint: the pane the host names).
     if (docked()) { deskZoom(meta, hint); return; }
     if (device) queueMicrotask(reportChrome); // the app's bar: where the page is now, a detail or not
@@ -813,6 +831,7 @@
     focusEl.hidden = false;
     stage.classList.add("zoomed");
     drawAside();
+    drawUnseen(); // who asks is under the chat now
     // Touch: the next screen slides in (a short push, transform and opacity only).
     if (!reduce) focusEl.animate(device ? [{ opacity: 0, transform: "translateX(28px)" }, { opacity: 1, transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
     if (!device) setTimeout(() => window.keplerChat?.focus(), 50);
@@ -1053,7 +1072,7 @@
       ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins", sky: marketSky() }),
       ...p("around", "Settings", () => zoomSettings(), { bar: window.innerWidth > 520, words: "options setup connections voice" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
-      ...p("around", archiveOn ? "Without the archive" : "With the archive", () => showArchive(!archiveOn), { does: true, on: narrowQ.matches && archivedN() > 0, words: "archived sessions" }), // else its sign in the bar
+      ...p("around", archiveOn ? "Without the archive" : "With the archive", () => showArchive(!archiveOn), { does: true, bar: window.innerWidth > 520, on: archivedN() > 0, words: "archive archived sessions" }),
       ...p("around", "Screensaver", startSaver, { does: true, on: !device && on("screensaver"), words: "lock black earth" }),
       ...p("around", "Load again", () => vscode.postMessage({ type: "orbit:reload" }), { does: true, words: "reload refresh" }),
     ];
@@ -1068,7 +1087,7 @@
   }
   const everything = window.KeplerEverything({
     el: $("oAll"), places, sessions: sessionRows, name: () => Who(), ask: (t) => { if (under()) zoomOut(); pluginAsk(t); }, lookUp: (t) => research(t), talk: () => $("oAkMic").click(),
-    changed(shown) { $("oCore").style.opacity = ""; drawBar(); for (const el of [orbit, needEl, $("oWidgets"), focusEl, $("oAsk"), $("oCore"), $("oCalm")]) el.inert = shown; if (shown) arrange(false); relayout(); },
+    changed(shown) { if (shown && called) uncall(); $("oCore").style.opacity = ""; drawBar(); for (const el of [orbit, needEl, $("oWidgets"), focusEl, $("oAsk"), $("oCore"), $("oCalm")]) el.inert = shown; if (shown) arrange(false); relayout(); },
   });
   $("oAll").addEventListener("scroll", () => { $("oCore").style.opacity = everything.shown ? String(Math.max(0, 1 - $("oAll").scrollTop / 60)) : ""; }, { passive: true }); // it stands over the page, which goes up under it
   $("oAllWay").addEventListener("click", () => { if (everything.shown) everything.close(); else everything.open(); });
@@ -1309,9 +1328,6 @@
       case "orbit:settingsError": settingsStation.error(m.errors, m.paths); break;
       case "orbit:settingsConnections": settingsStation.connections(m.data); break;
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
-      case "orbit:spoken": settingsStation.spoken(m.data, m.error); break;
-      case "orbit:spokenList": settingsStation.spokenList(m); break;
-      case "orbit:spokenOne": settingsStation.spokenOne(m); break;
       case "orbit:sttModel": settingsStation.sttModel(m.data, m.error); break;
       case "orbit:ttsVoices": settingsStation.ttsVoices(m.data, m.error); break;
       case "orbit:keplers": settingsStation.keplers(m); break;
@@ -1402,8 +1418,7 @@
     }).filter(Boolean);
     const tip = (g) => {
       if (!g.q) return `${g.name}: not read yet — ${g.src.error}`;
-      const q = g.q, amount = q.unit === "usd" ? ` ($${Number(q.used).toFixed(2)} of $${Number(q.entitlement).toFixed(2)})`
-        : q.unit === "requests" || q.unit === "credits" ? ` (${Math.round(Number(q.used))} of ${Math.round(Number(q.entitlement))} ${q.unit})` : "";
+      const q = g.q, amount = q.unit === "usd" ? ` ($${Number(q.used).toFixed(2)} of $${Number(q.entitlement).toFixed(2)})` : "";
       const asOf = g.src.failed && g.src.readAt ? `, as of ${hm(g.src.readAt)} — the last read failed: ${g.src.failed}` : "";
       return `${g.name}: ${Math.round(Number(q.percentUsed))} % used${amount}, ${resetIn(q.reset)}${asOf}`;
     };
@@ -1687,6 +1702,7 @@
     drawBar();
     $("oMakeHow").textContent = `Drag a widget to where you want it. Or tell ${Who()}: “music to the right, small”.`;
     for (const id of shownWindows()) desk.el(id).classList.toggle("dw-aside", yes);
+    if (!yes && widgetsMissed) { const m = widgetsMissed; widgetsMissed = null; widgetsHeard(m); }
     relayout();
   }
   $("oDone").addEventListener("click", () => arrange(false));
@@ -1707,7 +1723,7 @@
     if (!docked()) return; // the PC's
     const all = widgets.ids(), w = byWord(all, m.widget);
     const is = w ? widgets.put(w.id, { size: m.size ?? null, x: m.x ?? null, y: m.y ?? null, away: !!m.away }) : null;
-    const note = [is && !is.asked && `it does not come in that size, it is ${is.size}`, is?.empty && "it has nothing to show now and appears as soon as it has", is && !is.room && "this screen has no room for it now", notInFront()].filter(Boolean).join("; ");
+    const note = [is && !is.asked && `it does not come in that size, it is ${is.size}`, is?.empty && "it has nothing to show now and appears as soon as it has", is && !is.room && "this screen has no room for it now", is?.beside && "it stands beside the middle, that is where the assistant is", notInFront()].filter(Boolean).join("; ");
     vscode.postMessage({ type: "orbit:done", rid: m.rid, ok: !!w, name: w?.title, note, names: all.map((x) => x.title) });
   }
   // A place or a session opened by word (orbit:go).
@@ -1719,7 +1735,6 @@
   }
   const OPENS = { music: () => zoomMedia(), news: () => zoomNews(), oncall: () => zoomOncall(), knowledge: () => zoomKnowledge(), research: () => zoomResearch(), holodeck: () => zoomHolodeck() };
   // Drawn again when what they show changed; what is typed in one and where its cursor is stay.
-  let standWas = "";
   function drawAside() {
     drawRail();
     if (sheetKind === "kepler" && !sheet.hidden && !sheet.contains(document.activeElement?.closest("input"))) setSheet();
@@ -1729,8 +1744,7 @@
     if (listed() || !visible) return;
     const act = document.activeElement, keep = act?.dataset?.draft && $("oWidgets").contains(act) ? { w: act.closest(".wd").dataset.w, at: act.selectionStart } : null;
     widgets.draw(widgetDefs());
-    const stand = JSON.stringify(widgets.rects());
-    if (stand !== standWas) { standWas = stand; if (!widgets.arranging) relayout(); } // the lights and the words make room for them
+    if (JSON.stringify(widgets.rects()) !== standWas && !widgets.arranging) relayout();
     musicTick();
     if (keep) { const i = $("oWidgets").querySelector(`[data-w="${CSS.escape(keep.w)}"] [data-draft]`); if (i && i !== document.activeElement) { i.focus(); i.setSelectionRange(keep.at, keep.at); } }
   }
@@ -4156,18 +4170,20 @@
   // The widgets' places on their own: a page that only opened a window does not take back what another arranged. The other
   // pages of this desk take them over (orbit:widgets), but for one where the owner arranges, too.
   const PAGE = Math.random().toString(36).slice(2);
-  let widgetsTimer = 0;
+  let widgetsTimer = 0, widgetsMissed = null;
   function widgetsSave() {
     const mode = deskMode();
     if (!mode) return;
     deskWidgets[mode] = widgets.layout();
+    widgetsMissed = null;
     if (!widgets.arranging) relayout(); // put by word: the rest makes room at once
     if (!deskHeardIt) return;
     clearTimeout(widgetsTimer);
     widgetsTimer = setTimeout(() => { widgetsTimer = 0; vscode.postMessage({ type: "orbit:widgetsSave", mode, widgets: deskWidgets[mode], by: PAGE }); }, 400);
   }
   function widgetsHeard({ mode, widgets: layout, by }) {
-    if (by === PAGE || (mode === deskMode() && (widgets.arranging || widgetsTimer))) return;
+    if (by === PAGE) return;
+    if (mode === deskMode() && (widgets.arranging || widgetsTimer)) { widgetsMissed = { mode, widgets: layout, by }; return; } // once done here, unless something was changed here since
     deskWidgets[mode] = layout;
     if (mode === deskMode()) { widgets.load(layout); if (visible) relayout(); }
   }

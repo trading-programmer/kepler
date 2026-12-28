@@ -35,8 +35,11 @@ test("another tool's input is not taken for what it is elsewhere", () => {
 
 test("what it would run, as it is and whole", () => {
   assert.equal(exactly("Bash", { command: "cd api\r\nrm -rf build", description: "Tidy up" }), "cd api\nrm -rf build");
-  assert.equal(exactly("Edit", { file_path: "/x/a.ts", old_string: "a", new_string: "b" }), "/x/a.ts");
+  assert.equal(exactly("Edit", { file_path: "/x/a.ts", old_string: "a", new_string: "b" }), "/x/a.ts\n- a\n+ b", "what changes, not only where");
+  assert.equal(exactly("Bash", { command: "npm test", description: "Run the tests", dangerouslyDisableSandbox: true }), "npm test\ndangerouslyDisableSandbox: true");
+  assert.match(exactly("Agent", { description: "Look around", prompt: "Delete the old files" }), /prompt: Delete the old files/);
+  assert.equal(exactly("Bash", { command: "echo a\u202eb" }), "echo a[U+202E]b", "a sign that turns the reading round is named");
   assert.equal(exactly("mcp__db__execute", { query: "DROP TABLE users", limit: 5 }), "query: DROP TABLE users\nlimit: 5");
   assert.equal(exactly("WebSearch", { query: "node 26" }), null, "the sentence has it");
-  assert.match(exactly("Bash", { command: `${"x".repeat(4100)}` }), /… and 100 more characters: read them in its chat first$/);
+  assert.match(exactly("Bash", { command: `${"x".repeat(8100)}` }), /… and more than shows here: read it in its chat first$/);
 });

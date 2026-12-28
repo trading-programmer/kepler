@@ -2,6 +2,7 @@
 // one, what one does, an answer to its question, a stop, and the jobs followed in them to their end.
 
 import { z } from "zod";
+import { exactly } from "../sessionWords.js";
 import { turn } from "./turn.js";
 
 const clip = (x, n) => { const t = String(x ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -16,6 +17,8 @@ async function findSession(session) {
   if (hits.length > 1) throw new Error(`several sessions match "${session}": ${hits.map((x) => x.title).join("; ")} — say which`);
   return hits[0];
 }
+
+const JUST_NOW_MS = 4000; // hearing a yes, writing it down and the turn take about so long
 
 export default [
   {
@@ -200,7 +203,7 @@ export default [
     jsonSchema: { session: { type: 'string' }, answer: { type: 'string' } },
     required: ['session', 'answer'],
     handler: async ({ session, answer: text }) => {
-      const { asksOf } = await import('../sessionHost.js');
+      const { asksOf, inFrontFor } = await import('../sessionHost.js');
       const { answerFor, answerText } = await import('../operator.js');
       try {
         const s = await findSession(session);
@@ -212,6 +215,8 @@ export default [
         if (a.tool !== "AskUserQuestion" && (await import('../keplers/services.js')).viaKepler(turn.question)) return `Not answered: a permission is not given through another Kepler. The owner opens the session, on Kepler One or here, and allows it there.`;
         // What stands on Kepler One is read there before it is allowed (assistant/one/allow.js), and only whole.
         if (a.tool !== "AskUserQuestion" && (await import('../one/index.js')).keplerOne().view().state === "on") return `Not answered: while Kepler One is on, a permission is given or refused there, with the session open. The owner says "open session ${s.title}", reads what it wants, and then allows it.`;
+        // It came to the front while they spoke: their yes was for the one before it, which was answered on the screen.
+        if (a.tool !== "AskUserQuestion" && inFrontFor(s.key) < JUST_NOW_MS) return `Not answered: what ${s.title} asks now came up only just now, after the owner began to speak. Tell them what it wants (${exactly(a.tool, a.input) ?? a.title ?? a.tool}) and ask again.`;
         const r = answerFor(s.key, a, text, { origin: turn.origin });
         return `Answered ${s.title}: ${answerText(r)}.${open.length > 1 ? ` It has ${open.length - 1} more question(s) open.` : ''} Its next end is reported to the owner on its own.`;
       } catch (e) {

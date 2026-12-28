@@ -3,6 +3,7 @@
 // file, address or pattern — by rule, no model, and only for the tools whose input is known to mean that: another
 // tool's "query" may be a DROP TABLE. What it would run stands beside it in full (exactly).
 import path from "node:path";
+import { inSight, wants as whole } from "./sessionList.js";
 
 const base = (f) => path.basename(String(f).replace(/\\/g, "/"));
 const lower = (t) => (/^\p{Lu}\p{Ll}/u.test(t) || /^A\s/.test(t) ? t[0].toLowerCase() + t.slice(1) : t); // "Run the tests", not "SQL dump" nor "README"
@@ -59,15 +60,15 @@ export function wants(tool, input = {}, title = null) {
   return tidy(title) ? `${tidy(title)}.` : `It wants to use ${tool}.`;
 }
 
-// What it would run, as it is: the command, the file, the address; another tool's whole input, a line for each part.
-// Longer than fits a card it says how much is missing; null: the sentence has it all.
-const MOST = 4000;
+// What it would run, as it is: the command, a file with what changes in it, the address, the plan; another tool's whole
+// input, a line for each part. Signs nobody sees are named (sessionList.js inSight). Longer than fits a card it says how
+// much is missing; null: the sentence has it all.
+const MOST = 8000;
 export function exactly(tool, input = {}) {
-  const i = input ?? {}, text = TELLS.test(tool) ? i.command
-    : /^(?:Edit|MultiEdit|NotebookEdit|Write|Read)$/.test(tool) ? i.file_path ?? i.notebook_path ?? i.path
-    : tool === "WebFetch" ? i.url : tool === "WebSearch" || tool === "ExitPlanMode" ? null
-    : Object.entries(i).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n");
-  const all = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  const i = input ?? {};
+  if (tool === "WebSearch") return null;
+  const w = whole({ tool, input: i, description: i.description });
+  const all = (w.kind === "tool" ? inSight(Object.entries(i).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n")) : [w.text, w.change, w.more].filter(Boolean).join("\n")).trim();
   if (!all) return null;
-  return all.length > MOST ? `${all.slice(0, MOST)}\n… and ${all.length - MOST} more characters: read them in its chat first` : all;
+  return w.cut || all.length > MOST ? `${all.slice(0, MOST)}\n… and more than shows here: read it in its chat first` : all;
 }

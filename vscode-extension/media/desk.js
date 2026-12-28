@@ -35,10 +35,11 @@
       return { x: b.left - s.left, y: b.top - s.top, w: b.width, h: b.height };
     }
 
+    const fits = (r) => r.max || r.auto || (r.x + (r.w ?? 0) <= W() + 2 && r.y + (r.h ?? 0) <= H() + 2);
     function apply(id) {
       const it = items.get(id), kept = rects[id], s = it.el.style;
       // Placed by hand on a larger screen, here it would cover the rest or reach out: it stands at home, and there again as placed.
-      const fits = kept.max || kept.auto || (kept.x + (kept.w ?? 0) <= W() + 2 && kept.y + (kept.h ?? 0) <= H() + 2), r = fits ? kept : { ...whole(it.home()), z: kept.z };
+      const r = fits(kept) ? kept : { ...whole(it.home()), z: kept.z };
       if (r.max) Object.assign(r, whole(area())); // all there is as it is now: the stage may have changed
       it.el.classList.toggle("dw-max", !!r.max);
       s.width = r.w == null ? "" : `${Math.round(Math.min(r.w, W()))}px`;
@@ -145,6 +146,7 @@
       // A maximized window moved or sized is a window again; moved by its head it takes back its old size, under the
       // pointer where it was in the head.
       const r = rects[g.id];
+      if (r && !fits(r)) Object.assign(r, whole({ ...r, ...g.r0 })); // kept for a larger screen: from here on as it stands on this one
       if (r) delete r.auto; // the owner's from here on
       if (r?.max) {
         const back = r.max;

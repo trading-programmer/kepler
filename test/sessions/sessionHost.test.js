@@ -1226,7 +1226,7 @@ test("the orbit's card of a session: what it asks while it waits, the tool it ru
   assert.equal(card().doing, "Runs the suite"); // told of it, for its light on the orbit
   assert.equal(card().models, undefined); // the card goes without the picker's lists
   const pending = queries[0].options.canUseTool("Write", { file_path: "C:/x/notes.md", content: "x" }, { requestId: "q1", toolUseID: "t2", title: "Claude wants to write notes.md", signal: new AbortController().signal });
-  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", says: "It wants to write notes.md.", detail: "C:/x/notes.md", options: ["Allow", "Deny"] }]);
+  assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", says: "It wants to write notes.md.", detail: "C:/x/notes.md\n+ x", options: ["Allow", "Deny"] }]);
   // A second one meanwhile: the card stays with the first, the one an answer by voice goes to (assistant/tools/sessions.js).
   const second = queries[0].options.canUseTool("Bash", { command: "npm test" }, { requestId: "q1b", toolUseID: "t3", signal: new AbortController().signal });
   assert.deepEqual([card().ask.id, host.asksOf(meta.key)[0].id], ["q1", "q1"]);

@@ -302,6 +302,7 @@
         if (off) { if (placed()[id]) away(id); return null; }
         if (!placed()[id]) add(id);
         const p = own()[id];
+        let beside = false; // asked into the middle, which is Kepler's
         if (size && sizesOf(d).includes(size)) p.size = size;
         if (x || y) {
           const now = rect(p), h = HIGH[p.size], to = { ...now, h };
@@ -310,13 +311,15 @@
           // Not onto another: along the side to the next free place.
           const others = Object.entries(placed()).filter(([o]) => o !== id && def(o)).map(([, q]) => rect(q)), dir = y === "b" ? -20 : 20;
           for (let i = 0, at = to.y; i < 60 && at > 60 && at < H() - h - 20; i++, at += dir) if (!others.some((o) => meets({ ...to, y: at }, o, NEAR))) { to.y = at; break; }
-          layout[id] = { ...anchor(out(to)), size: p.size };
+          const there = out(to);
+          beside = x === "c" && there.x !== to.x;
+          layout[id] = { ...anchor(there), size: p.size };
         }
         apart(id);
         toColumn();
         draw();
         changed();
-        return { size: NAMES[p.size], asked: !size || p.size === size, empty: !!d.empty, room: !!seenAt.get(id) || !!d.empty };
+        return { size: NAMES[p.size], asked: !size || p.size === size, beside, empty: !!d.empty, room: !!seenAt.get(id) || !!d.empty };
       },
       ids: () => defs.map((d) => ({ id: d.id, title: d.title, placed: !!placed()[d.id], size: placed()[d.id]?.size ?? null })),
     };
