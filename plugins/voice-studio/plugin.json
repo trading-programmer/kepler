@@ -17,7 +17,7 @@
     "summary": "Turns a minute of someone talking into a voice Kepler can speak with. You choose by ear, no knowledge of sound needed. It uses the **live voices**, so it needs an Nvidia card with 6 GB.",
     "cost": "Free: everything runs on this computer",
     "steps": [
-      "Open **Voice studio** in the orbit's rail.",
+      "Open **Voice studio** in the orbit, under Everything.",
       "Give it a recording or a video, and pick the voice you like.",
       "The first time it fetches what it needs: about 100 MB, and the live voices (9 GB) if they are not installed yet."
     ]

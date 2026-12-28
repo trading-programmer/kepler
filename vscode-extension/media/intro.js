@@ -139,7 +139,7 @@ function mountIntro({ post, avatar }) {
 
   // ── the entrance: from the mascot's corner to the centre ──
   async function entrance() {
-    const f = el.querySelector(".ki-figure"), from = document.getElementById("oMascot")?.getBoundingClientRect();
+    const f = el.querySelector(".ki-figure"), from = document.getElementById("oKepler")?.getBoundingClientRect();
     if (from?.width) {
       const S = f.offsetWidth;
       f.style.transition = "none";

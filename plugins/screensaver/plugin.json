@@ -22,13 +22,13 @@
     { "key": "nightUntil", "label": "Night until", "help": "The hour the night ends.", "type": "number", "default": 7, "min": 0, "max": 23 }
   ],
   "setup": {
-    "summary": "A screensaver started from the orbit's moon button: every display black, the live Earth turning on the one the orbit is on. A key or a click ends it, the mouse moving does not (a mouse jiggler would end it at once). It is not a lock: whoever presses a key is in. At night it dims the screens and warms the colours.",
+    "summary": "A screensaver started from the orbit, under Everything: every display black, the live Earth turning on the one the orbit is on. A key or a click ends it, the mouse moving does not (a mouse jiggler would end it at once). It is not a lock: whoever presses a key is in. At night it dims the screens and warms the colours.",
     "cost": "Free. The greeting makes one fast-model call and, unless do-not-disturb is on, one text-to-speech call each time it ends.",
     "docsUrl": "https://www.electronjs.org/",
     "steps": [
       "The screensaver's windows are an Electron app, installed with the plugin: in a terminal, in Kepler's folder, run `npm install --prefix plugins/screensaver` (about 100 MB).",
       "The Earth comes from the Live Earth plugin; without it the screens stay black.",
-      "Restart Kepler, then press the moon button in the orbit's bar."
+      "Restart Kepler, then open **Everything** in the orbit and press **Screensaver**."
     ]
   }
 }

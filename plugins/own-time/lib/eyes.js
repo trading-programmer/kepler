@@ -20,13 +20,17 @@ export function viewOf(view, sessions = []) {
 export function opener(open) {
   const press = (find) => `(() => { const el = ${find}; if (!el) return false; el.click(); return true; })()`;
   return async ({ value, sleep }) => {
-    const names = await value(`[...document.querySelectorAll(".o-tbtn")].filter((b) => !b.hidden).map((b) => b.getAttribute("aria-label") || b.title).filter(Boolean)`) ?? [];
+    // The views are the places under Everything; what does something instead (the screensaver, a reload) is no view.
+    const PLACES = '[...document.querySelectorAll("#oAll .al-g .al-i:not([data-does])")]', everything = press('document.querySelector("#oAllWay")');
+    const all = !open?.changes && await value(everything);
+    if (all) await sleep(400);
+    const names = all ? await value(`${PLACES}.map((b) => b.querySelector("b").textContent)`) ?? [] : [];
     if (open?.station) {
       const want = JSON.stringify(open.station.toLowerCase());
-      const ok = await value(press(`[...document.querySelectorAll(".o-tbtn, #oSettings, #oGit, #oMarket")].find((b) => (b.getAttribute("aria-label") || b.title || "").toLowerCase() === ${want})`));
-      if (!ok) throw new Error(`Kepler has no view "${open.station}"; there are: orbit, ${[...names, "Settings"].join(", ")}`);
+      const ok = await value(press(`${PLACES}.find((b) => b.querySelector("b").textContent.toLowerCase() === ${want})`));
+      if (!ok) throw new Error(`Kepler has no view "${open.station}"; there are: orbit, ${names.join(", ")}`);
       await sleep(2500);
-    }
+    } else if (all) await value(everything); // only read: closed again
     if (open?.changes) {
       if (!await value(press(`document.querySelector("#changesView:not([hidden])")`))) throw new Error("this session shows no changes yet");
       await sleep(2500);
@@ -47,11 +51,11 @@ export function createLook({ base, shoot, sessions }) {
       const shot = await shoot({ url: base + v.path, ...(phone ? PHONE : DESKTOP), waitMs: 1500, prepare: opener(v.open) });
       return { content: [
         { type: "image", data: shot.data.toString("base64"), mimeType: shot.mime },
-        { type: "text", text: `Views: orbit${shot.found?.length ? `, ${shot.found.join(", ")}` : ""}, Settings.${open.length ? ` Open sessions: ${open.map((s) => s.title).join(", ")}.` : " No session is open now."}` },
+        { type: "text", text: `Views: orbit${shot.found?.length ? `, ${shot.found.join(", ")}` : ""}.${open.length ? ` Open sessions: ${open.map((s) => s.title).join(", ")}.` : " No session is open now."}` },
       ] };
     } catch (e) { return text(e.message, true); }
   };
 }
 
-export const LOOK_ABOUT = `A picture of Kepler as it looks right now. view: "orbit" (the whole of it), the name of a station in its rail (e.g. "Git", "Backlog", "Settings"), "session: <title>" for a session's chat, or "changes: <title>" for what a session changed. phone: as on the phone.`;
+export const LOOK_ABOUT = `A picture of Kepler as it looks right now. view: "orbit" (the whole of it), the name of a place under Everything (e.g. "Repositories", "Backlog", "Settings"), "session: <title>" for a session's chat, or "changes: <title>" for what a session changed. phone: as on the phone.`;
 export const LOOK_SCHEMA = { view: z.string().min(1).max(200), phone: z.boolean().optional() };

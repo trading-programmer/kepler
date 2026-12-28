@@ -26,7 +26,7 @@
     "cost": "One long Claude call an evening, a few minutes. With Claude Opus 5.6 an evening came to 1 to 4 dollars at API prices; it counts against the background budget.",
     "steps": [
       "Switch the plugin on and restart Kepler.",
-      "Open **Own time** in the orbit's rail and press **Start now** to see one at once.",
+      "Open **Own time** in the orbit, under Everything, and press **Start now** to see one at once.",
       "Leave **Every evening** on, or switch it off and give it time when you like."
     ]
   }

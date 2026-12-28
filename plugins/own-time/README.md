@@ -30,7 +30,7 @@ network, none of your MCP servers or connectors, no settings of yours. Building 
 
 ## Using it
 
-The **Own time** station in the orbit's rail shows it at work, every evening so far with what it said and what it looked
+The **Own time** station in the orbit, under Everything, shows it at work, every evening so far with what it said and what it looked
 at, and the notebook. **Start now** begins one at once, **Stop** ends it; from the chat, "take some time for yourself"
 does the same. Answer it in the chat like anybody: it knows what it brought up, can look it up in its notebook, and finds
 your answer in the conversations next time.

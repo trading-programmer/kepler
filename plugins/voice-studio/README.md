@@ -9,7 +9,7 @@ Makes a voice for Kepler out of a recording. No training, no knowledge of sound:
 3. **Polish it**, if you like: slower or quicker, freer or stricter, with or without the hiss, a sentence of your own.
 4. **Give it a name.** It is a live voice of Kepler's from then on: every session can speak with it.
 
-It opens from the orbit's rail at the computer, and from the setup's voice step.
+It opens in the orbit, under Everything, at the computer, and from the setup's voice step.
 
 ## On the phone
 

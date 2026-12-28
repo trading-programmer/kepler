@@ -69,7 +69,7 @@
   // A page that only looks (?look=1: the assistant's own pictures of the orbit, plugins/own-time) leaves no trace: the
   // views it opens move no window of the owner's, and nothing it showed counts as read or pressed.
   const looking = new URLSearchParams(location.search).has("look");
-  const traceless = (m) => (m.type === "orbit:deskSave" || m.type === "orbit:teamsSeen" || (m.type === "plugin" && (m.msg === "seen" || m.msg === "pressed")) ? null
+  const traceless = (m) => (m.type === "orbit:deskSave" || m.type === "orbit:widgetsSave" || m.type === "orbit:teamsSeen" || (m.type === "plugin" && (m.msg === "seen" || m.msg === "pressed")) ? null
     : m.type === "orbit:teamsOpen" ? { ...m, ts: undefined } : m);
   const post = (m) => {
     if (looking && !(m = traceless(m))) return;

@@ -15,6 +15,6 @@
   "setup": {
     "summary": "Shows the knowledge net Kepler builds from your sessions, notes and chats, with the atlas of your code, as a station in the orbit. Everything it shows is already on this machine; nothing leaves it.",
     "cost": "Free: no model calls. It draws only while something moves and nothing while it is closed.",
-    "steps": ["Nothing to set up: open the Knowledge Net from the orbit's rail."]
+    "steps": ["Nothing to set up: open the **Knowledge net** in the orbit, under Everything."]
   }
 }

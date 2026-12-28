@@ -21,7 +21,7 @@ async function sent(search, messages) {
   return out.filter((m) => !m.type.startsWith("host:"));
 }
 
-const MESSAGES = [{ type: "orbit:ready" }, { type: "orbit:deskSave", desk: {} }, { type: "orbit:teamsOpen", chatId: "c", ts: 5 }, { type: "orbit:teamsSeen", chatId: "c", ts: 5 },
+const MESSAGES = [{ type: "orbit:ready" }, { type: "orbit:deskSave", desk: {} }, { type: "orbit:widgetsSave", mode: "desktop", widgets: {} }, { type: "orbit:teamsOpen", chatId: "c", ts: 5 }, { type: "orbit:teamsSeen", chatId: "c", ts: 5 },
   { type: "plugin", plugin: "wire", msg: "station", rid: 1 }, { type: "plugin", plugin: "wire", msg: "seen", data: { all: true } }];
 
 test("a page that only looks reads everything and marks nothing", async () => {

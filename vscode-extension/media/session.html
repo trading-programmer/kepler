@@ -31,7 +31,7 @@
     --out: cubic-bezier(.3,.7,.2,1);
   }
   :root {
-    --card: rgba(var(--rim),.08); --card2: rgba(var(--rim),.05); --sunk: rgba(4,9,17,.55); /* on a pane; --solid: what lies over one */
+    --card: color-mix(in srgb, rgb(var(--rim)) 9%, var(--solid)); --card2: color-mix(in srgb, rgb(var(--rim)) 6%, var(--solid)); --sunk: rgba(4,9,17,.55); /* on a pane, and over one: opaque, a plugin's menu is made of them; --solid: what lies over all */
     --head: color-mix(in srgb, rgb(var(--glass)) 22%, var(--space)); /* a head that stays while a pane scrolls */
     --solid: color-mix(in srgb, rgb(var(--glass-low)) 72%, var(--space));
     --ink: #EAF1FB; --said: #C6D2E5; --soft: #A3B6D4; --mute: #8294B2; --dim: #61738F;
@@ -79,7 +79,7 @@
      away until the host's word). Reduced motion: a quiet line that stands. */
   .chat > header { position: relative; z-index: 2; container-type: inline-size; } /* what its row has room for */
   .h-side { margin-left: auto; }
-  @container (max-width: 620px) { header .h-main { flex-basis: 150px; } header .h-side :is(.cost, .ctx) { display: none; } }
+  @container (max-width: 620px) { header .h-main { flex-basis: 150px; } header .h-side :is(.cost, .ctx:not(.warn, .full)) { display: none; } }
   .c-sync { position: absolute; left: 0; right: 0; bottom: -1px; z-index: 3; height: 2px; overflow: hidden; pointer-events: none; background: var(--ice-soft); }
   .c-sync::after { content: ""; position: absolute; left: 0; top: 0; width: 35%; height: 100%; background: linear-gradient(90deg, transparent, var(--ice), transparent);
     animation: c-sync 1.6s ease-in-out infinite; animation-iteration-count: infinite !important; animation-play-state: running !important; }

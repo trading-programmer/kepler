@@ -89,17 +89,18 @@ test("its eyes open views and press nothing else", async () => {
   const shots = [], pressed = [];
   const look = createLook({ base: "http://127.0.0.1:1", sessions: () => sessions, shoot: async (o) => {
     shots.push(o);
-    const found = await o.prepare({ sleep: async () => {}, value: async (js) => { if (!js.includes("click()")) return ["Git", "Backlog"]; pressed.push(js); return js.includes('"git"'); } });
+    const found = await o.prepare({ sleep: async () => {}, value: async (js) => { if (!js.includes("click()")) return ["Repositories", "Backlog", "Settings"]; pressed.push(js); return js.includes("#oAllWay") || js.includes('"repositories"'); } });
     return { data: Buffer.from("png"), mime: "image/png", found };
   } });
-  const a = await look({ view: "Git", phone: true });
+  const a = await look({ view: "Repositories", phone: true });
   assert.equal(a.content[0].type, "image");
-  assert.match(a.content[1].text, /Views: orbit, Git, Backlog, Settings\. Open sessions: Billing API/);
+  assert.match(a.content[1].text, /Views: orbit, Repositories, Backlog, Settings\. Open sessions: Billing API/);
   assert.equal(shots[0].width, 412);
-  assert.match(pressed[0], /\.o-tbtn/);
+  assert.match(pressed[0], /#oAllWay/);
+  assert.match(pressed[1], /al-i:not\(\[data-does\]\)/, "a place that does something is not pressed");
   const none = await look({ view: "Delete everything" });
   assert.equal(none.isError, true);
-  assert.match(none.content[0].text, /has no view "Delete everything"; there are: orbit, Git/);
+  assert.match(none.content[0].text, /has no view "Delete everything"; there are: orbit, Repositories/);
 });
 
 test("its room: the owner's words with the secrets out, nothing of the harness, the days asked for, no data or keys", async (t) => {

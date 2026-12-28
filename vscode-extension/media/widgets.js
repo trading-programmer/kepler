@@ -8,8 +8,9 @@
 //   draw(defs)   [{ id, title, html(size), sizes?, open?, empty?, bare?(size) }] — those there are now; empty: nothing to
 //                show, seen only while arranging; open: its title leads there; bare: it shows none.
 //   load(layout) id → { x: "l"|"c"|"r", dx, y: "t"|"m"|"b", dy, size }; null: the ones to begin with (first)
-//   fit({ taken, column })  the stage as it is now: rectangles where none may stand (the question's card, an open pane),
-//                and beside an open pane the column's free part, { x, y, h }: as many as fit stand there instead
+//   fit({ taken, column, mid })  the stage as it is now: rectangles where none may stand (the question's card, an open pane),
+//                beside an open pane the column's free part, { x, y, h }: as many as fit stand there instead, and the middle
+//                that is Kepler's: one put there stands beside it
 //   arrange(on)  the arranging: frames, sizes, the tray; put(id, { size, x, y, away })  one placed by word (orbit:widget)
 (() => {
   const WIDTH = 300, HIGH = { s: 104, m: 228, l: 476 }, NAMES = { s: "small", m: "medium", l: "large" };
@@ -32,7 +33,7 @@
   }
 
   window.KeplerWidgets = function widgets({ stage, box, tray, ghost, changed, more }) {
-    let defs = [], layout = null, arranging = false, taken = [], column = null, drag = null;
+    let defs = [], layout = null, arranging = false, taken = [], column = null, mid = null, drag = null;
     const els = new Map(); // id → its element
     const W = () => stage.clientWidth, H = () => stage.clientHeight;
     const first = () => (W() >= 3000 ? FIRST_WIDE : FIRST);
@@ -49,6 +50,32 @@
       const y = p.y === "t" ? p.dy : p.y === "b" ? H() - p.dy - h : H() / 2 + p.dy - h / 2;
       return { x: Math.round(clamp(x, 24, W() - w - 24)), y: Math.round(clamp(y, 64, H() - h - low(x))), w, h };
     }
+    // Out of Kepler's middle, to the side it is nearer to.
+    function out(r) {
+      if (!mid || !meets(r, mid)) return r;
+      const to = { ...r, x: Math.round(clamp(r.x + r.w / 2 < W() / 2 ? mid.x - r.w - 24 : mid.x + mid.w + 24, 24, W() - r.w - 24)) };
+      return meets(to, mid) ? r : to;
+    }
+    // Where each stands on this stage: as it was put, but those that would lie on each other here — put there on a larger
+    // screen — are moved apart, then made smaller, then left out. What was kept does not change by it.
+    let seenAt = new Map(); // id → { x, y, w, h, size }, null: no room for it here
+    function settle() {
+      seenAt = new Map();
+      const smaller = (q) => { const all = ["l", "m", "s"].filter((z) => sizesOf(def(q.id)).includes(z)); return all[all.indexOf(q.size) + 1]; };
+      const left = new Set(Object.keys(placed()).filter((id) => def(id) && (arranging || !def(id).empty)).map((id) => ({ id, size: placed()[id].size, ...out(rect(placed()[id])) })).sort((a, b) => a.x - b.x || a.y - b.y));
+      for (const r of left) if (mid && !arranging && meets(r, mid)) { left.delete(r); seenAt.set(r.id, null); }
+      for (const r of left) {
+        const side = [...left].filter((q) => q.x < r.x + r.w && r.x < q.x + q.w);
+        while (side.some((q, i) => side.some((o, k) => k > i && meets(q, o)))) {
+          const ys = stacked(side, 64, H() - low(r.x), NEAR);
+          if (ys) { side.forEach((q, i) => { q.y = ys[i]; }); break; }
+          if (arranging) break; // the owner sees them as they were put, and sorts them
+          const big = side.filter(smaller).sort((a, b) => b.h - a.h)[0];
+          if (big) { big.size = smaller(big); big.h = HIGH[big.size]; } else { const q = side.pop(); left.delete(q); seenAt.set(q.id, null); }
+        }
+        for (const q of side) { left.delete(q); seenAt.set(q.id, q); }
+      }
+    }
     // The nearest side holds it: a third of the stage each across, its upper and lower part down.
     function anchor(r) {
       const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
@@ -64,7 +91,7 @@
       el.className = "wd";
       el.dataset.w = id;
       el.innerHTML = '<div class="wd-h"></div><div class="wd-in"></div><div class="wd-g"></div>';
-      el.addEventListener("pointerdown", (e) => { if (arranging && e.button === 0 && !e.target.closest(".wd-g")) take(e, id, rect(own()[id])); });
+      el.addEventListener("pointerdown", (e) => { if (arranging && e.button === 0 && !e.target.closest(".wd-g")) take(e, id, seenAt.get(id) ?? rect(own()[id])); });
       el.addEventListener("keydown", (e) => {
         const step = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
         if (!arranging || e.target !== el) return;
@@ -90,7 +117,8 @@
     const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
     function draw(list) {
-      if (list) defs = list;
+      if (list) { defs = list; toColumn(); }
+      settle();
       for (const [id, el] of els) if (!placed()[id] || !def(id)) { el.remove(); els.delete(id); }
       for (const id of Object.keys(placed())) {
         const d = def(id);
@@ -109,7 +137,7 @@
       drawTray();
     }
     // Beside an open pane the column has less room: one that does not fit it there stands in it small.
-    function shownSize(id) { return column && !arranging && inColumn.get(id) ? inColumn.get(id).size : placed()[id].size; }
+    function shownSize(id) { return (column && !arranging && inColumn.get(id) ? inColumn.get(id) : seenAt.get(id) ?? placed()[id]).size; }
     let inColumn = new Map();
     function toColumn() {
       inColumn = new Map();
@@ -130,19 +158,19 @@
     }
     function place() {
       for (const [id, el] of els) {
-        const p = placed()[id], c = inColumn.get(id);
+        const c = inColumn.get(id), at = seenAt.get(id);
         if (drag?.id === id) continue;
-        const r = c ?? rect(p);
+        const r = c ?? at ?? rect(placed()[id]);
         el.style.transform = `translate(${r.x}px, ${r.y}px)`;
-        el.classList.toggle("under", !arranging && !c && (!!column || taken.some((t) => meets(rect(p), t, 12))));
+        el.classList.toggle("under", !arranging && !c && (!!column || !at || taken.some((t) => meets(at, t, 12))));
         const inner = el.children[1];
         el.classList.toggle("cut", inner.scrollHeight > inner.clientHeight + 4);
       }
     }
     function fit(now) {
-      const was = JSON.stringify([taken, column]);
-      ({ taken = [], column = null } = now);
-      if (now.force || was !== JSON.stringify([taken, column])) toColumn();
+      const was = JSON.stringify([taken, column, mid]);
+      ({ taken = [], column = null, mid = null } = now);
+      if (now.force || was !== JSON.stringify([taken, column, mid])) toColumn();
       draw();
     }
 
@@ -211,7 +239,7 @@
         drag.el.classList.add("drag");
         document.documentElement.classList.add("dw-busy");
       }
-      drag.to = snap(at, drag.id);
+      drag.to = out(snap(at, drag.id));
       drag.el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       ghost.hidden = false;
       Object.assign(ghost.style, { transform: `translate(${drag.to.x - 24}px, ${drag.to.y - 17}px)`, width: `${drag.to.w + 48}px`, height: `${drag.to.h + 34}px` });
@@ -227,7 +255,7 @@
       d.el.classList.remove("drag");
       document.documentElement.classList.remove("dw-busy");
       if (d.moved && e.type === "pointerup") { layout[d.id] = { ...anchor(d.to), size: layout[d.id].size }; apart(d.id); changed(); }
-      place();
+      draw();
     }
     // A chip of the tray: pressed it goes onto the orbit or off it; pulled out, it comes along.
     tray.addEventListener("pointerdown", (e) => {
@@ -264,12 +292,12 @@
       arrange(on) { arranging = on; toColumn(); draw(); },
       get arranging() { return arranging; },
       has: (id) => !!placed()[id],
-      rects: () => (arranging ? [] : Object.keys(placed()).filter((id) => def(id) && !def(id).empty).map((id) => rect(placed()[id]))),
+      rects: () => (arranging ? [] : [...seenAt.values()].filter(Boolean)),
       // By word: put(id, { size: "s"|"m"|"l", x: "l"|"c"|"r", y: "t"|"m"|"b", away: true }) — what is not said stays.
       put(id, { size = null, x = null, y = null, away: off = false } = {}) {
         const d = def(id);
         if (!d) throw new Error(`no widget "${id}" here`);
-        if (off) { if (placed()[id]) away(id); return; }
+        if (off) { if (placed()[id]) away(id); return null; }
         if (!placed()[id]) add(id);
         const p = own()[id];
         if (size && sizesOf(d).includes(size)) p.size = size;
@@ -280,12 +308,13 @@
           // Not onto another: along the side to the next free place.
           const others = Object.entries(placed()).filter(([o]) => o !== id && def(o)).map(([, q]) => rect(q)), dir = y === "b" ? -20 : 20;
           for (let i = 0, at = to.y; i < 60 && at > 60 && at < H() - h - 20; i++, at += dir) if (!others.some((o) => meets({ ...to, y: at }, o, NEAR))) { to.y = at; break; }
-          layout[id] = { ...anchor(to), size: p.size };
+          layout[id] = { ...anchor(out(to)), size: p.size };
         }
         apart(id);
         toColumn();
         draw();
         changed();
+        return { size: NAMES[p.size], asked: !size || p.size === size, empty: !!d.empty, room: !!seenAt.get(id) || !!d.empty };
       },
       ids: () => defs.map((d) => ({ id: d.id, title: d.title, placed: !!placed()[d.id], size: placed()[d.id]?.size ?? null })),
     };

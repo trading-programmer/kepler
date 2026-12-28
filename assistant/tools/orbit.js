@@ -17,7 +17,7 @@ export default [
     handler: async ({ place }) => {
       const r = await askPages({ type: "orbit:go", place: String(place).slice(0, 120) });
       if (!r) return NOWHERE;
-      return r.ok ? `${r.name} is open on the orbit.` : `There is no "${place}" on the orbit. There are: ${r.names.join(", ")}.`;
+      return r.ok ? `${r.name} is open on the orbit${r.note ? `, but ${r.note}` : ""}.` : `There is no "${place}" on the orbit. There are: ${r.names.join(", ")}.`;
     },
     ownerOnly: true,
     dashboardOnly: false,
@@ -41,7 +41,7 @@ export default [
     handler: async ({ widget, size, side, height, remove }) => {
       const r = await askPages({ type: "orbit:widget", widget: String(widget).slice(0, 80), size: size?.[0] ?? null, x: side ? { left: "l", middle: "c", right: "r" }[side] : null, y: height?.[0] ?? null, away: remove === true });
       if (!r) return NOWHERE;
-      return r.ok ? `${r.name} is ${remove ? "off the orbit" : "where it was asked for"}.` : `There is no widget "${widget}" here. There are: ${r.names.join(", ")}.`;
+      return r.ok ? `${r.name} is ${remove ? "off the orbit" : "where it was asked for"}${r.note ? `, but ${r.note}` : ""}.` : `There is no widget "${widget}" here. There are: ${r.names.join(", ")}.`;
     },
     ownerOnly: true,
     dashboardOnly: false,

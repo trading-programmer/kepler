@@ -33,7 +33,7 @@ export function askPages(m, { ms = 2500 } = {}) {
     if (!toEveryPage({ ...m, rid })) over(null);
   });
 }
-export const pageAnswered = ({ rid, ok, name, names }) => waits.get(rid)?.({ ok: ok === true, name: String(name ?? "").slice(0, 120), names: (Array.isArray(names) ? names : []).slice(0, 60).map((n) => String(n).slice(0, 80)) });
+export const pageAnswered = ({ rid, ok, name, note, names }) => waits.get(rid)?.({ ok: ok === true, name: String(name ?? "").slice(0, 120), note: String(note ?? "").slice(0, 200), names: (Array.isArray(names) ? names : []).slice(0, 60).map((n) => String(n).slice(0, 80)) });
 
 export function broadcast(pluginId, type, data) {
   if (typeof type !== "string" || !type) throw new Error(`[plugin:${pluginId}] orbit.broadcast() needs a message type`);

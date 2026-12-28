@@ -3,7 +3,7 @@
 // them is looked up, or asked of the assistant.
 //
 // KeplerEverything({ el, places, sessions, ask, lookUp, talk, name, changed }) → { open(search?), close(), draw(), shown }
-//   places(): [{ group: "people"|"work"|"know"|"around", title, note?, hot?, words?, go() }]; hot: something waits there;
+//   places(): [{ group: "people"|"work"|"know"|"around", title, note?, hot?, words?, does?, go() }]; hot: something waits there;
 //   words: what else it may be called. sessions(): [{ title, note, tone, when, words, go() }], the open ones first.
 //   ask(text), lookUp(text): what no place is; talk(): said to the assistant instead; changed(shown): the orbit makes room (Kepler stands above the field).
 (() => {
@@ -23,7 +23,7 @@
     let shown = false, find = false, at = 0, rows = [], back = null, was = "";
     el.innerHTML = '<div class="al"><input class="al-f" type="text" placeholder="Where to? Type, or say it" aria-label="Where to?" autocomplete="off" spellcheck="false"><button type="button" class="al-m" title="Say it" aria-label="Say it"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 1.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0V4A2.5 2.5 0 0 0 8 1.5Z" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg></button><div class="al-out"></div></div>';
     const field = el.querySelector(".al-f"), out = el.querySelector(".al-out");
-    const item = (r, i, sel = false) => `<button type="button" class="al-i${r.hot ? " hi" : ""}${sel ? " on" : ""}" data-i="${i}">${r.tone !== undefined ? `<i class="${r.tone}"></i>` : ""}<b>${esc(r.title)}</b>${r.note ? `<span>${esc(r.note)}</span>` : ""}${r.when ? `<em>${esc(r.when)}</em>` : ""}</button>`;
+    const item = (r, i, sel = false) => `<button type="button" class="al-i${r.hot ? " hi" : ""}${sel ? " on" : ""}" data-i="${i}"${r.does ? " data-does" : ""}>${r.tone !== undefined ? `<i class="${r.tone}"></i>` : ""}<b>${esc(r.title)}</b>${r.note ? `<span>${esc(r.note)}</span>` : ""}${r.when ? `<em>${esc(r.when)}</em>` : ""}</button>`;
     function draw() {
       if (!shown) return;
       const q = plain(field.value.trim());
@@ -35,7 +35,7 @@
       } else {
         const text = field.value.trim();
         rows = q ? [...sessions().map((s) => ({ ...s, k: fits(q, s.title, `${s.note ?? ""} ${s.words ?? ""}`) + 0.5 * (fits(q, s.title) > 0) })), ...places().map((p) => ({ ...p, tone: undefined, k: fits(q, p.title, p.words) }))]
-          .filter((r) => r.k >= 1).sort((a, b) => b.k - a.k).slice(0, 9) : sessions().slice(0, 9);
+          .filter((r) => r.k >= 1).sort((a, b) => b.k - a.k).slice(0, 9) : sessions();
         if (q) rows.push({ title: `Look up “${text}”`, note: "in every source there is", go: () => lookUp(text) }, { title: `Ask ${name()}`, note: `“${text}”`, go: () => ask(text) });
         at = Math.min(at, Math.max(0, rows.length - 1));
         html = `<div class="al-r" role="listbox">${rows.map((r, i) => item(r, i, i === at)).join("") || '<p class="al-n">No sessions yet.</p>'}</div>`;

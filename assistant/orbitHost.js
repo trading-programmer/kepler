@@ -94,6 +94,18 @@ export function deskOf(d) {
   return { layouts: { cockpit: layouts.cockpit, desktop: layouts.desktop }, ...(widgets && { widgets: { cockpit: widgets.cockpit, desktop: widgets.desktop } }), chats: d.chats, open: d.open };
 }
 
+// A desk saved over the kept one: the widgets' places come on their own (savedWidgets), so those kept stay, whatever the
+// page knew of them — one from before them (a VS Code not updated yet) nothing at all.
+export function savedDesk(was, d) {
+  const desk = deskOf(d), widgets = was?.widgets ?? desk.widgets;
+  return { ...desk, ...(widgets && { widgets }) };
+}
+export function savedWidgets(was, mode, widgets) {
+  if (mode !== "cockpit" && mode !== "desktop") throw new Error(`no such desk: ${mode}`);
+  const d = was ?? { layouts: { cockpit: {}, desktop: {} }, chats: [], open: [] };
+  return deskOf({ ...d, widgets: { cockpit: null, desktop: null, ...d.widgets, [mode]: widgets } });
+}
+
 // The orbit's theme, one for every client: one of the page's own (media/orbit.js LIGHTS) or a plugin's ("<plugin>/<theme>",
 // its manifest's themes). Kept even while its plugin is off: the orbit shows its usual light then, and the theme again once
 // it is back. "earth" was the only one of its own until the orbit's middle became Kepler: its usual light now.
@@ -1410,7 +1422,16 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         case "orbit:teamsGroupsSave":
           if (Array.isArray(msg.groups)) keep({ teamsGroups: msg.groups.filter((g) => g && typeof g.id === "string" && typeof g.name === "string") });
           break;
-        case "orbit:deskSave": keep({ desk: deskOf(msg.desk) }); break;
+        case "orbit:deskSave": {
+          keep({ desk: savedDesk(kept().desk, msg.desk) });
+          break;
+        }
+        case "orbit:widgetsSave": {
+          const desk = savedWidgets(kept().desk, msg.mode, msg.widgets);
+          keep({ desk });
+          toEveryPage({ type: "orbit:widgets", mode: msg.mode, widgets: desk.widgets[msg.mode], by: String(msg.by ?? "") });
+          break;
+        }
         // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
         case "orbit:done": pageAnswered(msg); break; // what became of a word of the owner's (assistant/tools/orbit.js)
         case "orbit:themeSet": toEveryPage({ type: "orbit:theme", theme: keep({ theme: themeOf(msg.theme) }).theme }); break;
@@ -1730,12 +1751,12 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
         // A permission or a handoff card answered on the card itself, without docking it.
         case "orbit:answer":
           api("/api/sessions/" + encodeURIComponent(msg.key) + "/asks/" + encodeURIComponent(msg.id), { method: "POST", body: msg.body })
-            .catch((e) => post({ type: "orbit:error", error: e.message }));
+            .catch((e) => { post({ type: "orbit:refused", id: msg.id }); post({ type: "orbit:error", error: e.message }); });
           break;
         case "orbit:card":
           api("/api/deck/cards/" + encodeURIComponent(msg.id) + "/answer", { method: "POST", body: { text: msg.text } })
             .then(() => { if (msg.oncall) oncall(); })
-            .catch((e) => post({ type: "orbit:error", error: e.message }));
+            .catch((e) => { post({ type: "orbit:refused", id: msg.id }); post({ type: "orbit:error", error: e.message }); });
           break;
         case "orbit:new": {
           const m = await startNewSession(ui);

@@ -1,7 +1,7 @@
 // The orbit's desks as the host keeps them (assistant/orbitHost.js deskOf): the layouts a page saves, or nothing kept.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deskOf } from "../../assistant/orbitHost.js";
+import { deskOf, savedDesk, savedWidgets } from "../../assistant/orbitHost.js";
 
 const COCKPIT = {
   "chat-0": { x: 400, y: 104, w: 520, h: 1180, z: 4, auto: true },
@@ -44,4 +44,17 @@ test("what is no desk's layout is refused, not kept", () => {
   assert.throws(() => deskOf(widget("music", { ...there, size: "xl" })), /not a desk layout/);
   assert.throws(() => deskOf(widget("music", { ...there, x: 12 })), /not a desk layout/);
   assert.throws(() => deskOf({ ...DESK, widgets: { desktop: {} } }), /not a desk layout/); // the ultrawide's missing
+});
+
+test("the widgets' places are saved on their own: a page that opened a window takes nothing back", () => {
+  const moved = savedWidgets(DESK, "desktop", { music: { x: "l", dx: 56, y: "t", dy: 124, size: "m" } });
+  assert.deepEqual([moved.widgets.desktop.music.x, moved.widgets.cockpit, moved.open], ["l", null, DESK.open]);
+  assert.deepEqual(savedDesk(moved, { ...DESK, open: ["settings"] }).widgets, moved.widgets, "the other page still had the old places");
+  const { widgets, ...before } = DESK;
+  assert.deepEqual(savedDesk(moved, before).widgets, moved.widgets, "and one from before the widgets' places knows none");
+  assert.deepEqual(savedDesk(null, DESK), DESK);
+  assert.equal(savedDesk({ ...before }, before).widgets, undefined, "a layout from before them stays one");
+  assert.deepEqual(savedWidgets(null, "cockpit", null).widgets, { cockpit: null, desktop: null });
+  assert.throws(() => savedWidgets(DESK, "phone", null), /no such desk/);
+  assert.throws(() => savedWidgets(DESK, "desktop", { music: { x: 1 } }), /not a desk layout/);
 });

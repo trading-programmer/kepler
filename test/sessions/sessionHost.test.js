@@ -1146,8 +1146,14 @@ test("the orbit's card of a session: what it asks while it waits, the tool it ru
   assert.equal(card().models, undefined); // the card goes without the picker's lists
   const pending = queries[0].options.canUseTool("Write", { file_path: "C:/x/notes.md", content: "x" }, { requestId: "q1", toolUseID: "t2", title: "Claude wants to write notes.md", signal: new AbortController().signal });
   assert.deepEqual([card().status, card().tail, card().ask], ["waiting", "Claude wants to write notes.md", { id: "q1", tool: "Write", question: "Claude wants to write notes.md", says: "It wants to write notes.md.", detail: "C:/x/notes.md", options: ["Allow", "Deny"] }]);
+  // A second one meanwhile: the card stays with the first, the one an answer by voice goes to (assistant/tools/sessions.js).
+  const second = queries[0].options.canUseTool("Bash", { command: "npm test" }, { requestId: "q1b", toolUseID: "t3", signal: new AbortController().signal });
+  assert.deepEqual([card().ask.id, host.asksOf(meta.key)[0].id], ["q1", "q1"]);
   host.answer(meta.key, "q1", { allow: true });
   await pending;
+  assert.deepEqual([card().ask.id, card().ask.detail], ["q1b", "npm test"]);
+  host.answer(meta.key, "q1b", { allow: true });
+  await second;
   // One question with a few answers: the card has them all, and the question whole, as its answer names it.
   const long = `Which one? ${"Think of the old ones, too. ".repeat(9)}`.trim(), ask = (questions, id) => queries[0].options.canUseTool("AskUserQuestion", { questions }, { requestId: id, toolUseID: id, signal: new AbortController().signal });
   const one = ask([{ question: long, options: [{ label: "Both" }, { label: "The new one" }] }], "q2");

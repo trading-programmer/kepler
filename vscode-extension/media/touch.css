@@ -12,7 +12,7 @@ html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
 html[data-device] { --area: color-mix(in srgb, rgb(var(--glass)) 13%, var(--space)); --lift: color-mix(in srgb, rgb(var(--glass)) 30%, var(--space)); }
 /* The list has a plain background with a breath of light at its top; the orbit and its sky are the tablet's */
 html[data-device] .stage.list .o-sky { background: radial-gradient(120% 300px at 50% -60px, rgba(var(--deep),.30), transparent 75%); }
-html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .o-more, .ol-m) { display: none !important; }
+html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .ol-m) { display: none !important; }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
 html[data-device] .t-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
@@ -197,7 +197,7 @@ html[data-device] .o-orbit.list .t-sec .ocard.waiting { grid-template-areas: "ti
 html[data-device] .o-orbit.list .ocard.waiting .o-of { grid-area: of; font: 600 13px var(--sans); color: var(--k); }
 html[data-device] .o-orbit.list .t-sec .ocard.waiting :is(.o-of, .o-repo), html[data-device] .o-orbit.list .t-dock .ocard.waiting .o-repo { display: none; }
 html[data-device] .o-orbit.list .t-dock .ocard.waiting .o-title { font: 400 13px/1.4 var(--sans); color: var(--soft); }
-html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting > :is(.o-q, .o-cmd, .o-opts, .o-lean) { grid-column: 1 / -1; }
+html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting > :is(.o-q, .o-cmd, .o-whole, .o-opts, .o-lean) { grid-column: 1 / -1; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-q { margin-top: 5px; font: 600 17px/1.32 var(--display); color: var(--ink); }
 html[data-device] .o-orbit.list .o-cmd { min-width: 0; margin-top: 9px; padding: 7px 10px; border-radius: 13px; background: rgba(5,10,19,.55); font: 400 12.5px/1.5 var(--mono); color: var(--said); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 html[data-device] .o-orbit.list :is(.t-sec, .t-dock) .ocard.waiting .o-opts { margin-top: 11px; gap: 8px; }
@@ -630,7 +630,7 @@ html[data-device] .o-focus.settings { display: flex; flex-direction: column; bac
 html[data-device] .o-focus.settings > .o-rail { display: none !important; }
 html[data-device] .o-focus.settings .o-settings { flex: 1 1 auto; align-self: center; width: min(720px, 100%); min-height: 0; margin: 0; display: flex; flex-direction: column; overflow: hidden;
   border: 0; border-radius: 0; box-shadow: none; background: var(--space); font: 15.5px/1.45 var(--sans); }
-html[data-device] .o-settings { --area: var(--area); --hair: rgba(var(--rim),.09); --fill: rgba(var(--rim),.08); }
+html[data-device] .o-settings { --hair: rgba(var(--rim),.09); --fill: rgba(var(--rim),.08); }
 html[data-device] .o-settings [hidden] { display: none; }
 html[data-device] .o-settings button { touch-action: manipulation; }
 html[data-device] .o-settings .st-bar { flex: none; height: 60px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }

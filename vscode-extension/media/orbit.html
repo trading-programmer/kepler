@@ -49,7 +49,7 @@
   html[data-device] .o-lead { display: contents; }
   .o-brand { font: 500 14px var(--display); letter-spacing: .42em; color: rgb(var(--pale)); opacity: .86; text-transform: uppercase; }
   .o-way { display: inline-flex; align-items: baseline; gap: 6px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; font: 400 15px/30px var(--sans); color: var(--soft); }
-  .o-way:hover { color: var(--ink); }
+  .o-way:hover { color: var(--ink); background: none; }
   .o-way b { font-weight: 500; color: rgb(var(--pale)); }
   .o-way.need b { color: var(--amber); }
   .o-way.on { color: var(--ink); }
@@ -58,6 +58,9 @@
   .o-way.new { font: 500 15px/30px var(--display); color: rgb(var(--pale)); }
   .o-way.new:hover { color: #fff; }
   .o-way[hidden] { display: none; }
+  .o-lead > :is(.soon, .off) { order: -1; } /* what is due or not right first: what does not fit falls off at the end */
+  html:not([data-device]) .obar > .o-off { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 520px) { html:not([data-device]) .obar { gap: 16px; padding-inline: 16px; } html:not([data-device]) :is(.o-brand, #oSearch) { display: none; } }
   /* The plugins' lines (KeplerOrbit.registerBar): they give up their width before the rest. */
   .o-pbar { display: inline-flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 180px; overflow: hidden; }
   .o-pb { display: inline-flex; min-width: 0; max-width: 100%; }
@@ -124,7 +127,7 @@
   .o-use .warn b { color: var(--amber); } .o-use .over b { color: var(--red); }
   .o-use .stale { opacity: .6; } .o-use .held { color: var(--amber); }
   /* Nothing needs the owner: said in words */
-  .o-calm { position: absolute; left: 0; top: 0; z-index: 3; width: min(860px, 90%); text-align: center; transform: translate(calc(var(--kx) - 50%), var(--calm, 60vh)); transition: transform .75s var(--out), opacity .4s; }
+  .o-calm { position: absolute; left: 0; top: 0; z-index: 3; width: var(--calmw, min(860px, 90%)); text-align: center; transform: translate(calc(var(--kx) - 50%), var(--calm, 60vh)); transition: transform .75s var(--out), opacity .4s; }
   .o-calm h2 { margin: 0; font: 400 calc(40px * var(--u))/1.2 var(--display); letter-spacing: -.01em; color: var(--ink); }
   .o-calm p { margin: calc(12px * var(--u)) 0 0; font: 400 calc(18px * var(--u))/1.4 var(--sans); color: var(--soft); }
   .o-calm button { padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; color: rgb(var(--pale)); }
@@ -170,6 +173,10 @@
   .stage.open .ol-t b { font-size: calc(16.5px * var(--u)); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .ol-q { display: grid; gap: 8px; width: var(--room, 230px); margin-top: 6px; white-space: normal; text-align: left; }
   .ol-q p { margin: 0; font: 400 14.5px/1.4 var(--sans); color: var(--said); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .ol-q code { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font: 400 13px/1.45 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+  :is(.ol-q code, .o-need code, .ocard .o-cmd).all { display: block; max-height: 38vh; overflow-y: auto; }
+  .ocard .o-whole, .o-need .o-whole, .ol-q .o-whole { justify-self: start; align-self: flex-start; height: auto; min-height: 0; margin: 6px 0 0; padding: 0; border: 0; background: none; box-shadow: none; font: 400 13px var(--sans); color: rgb(var(--pale)); text-align: left; }
+  .o-whole:hover { background: none !important; color: #fff !important; text-decoration: underline; text-underline-offset: 3px; }
   .ol-q div { display: flex; align-items: center; gap: 14px; }
   .ol-q button { padding: 0; border: 0; background: none; font: 500 15px var(--display); color: var(--soft); }
   .ol-q button.go { height: 32px; padding: 0 20px; border-radius: 16px; background: var(--go); color: var(--on-ice); }
@@ -189,7 +196,7 @@
   .o-need.asks .nd-l { background: rgb(var(--pale)); box-shadow: 0 0 10px rgba(var(--light),1), 0 0 30px 5px rgba(var(--light),.5); }
   .o-need h2 { margin: calc(15px * var(--u)) 0 0; font: 400 calc(29px * var(--u))/1.3 var(--display); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
   .o-need.long h2 { font-size: calc(22px * var(--u)); } .o-need.longer h2 { font-size: max(16px, calc(18px * var(--u))); line-height: 1.42; max-height: 11.4em; overflow-y: auto; }
-  .o-need code { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: calc(14px * var(--u)); font: 400 max(13px, calc(14.5px * var(--u)))/1.55 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+  .o-need code { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; margin-top: calc(14px * var(--u)); font: 400 max(13px, calc(14.5px * var(--u)))/1.55 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
   .nd-c { margin-top: calc(12px * var(--u)); max-height: 9em; overflow-y: auto; white-space: pre-line; font: 400 max(14px, calc(15px * var(--u)))/1.5 var(--sans); color: var(--soft); }
   .nd-c b { font-weight: 500; color: rgb(var(--pale)); } .nd-c .src { display: block; font: 400 13px var(--mono); color: var(--mute); word-break: break-all; } .nd-c.bad { color: var(--red); }
   .nd-b { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-top: calc(26px * var(--u)); }
@@ -710,6 +717,10 @@
   .ak-foot { display: flex; align-items: center; gap: 12px; } .ak-foot .say { margin-left: 0; } .ak-deep { font: 400 13px var(--sans); color: var(--dim); }
 
   /* ── narrow, and on the phone: the orbit as a list, its sessions cards ── */
+  /* Called over what is open, by the word in the bar (orbit.js drawUnseen): the card, the rest behind it dark */
+  .stage.stage.called .o-need { display: block; visibility: visible; opacity: 1; z-index: 8600; left: 50%; transform: translate(-50%, var(--called, 90px)); max-height: calc(100% - 40px); overflow-y: auto; }
+  .stage.called .nd-n { position: static; justify-content: flex-start; margin-top: 18px; }
+  .stage.called::after { content: ""; position: absolute; inset: 0; z-index: 8500; background: rgba(2,4,10,.6); }
   .stage.list :is(.o-core, .o-beam, .o-use, .o-calm, .o-need, .o-more, .o-rings, .o-widgets, .o-make, .o-tray) { display: none; }
   .o-scroller { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
   .stage.list .o-scroller { pointer-events: auto; overflow-y: auto; }
@@ -737,7 +748,7 @@
   .o-agents { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px var(--sans); color: var(--soft); white-space: nowrap; } .o-agents i { width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
   .o-tail { font: 400 14px/1.45 var(--sans); color: var(--soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .o-q { font: 500 16px/1.4 var(--display); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .o-cmd { font: 400 13px/1.45 var(--mono); color: var(--mute); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .o-cmd { white-space: pre-wrap; font: 400 13px/1.45 var(--mono); color: var(--mute); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .o-lean { font: 400 13.5px var(--sans); color: rgb(var(--pale)); } .o-lean.not { color: var(--soft); }
   .o-opts { display: flex; flex-wrap: wrap; gap: 8px; } .o-opts button { padding: 8px 18px; border: 0; border-radius: 99px; background: rgba(var(--rim),.12); color: rgb(var(--pale)); font: 500 14.5px var(--sans); }
   .o-opts button:first-child, .ocard.asks .o-opts button.rec { background: var(--go); color: var(--on-ice); } .ocard.asks .o-opts button:first-child:not(.rec) { background: rgba(var(--rim),.12); color: rgb(var(--pale)); }
@@ -748,6 +759,9 @@
 <div class="app">
   <div class="obar">
     <div class="o-brand" data-name-text="{name}">Kepler</div>
+    <button type="button" class="o-way soon" id="oNeedWay" hidden></button>
+    <button type="button" class="o-way soon" id="oBackWay" title="These are the archived sessions" hidden>Archive, back</button>
+    <span class="o-way soon" id="oHeldWay" hidden></span>
     <div class="o-lead">
       <button type="button" class="o-way" id="oTeamsWay" data-way="teams" hidden>Teams<b></b></button>
       <button type="button" class="o-way" id="oBlWay" data-way="backlog" hidden>Backlog<b></b></button>

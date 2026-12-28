@@ -37,7 +37,7 @@ import { createBookmarks } from "./sessionBookmarks.js";
 import { markHostedSession } from "../core/db.js";
 import { getConfig } from "../core/config.js";
 import { primeSession, recordPrimer } from "./sessionPrimer.js";
-import { doing, wants } from "./sessionWords.js";
+import { doing, exactly, wants } from "./sessionWords.js";
 import { createRounds, NO_ROUNDS, IN_SHELL } from "./sessionRounds.js";
 
 // The prompt of a long-lived session: the SDK reads it as a stream that ends only when the session closes.
@@ -1438,7 +1438,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
   // A session at a glance (the orbit's card): what it does or asks now, else what it said last.
   function digest(s) {
     const last = (pred) => { for (let i = s.items.length - 1; i >= 0; i--) if (pred(s.items[i])) return s.items[i]; return null; };
-    const ask = last((i) => i.kind === "ask" && i.state === "open");
+    const ask = s.items.find((i) => i.kind === "ask" && i.state === "open"); // of several the oldest: the one sessionAnswer answers, too
     const tool = last((i) => i.kind === "tool");
     const said = last((i) => (i.kind === "text" && i.text) || i.kind === "user");
     const what = (t) => {
@@ -1458,7 +1458,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       ...meta(s), rev: undefined, models: undefined, providers: undefined, modeChoices: undefined, since: s.since ?? s.startedAt, lastAt: s.lastAt ?? s.startedAt, agents,
       doing: now ? doing(tool.name, { ...tool.input, ...(tool.agent?.summary && { description: tool.agent.summary }) }) : null,
       tail: line(question ?? now ?? (s.status === "idle" ? saidLast(s) : null) ?? said?.text),
-      ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), says: ask.tool === "AskUserQuestion" ? null : wants(ask.tool, ask.input, ask.title), ...(choices && { choices, asked: only.question }), detail: line(ask.input?.command ?? ask.input?.file_path ?? ask.input?.url, 600), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
+      ask: ask ? { id: ask.id, tool: ask.tool, question: line(question), says: ask.tool === "AskUserQuestion" ? null : wants(ask.tool, ask.input, ask.title), ...(choices && { choices, asked: only.question }), detail: ask.tool === "AskUserQuestion" ? null : exactly(ask.tool, ask.input), options: ask.tool === "AskUserQuestion" ? null : ["Allow", "Deny"] } : null,
     };
   }
   const overview = () => [...sessions.values()].map(digest);

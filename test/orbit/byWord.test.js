@@ -25,7 +25,7 @@ test("the page that has it answers, whatever another says; its words go to the p
 
 test("what is not there: the names there are", async () => {
   const leave = joinBroadcasts((m) => setImmediate(() => pageAnswered({ rid: m.rid, ok: false, names: ["Teams", "Backlog"] })));
-  assert.deepEqual(await askPages({ type: "orbit:go", place: "x" }, { ms: 60 }), { ok: false, name: "", names: ["Teams", "Backlog"] });
+  assert.deepEqual(await askPages({ type: "orbit:go", place: "x" }, { ms: 60 }), { ok: false, name: "", note: "", names: ["Teams", "Backlog"] });
   leave();
   pageAnswered({ rid: "o999", ok: true }); // too late, or nobody's: nothing happens
 });

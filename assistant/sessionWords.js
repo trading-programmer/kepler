@@ -1,6 +1,7 @@
 // assistant/sessionWords.js — what a session does or wants, as a sentence for the orbit: "Runs the checkout tests",
 // "It wants to add the attempts column." Made of the tool's own input — what it says it does (description), else its
-// file, address or pattern — by rule, no model. The command itself always stands beside it (sessionHost.js digest).
+// file, address or pattern — by rule, no model, and only for the tools whose input is known to mean that: another
+// tool's "query" may be a DROP TABLE. What it would run stands beside it in full (exactly).
 import path from "node:path";
 
 const base = (f) => path.basename(String(f).replace(/\\/g, "/"));
@@ -15,11 +16,15 @@ function third(verb) {
   if (/^(?:do|go)$/i.test(verb)) return `${verb}es`;
   return `${verb}s`;
 }
+// Whose description says what the call does; elsewhere it may be a ticket's text.
+const TELLS = /^(?:Bash|PowerShell|Task|Agent|Monitor)$/;
+// "mcp__jira__create" → { server: "jira", name: "create" }
+const mcp = (tool) => { const m = /^mcp__(.+?)__(.+)$/.exec(tool); return m && { server: m[1], name: m[2] }; };
 const isOrder = (t) => /^\p{Lu}\p{Ll}+(?:\s|$)/u.test(t) && !/^\p{Lu}\p{Ll}*(?:ing|ed|ion)\b/u.test(t) && !/^(?:The|This|These|A|An|All|Its?|My|No|Now|First|Then)\b/.test(t);
 
 // What it does now: "Runs the checkout tests", "Reads retry.ts"; null where its input says nothing.
 export function doing(tool, input = {}) {
-  const i = input ?? {}, said = tidy(i.description);
+  const i = input ?? {}, said = TELLS.test(tool) ? tidy(i.description) : "";
   if (said) {
     if (!isOrder(said)) return cut(said);
     const [verb, ...rest] = said.split(" ");
@@ -29,25 +34,40 @@ export function doing(tool, input = {}) {
   if (/^(?:Read|view)$/i.test(tool) && file) return `Reads ${base(file)}`;
   if (/^(?:Edit|MultiEdit|NotebookEdit|str_replace|apply_patch)$/i.test(tool) && file) return `Changes ${base(file)}`;
   if (/^(?:Write|create)$/i.test(tool) && file) return `Writes ${base(file)}`;
-  if (i.pattern) return cut(`Searches for ${tidy(i.pattern)}`);
-  if (i.query) return cut(`Searches for ${tidy(i.query)}`);
-  if (i.url) return `Reads ${host(i.url) ?? cut(tidy(i.url), 60)}`;
-  if (i.command) return cut(`Runs ${tidy(i.command)}`);
+  if (/^(?:Grep|Glob|search)$/i.test(tool) && i.pattern) return cut(`Searches for ${tidy(i.pattern)}`);
+  if (/^(?:WebSearch|ToolSearch)$/.test(tool) && i.query) return cut(`Searches for ${tidy(i.query)}`);
+  if (tool === "WebFetch" && i.url) return `Reads ${host(i.url) ?? cut(tidy(i.url), 60)}`;
+  if (TELLS.test(tool) && i.command) return cut(`Runs ${tidy(i.command)}`);
+  if (mcp(tool)) return `Uses ${mcp(tool).server}`;
   if (/^TodoWrite$/i.test(tool)) return "Plans its steps";
   return null;
 }
 
 // What it asks to be allowed: "It wants to add the attempts column." title: what the client calls the call, else null.
 export function wants(tool, input = {}, title = null) {
-  const i = input ?? {}, said = tidy(i.description);
+  const i = input ?? {}, said = TELLS.test(tool) ? tidy(i.description) : "";
   if (tool === "ExitPlanMode") return "Its plan is ready. May it begin?";
   const file = i.file_path ?? i.notebook_path ?? i.path;
   if (/^(?:Edit|MultiEdit|NotebookEdit)$/.test(tool) && file) return `It wants to change ${base(file)}.`;
   if (tool === "Write" && file) return `It wants to write ${base(file)}.`;
   if (tool === "Read" && file) return `It wants to read ${base(file)}.`;
   if (said) return isOrder(said) ? cut(`It wants to ${lower(said)}`, 200) + "." : `${cut(said, 200)}.`;
-  if (i.url) return `It wants to read ${host(i.url) ?? cut(tidy(i.url), 60)}.`;
-  if (i.query) return `It wants to search the web for “${cut(tidy(i.query))}”.`;
-  if (i.command) return "It wants to run a command.";
+  if (tool === "WebFetch" && i.url) return `It wants to read ${host(i.url) ?? cut(tidy(i.url), 60)}.`;
+  if (tool === "WebSearch" && i.query) return `It wants to search the web for “${cut(tidy(i.query))}”.`;
+  if (TELLS.test(tool) && i.command) return "It wants to run a command.";
+  if (mcp(tool)) return `It wants to use “${mcp(tool).name}” of ${mcp(tool).server}.`;
   return tidy(title) ? `${tidy(title)}.` : `It wants to use ${tool}.`;
+}
+
+// What it would run, as it is: the command, the file, the address; another tool's whole input, a line for each part.
+// Longer than fits a card it says how much is missing; null: the sentence has it all.
+const MOST = 4000;
+export function exactly(tool, input = {}) {
+  const i = input ?? {}, text = TELLS.test(tool) ? i.command
+    : /^(?:Edit|MultiEdit|NotebookEdit|Write|Read)$/.test(tool) ? i.file_path ?? i.notebook_path ?? i.path
+    : tool === "WebFetch" ? i.url : tool === "WebSearch" || tool === "ExitPlanMode" ? null
+    : Object.entries(i).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n");
+  const all = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!all) return null;
+  return all.length > MOST ? `${all.slice(0, MOST)}\n… and ${all.length - MOST} more characters: read them in its chat first` : all;
 }

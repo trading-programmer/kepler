@@ -97,7 +97,7 @@ export const SETTINGS = [
   ]),
   ...section("general", "Start", [
     { path: "start.openOrbit", label: "Open the orbit", help: "Once Kepler has started, the orbit opens in a window of its own, unless one is open already or nobody is at the computer.", type: "bool", default: true },
-    { path: "start.sequence", label: "Start sequence", help: "The first orbit opened after a start begins with Kepler coming up: what it remembers becomes the lights of the Earth, its systems come on. Any key or click ends it.", type: "bool", default: true },
+    { path: "start.sequence", label: "Start sequence", help: "The first orbit opened after a start begins with Kepler coming up: what it remembers becomes points of light that draw its figure, its systems come on. Any key or click ends it.", type: "bool", default: true },
     { path: "start.sound", label: "With sound", help: "The start sequence is heard, too; not in silent mode, and only where the browser lets a page play sound by itself.", type: "bool", default: true, shownFor: { path: "start.sequence", is: [true] } },
   ]),
   ...section("general", "Models", [

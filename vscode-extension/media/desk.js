@@ -18,7 +18,7 @@
 
   // changed: the layout moved (a window placed, sized, brought to the front) — orbit.js keeps it. area(): what a maximized
   // window fills, { x, y, w, h } on the stage.
-  window.KeplerDesk = function desk({ stage, changed, area }) {
+  window.KeplerDesk = function desk({ stage, changed, area, top = 0 }) {
     // id → { el, handle, min: [w, h], home, shown } — handle: where a press moves it (a selector in it); home(): where it
     // stands by itself, { x, y, w, h }.
     const items = new Map();
@@ -43,7 +43,7 @@
       s.height = r.h == null ? "" : `${Math.round(Math.min(r.h, H()))}px`;
       const w = r.w == null ? it.el.offsetWidth : Math.min(r.w, W()), h = r.h == null ? it.el.offsetHeight : Math.min(r.h, H());
       s.left = `${Math.round(clamp(r.x, 0, W() - w))}px`;
-      s.top = `${Math.round(clamp(r.y, 0, H() - h))}px`;
+      s.top = `${Math.round(clamp(r.y, top, H() - h))}px`; // never under the line at the top (`top` px high)
       s.zIndex = String(10 + r.z);
     }
     function unapply(id) {
@@ -63,7 +63,7 @@
     // The lines a window's edge snaps to on one axis, for a window spanning pos … pos + len on the other: the stage's
     // edges, and the edges of the windows beside it — flush with one (aligned) or a gap off it.
     function lines(id, axis, pos, len) {
-      const out = [GAP, (axis === "x" ? W() : H()) - GAP];
+      const out = [axis === "x" ? GAP : top + GAP, (axis === "x" ? W() : H()) - GAP];
       for (const oid of items.keys()) {
         if (oid === id) continue;
         const r = live(oid);
@@ -87,7 +87,7 @@
         x += pull([x, x + r0.w], lines(id, "x", y, r0.h));
         y += pull([y, y + r0.h], lines(id, "y", x, r0.w));
       }
-      return { ...rects[id], x: clamp(x, 0, W() - r0.w), y: clamp(y, 0, H() - r0.h) };
+      return { ...rects[id], x: clamp(x, 0, W() - r0.w), y: clamp(y, top, H() - r0.h) };
     }
     function sized(g, dx, dy, snap) {
       const { r0, id, it, dir } = g, [mw, mh] = it.min;
@@ -110,11 +110,11 @@
         h = clamp(bottom - y, mh, H() - y);
       }
       if (dir.includes("n")) {
-        let top = y + dy;
-        if (snap) top += pull([top], lines(id, "y", x, w));
-        top = clamp(top, 0, y + h - mh);
-        h = y + h - top;
-        y = top;
+        let edge = y + dy;
+        if (snap) edge += pull([edge], lines(id, "y", x, w));
+        edge = clamp(edge, top, y + h - mh);
+        h = y + h - edge;
+        y = edge;
       }
       return { ...rects[id], x, y, w, h };
     }
