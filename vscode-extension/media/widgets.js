@@ -9,7 +9,7 @@
 //                show, seen only while arranging; open: its title leads there; bare: it shows none.
 //   load(layout) id → { x: "l"|"c"|"r", dx, y: "t"|"m"|"b", dy, size }; null: the ones to begin with (first)
 //   fit({ taken, column, mid })  the stage as it is now: rectangles where none may stand (the question's card, an open pane),
-//                beside an open pane the column's free part, { x, y, h }: as many as fit stand there instead, and the middle
+//                beside an open pane the column's free part, { x, y, w, h }: as many as fit stand there instead, and the middle
 //                that is Kepler's: one put there stands beside it
 //   arrange(on)  the arranging: frames, sizes, the tray; put(id, { size, x, y, away })  one placed by word (orbit:widget)
 (() => {
@@ -162,6 +162,7 @@
         if (drag?.id === id) continue;
         const r = c ?? at ?? rect(placed()[id]);
         el.style.transform = `translate(${r.x}px, ${r.y}px)`;
+        el.style.width = c ? `${Math.min(WIDTH, column.w)}px` : "";
         el.classList.toggle("under", !arranging && !c && (!!column || !at || taken.some((t) => meets(at, t, 12))));
         const inner = el.children[1];
         el.classList.toggle("cut", inner.scrollHeight > inner.clientHeight + 4);

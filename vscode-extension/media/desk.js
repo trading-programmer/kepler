@@ -36,12 +36,14 @@
     }
 
     function apply(id) {
-      const it = items.get(id), r = rects[id], s = it.el.style;
+      const it = items.get(id), kept = rects[id], s = it.el.style;
+      // Placed by hand on a larger screen, here it would cover the rest or reach out: it stands at home, and there again as placed.
+      const fits = kept.max || kept.auto || (kept.x + (kept.w ?? 0) <= W() + 2 && kept.y + (kept.h ?? 0) <= H() + 2), r = fits ? kept : { ...whole(it.home()), z: kept.z };
       if (r.max) Object.assign(r, whole(area())); // all there is as it is now: the stage may have changed
       it.el.classList.toggle("dw-max", !!r.max);
       s.width = r.w == null ? "" : `${Math.round(Math.min(r.w, W()))}px`;
-      s.height = r.h == null ? "" : `${Math.round(Math.min(r.h, H()))}px`;
-      const w = r.w == null ? it.el.offsetWidth : Math.min(r.w, W()), h = r.h == null ? it.el.offsetHeight : Math.min(r.h, H());
+      s.height = r.h == null ? "" : `${Math.round(Math.min(r.h, H() - top))}px`;
+      const w = r.w == null ? it.el.offsetWidth : Math.min(r.w, W()), h = r.h == null ? it.el.offsetHeight : Math.min(r.h, H() - top);
       s.left = `${Math.round(clamp(r.x, 0, W() - w))}px`;
       s.top = `${Math.round(clamp(r.y, top, H() - h))}px`; // never under the line at the top (`top` px high)
       s.zIndex = String(10 + r.z);

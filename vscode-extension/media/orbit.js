@@ -574,8 +574,11 @@
         rest += Math.max(0, side.length - most);
         side.slice(most).forEach((s) => { slots.get(s.key).slot.hidden = true; });
         const here = side.slice(0, most), step = Math.min(108 * u, here.length > 1 ? (2 * span) / (here.length - 1) : 0);
+        const offOf = (i) => (here.length === 1 ? span * (left ? 0.42 : -0.14) : clamp((i - (here.length - 1) / 2) * step + (here.length < 4 ? (left ? 14 : -10) * u : 0), -span, span));
+        // Widgets low on both sides with no room for a name beside them: the lights stand above.
+        const under = tl && tr ? Math.min(...stand.filter((w) => w.y > ky && (left ? w.x < kx : w.x > kx)).map((w) => w.y - ky - 46 * u)) : Infinity, up = Math.max(0, offOf(here.length - 1) - under);
         here.forEach((s, i) => {
-          const off = here.length === 1 ? span * (left ? 0.42 : -0.14) : clamp((i - (here.length - 1) / 2) * step + (here.length < 4 ? (left ? 14 : -10) * u : 0), -span, span);
+          const off = Math.max(-span, offOf(i) - up);
           const p = onRing(orbits[(i + (left ? 0 : 1)) % 2], kx, ky, ky + off, left) ?? onRing(orbits[1], kx, ky, ky, left);
           put(s, p.x, ky + off, left, Math.min(340 * Math.max(u, 0.94), left ? p.x - l - 40 : r - p.x - 40));
         });
@@ -591,7 +594,7 @@
     const taken = asking ? [{ x: (W - n.width) / 2, y: parseFloat(stage.style.getPropertyValue("--need")), w: n.width, h: n.height }] : [];
     if (open && !col.w) taken.push({ x: 0, y: 0, w: W, h: H }); // the pane has it all
     if (wide) for (const id of shownWindows()) { const q = desk.rect(id); if (q) taken.push(q); }
-    widgets.fit({ taken, mid: { x: W / 2 - 170 * u, y: midY - 153 * u, w: 340 * u, h: midWords + 303 * u - midY }, column: open && col.w ? { x: col.x, y: colEnd + 6, h: H - 70 - colEnd - 6 } : null });
+    widgets.fit({ taken, mid: { x: W / 2 - 170 * u, y: midY - 153 * u, w: 340 * u, h: midWords + 303 * u - midY }, column: open && col.w ? { x: col.x, w: col.w + 14, y: colEnd + 6, h: H - 70 - colEnd - 6 } : null });
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of moving) el.style.transition = ""; orbit.classList.remove("instant"); }));
     keplerNow();
   }
@@ -1676,6 +1679,7 @@
   }
   const OPENS = { music: () => zoomMedia(), news: () => zoomNews(), oncall: () => zoomOncall(), knowledge: () => zoomKnowledge(), research: () => zoomResearch(), holodeck: () => zoomHolodeck() };
   // Drawn again when what they show changed; what is typed in one and where its cursor is stay.
+  let standWas = "";
   function drawAside() {
     drawRail();
     if (sheetKind === "kepler" && !sheet.hidden && !sheet.contains(document.activeElement?.closest("input"))) setSheet();
@@ -1685,6 +1689,8 @@
     if (listed() || !visible) return;
     const act = document.activeElement, keep = act?.dataset?.draft && $("oWidgets").contains(act) ? { w: act.closest(".wd").dataset.w, at: act.selectionStart } : null;
     widgets.draw(widgetDefs());
+    const stand = JSON.stringify(widgets.rects());
+    if (stand !== standWas) { standWas = stand; if (!widgets.arranging) relayout(); } // the lights and the words make room for them
     musicTick();
     if (keep) { const i = $("oWidgets").querySelector(`[data-w="${CSS.escape(keep.w)}"] [data-draft]`); if (i && i !== document.activeElement) { i.focus(); i.setSelectionRange(keep.at, keep.at); } }
   }
