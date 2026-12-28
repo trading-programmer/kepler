@@ -13,7 +13,7 @@
 //   arrange(on)  the arranging: frames, sizes, the tray; put(id, { size, x, y, away })  one placed by word (orbit:widget)
 (() => {
   const WIDTH = 300, HIGH = { s: 104, m: 228, l: 476 }, NAMES = { s: "small", m: "medium", l: "large" };
-  const EDGE = 56, GAP = 44, SNAP = 14, TOP = 84, LOW = 84; // from the sides, between two, how near a line pulls, the line at the top, the horizon
+  const EDGE = 56, GAP = 44, NEAR = 36, SNAP = 14, TOP = 84, LOW = 84; // from the sides, between two, at the least, how near a line pulls, the line at the top, the horizon
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
   const meets = (a, b, by = 0) => a.x < b.x + b.w + by && b.x < a.x + a.w + by && a.y < b.y + b.h + by && b.y < a.y + a.h + by;
   // Where one begins that has never been arranged: what most have open all day; at the edges of an ultrawide there is room
@@ -156,7 +156,7 @@
     function room(size) {
       const others = Object.entries(placed()).filter(([id]) => def(id)).map(([, p]) => rect(p)), h = HIGH[size];
       for (const x of [EDGE, W() - EDGE - WIDTH, W() / 2 - WIDTH / 2, EDGE + WIDTH + 60, W() - EDGE - 2 * WIDTH - 60]) {
-        for (let y = TOP + 40; y <= H() - LOW - h; y += 20) { const r = { x, y, w: WIDTH, h }; if (!others.some((o) => meets(r, o, 30))) return r; }
+        for (let y = TOP + 40; y <= H() - LOW - h; y += 20) { const r = { x, y, w: WIDTH, h }; if (!others.some((o) => meets(r, o, NEAR))) return r; }
       }
       return { x: W() / 2 - WIDTH / 2, y: H() / 2 - h / 2, w: WIDTH, h };
     }
@@ -170,7 +170,7 @@
     function apart(id) {
       const r = rect(own()[id]), beside = Object.keys(placed()).filter((o) => def(o) && !(o !== id && def(o).empty)).map((o) => ({ id: o, ...rect(placed()[o]) })).filter((q) => q.x < r.x + r.w && r.x < q.x + q.w);
       if (!beside.some((q) => q.id !== id && meets(q, r))) return;
-      const ys = stacked(beside, 64, H() - low(r.x), 30);
+      const ys = stacked(beside, 64, H() - low(r.x), NEAR);
       if (ys) beside.forEach((q, i) => { layout[q.id] = { ...anchor({ ...q, y: ys[i] }), size: layout[q.id].size }; });
     }
     function away(id) { delete own()[id]; draw(); changed(); }
@@ -214,7 +214,7 @@
       drag.to = snap(at, drag.id);
       drag.el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       ghost.hidden = false;
-      Object.assign(ghost.style, { transform: `translate(${drag.to.x - 24}px, ${drag.to.y - 22}px)`, width: `${drag.to.w + 48}px`, height: `${drag.to.h + 44}px` });
+      Object.assign(ghost.style, { transform: `translate(${drag.to.x - 24}px, ${drag.to.y - 17}px)`, width: `${drag.to.w + 48}px`, height: `${drag.to.h + 34}px` });
     }
     function drop(e) {
       if (!drag || e.pointerId !== drag.pid) return;
@@ -279,7 +279,7 @@
           if (y) to.y = y === "t" ? TOP + 40 : y === "b" ? H() - LOW - h : H() / 2 - h / 2;
           // Not onto another: along the side to the next free place.
           const others = Object.entries(placed()).filter(([o]) => o !== id && def(o)).map(([, q]) => rect(q)), dir = y === "b" ? -20 : 20;
-          for (let i = 0, at = to.y; i < 60 && at > 60 && at < H() - h - 20; i++, at += dir) if (!others.some((o) => meets({ ...to, y: at }, o, 30))) { to.y = at; break; }
+          for (let i = 0, at = to.y; i < 60 && at > 60 && at < H() - h - 20; i++, at += dir) if (!others.some((o) => meets({ ...to, y: at }, o, NEAR))) { to.y = at; break; }
           layout[id] = { ...anchor(to), size: p.size };
         }
         apart(id);
