@@ -87,9 +87,9 @@
   // `all` is what Kepler sends, `sessions` what the orbit shows of it. What this page hid itself before
   // goes to the owner once.
   let hiddenHere = vscode.getState()?.orbit?.hidden ?? null, hiddenN = 0, all = [], whole = [];
-  // The archive (assistant/orbitArchive.js): `known` is every session, `sessions` those of the side shown — the active ones or
-  // the archived.
-  let known = [], archiveOn = false, archiveFind = "";
+  // The archive (assistant/orbitArchive.js): `known` is every session, `sessions` those that show — the active ones; with the
+  // archive on, on the PC the archived ones as well (kept over a reload), on touch those alone, on a side of their own.
+  let known = [], archiveOn = !device && vscode.getState()?.orbit?.archive === true, archiveFind = "";
   // The assistant's own session (assistant/ownerSession.js) is none of the owner's: no card, nothing to end, archive or forget. It has
   // a button of its own (assistantButton): in the ask bar, on touch in the head of the list, of several Keplers in each one's.
   let assistants = [];
@@ -139,7 +139,7 @@
     return x ? `${x[1].length <= 3 ? x[1].toUpperCase() : cap(x[1])} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : id || null;
   }
   const costOf = (s) => (s.kind === "panel" ? null : s.provider !== "claude" ? (s.requests ? `${+s.requests.toFixed(2)} req` : null) : s.costUsd ? `$${s.costUsd.toFixed(2)}` : null);
-  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, teamsSel, teamsChip, teamsCtx: teamsCtxPref } });
+  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, archive: archiveOn && !device, teamsSel, teamsChip, teamsCtx: teamsCtxPref } });
   // A session without a prompt yet: a panel session as one.
   const titleOf = (s) => s.title || (s.kind === "panel" ? "Claude session" : "New session");
 
@@ -158,7 +158,7 @@
       const what = s.agents?.running ? `${s.agents.running} ${s.agents.running === 1 ? "agent" : "agents"} at work` : s.doing || "At work";
       return `${esc(what)}, ${time}`;
     }
-    const how = st === "dormant" ? "Asleep" : st === "ended" ? "Ended" : s.kind === "panel" ? "In another client" : "Done";
+    const how = s.archived ? "Archived" : st === "dormant" ? "Asleep" : st === "ended" ? "Ended" : s.kind === "panel" ? "In another client" : "Done";
     return `${how}, ${time}`;
   }
   // What it would run, as it is: its first lines, and all of it on a click — said, so nobody allows what they did not see.
@@ -205,7 +205,7 @@
     const of = inAreas() && st === "waiting" ? `<span class="o-of">${esc(many.several() ? s.of.name : s.repo)}</span>` : ""; // whose it is; with one Kepler, where
     return `<div class="o-top"><i class="o-dot"></i>${of}<span class="o-repo" data-do="label" title="The repo this session belongs to: click to set it">${esc(placeOf(s))}</span>${flags.map((f) => `<span class="o-flag">${f}</span>`).join("")}<button type="button" class="o-x" data-do="remove" title="${x} (Del)" aria-label="${x}">×</button></div>
       <div class="o-title">${esc(titleOf(s))}</div>
-      <div class="o-state"><span class="pill ${st}">${LABEL[st]}</span>${agentsChip(s)}<span class="o-el" data-since="${esc(s.since ?? "")}" data-kind="${st}"></span></div>
+      <div class="o-state"><span class="pill ${st}">${s.archived && !device ? "Archived" : LABEL[st]}</span>${agentsChip(s)}<span class="o-el" data-since="${esc(s.since ?? "")}" data-kind="${st}"></span></div>
       ${mid}${foot ? `<div class="o-foot">${esc(foot)}</div>` : ""}`;
   }
   const removeWord = (s) => (s.kind === "kepler" ? "End this session (its transcript stays)" : s.kind === "dormant" ? "Forget this session (its transcript stays)"
@@ -291,7 +291,7 @@
     for (const [key, o] of slots) if (!hid && !keys.has(key)) { o.slot.remove(); slots.delete(key); }
     if (!hid) order.forEach((s) => {
       const { card } = ensureSlot(s);
-      const cls = `${list ? "ocard" : "olight"} ${stateOf(s)}${s.kind === "panel" ? " panel" : ""}${card === waking ? " waking" : ""}${docked() && deskChats.includes(s.key) ? " docked" : ""}`;
+      const cls = `${list ? "ocard" : "olight"} ${stateOf(s)}${s.kind === "panel" ? " panel" : ""}${card === waking ? " waking" : ""}${docked() && deskChats.includes(s.key) ? " docked" : ""}${s.archived && !device ? " archived" : ""}`;
       const label = `${placeOf(s)}: ${s.title ?? "session"}, ${LABEL[stateOf(s)]}`;
       const side = card.classList.contains("left") ? " left" : "";
       if (card.className !== cls + side) card.className = cls + (list ? "" : side);
@@ -304,7 +304,7 @@
     if (state !== stateWas) { stateWas = state; stir(); }
     needN = order.filter((s) => s.kind !== "ask" && ringOf(s) === 0).length + keplerNeeds(); // an on-call alert, a report's handover (their cards are not counted above)
     $("oEmpty").hidden = order.length > 0;
-    const empty = archiveOn ? archiveFind.trim() ? "Nothing found." : "Nothing here. A session goes into the archive with a swipe to the left, or by itself after a week untouched." : NO_SESSIONS;
+    const empty = archiveOn && device ? archiveFind.trim() ? "Nothing found." : "Nothing here. A session goes into the archive with a swipe to the left, or by itself after a week untouched." : NO_SESSIONS;
     if ($("oEmpty").textContent !== empty) $("oEmpty").textContent = empty;
     times();
     if (device) { drawTouch(); reportChrome(); }
@@ -545,7 +545,7 @@
     if (open) {
       const x = col.x + 14, bottom = H - 74;
       let y = ky + 122 * u;
-      const first = [...order].sort((a, b) => Number(!deskChats.includes(a.key)) - Number(!deskChats.includes(b.key)) || ringOf(a) - ringOf(b)); // the open ones, who asks, who works
+      const first = [...order].sort((a, b) => Number(!deskChats.includes(a.key)) - Number(!deskChats.includes(b.key)) || ringOf(a) - ringOf(b) || Number(!!a.archived) - Number(!!b.archived)); // the open ones, who asks, who works
       const step = clamp((bottom - 130 - y) / Math.max(1, first.length), 52 * u + 4, 76 * u);
       for (const s of first) slots.get(s.key).slot.hidden = false; // hidden, a question has no height
       first.forEach((s) => {
@@ -562,7 +562,7 @@
       const span = Math.max(...orbits.map(([, ry]) => ry)) * 0.94, least = 52 * u, most = Math.floor((2 * span) / least) + 1;
       // More than there is room for: who asks and who works stand there, then the ones last used; each keeps its order.
       const at = (s) => Date.parse(s.lastAt ?? s.since) || 0, over = order.length > 2 * most;
-      const there = over ? new Set([...order].sort((a, b) => ringOf(a) - ringOf(b) || at(b) - at(a)).slice(0, 2 * most)) : null;
+      const there = over ? new Set([...order].sort((a, b) => ringOf(a) - ringOf(b) || Number(!!a.archived) - Number(!!b.archived) || at(b) - at(a)).slice(0, 2 * most)) : null;
       const lit = there ? order.filter((s) => there.has(s)) : order;
       if (there) { rest = order.length - lit.length; for (const s of order) if (!there.has(s)) slots.get(s.key).slot.hidden = true; }
       // A side where widgets leave no room for a name gives its lights to the other one, while that has the room.
@@ -737,7 +737,6 @@
   let called = false;
   function drawUnseen() {
     const b = $("oNeedWay"), over = under() || listed() || (desktopOn() && windowsOpen() > 0);
-    $("oBackWay").hidden = !archiveOn || !!device;
     const held = over && reserve && !device ? reserveLabel(reserve) : "";
     if ($("oHeldWay").textContent !== held) { $("oHeldWay").textContent = held; $("oHeldWay").title = reserve ? reserveTitle(reserve) : ""; }
     $("oHeldWay").hidden = !held;
@@ -756,15 +755,14 @@
   }
   const uncall = () => { called = false; needPick = null; relayout(); };
   $("oNeedWay").addEventListener("click", () => { called = !called; if (called) relayout(); else uncall(); });
-  $("oBackWay").addEventListener("click", () => showArchive(false));
   stage.addEventListener("pointerdown", (e) => { if (called && !needEl.contains(e.target)) { e.preventDefault(); e.stopPropagation(); uncall(); } }, true);
   // Nothing needs the owner: said, and how many are at work; a question that can wait is a word in it.
   const COUNT = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
   function drawCalm(shown) {
     if (!shown) return;
-    const works = ordered().filter((s) => stateOf(s) === "working").length, quiet = needList.filter((n) => n.quiet);
+    const works = ordered().filter((s) => stateOf(s) === "working").length, archive = archiveOn && device, quiet = needList.filter((n) => n.quiet);
     const line = works ? `${COUNT[works] ?? works} ${works === 1 ? "is" : "are"} at work. I'll call you.` : sessions.length ? "Nothing is at work." : sessionsIn ? NO_SESSIONS : "";
-    setHTML($("oCalm"), sessionsIn || works ? `<h2>${archiveOn ? "The archive." : "Nothing needs you."}</h2><p>${archiveOn ? 'These rest. <button type="button" data-calm="back">Back to the ones at work</button>' : esc(line)}${quiet.length && !archiveOn ? ` <button type="button" data-calm="${esc(quiet[0].key)}">${quiet.length === 1 ? "One question" : `${COUNT[quiet.length] ?? quiet.length} questions`} for a quiet minute.</button>` : ""}</p>` : "");
+    setHTML($("oCalm"), sessionsIn || works ? `<h2>${archive ? "The archive." : "Nothing needs you."}</h2><p>${archive ? 'These rest. <button type="button" data-calm="back">Back to the ones at work</button>' : esc(line)}${quiet.length && !archive ? ` <button type="button" data-calm="${esc(quiet[0].key)}">${quiet.length === 1 ? "One question" : `${COUNT[quiet.length] ?? quiet.length} questions`} for a quiet minute.</button>` : ""}</p>` : "");
   }
   $("oCalm").addEventListener("click", (e) => { const k = e.target.closest("[data-calm]")?.dataset.calm; if (k === "back") showArchive(false); else if (k) { needPick = k; scene(); } });
   // ── zooming in and out ──
@@ -773,7 +771,7 @@
   // on its transcript as it ran, and its chat opens from its card once it runs (orbit:focus).
   let waking = null;
   function open(s, from) {
-    if (s.archived) { archiveOn = false; setArchived(s, false); } // opened, it is active again
+    if (s.archived) { if (device) archiveOn = false; setArchived(s, false); } // opened, it is active again
     if (many.away(s)) { many.send(s, { do: "open", key: s.ownKey }); return; } // its Kepler's page comes to the front
     if (s.kind === "panel") { openSheet(s); return; }
     if (s.kind === "ask") { openKeplerSheet(); return; } // with its context, Help me, Later, his own words
@@ -934,6 +932,7 @@
     archiveOn = on;
     archiveFind = "";
     if (touchFind) touchFind.value = "";
+    save();
     show();
   }
   const labelled = (s) => (labels[idOf(s)] ? { ...s, repo: labels[idOf(s)] } : s);
@@ -946,7 +945,7 @@
     known = merged.filter((s) => !s.owner);
     drawAsker();
     const find = archiveOn ? archiveFind.trim().toLowerCase() : "";
-    sessions = known.filter((s) => !!s.archived === archiveOn && (!find || `${titleOf(s)} ${s.repo ?? ""}`.toLowerCase().includes(find)));
+    sessions = known.filter((s) => (device ? !!s.archived === archiveOn : archiveOn || !s.archived) && (!find || `${titleOf(s)} ${s.repo ?? ""}`.toLowerCase().includes(find)));
     if (seatAll(sessions)) save();
     drawCards();
     relayout();
@@ -1044,7 +1043,7 @@
       ...p("around", "Settings", () => zoomSettings(), { words: "options setup connections voice" }),
       ...p("around", "Windows back in place", () => desk.reset(), { does: true, on: docked() && desk.touched(), words: "reset desk layout" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
-      ...p("around", "Archive", () => showArchive(!archiveOn), { does: true, on: archivedN() > 0 || archiveOn, note: archiveOn ? "shown, back to the others" : `${archivedN()} rest` }),
+      ...p("around", archiveOn ? "Without the archive" : "With the archive", () => showArchive(!archiveOn), { does: true, on: narrowQ.matches && archivedN() > 0, words: "archived sessions" }), // else its sign in the bar
       ...p("around", "Screensaver", startSaver, { does: true, on: !device && on("screensaver"), words: "lock black earth" }),
       ...p("around", "Load again", () => vscode.postMessage({ type: "orbit:reload" }), { does: true, words: "reload refresh" }),
     ];
@@ -1072,7 +1071,18 @@
     $("oSearch").hidden = $("oNew").hidden = all || at;
     $("oMakeWay").hidden = all || at || !docked();
     $("oDone").hidden = $("oStartOver").hidden = !at;
+    const n = archivedN(), arc = $("oArcSign"), set = $("oSetSign");
+    arc.hidden = all || at || !!device || !n;
+    arc.setAttribute("aria-pressed", String(archiveOn));
+    arc.title = archiveOn ? "The archived sessions show, too: put them away again" : `Show the ${n === 1 ? "archived session" : `${n} archived sessions`}, too`;
+    arc.setAttribute("aria-label", arc.title);
+    setHTML(arc, `${ARCHIVE}<i>${n}</i>`);
+    set.hidden = all || at || !!device;
+    set.classList.toggle("on", stationOpen("settings"));
+    setHTML(set, GEAR);
   }
+  $("oArcSign").addEventListener("click", () => showArchive(!archiveOn));
+  $("oSetSign").addEventListener("click", () => zoomSettings());
   // The greeting when it ends, at the stage's top for a minute (a click closes it).
   let greetTimer = null;
   function greet(text) {

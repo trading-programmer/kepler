@@ -58,9 +58,16 @@
   .o-way.new { font: 500 15px/30px var(--display); color: rgb(var(--pale)); }
   .o-way.new:hover { color: #fff; }
   .o-way[hidden] { display: none; }
+  /* The two signs at the right end: the archive's switch with how many rest there, lit while they show, and the settings */
+  .o-sign { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--soft); }
+  .o-sign:hover { color: var(--ink); background: none; }
+  .o-sign svg { display: block; width: 19px; height: 19px; }
+  .o-sign i { font: 400 13px/1 var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; }
+  .o-sign:is(.on, [aria-pressed=true]), .o-sign[aria-pressed=true] i { color: rgb(var(--pale)); } .o-sign[aria-pressed=true] svg { filter: drop-shadow(0 0 6px rgba(var(--light),.9)); }
+  .o-sign[hidden] { display: none; } .o-sign + .o-sign { margin-left: -8px; }
   .o-lead > :is(.soon, .off) { order: -1; } /* what is due or not right first: what does not fit falls off at the end */
   html:not([data-device]) .obar > .o-off { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  @media (max-width: 520px) { html:not([data-device]) .obar { gap: 16px; padding-inline: 16px; } html:not([data-device]) :is(.o-brand, #oSearch) { display: none; } }
+  @media (max-width: 520px) { html:not([data-device]) .obar { gap: 16px; padding-inline: 16px; } html:not([data-device]) :is(.o-brand, #oSearch, .o-sign) { display: none; } }
   /* The plugins' lines (KeplerOrbit.registerBar): they give up their width before the rest. */
   .o-pbar { display: inline-flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 180px; overflow: hidden; }
   .o-pb { display: inline-flex; min-width: 0; max-width: 100%; }
@@ -153,6 +160,7 @@
   .olight.waiting .ol-t span { color: var(--amber); }
   .olight:is(.idle, .ended, .dormant) .ol-t b { color: var(--soft); } .olight:is(.idle, .ended, .dormant) .ol-t span { color: var(--dim); }
   .olight.dormant .ol-t { opacity: .75; }
+  .olight.archived :is(.ol-d, .ol-t) { opacity: .5; } .olight.archived:is(:hover, :focus-visible) :is(.ol-d, .ol-t) { opacity: 1; }
   .olight:hover .ol-t b, .olight:focus-visible .ol-t b, .olight.docked .ol-t b { color: #fff; }
   .olight:focus-visible .ol-t b { text-decoration: underline; text-decoration-color: rgba(var(--rim),.5); text-underline-offset: 5px; }
   .olight.waking { pointer-events: none; opacity: .6; } .olight.leaving { pointer-events: none; opacity: .2; }
@@ -760,7 +768,6 @@
   <div class="obar">
     <div class="o-brand" data-name-text="{name}">Kepler</div>
     <button type="button" class="o-way soon" id="oNeedWay" hidden></button>
-    <button type="button" class="o-way soon" id="oBackWay" title="These are the archived sessions" hidden>Archive, back</button>
     <span class="o-way soon" id="oHeldWay" hidden></span>
     <div class="o-lead">
       <button type="button" class="o-way" id="oTeamsWay" data-way="teams" hidden>Teams<b></b></button>
@@ -777,6 +784,8 @@
     <button type="button" class="o-way" id="oAllWay" title="Every place there is">Everything</button>
     <button type="button" class="o-way" id="oMakeWay" title="Arrange the widgets: put some there, take some away, move and size them" hidden>Make it yours</button>
     <button type="button" class="o-way new" id="oNew">New session</button>
+    <button type="button" class="o-sign" id="oArcSign" aria-pressed="false" hidden></button>
+    <button type="button" class="o-sign" id="oSetSign" title="Settings" aria-label="Settings" hidden></button>
     <button type="button" class="o-way" id="oStartOver" hidden>Start over</button>
     <button type="button" class="o-way new" id="oDone" hidden>Done</button>
   </div>
