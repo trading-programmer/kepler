@@ -9,6 +9,7 @@ import {
 } from "../core/db.js";
 import { isPluginActive } from "../core/plugins.js";
 import { getKeplerState } from "../core/keplerState.js";
+import { updateState } from "../core/updates.js";
 import { hourlyUsage } from "../core/usage.js";
 import { respondToOffer } from "../assistant/colleague.js";
 import { cockpitMail, mailConnected } from "../assistant/mail.js";
@@ -46,11 +47,13 @@ export default function createCockpitRouter() {
   router.get("/cockpit", (req, res) => {
     const now = new Date();
     const state = getKeplerState();
-    const usage = hourlyUsage(24);
+    const usage = hourlyUsage(24), updates = updateState();
     const calendar = isPluginActive("mail-calendar"), github = isPluginActive("github");
     const pending = github ? readPendingOffer() : null;
     res.json({
       now: now.getTime(),
+      newVersion: updates.newer,
+      tellUpdates: updates.tell,
       mode: state.mode,
       dnd: state.dnd,
       meetings: calendar ? upcomingMeetings(now) : null,

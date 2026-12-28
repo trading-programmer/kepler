@@ -1593,6 +1593,7 @@ function renderDone() {
   h("p", { class: "help" }, t("costDisclaimer")),
   missing.length ? h("p", { class: "check warn" }, t("missingSteps", { steps: missing.map((r) => r.what).join(", ") })) : null,
   serviceBox(drafts.done ??= {}),
+  h("p", { class: "help" }, t("updatesText")),
   footer({ primary: S.completedAt ? t("saveRestart") : t("startAssistant") }));
 }
 

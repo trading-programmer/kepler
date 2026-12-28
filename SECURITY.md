@@ -45,6 +45,12 @@ Kepler sends text to the providers you configure: Anthropic (Claude), and option
 OpenAI or a local Ollama), a voice provider (OpenAI, ElevenLabs; an offline voice sends nothing) and the services your plugins connect to. The Live
 Earth plugin downloads public satellite images; it sends nothing about you.
 
+Once a day Kepler fetches `kepler-version.json` of the newest release from GitHub, to tell you when there is a new version
+(`core/updates.js`). The request carries no identifier, no version and nothing about you; GitHub sees your address, as with any
+download. GitHub shows the number of downloads, and that is all the people behind Kepler learn: roughly how many are in use.
+It is on by default: the setup says so on its last page, a Kepler set up before says it once in the orbit and fetches nothing
+until then. Settings › System › *Look for new versions* (`updates.check`) switches it off.
+
 ## The Swarm plugin
 
 The Swarm plugin (off by default) publishes to Nostr relays, which is public and permanent: relays and other Keplers

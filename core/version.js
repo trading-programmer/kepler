@@ -16,6 +16,8 @@ const compare = (a, b) => {
   return 0;
 };
 
+export const isNewer = (a, b) => compare(parse(a), parse(b)) > 0;
+
 export function satisfies(version, range) {
   const v = parse(version);
   for (const part of String(range).trim().split(/\s+/)) {

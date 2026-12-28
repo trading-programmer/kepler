@@ -60,6 +60,7 @@
   const deskKept = vscode.getState()?.desk;
   let deskLayouts = { cockpit: null, desktop: null }, deskWidgets = { cockpit: null, desktop: null };
   if (deskKept?.widgets) { Object.assign(deskLayouts, deskKept.layouts); Object.assign(deskWidgets, deskKept.widgets); }
+  let versionSeen = vscode.getState()?.orbit?.versionSeen ?? null, onceDone = false; // the new version the owner was led to; whether they were just told that it is looked for
   let cockpit = null; // api/cockpit.js: { meetings, mail } — the horizon, the line at the top
   // The widgets' and the card's: what Kepler asks itself (the stream's asks), on-call's overview (null where it does not run).
   let researchItems = []; // the recent research (assistant/research.js): the widget's last three, the station's list
@@ -139,7 +140,7 @@
     return x ? `${x[1].length <= 3 ? x[1].toUpperCase() : cap(x[1])} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : id || null;
   }
   const costOf = (s) => (s.kind === "panel" ? null : s.provider !== "claude" ? (s.requests ? `${+s.requests.toFixed(2)} req` : null) : s.costUsd ? `$${s.costUsd.toFixed(2)}` : null);
-  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, archive: archiveOn, teamsSel, teamsChip, teamsCtx: teamsCtxPref } });
+  const save = () => vscode.setState({ ...(vscode.getState() ?? {}), orbit: { focused, seats, labels, archive: archiveOn, teamsSel, teamsChip, teamsCtx: teamsCtxPref, versionSeen } });
   // A session without a prompt yet: a panel session as one.
   const titleOf = (s) => s.title || (s.kind === "panel" ? "Claude session" : "New session");
 
@@ -1110,10 +1111,31 @@
     setHTML(arc, `${ARCHIVE}<i>${n}</i>`);
     set.hidden = all || at || !!device;
     set.classList.toggle("on", stationOpen("settings"));
+    set.classList.toggle("new", !!cockpit?.newVersion && versionSeen !== cockpit.newVersion);
+    set.title = cockpit?.newVersion ? `Settings. Kepler ${cockpit.newVersion} is out: more under System` : "Settings";
+    set.setAttribute("aria-label", set.title);
     setHTML(set, GEAR);
   }
   $("oArcSign").addEventListener("click", () => showArchive(!archiveOn));
-  $("oSetSign").addEventListener("click", () => zoomSettings());
+  $("oSetSign").addEventListener("click", () => {
+    zoomSettings();
+    if (!cockpit?.newVersion || versionSeen === cockpit.newVersion) return;
+    versionSeen = cockpit.newVersion; // led there once; from then on the light stands beside System in the settings
+    save();
+    settingsStation.showGroup("system");
+    drawBar();
+  });
+  // A Kepler set up before it looked for new versions says so once; only then does it begin (core/updates.js).
+  const looksForNew = (check) => vscode.postMessage({ type: "orbit:settingsSave", changes: { "updates.check": check } });
+  function tellOnce() {
+    if (onceDone || device || !cockpit?.tellUpdates || document.visibilityState !== "visible") return;
+    onceDone = true;
+    $("oOnce").hidden = false;
+    looksForNew(true);
+  }
+  document.addEventListener("visibilitychange", tellOnce);
+  $("oOnceYes").addEventListener("click", () => { $("oOnce").hidden = true; });
+  $("oOnceNo").addEventListener("click", () => { looksForNew(false); $("oOnce").hidden = true; });
   // The greeting when it ends, at the stage's top for a minute (a click closes it).
   let greetTimer = null;
   function greet(text) {
@@ -1302,8 +1324,10 @@
       case "orbit:cockpit": {
         // What it adds to "need you" (the owner's offer, a red pipeline) changed: the count and the cards drawn again.
         const needy = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => g.runId)]);
-        const was = needy(cockpit), mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
+        const was = needy(cockpit), newWas = cockpit?.newVersion, mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
         cockpit = m.data;
+        if (cockpit?.newVersion !== newWas) drawBar();
+        tellOnce();
         if (needy(cockpit) !== was) { if (visible) show(); else missed = true; }
         if (JSON.stringify(cockpit?.githubMuted ?? []) !== mutedWas) settingsStation.render(); // its muted pipelines
         drawDay();

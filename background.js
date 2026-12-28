@@ -13,6 +13,7 @@ import { runAtlas, describeAtlas, atlasCatchUpDue } from './assistant/atlas/inde
 import { linkMemoriesToPeople } from './assistant/people.js';
 import { maybeRunMorningKickoff } from './assistant/proactiveTriggers.js';
 import { brainConfig } from './core/settingsSchema.js';
+import { lookForUpdate, LOOK_EVERY_S, FIRST_LOOK_S } from './core/updates.js';
 import { claudeReserve, reserveFor, isReserved } from './assistant/claudeReserve.js';
 import { contributions } from './core/plugins.js';
 import { parseWorkNetworkTarget, probeWorkNetwork } from './core/workNetwork.js';
@@ -415,6 +416,9 @@ export function startBackgroundTasks({ cfg }) {
         backupWaits = 0;
         try { await backupDb(); } catch (e) { console.warn(`[db] the daily backup failed, again tomorrow: ${e.message}`); }
     }), 600, 600);
+
+    // Whether a new version of Kepler is out, asked once a day.
+    runBackgroundTask("new-version-daily", () => lookForUpdate(), LOOK_EVERY_S, FIRST_LOOK_S);
 
     // Every active plugin's tasks (core/pluginContext.js task()), with the same gates as Kepler's own.
     for (const t of contributions("tasks")) {

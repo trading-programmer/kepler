@@ -64,6 +64,7 @@
   .o-sign svg { display: block; width: 19px; height: 19px; }
   .o-sign i { font: 400 13px/1 var(--sans); color: var(--mute); font-variant-numeric: tabular-nums; }
   .o-sign:is(.on, [aria-pressed=true]), .o-sign[aria-pressed=true] i { color: rgb(var(--pale)); } .o-sign[aria-pressed=true] svg { filter: drop-shadow(0 0 6px rgba(var(--light),.9)); }
+  .o-sign.new { position: relative; } .o-sign.new::after { content: ""; position: absolute; top: 4px; right: -3px; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 8px rgba(var(--light),.9); }
   .o-sign[hidden] { display: none; } .o-sign + .o-sign { margin-left: -8px; }
   html:not([data-device]) .obar > #oHeldWay { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; } html:not([data-device]) .obar > #oHeldWay[hidden] { display: none; } /* gives way first */
   .o-lead > :is(.soon, .off) { order: -1; } /* what is due or not right first: what does not fit falls off at the end */
@@ -97,6 +98,9 @@
   html:not([data-device]) .stage:not(.list) .o-pops { top: 66px; }
   .o-pops > * { pointer-events: auto; }
   .o-greet, .o-signin { padding: 16px 24px; border-radius: 22px; background: var(--pane); box-shadow: var(--pane-edge), 0 24px 60px rgba(0,0,0,.55); color: var(--said); font: 400 15px/1.5 var(--sans); }
+  .o-once { position: fixed; left: 28px; bottom: 28px; z-index: 9000; width: min(430px, calc(100vw - 56px)); padding: 18px 24px 20px; border-radius: 22px; background: var(--pane); box-shadow: var(--pane-edge), 0 24px 60px rgba(0,0,0,.55); color: var(--said); font: 400 14.5px/1.5 var(--sans); }
+  .o-once[hidden] { display: none; } .o-once b { font: 500 17px var(--display); color: var(--ink); } .o-once p { margin: 6px 0 14px; }
+  .o-once button { height: 38px; padding: 0 20px; background: none; color: var(--said); font: 500 14.5px var(--display); } .o-once .go { background: var(--go); color: var(--on-ice); }
   .o-greet { cursor: pointer; transition: opacity .6s; }
   .o-greet::before { content: attr(data-who); display: block; margin-bottom: 2px; font: 500 13px var(--sans); color: var(--mute); }
   .o-greet.fading { opacity: 0; }
@@ -914,6 +918,9 @@
     <section class="o-all" id="oAll" role="dialog" aria-label="Everything" hidden></section>
   </div>
 </div>
+<div class="o-once" id="oOnce" role="status" hidden><b>Kepler looks for new versions now</b>
+  <p>Once a day it fetches a small file from its GitHub page and tells you when there is something new. GitHub sees your address, as with any download, and counts the downloads: that way the people behind Kepler learn roughly how many are in use. Nothing else is sent. Settings › System has the switch, too.</p>
+  <button type="button" class="go" id="oOnceYes">Fine</button><button type="button" id="oOnceNo">Switch it off</button></div>
 <script nonce="{{nonce}}" src="{{avatarUri}}"></script>
 <script nonce="{{nonce}}" src="{{teamsUri}}"></script>
 <script nonce="{{nonce}}" src="{{backlogUri}}"></script>

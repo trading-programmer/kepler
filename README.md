@@ -183,6 +183,9 @@ connect, and it says what each option costs. When it is done, your Kepler is at 
 Something wrong before it even starts? `npm run doctor` checks the install and says how to fix what it finds. It never
 prints your keys. For a bug report, `npm run doctor -- --json` gives the same report as JSON.
 
+**A new version?** Once a day Kepler looks on GitHub and puts a small light on the settings' sign when there is one. To get it, end
+Kepler, run `git pull` and `npm install` in its folder and start it again.
+
 **Other ways to use it**
 
 - **Phone:** [download the Android app](https://github.com/trading-programmer/kepler/releases/latest/download/kepler-android.apk) and scan the QR code from Settings ([step by step](mobile/android/README.md#install)).
@@ -208,6 +211,8 @@ Some plugins make model calls of their own. Their setup page says what they cost
 - Kepler listens on your machine only. Other devices need a token that you create.
 - Your keys stay in `data/` and are never returned by the API.
 - Text goes only to the providers and services you set up.
+- Once a day Kepler fetches a small file from this repository to see whether there is a new version. GitHub sees your address, as with
+  any download; Kepler sends nothing else about you. GitHub counts the downloads, so we know roughly how many Keplers are in use, and nothing more. Settings › System switches it off.
 - Only you can have it act outside Kepler, such as sending a message. People who write to you cannot.
 - The Swarm is off until you switch it on. Then it shares only lessons on topics you release, after its filters.
 - A plugin runs with Kepler's rights, so install only plugins from people you trust.

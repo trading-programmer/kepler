@@ -358,6 +358,11 @@ marketplace at another registry. Changes to plugins take effect after a restart.
 | `npm run autostart` | Windows: a logon task with a tray icon |
 | `PORT=8099 npm start` | another port |
 
+**A new version.** Once a day (`updates.check`, on by default; the setup says so, a Kepler set up before says it once in the orbit and only then begins), ten minutes after a start at the earliest, Kepler fetches a file of a
+few bytes from its GitHub releases and compares the version in it with its own. A newer one is a light on the settings' sign in the
+orbit; Settings › System says what is new and how to get it: end Kepler, `git pull`, `npm install`, start it again. GitHub counts
+how often that file is fetched, so the count of a day is about the number of Keplers in use.
+
 **Coming up.** Once Kepler has started, the orbit opens in a window of its own (`start.openOrbit`), unless one is open
 already, nobody is at the computer, or Kepler only started again by itself. The first orbit after a start begins with the
 start sequence (`start.sequence`): what Kepler remembers gathers as lights and becomes the figure in the middle, its systems come on.

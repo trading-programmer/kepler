@@ -15,6 +15,7 @@ import { isSecretSet, setSecret, deleteSecret } from "../core/secrets.js";
 import { apiKey } from "../core/setup.js";
 import { checkOpenAICosts } from "../core/openaiCosts.js";
 import { bgHealth } from "../background.js";
+import { updateState } from "../core/updates.js";
 import { setFeature, setSilentMode } from "./system.js";
 import { copilotModelsHere } from "../assistant/agents/copilotModels.js";
 import { setSttProvider, sttProvider } from "../assistant/stt.js";
@@ -92,6 +93,7 @@ function settingsState(copilotModels = []) {
     // check is code: it stays here, as options do that are read when asked for.
     settings: entries.map(({ check, ...entry }) => ({ ...entry, ...(entry.options && { options: optionsOf(entry) }), value: effective(cfg, entry, byPath), isDefault: !lookup(cfg, entry.path).found })),
     restartPending: [...restartBase.keys()],
+    updates: updateState(),
     waits: waiting(), // path → value: chosen, and saved once its download is done
     models: KNOWN_MODELS,
     // [{ id, label, usage }] for the fields with copilot: true; empty without Copilot here.

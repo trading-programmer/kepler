@@ -57,7 +57,7 @@ export const GROUPS = [
   { id: "plugins", label: "Plugins", help: "The keys and settings of the plugins that are on." },
   { id: "connections", label: "Connections", help: "What each connection needs to work: keys, providers, remote access. Never their values." },
   { id: "remote", label: "Phone & remote", help: "Pair the phone app, connect your other Keplers and reach the assistant from your other devices." },
-  { id: "system", label: "System", help: "Background tasks, the work network check and housekeeping." },
+  { id: "system", label: "System", help: "New versions, background tasks, the work network check and housekeeping." },
 ];
 
 // One section of a group: its entries share group and section; advanced and restart are off unless an entry says so.
@@ -432,6 +432,9 @@ export const SETTINGS = [
   ]),
 
   // ── System ──
+  ...section("system", "Updates", [
+    { path: "updates.check", label: "Look for new versions", help: "Once a day Kepler fetches a small file from its GitHub page and tells you when a new version is out. GitHub sees your address, as with any download; Kepler sends nothing else about you or this computer. GitHub counts the downloads, which tells the people behind Kepler roughly how many are in use.", type: "bool", default: true },
+  ]),
   ...section("system", "Work network", [
     { path: "workNetwork.check", label: "Check address", help: "An address that only answers on your work network (VPN): a web address, a host name or a git remote. Tasks that need that network wait while it is out of reach. Empty, no check.", type: "text", default: "", advanced: true, restart: true },
     { path: "workNetwork.intervalSeconds", label: "Check every", help: "How often the network is checked.", type: "number", unit: "s", min: 10, max: 3600, step: 1, default: 60, advanced: true, restart: true },

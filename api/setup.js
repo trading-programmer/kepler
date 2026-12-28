@@ -509,7 +509,8 @@ export default function createSetupRouter({
     const problem = await providersProblem(cfg, { copilot });
     if (problem) throw Object.assign(new Error(problem), { status: 409 });
     if (waitingSteps().length) throw Object.assign(new Error(`Still waiting for a download: ${waitingSteps().join(", ")}`), { status: 409 }); // the restart would end it
-    patchConfig({ setup: { completedAt: new Date().toISOString() } });
+    // Looking for new versions: the page this button stands on says what that is (setup/app.js updatesText).
+    patchConfig({ setup: { completedAt: new Date().toISOString() }, ...(cfg.updates?.check === undefined && { updates: { check: true } }) });
     console.log(supervised
       ? "[setup] complete: restarting into Kepler"
       : "[setup] complete: Kepler stops now; start it again (npm start) to run with the new setup");

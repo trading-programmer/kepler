@@ -372,6 +372,7 @@ export const STRINGS = {
 
     doneLead: "Here is what you set up and roughly what it costs. Edit anything, or start.",
     doneLeadAgain: "Here is your setup. Saving restarts Kepler so every change takes effect.",
+    updatesText: "Once a day Kepler looks on GitHub whether there is a new version. GitHub sees your address, as with any download; Kepler sends nothing else about you. GitHub counts the downloads, which tells the people behind Kepler roughly how many are in use. Settings › System switches it off.",
     summary: "Summary",
     part: "Part",
     setting: "Setting",
@@ -774,6 +775,7 @@ export const STRINGS = {
 
     doneLead: "Das hast du eingerichtet, und ungefähr das kostet es. Ändere, was du willst, oder starte.",
     doneLeadAgain: "Das ist deine Einrichtung. Speichern startet Kepler neu, damit jede Änderung wirkt.",
+    updatesText: "Einmal am Tag schaut Kepler auf GitHub, ob es eine neue Version gibt. GitHub sieht dabei deine Adresse, wie bei jedem Download, sonst schickt Kepler nichts über dich. GitHub zählt die Downloads, daran sehen die Leute hinter Kepler ungefähr, wie viele in Gebrauch sind. Abschalten kannst du es unter Einstellungen › System.",
     summary: "Übersicht",
     part: "Bereich",
     setting: "Einstellung",

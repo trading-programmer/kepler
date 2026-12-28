@@ -552,6 +552,16 @@ function keplersAction(d) {
   render();
 }
 
+// ── System: whether there is a new version (core/updates.js), and how it gets here ──
+function updatesSection(entries) {
+  const u = data.updates;
+  if (!u) return ""; // a server from before this page (VS Code brings its own)
+  const state = u.newer ? `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ok"></i>Kepler ${esc(u.newer)} is out</div><div class="st-help st-in">You have ${esc(u.have)}. <a href="#" data-open="${esc(u.url)}">What is new</a></div>
+      <div class="st-help st-in">${u.git ? `To get it, end Kepler, run this in its folder and start it again:` : "To get it, end Kepler, put its files over the ones you have (your data folder stays), run this in the folder and start it again:"}</div><pre class="st-cmd st-in">${u.git ? "git pull\n" : ""}npm install</pre></div></div>`
+    : `<div class="st-row"><div class="st-l"><div class="st-help">You have ${esc(u.have)}${!u.on ? "." : u.error ? `. Whether that is the newest is not known: ${esc(u.error.why)}. It tries again ${u.error.again}.` : u.lookedAt ? `, the newest as of ${esc(ago(u.lookedAt))}.` : ". It looks for the first time ten minutes after a start."}</div></div></div>`;
+  return sec("Updates", entries.map((e) => row(e)).join("") + state);
+}
+
 // ── System: the background tasks (background.js bgHealth), stopped or started until the next restart ──
 function bgSection() {
   if (!bg) return sec("Background tasks", '<div class="st-empty">Reading…</div>');
@@ -582,7 +592,7 @@ function groupView(g) {
     : g.id === "voice" ? [of("Speaking"), liveVoicesSection(), ttsVoicesSection(), unusedVoicesSection(), of("Listening"), sttModelSection(), of("Kepler One")]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [of("Address"), pairSection(), of("Other Keplers"), keplersSection()]
-    : g.id === "system" ? [rows, bgSection()]
+    : g.id === "system" ? [updatesSection(all.filter((e) => shows(e) && e.section === "Updates")), sections(all.filter((e) => shows(e) && e.section !== "Updates")), bgSection()]
     : [rows];
   const inner = parts.join("");
   return `${head}${inner || (hidden ? "" : '<div class="st-more">Nothing to set here.</div>')}${hiddenNote(hidden)}`;
@@ -606,7 +616,7 @@ function banner() {
 }
 function nav() {
   return data.groups.map((g) => {
-    return `<button type="button" class="${!q && g.id === group ? "on" : ""}" data-group="${esc(g.id)}"${!q && g.id === group ? ' aria-current="true"' : ""}>${esc(g.label)}${isDue(g) ? '<i class="st-due" title="A change here applies after a restart"></i>' : ""}</button>`;
+    return `<button type="button" class="${!q && g.id === group ? "on" : ""}" data-group="${esc(g.id)}"${!q && g.id === group ? ' aria-current="true"' : ""}>${esc(g.label)}${isDue(g) ? '<i class="st-due" title="A change here applies after a restart"></i>' : g.id === "system" && data.updates?.newer ? `<i class="st-due new" title="Kepler ${esc(data.updates.newer)} is out"></i>` : ""}</button>`;
   }).join("");
 }
 
@@ -632,7 +642,7 @@ function homeView() {
   const which = others.length ? `<div class="st-which" role="group" aria-label="Whose settings"><button type="button" aria-pressed="true">${esc(name)}</button>${others.map((k) => `<button type="button" aria-pressed="false" data-kepler="${esc(k.id)}"${k.why ? ` disabled title="${esc(k.why)}"` : ""}>${esc(k.name)}${k.why ? `<small>${esc(k.why)}</small>` : ""}</button>`).join("")}</div>` : "";
   const own = !touch.device ? "" : `<div class="st-box">${goRow("data-device", ICONS.device, "This phone", "The app itself: connection, wake word, your voice, where you are")}</div>`;
   if (!data) return `${which}${own}<div class="st-empty">Reading the settings…</div>`;
-  return `${which}${own}<div class="st-box">${data.groups.map((g) => goRow(`data-group="${esc(g.id)}"`, ICONS[g.id] ?? "", g.label, g.help, isDue(g) ? '<em class="wait">after a restart</em>' : "")).join("")}</div>
+  return `${which}${own}<div class="st-box">${data.groups.map((g) => goRow(`data-group="${esc(g.id)}"`, ICONS[g.id] ?? "", g.label, g.help, isDue(g) ? '<em class="wait">after a restart</em>' : g.id === "system" && data.updates?.newer ? `<em>${esc(data.updates.newer)} is out</em>` : "")).join("")}</div>
     <div class="st-box"><div class="st-row t-bool"><div class="st-l"><div class="st-lt"><span>Show advanced</span></div><div class="st-help">The settings one rarely needs, in every group</div></div><div class="st-c"><button type="button" class="st-sw" role="switch" aria-checked="${advanced}" aria-label="Show advanced" data-adv></button></div></div></div>`;
 }
 const pluginAt = () => (at.length === 2 ? plugs?.find((p) => p.id === at[1]) : null);
