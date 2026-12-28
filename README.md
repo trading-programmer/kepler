@@ -24,7 +24,7 @@ npm install && npm start   # the setup wizard opens in your browser
 You need Node.js 22+, git, and either Claude (an API key or a cloud provider) or GitHub Copilot. More under
 [Quick start](#quick-start).
 
-> Status: **0.9, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
+> Status: **0.10, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges. Windows is the most tested platform. Contributions are welcome.
 
 ## Build yours
