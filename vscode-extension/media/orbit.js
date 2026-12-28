@@ -519,7 +519,11 @@
     setVar("--kz", kz.toFixed(3));
 
     // The orbits: drawn again only as they move.
-    const [l, r] = wide ? wings() : [24, W - 24], half = Math.min(kx - l, r - kx), f = Math.min(1, (half * 0.56) / RINGS[1][0]) * (wide ? 1.06 : 1);
+    const stand = widgets.rects(); // a name ends where a widget begins
+    const [l, r] = wide ? wings() : [24, W - 24], half = Math.min(kx - l, r - kx);
+    // Full columns of widgets on both sides: the orbits draw in, so the names have their room between.
+    const high = open ? [] : stand.filter((w) => w.y < ky + 40 * u && w.y + w.h > ky - 150 * u), near = [high.filter((w) => w.x < kx).map((w) => kx - w.x - w.w), high.filter((w) => w.x > kx).map((w) => w.x - kx)];
+    const f = Math.min(1, (half * 0.56) / RINGS[1][0], near.every((d) => d.length) ? Math.max(0.44, (Math.min(...near.flat()) - 180) / RINGS[1][0]) : 1) * (wide ? 1.06 : 1);
     const orbits = RINGS.map(([rx, ry, t]) => [rx * f, ry * Math.max(f, 0.8) * (asking && H < 860 ? 0.82 : 1), t]);
     const svg = open || all ? "" : `<defs><linearGradient id="oRing"><stop stop-color="rgb(var(--pale))" stop-opacity="0"/><stop offset=".18" stop-color="rgb(var(--pale))" stop-opacity=".42"/><stop offset=".5" stop-color="rgb(var(--pale))" stop-opacity=".07"/><stop offset=".82" stop-color="rgb(var(--pale))" stop-opacity=".42"/><stop offset="1" stop-color="rgb(var(--pale))" stop-opacity="0"/></linearGradient></defs>`
       + orbits.map(([rx, ry, t]) => `<ellipse cx="${kx}" cy="${Math.round(ky)}" rx="${Math.round(rx)}" ry="${Math.round(ry)}" transform="rotate(${t} ${kx} ${Math.round(ky)})"/>`).join("");
@@ -528,7 +532,6 @@
     // The lights. A session keeps its side and its order there (its seat: seatAll); the one the card speaks for is in it.
     const inCard = asking ? needShown : null, order = ordered().filter((s) => s.key !== inCard), more = $("oMore");
     let rest = 0;
-    const stand = widgets.rects(); // a name ends where a widget begins
     const put = (s, x, y, left, room) => {
       if (!open) for (const w of stand) if (w.y < y + 34 * u && w.y + w.h > y - 16 * u) { if (left && w.x + w.w < x) room = Math.min(room, x - w.x - w.w - 44); if (!left && w.x > x) room = Math.min(room, w.x - x - 44); }
       const { slot, card } = slots.get(s.key);
@@ -4061,6 +4064,7 @@
     const mode = deskMode();
     if (!mode) return;
     deskWidgets[mode] = widgets.layout();
+    if (!widgets.arranging) relayout(); // put by word: the rest makes room at once
     if (!deskHeardIt) return;
     clearTimeout(widgetsTimer);
     widgetsTimer = setTimeout(() => { widgetsTimer = 0; vscode.postMessage({ type: "orbit:widgetsSave", mode, widgets: deskWidgets[mode], by: PAGE }); }, 400);

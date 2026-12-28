@@ -50,10 +50,11 @@
       const y = p.y === "t" ? p.dy : p.y === "b" ? H() - p.dy - h : H() / 2 + p.dy - h / 2;
       return { x: Math.round(clamp(x, 24, W() - w - 24)), y: Math.round(clamp(y, 64, H() - h - low(x))), w, h };
     }
-    // Out of Kepler's middle, to the side it is nearer to.
+    // Out of Kepler's middle, to the side it is nearer to: beside it, or into the column at the edge where there is no room for both.
     function out(r) {
       if (!mid || !meets(r, mid)) return r;
-      const to = { ...r, x: Math.round(clamp(r.x + r.w / 2 < W() / 2 ? mid.x - r.w - 24 : mid.x + mid.w + 24, 24, W() - r.w - 24)) };
+      const left = r.x + r.w / 2 < W() / 2, edge = left ? EDGE : W() - EDGE - r.w, near = left ? mid.x - r.w - 24 : mid.x + mid.w + 24;
+      const to = { ...r, x: Math.round(Math.abs(edge - near) < r.w + NEAR ? edge : near) };
       return meets(to, mid) ? r : to;
     }
     // Where each stands on this stage: as it was put, but those that would lie on each other here — put there on a larger
