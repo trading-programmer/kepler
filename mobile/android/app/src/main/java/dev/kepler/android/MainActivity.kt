@@ -958,17 +958,14 @@ private fun AssistantBubble(e: TranscriptEntry) {
         if (e.steps.isNotEmpty()) Steps(e.id, e.steps, e.live)
         val current = e.current
         when {
-            e.text.isNotEmpty() -> Text(
-                if (e.live && current != null && e.text.endsWith(current)) {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = JColors.Said)) { append(e.text.removeSuffix(current)) }
-                        withStyle(SpanStyle(color = JColors.Ink)) { append(current) }
-                    }
-                } else {
-                    linked(e.text, JColors.Ice)
+            e.live && current != null && e.text.endsWith(current) -> Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = JColors.Said)) { append(e.text.removeSuffix(current)) }
+                    withStyle(SpanStyle(color = JColors.Ink)) { append(current) }
                 },
                 color = JColors.Ink, fontSize = 15.sp, lineHeight = 22.sp,
             )
+            e.text.isNotEmpty() -> Answer(e.text)
             e.live && e.pictures.isEmpty() -> Text("…", color = JColors.Mute, fontSize = 15.sp)
         }
         if (e.pictures.isNotEmpty()) AssistantPictures(e.pictures)

@@ -47,7 +47,7 @@ data class SubtitleLine(val id: Long, val text: String, val startedAt: Long, val
 /**
  * One turn of the conversation. While the assistant still speaks an answer it is [live]: [text] is what it
  * has said so far and [current] the sentence it says now; when the answer ends, [text] becomes the
- * whole answer (also the part it never spoke — stopped, or cut at a list).
+ * whole answer (also the part it never spoke — stopped, or cut at a list), Markdown and all (Markdown.kt draws it).
  */
 data class TranscriptEntry(
     val id: Long,
@@ -186,7 +186,7 @@ object KeplerSession {
 
     fun keplerSaid(text: String) {
         if (text.isBlank()) return
-        _transcript.update { it + TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = false, text = readable(text)) }
+        _transcript.update { it + TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = false, text = text.trim()) }
     }
 
     /** A sentence just became audible (or, for proactive messages, visible). */
@@ -284,9 +284,9 @@ object KeplerSession {
             fun text(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             val pictures = (o["pictures"] as? JsonArray)?.let(ChatPicture::fromJson).orEmpty()
             if ((o["proactive"] as? JsonPrimitive)?.booleanOrNull == true) {
-                listOfNotNull(text("message")?.let { said(false, readable(it)).copy(pictures = pictures) })
+                listOfNotNull(text("message")?.let { said(false, it.trim()).copy(pictures = pictures) })
             } else {
-                listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, readable(it)).copy(pictures = pictures) })
+                listOfNotNull(text("question")?.let { said(true, it) }, text("reply")?.let { said(false, it.trim()).copy(pictures = pictures) })
             }
         }
 
@@ -559,7 +559,7 @@ object KeplerSession {
             queue.release()
             settle(live.get(), reply)
             // Finished while the owner is elsewhere: the answer comes to them (the background service's notice ends with it).
-            val done = reply?.let(::readable)?.takeIf { it.isNotBlank() }?.let { linkParts(it).joinToString("") { p -> p.text } }
+            val done = reply?.let(::readable)?.takeIf { it.isNotBlank() }
             if (done != null && !_visible.value && currentCoroutineContext().isActive) Notifications.post(ctx, ctx.getString(R.string.answer_ready), done)
             // Cancelled = replaced or stopped; whoever cancelled decides the next phase.
             if (currentCoroutineContext().isActive) setPhase(Phase.Idle)
@@ -603,7 +603,7 @@ object KeplerSession {
 
     // The answer is over: its entry holds the whole reply (an answer without audio gets one now).
     private fun settle(id: Long?, reply: String?) {
-        val full = reply?.let(::readable)?.takeIf { it.isNotBlank() }
+        val full = reply?.trim()?.takeIf { it.isNotEmpty() }
         if (id == null) {
             if (full != null) _transcript.update { it + TranscriptEntry(entrySeq.incrementAndGet().toLong(), fromOwner = false, text = full) }
             return
@@ -688,12 +688,5 @@ object KeplerSession {
         .replace(Regex("[*_`#>]+"), "")
         .replace(Regex("(?m)^\\s*[-•]\\s+"), "")
         .replace(Regex("\\s+"), " ")
-        .trim()
-
-    // The transcript keeps an answer's lines and lists, without the markdown marks; its links are shown as links (ChatLinks.kt).
-    private fun readable(s: String): String = s
-        .replace(Regex("\\*\\*|(?<![\\w/])__|__(?![\\w/])|`"), "")
-        .replace(Regex("(?m)^#{1,6}\\s*"), "")
-        .replace(Regex("(?m)^\\s*[-*]\\s+"), "• ")
         .trim()
 }

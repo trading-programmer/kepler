@@ -186,7 +186,7 @@ private fun CallScreen(
     val transcript by KeplerSession.transcript.collectAsState()
     val commands by DeckStore.commands.collectAsState()
     val since = transcript.drop(mine?.transcriptFrom ?: transcript.size)
-    val saidLine = subtitles.lastOrNull()?.text ?: since.lastOrNull { !it.fromOwner }?.text
+    val saidLine = subtitles.lastOrNull()?.text ?: since.lastOrNull { !it.fromOwner }?.let { readable(it.text) }
     val heardLine = since.lastOrNull { it.fromOwner }?.text
     val answer = commands[DeckStore.commandKey("answer", info.card.id)]
 
