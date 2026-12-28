@@ -6,19 +6,22 @@ import { createHandsFree } from "../handsFree.js";
 
 export const PLACE = "pc:open";
 const KEY = "one", CHAT = "dashboard:owner";
+const LOOKED_MS = 1000; // the voice filter lets the first words through so much later (ownerVoice.js)
 
 // talk: the big screen's (talk.js); port(); hands, fetch: a test's own.
 export function createEar({ talk, port, hands = createHandsFree, fetch = globalThis.fetch, log = console }) {
   let turn = null, words = "", mic = null; // the answer under way: its AbortController; the microphone open
   const cut = () => { turn?.abort(); turn = null; talk.hush(PLACE); };
-  const free = hands({ send: (key, text) => { ask(text).catch((e) => { if (e.name !== "AbortError") log.warn(`[one] the question was not answered: ${e.message}`); }); }, interrupt: async () => cut() });
+  const free = hands({ send: (key, text, client, how) => { ask(text, how).catch((e) => { if (e.name !== "AbortError") log.warn(`[one] the question was not answered: ${e.message}`); }); }, interrupt: async () => cut() });
 
-  async function ask(text) {
+  // began, sure: a permission counts only for what stood there when the owner began to say it, and only in a voice known as theirs (allow.js).
+  async function ask(text, { began, sure }) {
     cut();
     const mine = turn = new AbortController();
     words = "";
     try {
-      const res = await fetch(`http://127.0.0.1:${port()}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, chatId: CHAT, place: PLACE }), signal: mine.signal });
+      const known = await sure();
+      const res = await fetch(`http://127.0.0.1:${port()}/api/voice/ask-stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, chatId: CHAT, place: PLACE, spoke: Date.now() - began + LOOKED_MS, sure: known === true ? "1" : known || "0" }), signal: mine.signal });
       if (!res.ok) throw new Error(`the assistant answered ${res.status}`);
       const decoder = new TextDecoder();
       let rest = "";

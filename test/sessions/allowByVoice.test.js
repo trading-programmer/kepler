@@ -94,7 +94,7 @@ test("what it wants stands there before it is allowed: the command, the change i
   const c = await shows({ kind: "command", text: "rm -rf build <x>", more: "run_in_background: true" }, "Clean up");
   assert.deepEqual([c.state, c.at], ["waits for your permission", "asks"]);
   assert.match(c.ask.html, /It wants to run this<\/h4>\n<pre><code>Clean up<\/code><\/pre>\n<pre><code>rm -rf build &lt;x&gt;<\/code><\/pre>\n<pre><code>run_in_background: true<\/code><\/pre><\/div>$/);
-  assert.deepEqual([c.ask.must, c.ask.below], ["Say: yes, I allow that. Or no.", "It goes on below. First say: all the way down."], "apart from it, so it is in sight however long that is");
+  assert.deepEqual([c.ask.must, c.ask.below], ["Say: yes, I allow that now, please. Or no.", "It goes on below. First say: all the way down."], "apart from it, so it is in sight however long that is");
   assert.deepEqual([(await shows({ kind: "command", text: "x", cut: true })).ask].map((a) => [a.must, a.below]), [["This is too long for the screen. It can only be allowed in the session itself.", ""]]);
   assert.match((await shows({ kind: "file", text: "src/a.js", change: "- old\n+ new" })).ask.html, /<pre><code>src\/a\.js<\/code><\/pre>.*<pre><code>- old\n\+ new<\/code><\/pre>/s);
   assert.match((await shows({ kind: "plan", text: "1. first\n2. then" })).ask.html, /<ol><li>first<\/li><li>then<\/li><\/ol>/);
@@ -117,6 +117,8 @@ test("only the one that stood there, and only while it is still the one: another
   assert.match((await decide("room:1", "allow")).reply, /goes on below/);
   seen = { id: "p2", whole: true };
   assert.match((await decide("room:1", "allow", { sure: false })).reply, /know your voice/);
+  assert.match((await decide("room:1", "allow", { sure: "none" })).reply, /^Anybody could have said that/, "an open microphone that knows no voice");
+  assert.match((await decide("room:1", "allow", { sure: "failed" })).reply, /^I could not check/);
   host.all[1].asks.push({ id: "p3", tool: "Bash", title: "Destroy?", input: { command: "terraform destroy" } });
   await talks.open("room:1", { title: "Doors" });
   await soon();

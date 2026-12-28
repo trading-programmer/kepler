@@ -17,7 +17,7 @@ function setUp({ lines = [] } = {}) {
       return { ok: true, body: (async function* () { for (const l of lines) yield Buffer.from(`${JSON.stringify(l)}\n`); await new Promise((r, no) => { release = r; signal.addEventListener("abort", () => no(Object.assign(new Error("cut"), { name: "AbortError" }))); }); })() };
     },
   });
-  return { ear, did, asked, says: (t) => hands.send("one", t), hears: (...e) => { events = e; return ear.push("m", Buffer.alloc(2)); }, release: () => release() };
+  return { ear, did, asked, says: (t, how = { began: Date.now(), sure: async () => true }) => hands.send("one", t, undefined, how), hears: (...e) => { events = e; return ear.push("m", Buffer.alloc(2)); }, release: () => release() };
 }
 
 test("what was said is asked at its place, and what the answer says is known against its echo", async () => {
@@ -28,6 +28,15 @@ test("what was said is asked at its place, and what the answer says is known aga
   await soon();
   assert.deepEqual([k.asked[0].text, k.asked[0].place, k.asked[0].chatId], ["how late is it", PLACE, "dashboard:owner"]);
   assert.deepEqual(k.did.slice(-2), ["says It is noon.", "says It is noon. And it rains."]);
+});
+
+test("when it was begun and whether the voice is known go along: a permission counts by that", async () => {
+  const k = setUp();
+  k.says("I allow it", { began: Date.now() - 20_000, sure: async () => true });
+  await soon();
+  for (const known of [false, "none", "failed"]) { k.says("I allow it", { began: Date.now(), sure: async () => known }); await soon(); }
+  assert.ok(k.asked[0].spoke >= 21_000 && k.asked[0].spoke < 23_000, "said long before it was taken for finished");
+  assert.deepEqual(k.asked.map((a) => a.sure), ["1", "0", "none", "failed"]);
 });
 
 test("speaking into the answer, or a word for quiet, ends it", async () => {

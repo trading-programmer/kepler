@@ -19,7 +19,7 @@ import { createSegmenter, segmentPauseMs, MIN_SPEECH_MS, RATE } from "./sttLive.
 import { offlineStt, VAD_FRAME } from "./sttLocal.js";
 import { transcribeSegment } from "./stt.js";
 import { joinSegment } from "./sttCorrect.js";
-import { ownerVoice, createOwnerGate, speechOf } from "./ownerVoice.js";
+import { ownerVoice, createOwnerGate, join, speechOf } from "./ownerVoice.js";
 import { createTurnEnd } from "./turnEnd.js";
 import { language } from "../core/identity.js";
 
@@ -31,6 +31,8 @@ const WHOLE_S = 15;               // what was said is recognized again as a whol
 const ONSET_MS = 96;              // speech this long (the VAD waited 100 ms already) is the owner speaking
 const PEEK_MS = 640;              // over Kepler's voice this much of it is recognized to tell the two apart, again with as much more …
 const HUSH_MS = 160;              // … or what there is of it once it pauses this long: "Ruhe" is short
+const BREATH_MS = 320;            // quiet for this long between two words: somebody else may have said the second
+const SURE_MS = 10_000;           // speech longer than this is no order
 const LEAD_MS = 500;              // with this much from before it, for the first word
 const GONE_MS = 10_000;           // no audio for this long: the page is gone
 const LATE_MS = 3000;             // what the voice said before its present text may echo this long into it (the room, the network, the voice filter)
@@ -104,19 +106,32 @@ function distance(a, b) {
   return row[b.length];
 }
 
-// send(key, text, client), interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the
+// send(key, text, client, { began, sure() }): when they began to say it, and whether that was the owner's voice (surely). interrupt(key): the session's (assistant/sessionHost.js); onTaken(key): another session has the
 // microphone now; owner: whose voice counts; turnEnd: whether they are done; engine, transcribe, pauseMs, endMs, now: a test's own.
 export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = ownerVoice(), turnEnd = createTurnEnd(), engine = offlineStt, transcribe = transcribeSegment, pauseMs = segmentPauseMs, endMs = END_MS, now = Date.now } = {}) {
   let mic = null; // { id, key, client, … }: the one microphone open
   const spoken = new Map(); // key → [{ text, until }]: what Kepler's voice says in the session, and what it said just before (until: when the next text came)
 
+  // Whether all of it was the owner's voice, for what only they may say: each piece between two pauses by itself, more strictly than what is
+  // heard, where a short word goes with the one before it. true; false: another's, or too short to tell; "none": nobody's voice
+  // is known; "failed".
+  async function surely(pieces, ms) {
+    if (!owner.on()) return "none";
+    const said = pieces.filter((p) => p.length * FRAME_MS >= ONSET_MS);
+    if (!said.length || ms > SURE_MS) return false;
+    try {
+      for (const p of said) if (!(await owner.surely(join(p), p.length * FRAME_MS))) return false;
+      return true;
+    } catch (e) { console.warn(`[hands-free] whose voice that was is not known: ${e.message}`); return "failed"; }
+  }
+
   // Rejects when offline recognition cannot run here (no model): said when it is switched on.
   async function open(key, { id, client }) {
     await Promise.all([engine().warm(), owner.on() && owner.warm()]);
     if (mic && mic.key !== key) onTaken(mic.key);
-    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", parts: [], whole: null, before: "", judged: "", open: false, run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, chain: Promise.resolve(), pending: 0 };
+    const vad = engine().vad(), m = { id, key, client, at: now(), events: [], text: "", parts: [], whole: null, before: "", judged: "", open: false, run: 0, silent: 0, heard: false, speaking: false, over: false, sure: false, frames: [], peeking: false, leaks: false, looked: 0, spoke: 0, word: "", turn: 0, began: 0, pieces: [[]], voiced: 0, chain: Promise.resolve(), pending: 0 };
     const tell = (e) => { if (mic === m) m.events.push(e); };
-    const reset = () => { Object.assign(m, { text: "", parts: [], whole: null, before: "", judged: "", open: false, heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", turn: m.turn + 1 }); };
+    const reset = () => { Object.assign(m, { text: "", parts: [], whole: null, before: "", judged: "", open: false, heard: false, over: false, sure: false, run: 0, silent: 0, frames: [], word: "", pieces: [[]], voiced: 0, turn: m.turn + 1 }); };
     const sure = () => { m.sure = true; turnEnd.open(); tell({ type: "speech" }); };
     // What the voice said while this was being said: its text, and the one before where the two run into each other.
     const said = () => (spoken.get(key) ?? []).filter((s) => s.until === null || (m.heard ? m.began : now()) - s.until < LATE_MS).map((s) => s.text).join(" ");
@@ -152,11 +167,12 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
     function end() {
       const text = m.text.trim() || m.word, none = !words(text).length;
       const order = command(text) ?? (m.over && (none ? gate : isHush(text)) ? "quiet" : null); // the owner's for sure, whatever it was
+      const { pieces, voiced: ms } = m, how = { began: m.began, sure: () => surely(pieces, ms) };
       reset();
       if (none && !order) { tell({ type: "nothing" }); return; }
       try {
         if (order === "stop") Promise.resolve(interrupt(key)).catch((e) => tell({ type: "error", error: e.message }));
-        else if (!order) send(key, text, m.client);
+        else if (!order) send(key, text, m.client, how);
         tell(order ? { type: order } : { type: "sent", text });
       } catch (e) { tell({ type: "error", error: e.message }); }
     }
@@ -181,6 +197,11 @@ export function createHandsFree({ send, interrupt, onTaken = () => {}, owner = o
       vad(frame) {
         if (begun) return true;
         const speech = judged ?? vad.speech(frame);
+        if (speech) {
+          if (m.silent >= BREATH_MS) Object.assign(m, m.heard ? { pieces: [...m.pieces, []] } : { pieces: [[]], voiced: 0 });
+          m.voiced += FRAME_MS;
+          if (m.voiced <= SURE_MS) m.pieces.at(-1).push(frame);
+        }
         m.run = speech ? m.run + FRAME_MS : 0;
         m.silent = speech ? 0 : m.silent + FRAME_MS;
         if (!m.sure) m.frames.push(frame);

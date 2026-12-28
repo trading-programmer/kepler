@@ -30,6 +30,8 @@ const GOING_DB = 9;                // while they talk they may drop this much: a
 // Short pieces are less alike: of 0.9 s each, one in five of the owner's stayed under their bar, and 99 of 100 of twenty
 // other people's. Where the owner is talking already, two in a hundred are lost instead, and a tenth of the others' passes.
 const BRIEF = 0.8, GOING = 0.65;   // that much of the bar for speech under LOOK_MS, and for what goes on
+const SURE = 0.45;                 // what only the owner may say has to be this alike, however loud: real voices came to 0.28 at most beside the
+                                   // owner's print, made ones to 0.50 (two of one maker); one in eight of the owner's own sentences of 1.3 s is asked for again
 const FAR = 0.5;                   // speech from farther off has to be this alike: a television's passed at 0.38 to 0.44 now and then
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -124,8 +126,15 @@ export function createOwnerVoice({ file = path.resolve("data", "owner-voice.json
     return prints.some((p) => alike(vector, p.print) >= (near(p) ? p.least * (going ? GOING : ms < LOOK_MS ? BRIEF : 1) : FAR));
   }
 
+  // Whether this is the owner for what only they may say (assistant/handsFree.js): by the voice alone, never by how near it is.
+  async function surely(samples, ms) {
+    if (ms < SHORT_MS) return false;
+    const vector = unit(await embedder.embed(samples));
+    return Object.values(read().prints).some((p) => alike(vector, p.print) >= SURE);
+  }
+
   return {
-    state, on, learn, owns, model,
+    state, on, learn, owns, surely, model,
     // The model loaded before the first word needs it; rejects with why it cannot. Let go once nobody listens.
     warm: () => embedder.embed(new Float32Array(RATE)).then(() => {}),
     release: () => embedder.release(),

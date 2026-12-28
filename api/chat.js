@@ -584,7 +584,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
 
       // "Open session web-app", said to Kepler One (assistant/one/open.js), also out of another session.
       // … and "allow", or no, to one that waits for a permission (assistant/one/allow.js).
-      const onBig = chatId === DASHBOARD_CHAT && !attached && !other && big.here(place), opened = onBig ? (await opens(place, transcript)) ?? (await decides(place, transcript, { start: t0 - (Number(req.body?.spoke) || SPOKE_MS), sure: req.body?.sure !== '0' })) : null;
+      const onBig = chatId === DASHBOARD_CHAT && !attached && !other && big.here(place), opened = onBig ? (await opens(place, transcript)) ?? (await decides(place, transcript, { start: t0 - (Number(req.body?.spoke) || SPOKE_MS), sure: { 0: false, none: 'none', failed: 'failed' }[req.body?.sure] ?? true })) : null;
       if (opened) {
         if (opened.line || opened.changed || opened.home) await keplerOne().seeSession(); // it stands there before its name is said
         if (opened.home) keplerOne().home(); else if (opened.start) keplerOne().start();
@@ -660,10 +660,11 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         if (big.here(place ?? ear)) { const { file, contentType } = keptPicture(path.basename(p.url), { dir: picturesDir }); keplerOne().pictured(place ?? ear, { id: p.url, file, type: contentType }); }
       };
 
+      const asked = keplerOne().asking(place ?? ear);
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
         chatId, senderName, said: transcript, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent(to ? { type: 'through', ...to } : { type: 'itself' }); }, onTextDelta, onSaid, onToolCall, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
-      });
+      }).finally(asked);
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
 
       // Nothing of it was written as it went (a reply built by tool calls alone): said now.

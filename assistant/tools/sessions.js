@@ -214,7 +214,7 @@ export default [
         // Nobody there has read what it wants.
         if (a.tool !== "AskUserQuestion" && (await import('../keplers/services.js')).viaKepler(turn.question)) return `Not answered: a permission is not given through another Kepler. The owner opens the session, on Kepler One or here, and allows it there.`;
         // What stands on Kepler One is read there before it is allowed (assistant/one/allow.js), and only whole.
-        if (a.tool !== "AskUserQuestion" && (await import('../one/index.js')).keplerOne().view().state === "on") return `Not answered: while Kepler One is on, a permission is given or refused there, with the session open. The owner says "open session ${s.title}", reads what it wants, and then allows it.`;
+        if (a.tool !== "AskUserQuestion" && (await import('../one/index.js')).keplerOne().guards()) return `Not answered: while Kepler One is on, and for what was said to it, a permission is given or refused there, with the session open. The owner says "open session ${s.title}", reads what it wants, and then allows it.`;
         // It came to the front while they spoke: their yes was for the one before it, which was answered on the screen.
         if (a.tool !== "AskUserQuestion" && inFrontFor(s.key) < JUST_NOW_MS) return `Not answered: what ${s.title} asks now came up only just now, after the owner began to speak. Tell them what it wants (${exactly(a.tool, a.input) ?? a.title ?? a.tool}) and ask again.`;
         const r = answerFor(s.key, a, text, { origin: turn.origin });

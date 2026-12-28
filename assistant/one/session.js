@@ -7,11 +7,11 @@ const LOOK_MS = 1000;
 const WORDS = {
   en: {
     working: "at work", workingFor: "at work for {m} min", asks: "waits for your answer", rights: "waits for your permission", idle: "done", idleFor: "done for {m} min", asleep: "asleep", away: "cannot be reached right now",
-    command: "It wants to run this", file: "It wants to change this file", write: "It wants to write this file", plan: "It has a plan and waits for your word", url: "It wants to open this page", tool: "It wants to use {tool}", hint: "Say: yes, I allow that. Or no.", below: "It goes on below. First say: all the way down.", cut: "This is too long for the screen. It can only be allowed in the session itself.",
+    command: "It wants to run this", file: "It wants to change this file", write: "It wants to write this file", plan: "It has a plan and waits for your word", url: "It wants to open this page", tool: "It wants to use {tool}", hint: "Say: yes, I allow that now, please. Or no.", below: "It goes on below. First say: all the way down.", cut: "This is too long for the screen. It can only be allowed in the session itself.",
   },
   de: {
     working: "arbeitet", workingFor: "arbeitet seit {m} Min.", asks: "wartet auf deine Antwort", rights: "wartet auf deine Erlaubnis", idle: "fertig", idleFor: "fertig seit {m} Min.", asleep: "schläft", away: "gerade nicht erreichbar",
-    command: "Sie will das hier ausführen", file: "Sie will diese Datei ändern", write: "Sie will diese Datei schreiben", plan: "Sie hat einen Plan und wartet auf dein Okay", url: "Sie will diese Seite öffnen", tool: "Sie will {tool} benutzen", hint: "Sag: Ja, ich erlaube das. Oder nein.", below: "Unten geht es noch weiter. Sag vorher: ganz runter.", cut: "Das ist zu lang für den Schirm. Erlauben geht nur in der Session selbst.",
+    command: "Sie will das hier ausführen", file: "Sie will diese Datei ändern", write: "Sie will diese Datei schreiben", plan: "Sie hat einen Plan und wartet auf dein Okay", url: "Sie will diese Seite öffnen", tool: "Sie will {tool} benutzen", hint: "Sag: Ja, ich erlaube dir das jetzt. Oder nein.", below: "Unten geht es noch weiter. Sag vorher: ganz runter.", cut: "Das ist zu lang für den Schirm. Erlauben geht nur in der Session selbst.",
   },
 };
 const say = (key, vars) => phrase(WORDS, key, vars);

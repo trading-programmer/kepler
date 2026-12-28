@@ -46,6 +46,14 @@ test("a voice from farther off has to be more alike than one near the microphone
   assert.deepEqual([await at(0.33).owns(near, 1280), await at(0.33).owns(speech(960, 0.15), 960), await at(0.25).owns(speech(960, 0.15), 960)], [false, true, false], "a short piece is less alike");
 });
 
+test("for what only the owner may say the voice alone counts: no short word for being near, no lower bar for a brief one", async (t) => {
+  const { file } = voice(t);
+  fs.writeFileSync(file, JSON.stringify({ on: true, prints: { phone: { print: [1, 0], least: 0.3, level: -17 } } }));
+  const at = (x) => createOwnerVoice({ file, model: {}, embedder: { embed: async () => [x, Math.sqrt(1 - x * x)] } });
+  const sure = (x, ms, level = 0.15) => at(x).surely(speech(ms, level), ms);
+  assert.deepEqual([await sure(0.9, 768), await sure(0.4, 960), await sure(0.4, 1600), await sure(0.5, 960), await sure(0.5, 960, 0.02)], [false, false, false, true, true]);
+});
+
 test("what the VAD adds after a word is no speech, a quieter word is", () => {
   const heard = speechOf({ speech: () => true });
   assert.deepEqual([ME, ME, 0.001, 0.001, 0.1].map((x) => heard(speech(MS, x))), [true, true, false, false, true]);

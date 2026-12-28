@@ -55,6 +55,22 @@ test("opened at once, on when the page shows it, and the way back: the light fir
   assert.deepEqual([did, seen, one.knows(k)], [["open 1", "close 1"], ["opening", "on", "closing", "closing", "off"], false]);
 });
 
+test("a permission is given only there while it is on, comes or goes, and for what was said to it: closing it is no way round", async () => {
+  const { one, key } = setUp();
+  assert.equal(one.guards(), false);
+  one.asking("pc")();
+  assert.equal(one.guards(), false, "said elsewhere");
+  await one.open();
+  assert.equal(one.guards(), true, "it comes");
+  await soon();
+  one.said(key(), { what: "shown", page: "a" });
+  const answered = one.asking("pc:open"); // "close Kepler One and allow it"
+  await one.close();
+  assert.deepEqual([one.view().state, one.guards()], ["off", true]);
+  answered();
+  assert.equal(one.guards(), false);
+});
+
 test("closed while the screen still wakes: nothing is tried any more, and it is put back once it is there", async () => {
   let awake;
   const { one, did, run } = setUp({ open: () => new Promise((resolve) => { awake = resolve; }) });

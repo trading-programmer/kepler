@@ -77,6 +77,7 @@ export function createOne({
   let run = null;      // { key, screen, provider, state, coming, pages, page: the newest one's id, pressed, lines: Map(send → its page), again, timer, away, silent }
   let error = null, known = [], readAt = 0;
   const listeners = new Set();
+  let asked = 0; // what was said to it and is still being answered
   const view = () => ({ state: run?.state ?? "off", screen: run?.screen.name ?? known.find((s) => s.id === chosen())?.name ?? null, chosen: chosen(), needs: missing() ? "voice" : chosen() ? null : "screen", why: missing() ? WHY[missing()] : null, error });
   const tell = () => { const v = view(); for (const fn of listeners) fn(v); };
 
@@ -269,7 +270,12 @@ export function createOne({
       if (!mine.lines.size && run === mine && mine.state === "on") quietFor(mine, "away", awayMs, () => shut(mine, null, !!mine.screen.press)); // its browser was left
     };
   }
-  return { view, screens, look, options, keyed: () => mic()?.place === "pc", // talked to with F8
+  return { view, screens, look, options,
+    // A permission is given there, read and by the owner's own word, never through the assistant: while it is on, comes or goes, and
+    // for whatever was said to it, also when that closes it ("close Kepler One and allow it"). asking(place) → what ends it.
+    guards: () => asked > 0 || view().state !== "off",
+    asking(place) { if (!talk.here(place) && place !== OPEN_PLACE) return () => {}; asked++; return () => { asked--; }; },
+    keyed: () => mic()?.place === "pc", // talked to with F8
      named: () => waiting.names(), listed: () => (run?.state === "on" && reads.home ? waiting.all() : null), home: () => { reads.home = true; readable(); toPage({ type: "home", html: waiting.page() }); }, start: () => { reads.home = false; readable(); toPage({ type: "start" }); }, microphones, micOptions, devices, pickDevices, talk, ear,
     // A picture or film on it: the assistant's own ({ id, file, type }), what the owner says about it, "stop" said to all that sounds, and its file for the page.
     pictured(place, { id, file, type }) { if (talk.here(place)) shows.from("talk", { id, kind: "image", name: "", fresh: true }, async () => ({ file, type })); },

@@ -43,7 +43,7 @@ It waits for you:
 
 | Say | What comes of it |
 | --- | --- |
-| "I allow it" | It may do what stands there. "Yes" alone is not enough, somebody in the room may have meant somebody else. All of it has to have been on the screen. |
+| "Yes, I allow that now, please" | It may do what stands there. "Yes" alone is not enough, somebody in the room may have meant somebody else. All of it has to have been on the screen. With this computer's own microphone it counts only in your voice, said in one go: teach it to Kepler first ("Learn my voice", in a session beside Hands-free). A voice very like yours may still pass. |
 | "No" | It does not. |
 | "No, take the other folder" | It does it the way you say. |
 | "The second one" | Picks one of the answers to its question; or say it in your own words. |

@@ -7,12 +7,12 @@ const PHRASES = {
   en: {
     allowed: "Alright, it goes on.", denied: "Alright, it does not.", told: "I told it.", back: "{said} You are back at {title}.", unsure: "A yes is not enough here. What to say is on the screen.",
     waits: "It cannot answer right now, it waits for you. What to say is on the screen.", other: "Something else is there now. Have a look at it first.", more: "It goes on below. Have a look at the end first.",
-    cut: "That is too long for the screen, it only works in the session itself.", voice: "That was too short to know your voice. Please say it as a whole sentence.", first: "The session has to be open for that. Open it first.",
+    cut: "That is too long for the screen, it only works in the session itself.", voice: "That was not enough to know your voice. Please say the whole sentence, in one go.", none: "Anybody could have said that. In a session, beside Hands-free, you can have me hear only you.", failed: "I could not check whose voice that was. Please say it once more.", first: "The session has to be open for that. Open it first.",
   },
   de: {
     allowed: "Alles klar, sie macht weiter.", denied: "Gut, dann lässt sie es.", told: "Hab ich ihr gesagt.", back: "{said} Du bist wieder bei {title}.", unsure: "Ein Ja reicht hier nicht. Was du sagen musst, steht auf dem Schirm.",
     waits: "Die kann gerade nicht antworten, die wartet auf dich. Was du sagen musst, steht auf dem Schirm.", other: "Da steht jetzt was anderes. Schau es dir erst kurz an.", more: "Da geht es unten noch weiter. Schau dir erst das Ende an.",
-    cut: "Das ist zu lang für den Schirm, das geht nur in der Session selbst.", voice: "Das war zu kurz, um deine Stimme zu erkennen. Sag es bitte in einem ganzen Satz.", first: "Dafür muss die Session offen sein. Mach sie erst auf.",
+    cut: "Das ist zu lang für den Schirm, das geht nur in der Session selbst.", voice: "Daran habe ich deine Stimme nicht sicher erkannt. Sag bitte den ganzen Satz, in einem Zug.", none: "Das kann jeder gesagt haben. In einer Session, neben Hands-free, stellst du ein, dass ich nur dich höre.", failed: "Ich konnte nicht prüfen, wessen Stimme das war. Sag es bitte nochmal.", first: "Dafür muss die Session offen sein. Mach sie erst auf.",
   },
 };
 const WORDS = {
@@ -52,7 +52,7 @@ export function decisionOf(text, { language = "en", name = "" } = {}) {
 // talks: sessionTalk; seenBy(start): the permission that stood on the screen when the owner began to speak (talk.js).
 // → decide(place, text, { start, sure }): null where no permission is waited for there or the words are for leaving (with none open
 // "I allow it" goes nowhere while one waits for that: the assistant would give it to one that nobody has read), else
-// { reply, line, changed }: line, whom the owner speaks to from now on. sure: false where it is not known whose voice it was.
+// { reply, line, changed }: line, whom the owner speaks to from now on. sure: true, or why it is not known to be their voice: false (too short, or another's), "none" (Kepler knows no voice), "failed".
 export function createDecider({ talks, seenBy, language, name }) {
   return async function decide(place, text, { start = Date.now(), sure = true } = {}) {
     const waits = await talks.waitsAt(place);
@@ -66,7 +66,7 @@ export function createDecider({ talks, seenBy, language, name }) {
     if (!ask) return only("other");
     if (d.allow && ask.cut) return only("cut");
     if (d.allow && !seen.whole) return only("more");
-    if (d.allow && !sure) return only("voice");
+    if (d.allow && sure !== true) return only(sure || "voice");
     let r;
     try { r = await talks.allow(place, ask.id, d); } catch (e) { if (!/no longer open|not open on a big screen/.test(e.message)) throw e; return only("other"); }
     const said = phrase(PHRASES, d.allow ? "allowed" : d.message ? "told" : "denied");

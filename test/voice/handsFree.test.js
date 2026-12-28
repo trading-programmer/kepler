@@ -11,9 +11,9 @@ const audio = (ms, loud) => { const b = Buffer.alloc(Math.round(ms / 32) * FRAME
 const EVERYONE = { on: () => false, release() {} };
 const DONE = { open() {}, done: async () => true, close() {} };
 async function setup(texts, { key = "k1", endMs, owner = EVERYONE, turnEnd = DONE, before = () => {} } = {}) {
-  const sent = [], stopped = [], taken = [];
+  const sent = [], how = [], stopped = [], taken = [];
   const hands = createHandsFree({
-    send: (...a) => sent.push(a), interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner, turnEnd,
+    send: (key, text, client, known) => { sent.push([key, text, client]); how.push(known); }, interrupt: async (k) => { stopped.push(k); }, onTaken: (k) => taken.push(k), owner, turnEnd,
     engine: () => ({ warm: async () => {}, vad: () => ({ speech: (f) => Math.abs(f[0]) > 0.1 }) }),
     transcribe: async () => texts.shift() ?? "", pauseMs: () => 500, endMs,
   });
@@ -25,12 +25,12 @@ async function setup(texts, { key = "k1", endMs, owner = EVERYONE, turnEnd = DON
     for (let left = ms; left > 0; left -= 128) { events.push(...hands.push(key, "mic", audio(Math.min(left, 128), loud), opts).events); await tick(); }
     return events;
   };
-  return { hands, hear, sent, stopped, taken };
+  return { hands, hear, sent, how, stopped, taken };
 }
 const types = (events) => events.map((e) => e.type);
 
 test("what the owner says goes into the session once they are quiet; a pause in it does not send, more words after it are the next message", async () => {
-  const { hear, sent } = await setup(["Schau dir", "Schau dir den Build an", "und die Tests"]); // the whole of it again with each stretch
+  const { hear, sent, how } = await setup(["Schau dir", "Schau dir den Build an", "und die Tests"]); // the whole of it again with each stretch
   assert.deepEqual(types(await hear(960, true)), ["speech"]);
   assert.deepEqual(await hear(800, false), [{ type: "text", text: "Schau dir" }]);
   await hear(960, true);
@@ -38,6 +38,8 @@ test("what the owner says goes into the session once they are quiet; a pause in 
   const end = await hear(2432, false);
   assert.deepEqual(types(end), ["text", "sent"]);
   assert.deepEqual(sent, [["k1", "Schau dir den Build an", "pc"]]);
+  assert.equal(await how[0].sure(), "none", "no filter: it may be anybody's voice");
+  assert.ok(how[0].began <= Date.now() && how[0].began > Date.now() - 60_000);
   await hear(960, true);
   await hear(2432, false);
   assert.equal(sent[1][1].toLowerCase(), "und die tests");
@@ -151,6 +153,27 @@ test("only the owner's voice: someone else's is nothing, over Kepler's voice the
   assert.equal(types(await hear(1280, true, { speaking: true }))[0], "speech");
   assert.equal(types(await hear(2560, false)).at(-1), "sent");
   assert.deepEqual(sent.map((s) => s[1]), ["Wait now"]);
+});
+
+test("whether it was surely the owner's voice: every piece of it by itself, each long enough to tell", async () => {
+  const looked = [], owner = { on: () => true, warm: async () => {}, release() {}, owns: async () => true, surely: async (samples, ms) => { looked.push(ms); return ms >= 800 && ms < 1200; } };
+  const { hear, sent, how } = await setup(["I allow that", "Allow", "Yes okay good", "Yes okay good allow", "Somebody else's sentence"], { owner });
+  await hear(1024, true);
+  await hear(2560, false);
+  await hear(384, true);
+  await hear(2560, false);
+  await hear(1024, true); // the owner …
+  await hear(640, false);
+  await hear(512, true); // … and a word behind it: the filter lets it through with what came before
+  await hear(2560, false);
+  await hear(1536, true);
+  await hear(2560, false);
+  assert.equal(sent.length, 4);
+  const known = [];
+  for (const h of how) known.push(await h.sure());
+  assert.deepEqual([known, looked], [[true, false, false, false], [1024, 384, 1024, 512, 1536]]);
+  owner.surely = async () => { throw new Error("let go"); };
+  assert.equal(await how[0].sure(), "failed");
 });
 
 test("the owner's short word over Kepler's voice cuts it off even where no word was recognized", async () => {
