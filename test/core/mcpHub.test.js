@@ -4,10 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
-import { startMcpHub, hubToken, hubMcpServers, hubServers, hubPorts, assignHubPorts, registrationPlan, registerHubServers } from "../../assistant/mcpHub.js";
+import { startMcpHub, hubToken, hubMcpServers, hubServers, hubPorts, assignHubPorts, portFree, registrationPlan, registerHubServers } from "../../assistant/mcpHub.js";
 
 const SERVERS = [
   { name: "ci-tools", port: 8092, command: "node", args: ["ci/server.js"] },
@@ -116,6 +117,17 @@ test("ports: a server that is to run gets the port its old setting named, else t
   assert.equal(hubToken(file), token, "the token kept with them");
   const again = await assignHubPorts({ config: { plugins: { jenkins: { mcpPort: 9200 } } }, active: () => true, builtIn: { "kepler-jenkins": { plugin: "jenkins" } }, file, free: async () => { throw new Error("no new port asked for"); } });
   assert.equal(again["kepler-jenkins"], 8094, "a kept port stays");
+});
+
+test("a port is taken when a program listens on it, on every address as well as on this computer's own", async () => {
+  for (const host of [undefined, "127.0.0.1"]) {
+    const other = net.createServer();
+    await new Promise((ok) => other.listen({ port: 0, host }, ok));
+    const { port } = other.address();
+    assert.equal(await portFree(port), false, host ?? "every address");
+    await new Promise((ok) => other.close(ok));
+    assert.equal(await portFree(port), true);
+  }
 });
 
 test("Claude Code: each running built-in server registered as itself with the token, a changed one replaced, one that stopped taken out, others left alone", () => {

@@ -57,12 +57,14 @@ const validPort = (p) => Number.isInteger(p) && p >= 1 && p <= 65535;
 const toolsOn = (config, plugin) => config.plugins?.[plugin]?.claudeTools !== false;
 const wanted = (config, active, builtIn) => Object.entries(builtIn).filter(([, s]) => active(s.plugin) && toolsOn(config, s.plugin));
 
-// Whether nothing listens on the port here.
-export const portFree = (port) => new Promise((resolve) => {
+// Whether nothing listens on the port here. Asked of 127.0.0.1 and of every address: Windows lets a server on the one
+// start beside a program on all of them, and it would take that program's calls from this computer.
+const canListen = (port, host) => new Promise((resolve) => {
   const s = net.createServer();
   s.once("error", () => resolve(false));
-  s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+  s.listen({ port, host }, () => s.close(() => resolve(true)));
 });
+export const portFree = async (port) => await canListen(port, "127.0.0.1") && canListen(port);
 
 // A port for each built-in server that is to run and has none yet: the one its plugin's old MCP port setting named
 // (plugins.<id>.mcpPort, before Kepler picked them), else the first free one from 8091 on — none Kepler, another hub
