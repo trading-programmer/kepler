@@ -232,9 +232,8 @@
       },
       has: (id) => items.has(id),
       el: (id) => items.get(id)?.el ?? null,
-      // Placed by the owner's hand (maximized or not), and whether any window is.
+      // Placed by the owner's hand (maximized or not).
       own: (id) => !!rects[id] && !rects[id].auto,
-      touched: () => Object.values(rects).some((r) => !r.auto),
       // Of these the one that lies on top.
       top: (ids) => ids.filter((id) => rects[id]).sort((a, b) => rects[b].z - rects[a].z)[0] ?? null,
       // Shown or not (the chat docked, the station open). Hidden, it has its own styles back.
@@ -262,13 +261,6 @@
         rects = saved && typeof saved === "object" ? structuredClone(saved) : {};
         topZ = Math.max(0, ...Object.values(rects).map((r) => r.z || 0));
         if (on) for (const id of items.keys()) if (items.get(id).shown) place(id);
-      },
-      // Every window back home (Reset layout).
-      reset() {
-        rects = {};
-        topZ = 0;
-        if (on) for (const id of items.keys()) if (items.get(id).shown) place(id);
-        changed();
       },
       // A window wider by dw (a chat that has what it changed beside it), between left and right as far as there is room; with
       // dw negative again as it was before.

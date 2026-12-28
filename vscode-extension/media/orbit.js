@@ -1051,7 +1051,6 @@
       ...station("around"),
       ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins", sky: marketSky() }),
       ...p("around", "Settings", () => zoomSettings(), { bar: window.innerWidth > 520, words: "options setup connections voice" }),
-      ...p("around", "Windows back in place", () => desk.reset(), { does: true, on: docked() && desk.touched(), words: "reset desk layout" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
       ...p("around", archiveOn ? "Without the archive" : "With the archive", () => showArchive(!archiveOn), { does: true, on: narrowQ.matches && archivedN() > 0, words: "archived sessions" }), // else its sign in the bar
       ...p("around", "Screensaver", startSaver, { does: true, on: !device && on("screensaver"), words: "lock black earth" }),
