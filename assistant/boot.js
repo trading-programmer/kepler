@@ -55,9 +55,12 @@ function voice() {
 // What the sequence shows, or null when it is not due: switched off, already seen since this start, or the setup not done.
 // The sessions and today's meetings are the page's own to add.
 export function bootStory(now = new Date()) {
-  const s = settings(), cfg = getConfig();
-  if (shown || !s.sequence || !isSetUp()) return null;
-  const onCopilot = cfg.llm?.chatProvider === "copilot", repos = repoNames(cfg.atlas?.repos ?? []).length, v = voice();
+  const s = settings();
+  return shown || !s.sequence || !isSetUp() ? null : storyNow(now);
+}
+// This Kepler in names and numbers, for the start sequence and for Kepler One (one/pages.js).
+export function storyNow(now = new Date()) {
+  const cfg = getConfig(), onCopilot = cfg.llm?.chatProvider === "copilot", repos = repoNames(cfg.atlas?.repos ?? []).length, v = voice();
   return {
     name: assistantName(), version: KEPLER_VERSION, facts: countMemories(), sound: bootSoundOn(cfg) && !inMuteWindow(cfg) && !inMeetingNow(),
     greeting: openingFor(partOfDay(now)).text, lines: Object.fromEntries(["none", "one", "more"].map((k) => [k, phrase(PHRASES, k, { n: "{n}" })])),

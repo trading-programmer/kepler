@@ -89,30 +89,45 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
     }
   }
   const isOn = (t) => tv.about(t.address).then((a) => a.on, (e) => { if (e.silent) return null; throw e; }); // null: no answer
+  // The same, asked twice a moment apart: one answer may get lost, and a TV that is on must not count as off.
+  const isOnNow = async (t) => { const again = wait(300).then(() => isOn(t)); again.catch(() => {}); return (await Promise.race([isOn(t), again])) ?? again; };
   // ready: more is wanted of it than to be on, so what takes that has to answer, too.
-  async function switchOn(t, ready) {
-    let on = await isOn(t), pressed = false;
-    if (on) return;
+  // quit(): no longer wanted. One that is waking already comes on all the same: waited for a while, to be put out again.
+  // → whether it was on before.
+  async function switchOn(t, ready, quit = () => false) {
+    let on = await isOnNow(t), pressed = false, woken = 0;
+    if (on) return true;
     if (!t.mac && on === null) throw new Error("it does not answer, and did not tell its network address: it cannot be woken from here");
     for (let i = 0; i < 40; i++) {
-      if (t.mac) await net.wake(t.mac);
+      if (quit() && now() - woken > 15_000 * pace) return false;
+      if (t.mac && !quit()) { await net.wake(t.mac); woken = now(); }
       await wait(1000);
       on = await isOn(t);
       if (on) {
         for (let k = 0; ready && k < 20; k++) { try { await tv.volume(t.address); break; } catch (e) { if (!e.silent) throw e; await wait(1000); } }
         await wait(1500);
-        return;
+        return false;
       }
       // Awake in the network with a dark screen: the key switches it on. Once only, a second one would switch it off.
-      if (on === false && i >= 3 && !pressed && t.token !== null) { pressed = true; try { await press(t, "KEY_POWER"); } catch (e) { if (!e.silent) throw e; pressed = false; } }
+      if (on === false && i >= 3 && !pressed && !quit() && t.token !== null) { pressed = true; woken = now(); try { await press(t, "KEY_POWER"); } catch (e) { if (!e.silent) throw e; pressed = false; } }
     }
     throw new Error("it did not come on. On the TV, Settings > General > Network > Expert Settings > Power On with Mobile has to be allowed");
   }
-  async function switchOff(t) {
-    if (!(await isOn(t))) return;
-    await press(t, "KEY_POWER");
-    tv.close();
-    for (let i = 0; i < 16; i++) { await wait(500); if (!(await isOn(t))) return; }
+  // No answer is not off: a busy TV owes one now and then, and still takes the key; one that is really off takes none, either.
+  // after: a key for the moment in which its picture is out already and it is still awake.
+  async function switchOff(t, after = null) {
+    const on = await isOnNow(t);
+    if (on === false || (on === null && t.token === null)) return;
+    for (let again = 0; again < 2; again++) { // the key once more only when it says that it is on, long after the first
+      try { await press(t, "KEY_POWER"); } catch (e) { if (on === null && e.silent) return; throw e; }
+      if (after) { await wait(400); await press(t, after).catch((e) => { if (!e.silent) throw e; }); }
+      tv.close();
+      for (let i = 0, none = 0; i < 18; i++) {
+        await wait(500);
+        const now = await isOn(t);
+        if (now === false || (now === null && ++none === 2)) return;
+      }
+    }
     throw new Error("it is still on");
   }
   function appCalled(t, name) {
@@ -152,6 +167,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
     return { a, way };
   }
   async function openTitle(t, want) {
+    taken(t);
     const { a, way } = titleWay(t, want);
     try {
       await switchOn(t, true);
@@ -167,6 +183,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
 
   // want: { on, app, channel, press: [names of KEYS], volume, change: "louder" | "quieter", mute }; one after the other.
   async function act(t, want) {
+    if (want.on === false || want.app || want.channel || want.press?.some((k) => LEAVES.has(k))) taken(t);
     try {
       if (want.on === false) { await switchOff(t); return; }
       if (want.on || want.app) await switchOn(t, Object.keys(want).some((k) => k !== "on"));
@@ -185,6 +202,45 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
       if (want.mute !== undefined) await tv.setMuted(t.address, want.mute);
     } finally { await read(t); tell(); }
   }
+  // ── a page of Kepler's own on the whole screen (Kepler One, ctx.screens) ──
+  // run: { url(own address), opened(), pressed(), over(), gone() }. Its browser fills the screen only after OK was pressed on the page, and an OK or
+  // the start itself may get lost: each again until the page says it has it.
+  const LEAVES = new Set(["home", "exit", "source", "guide", "menu", "next channel", "previous channel"]); // keys that put something else on it
+  const pages = new Map(); // TV → { was: whether it was on, run }
+  async function showPage(t, run) {
+    if (t.token === null) throw new Error(CONNECT);
+    const mine = { was: false, run };
+    pages.set(t.id, mine);
+    mine.was = await switchOn(t, false, run.over);
+    if (run.over()) return;
+    const url = run.url(net.ownAddressFor(t.address));
+    let tries = 0;
+    for (; !run.opened() && !run.over(); tries++) {
+      if (tries === 5) throw new Error(`${t.name}'s browser did not open Kepler One's page: it has to reach this computer in the home network`);
+      await tv.browse(t.address, t.token, url).catch((e) => { if (!e.silent) throw e; });
+      for (let i = 0; i < 45 && !run.opened() && !run.over(); i++) await wait(200); // just woken it takes its time: too soon again is a second tab
+    }
+    for (let i = 0; i < 25 && run.opened() < tries && !run.over(); i++) await wait(200); // the start that was only late lies in front soon
+    for (let i = 0; i < 25 && !run.pressed() && !run.over(); i++) { await press(t, "KEY_ENTER"); await wait(400); }
+  }
+  // Something else was put on it from here: Kepler One is over, and the TV stays as it is wanted now.
+  function taken(t) { const p = pages.get(t.id); if (pages.delete(t.id)) p.run.gone(); }
+  async function hidePage(t, { taken: other = false } = {}) {
+    const p = pages.get(t.id);
+    pages.delete(t.id);
+    if (!p || other) return;
+    if (p.was && !p.run.opened()) return; // it never got there: what the TV shows is not Kepler One's
+    // Its browser opens a new tab at every start and lets go of them only by the exit key, with the browser in front. Before
+    // it goes off, the programme would be seen for a moment: so right after.
+    try { if (p.was) await press(t, "KEY_EXIT"); else await switchOff(t, "KEY_EXIT"); } catch (e) { if (!e.silent) throw e; }
+  }
+  const screens = {
+    key: "samsung-tv",
+    list: async () => [...tvs.values()].map((t) => ({ id: t.id, name: t.name, weak: true, press: true, note: t.token === null ? "Connect it first: the TV widget, Connect, then Allow on the TV" : "Television" })),
+    open: (id, run) => inTurn(() => showPage(one(id), run)),
+    close: (id, how) => inTurn(() => hidePage(one(id), how)),
+  };
+
   // One at a time: keys of two wishes would mix.
   let last = Promise.resolve();
   const inTurn = (run) => { const r = last.then(run); last = r.catch(() => {}); return r; };
@@ -212,7 +268,7 @@ export function createHome({ tv, net, store, log, pace = 1, changed = () => {}, 
   const inWords = (t) => { const s = t.state ?? OFF; return `${t.name}: ${s.on ? ["on", s.app ? `showing ${s.app}` : s.volume !== null && "showing no known app (TV programme, an input or the menu)", s.volume !== null && `volume ${s.volume}${s.muted ? ", muted" : ""}`].filter(Boolean).join(", ") : "off"}`; };
 
   return {
-    look, view, find, one, set, title, connect, inWords, playing, pause: pressAll("pause"), resume: pressAll("play"),
+    screens, look, view, find, one, set, title, connect, inWords, playing, pause: pressAll("pause"), resume: pressAll("play"),
     label: () => (lit().length === 1 ? lit()[0].name : "TV"),
     setTvApp(t, name) { t.tvapp = appCalled(t, name).name; store.keep(t); tell(); },
     looked: () => looked,

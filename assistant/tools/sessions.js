@@ -173,7 +173,7 @@ export default [
   {
     name: 'sessionConnect',
     fastLane: true,
-    description: "Puts the owner through to one of their sessions, in a room (a speaker with a microphone) and nowhere else: from their next sentence on they speak with it itself, until they say \"back\" or your name. lasting: for good, for hours of work with it, when they ask for that (\"put me through to it permanently\", \"for the next hours\"): their calling you by your name goes to it then too, and what it says later reaches them there; \"back\" ends it, your name said once more in the sentence asks you in between — tell them so. Only when they ask for exactly that (\"put me through to web-app\", \"let me talk to it myself\"); for a question to a session it is sessionAsk. Then say in one short sentence that it listens now.",
+    description: "Puts the owner through to one of their sessions, in a room (a speaker with a microphone) and nowhere else: from their next sentence on they speak with it itself, until they say \"back\" or your name. lasting: for good, for hours of work with it, when they ask for that (\"put me through to it permanently\", \"for the next hours\"): their calling you by your name goes to it then too, and what it says later reaches them there; \"back\" ends it, your name said once more in the sentence asks you in between — tell them so. Only when they ask for exactly that (\"put me through to web-app\", \"let me talk to it myself\", and with Kepler One, their big screen, open: \"open session web-app\", \"show me web-app\", it stands there then until they say \"back\"; they seldom know its name exactly, or it was misheard: take the one in your context that fits what they call or describe, by its title, its repository or what it works on, and ask back only where two fit); for a question to a session it is sessionAsk. Then say in one short sentence that it listens now.",
     schema: { session: z.string().describe("A piece of the session's name"), lasting: z.boolean().optional().describe("Until they say back, not only for this talk") },
     jsonSchema: { session: { type: 'string' }, lasting: { type: 'boolean' } },
     required: ['session'],
@@ -181,7 +181,7 @@ export default [
       const { sessionTalk } = await import('../sessionTalk.js');
       try {
         const r = await sessionTalk.connect(session, { lasting });
-        return `The owner is put through to ${r.session}${lasting ? ' until they say "back"' : ''}.${r.asks ? ` It waits for their answer, read it to them: ${r.asks}` : ''}`;
+        return `The owner is put through to ${r.session}${r.lasting ? ' until they say "back"' : ''}.${r.asks ? ` It waits for their answer, read it to them: ${r.asks}` : ''}`;
       } catch (e) {
         return `Not put through: ${e.message}`;
       }
@@ -208,6 +208,10 @@ export default [
         if (!open.length) return `${s.title} asks nothing now.`;
         // The oldest first: it is the one the session waits on.
         const a = open[0];
+        // Nobody there has read what it wants.
+        if (a.tool !== "AskUserQuestion" && (await import('../keplers/services.js')).viaKepler(turn.question)) return `Not answered: a permission is not given through another Kepler. The owner opens the session, on Kepler One or here, and allows it there.`;
+        // What stands on Kepler One is read there before it is allowed (assistant/one/allow.js), and only whole.
+        if (a.tool !== "AskUserQuestion" && (await import('../one/index.js')).keplerOne().view().state === "on") return `Not answered: while Kepler One is on, a permission is given or refused there, with the session open. The owner says "open session ${s.title}", reads what it wants, and then allows it.`;
         const r = answerFor(s.key, a, text, { origin: turn.origin });
         return `Answered ${s.title}: ${answerText(r)}.${open.length > 1 ? ` It has ${open.length - 1} more question(s) open.` : ''} Its next end is reported to the owner on its own.`;
       } catch (e) {

@@ -32,6 +32,7 @@ import { dayError } from "./away.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import { localTts, pronunciation } from "../assistant/ttsLocal.js";
 import { borrowable } from "../assistant/keplers/voice.js";
+import { SPEAKERS as ONE_SPEAKERS, keplerOne } from "../assistant/one/index.js";
 import {
   MODELS as HOLODECK_MODELS, THINKING as HOLODECK_THINKING, THINKING_LABELS as HOLODECK_THINKING_LABELS,
   DEFAULT_MODEL as HOLODECK_DEFAULT_MODEL, DEFAULT_THINKING as HOLODECK_DEFAULT_THINKING, settingsError as holodeckPairError,
@@ -176,6 +177,18 @@ export const SETTINGS = [
     { path: "voice.stt.segmentPauseMs", label: "Dictation pause (ms)", help: "Offline live dictation writes what you said at each pause this long. Shorter comes sooner but cuts sentences into pieces the recognizer guesses worse.", type: "number", min: 300, max: 3000, step: 50, default: 500, advanced: true },
     { path: "voice.stt.vocabulary", label: "Words to recognize", help: "Names and terms speech recognition should spell right, beside your name, the assistant's and your repositories. OpenAI gets them as a hint; offline recognition corrects near misses to them. What it keeps getting wrong goes after the word: Wakeword = Wakeboard, weight word.", type: "list", default: [] },
     { path: "voice.fullDuplex", label: "Full-duplex voice (prototype)", help: "Push-to-talk becomes a conversation: your speech is transcribed while you speak, and pressing the key while Kepler thinks or speaks cuts in — the next answer knows only the part you actually heard.", type: "bool", default: false },
+  ]),
+
+  ...section("voice", "Kepler One", [
+    {
+      path: "one.screen", label: "Screen", help: "Where Kepler One opens: one voice, one thing, one screen. A monitor of this computer or a television (only Samsung for now, with its plugin on); it is led by voice alone, so it needs speaking and listening set up. Its sign in the orbit's bar opens and closes it, and so does the assistant when you say so.", type: "select", default: null,
+      options: () => keplerOne().options().map((s) => ({ value: s.id, label: s.name })),
+    },
+    {
+      path: "one.mic", label: "Microphone", help: "What you talk to while Kepler One is open. None picked: one a plugin has in the room, else this computer's with F8.", type: "select", default: null,
+      options: () => keplerOne().micOptions().map((m) => ({ value: m.id, label: m.name })),
+    },
+    { path: "one.speaker", label: "Speaker", help: "Where the assistant's voice comes from while Kepler One is open: out of the screen it is on, a television's sound fills the room, or out of the device you talk to.", type: "select", default: "screen", options: ONE_SPEAKERS },
   ]),
 
   // ── Brain ──

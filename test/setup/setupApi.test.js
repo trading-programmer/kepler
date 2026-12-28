@@ -9,6 +9,7 @@ import path from "node:path";
 import express from "express";
 import { getConfig, persistConfig } from "../../core/config.js";
 import createSetupRouter from "../../api/setup.js";
+import { createOne, _useOneForTests } from "../../assistant/one/index.js";
 import { DEFAULT_ASSISTANT_NAME } from "../../core/identity.js";
 import { atlasEntries, atlasPaths, findRepos, checkTools, _resetToolsCacheForTests, tailscaleFrom, copilotUser, checkVoyage } from "../../core/setup.js";
 
@@ -206,6 +207,21 @@ test("voice: known voices and models only, the keys a choice needs", async () =>
   await call("PUT", "/api/setup/listening", { provider: "none" });
   assert.deepEqual(cfg.voice, { tts: { provider: "none" }, stt: { provider: "none" } }, "switching off drops the old voice");
   delete process.env.OPENAI_API_KEY;
+});
+
+test("Kepler One: a screen that is there, or skipped; one picked in the orbit counts", async () => {
+  _useOneForTests(createOne({ providers: () => [{ key: "monitor", list: async () => [{ id: "1", name: "Desk", main: true }], open: async () => {}, close: async () => {} }], chosen: () => cfg.one?.screen ?? null, choose: (id) => { cfg.one = { screen: id }; } }));
+  after(() => _useOneForTests(null));
+  assert.deepEqual((await call("GET", "/api/setup/screens")).data.screens.map((s) => s.id), ["monitor:1"]);
+  assert.equal((await call("PUT", "/api/setup/one", { screen: "monitor:9" })).status, 404);
+  let r = await call("PUT", "/api/setup/one", { screen: "monitor:1" });
+  assert.deepEqual([r.status, r.data.one, !!r.data.steps.one.at], [200, { screen: "monitor:1" }, true]);
+  delete cfg.setup.steps.one;
+  assert.ok((await call("GET", "/api/setup/state")).data.steps.one);
+  delete cfg.one;
+  r = await call("POST", "/api/setup/step/one", { skipped: true });
+  assert.equal(r.data.steps.one.skipped, true);
+  assert.equal((await call("PUT", "/api/setup/one", { screen: "monitor:1" })).data.steps.one.skipped, false, "skipped once, done now");
 });
 
 test("code: repos found three levels deep, picked inside the folders, written as atlas entries", async () => {

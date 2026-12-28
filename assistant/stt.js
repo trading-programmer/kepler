@@ -10,7 +10,7 @@ import { workspaceSetting } from "../core/workspace.js";
 import { assistantName, ownerName, language } from "../core/identity.js";
 import { listRepos } from "../git/repoRegistry.js";
 import { offlineStt } from "./sttLocal.js";
-import { misheard, vocabularyTerms as termsOf, wordEntry } from "./sttCorrect.js";
+import { alone, misheard, nameOfOne, vocabularyTerms as termsOf, wordEntry } from "./sttCorrect.js";
 
 export const STT_PROVIDERS = ["openai", "local", "none"];
 
@@ -50,7 +50,7 @@ export function openaiKey() {
 // The owner's own words to spell right (Settings › Voice), for either provider, and what is heard instead of them.
 const ownEntries = () => (getConfig().voice?.stt?.vocabulary ?? []).map(wordEntry).filter((e) => e.word);
 const ownWords = () => ownEntries().map((e) => e.word);
-const putRight = (text) => misheard(text, ownEntries());
+const putRight = (text) => nameOfOne(misheard(text, ownEntries()));
 
 // A spelling hint for the names speech recognition otherwise mangles: the assistant's and the owner's, and the owner's
 // repos. The workspace's `whisperVocabulary` setting replaces it.
@@ -95,7 +95,7 @@ function transcribeOffline(audioBuffer, opts) {
 
 // A live dictation's segment (assistant/sttLive.js): 16 kHz samples, offline.
 export async function transcribeSegment(samples) {
-  return putRight(await offlineStt().transcribePcm({ samples, sampleRate: 16000 }, { language: language(), terms: vocabularyTerms() }));
+  return putRight(alone(await offlineStt().transcribePcm({ samples, sampleRate: 16000 }, { language: language(), terms: vocabularyTerms() }), language()));
 }
 
 // Settings' switch (api/settings.js, via "/stt"): saved, then the offline recognizer loaded at once when it is the

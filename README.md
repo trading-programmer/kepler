@@ -215,6 +215,7 @@ Details: [SECURITY.md](SECURITY.md).
 
 - [Configuration](docs/configuration.md): every setting, cloud providers, voices, several Keplers
 - [Architecture](docs/architecture.md): how the pieces fit together
+- [Kepler One](docs/kepler-one.md): your sessions on a big screen, and what you can say to it
 - [Writing a plugin](docs/plugins.md): the manifest, what a plugin can do, the Marketplace
 - [Contributing](CONTRIBUTING.md)
 

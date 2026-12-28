@@ -1047,6 +1047,7 @@
       ...p("know", "News", () => zoomNews(), { on: newsOn(), note: newsSum?.pending ? "being written" : newsSum?.edition ? "" : "", words: "morning edition paper" }),
       ...station("know"),
       ...p("around", "Music", () => zoomMedia(), { on: mediaOn(), note: playing, words: "spotify playlists podcasts media" }),
+      ...p("around", "Kepler One", () => oneGo(), { bar: true, on: !device && !inVsCode && !!oneNow, words: "tv television big screen" }),
       ...p("around", "Holodeck", () => zoomHolodeck(), { on: !device && on("holodeck"), words: "3d hologram" }),
       ...station("around"),
       ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins", sky: marketSky() }),
@@ -1081,6 +1082,7 @@
     $("oSearch").hidden = $("oNew").hidden = all || at;
     $("oMakeWay").hidden = all || at || !docked();
     $("oDone").hidden = $("oStartOver").hidden = !at;
+    $("oOneSign").hidden = all || at || !!device || inVsCode || !oneNow;
     const n = archivedN(), arc = $("oArcSign"), set = $("oSetSign");
     arc.hidden = all || at || !!device || !n;
     arc.setAttribute("aria-pressed", String(archiveOn));
@@ -1114,6 +1116,7 @@
       if (menu) { e.preventDefault(); closeMenu(); return; }
       if (everything.shown) { e.preventDefault(); e.stopImmediatePropagation(); everything.close(); return; }
       if (widgets.arranging) { e.preventDefault(); arrange(false); return; }
+      if (!onePop.hidden) { e.preventDefault(); e.stopImmediatePropagation(); oneShut(); return; }
       if (called) { e.preventDefault(); e.stopImmediatePropagation(); uncall(); return; }
       if (closedPicture()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (sess) { e.preventDefault(); e.stopImmediatePropagation(); closeSession(); return; } // the Teams session popover, and only it
@@ -1297,6 +1300,7 @@
         reportChrome(); // its tab and its badge
         break;
       case "orbit:questions": questions = m.data; drawAside(); break;
+      case "orbit:one": oneHeard(m.data); break;
       // Settings: its state (a save's answer names the paths saved), a save refused, the connections, the embeddings, the
       // background tasks, the plugins and the marketplace, the pairing code, and the extension's word about the service.
       case "orbit:settings": settingsStation.receive(m.data, m.saved); break;
@@ -1305,6 +1309,9 @@
       case "orbit:settingsError": settingsStation.error(m.errors, m.paths); break;
       case "orbit:settingsConnections": settingsStation.connections(m.data); break;
       case "orbit:embeddings": settingsStation.embeddings(m.data); break;
+      case "orbit:spoken": settingsStation.spoken(m.data, m.error); break;
+      case "orbit:spokenList": settingsStation.spokenList(m); break;
+      case "orbit:spokenOne": settingsStation.spokenOne(m); break;
       case "orbit:sttModel": settingsStation.sttModel(m.data, m.error); break;
       case "orbit:ttsVoices": settingsStation.ttsVoices(m.data, m.error); break;
       case "orbit:keplers": settingsStation.keplers(m); break;
@@ -1395,7 +1402,8 @@
     }).filter(Boolean);
     const tip = (g) => {
       if (!g.q) return `${g.name}: not read yet — ${g.src.error}`;
-      const q = g.q, amount = q.unit === "usd" ? ` ($${Number(q.used).toFixed(2)} of $${Number(q.entitlement).toFixed(2)})` : "";
+      const q = g.q, amount = q.unit === "usd" ? ` ($${Number(q.used).toFixed(2)} of $${Number(q.entitlement).toFixed(2)})`
+        : q.unit === "requests" || q.unit === "credits" ? ` (${Math.round(Number(q.used))} of ${Math.round(Number(q.entitlement))} ${q.unit})` : "";
       const asOf = g.src.failed && g.src.readAt ? `, as of ${hm(g.src.readAt)} — the last read failed: ${g.src.failed}` : "";
       return `${g.name}: ${Math.round(Number(q.percentUsed))} % used${amount}, ${resetIn(q.reset)}${asOf}`;
     };
@@ -2054,6 +2062,67 @@
     mediaStation.player(music);
     mediaStation.render();
   }
+  // ── Kepler One (assistant/one/): the big screen led by voice. One sign in the bar, Kepler's face on a screen: asleep while it is
+  // off, awake while it is on; it always opens the card with its screen, microphone and speaker, there it is opened and closed. ──
+  let oneNow = null, onePicking = false;
+  const onePop = $("oOnePop"), oneSay = (m) => vscode.postMessage({ type: "orbit:one", ...m });
+  const ONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3.6" width="20" height="13.6" rx="4.6"/><path d="M8.6 20.6h6.8"/><path class="zz" d="M7.1 10.9h2.8M14.1 10.9h2.8"/><path class="oo" stroke-width="2.5" d="M8.6 9.2v2.7M15.4 9.2v2.7"/></svg>';
+  function oneHeard(v) {
+    const was = oneNow?.state;
+    oneNow = { ...oneNow, ...v };
+    const b = $("oOneSign"), on = oneNow.screen ?? "its screen";
+    setHTML(b, ONE);
+    b.classList.toggle("busy", oneNow.state === "opening" || oneNow.state === "closing");
+    b.setAttribute("aria-pressed", String(oneNow.state === "on"));
+    b.title = { opening: `Kepler One comes up on ${on}`, on: `Kepler One is open on ${on}`, closing: "Kepler One goes out" }[oneNow.state] ?? "Kepler One: the big screen you lead by voice";
+    b.setAttribute("aria-label", b.title);
+    drawBar();
+    if (onePicking) { if (v.error) oneAsk("error"); else if (v.devices || (v.state && v.state !== was)) oneAsk("devices"); }
+    else if (v.error && was && was !== "off" && oneNow.state === "off") oneAsk("error");
+    else if (v.state && v.state !== was) oneShut();
+  }
+  function oneShut() { onePicking = false; onePop.hidden = true; }
+  // The card with its screen, microphone and speaker, as before a call: preset with what holds, or the best there is.
+  function oneCard() {
+    const d = oneNow.devices, tv = (x) => !x.id.startsWith("monitor:"), on = oneNow.state !== "off", shut = on ? `<button type="button" data-one="close">${oneNow.state === "opening" ? "Stop it" : "Close it"}</button>` : "";
+    const about = on ? `${oneNow.state === "opening" ? "Comes up" : "Open"} on ${esc(oneNow.screen ?? "its screen")}.` : "The big screen you lead by voice alone. Of televisions only Samsung ones work for now, with the Samsung TV plugin on.";
+    if (!d) return `<p>${about}</p><p>Looking for screens and microphones…</p>${shut}`;
+    const first = d.picked.screen ?? (d.screens.find(tv) ?? d.screens.find((x) => !x.main) ?? d.screens[0])?.id;
+    const row = (key, label, list, at, none) => `<label><span>${label}</span><select data-one-dev="${key}"${list.length ? "" : " disabled"}>${list.length ? list.map((x) => `<option value="${esc(x.id)}"${x.id === at ? " selected" : ""}>${esc(x.name)}${x.ready === false ? " (not there right now)" : ""}</option>`).join("") : `<option>${none}</option>`}</select></label>`;
+    return `<p>${about}</p>
+      ${row("screen", "Screen", d.screens, first, "None found")}${row("mic", "Microphone", d.mics, d.picked.mic, "None that can be used yet")}${row("speaker", "Speaker", d.speakers.map((s) => ({ id: s.value, name: s.label })), d.picked.speaker, "")}
+      <button type="button" class="go" data-one="start"${d.screens.length ? "" : " disabled"}>${on ? "Done" : "Open"}</button>${shut}`;
+  }
+  function oneAsk(what) {
+    onePop.hidden = false;
+    setHTML(onePop, what === "voice" ? `<h3>Kepler One needs your voice</h3><p>${esc(oneNow.why)}</p><button type="button" class="go" data-one="voice">Set up the voice</button>`
+      : what === "error" ? `<h3>Kepler One did not come up</h3><p>${esc(oneNow.error)}</p><button type="button" class="go" data-one="pick">Try again</button>`
+      : `<h3>Kepler One</h3>${oneCard()}`);
+  }
+  function oneGo() {
+    if (!onePop.hidden) { oneShut(); return; }
+    if (oneNow.needs === "voice") { oneAsk("voice"); return; }
+    onePicking = true;
+    oneNow.devices = null;
+    oneAsk("devices");
+    oneSay({ do: "devices" });
+  }
+  $("oOneSign").addEventListener("click", oneGo);
+  document.addEventListener("pointerdown", (ev) => { if (!onePop.hidden && !onePop.contains(ev.target) && !$("oOneSign").contains(ev.target)) oneShut(); }, true);
+  onePop.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.one === "start") {
+      const devices = Object.fromEntries([...onePop.querySelectorAll("[data-one-dev]:not(:disabled)")].map((e) => [e.dataset.oneDev, e.value])), open = oneNow.state === "off";
+      oneShut();
+      oneNow.needs = null;
+      if (open) oneHeard({ state: "opening", error: null }); // at once, before the server has said it
+      oneSay({ do: "pick", devices, open });
+    }
+    else if (b.dataset.one === "close") { oneShut(); oneSay({ do: "close" }); }
+    else if (b.dataset.one === "voice") { oneShut(); zoomSettings(); settingsStation.showGroup("voice"); }
+    else if (b.dataset.one === "pick") { oneShut(); oneGo(); }
+  });
 
   // ── Teams: a station in the sky's top left; a 1:1 waiting for the owner's answer a card in the orbit (it needs
   // the owner) until he opened it; zoomed, a pane like the chat's — the chats on its left, the open one with its messages and a

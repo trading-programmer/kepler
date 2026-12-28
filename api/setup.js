@@ -27,6 +27,8 @@ import {
 import { PROVIDERS } from "../core/providers.js";
 import { agent } from "../assistant/agents/index.js";
 import { agentModels } from "../assistant/agents/acp.js";
+import { keplerOne } from "../assistant/one/index.js";
+import { borrowedLabel } from "../assistant/keplers/voice.js";
 import { STT_PROVIDERS } from "../assistant/stt.js";
 import { offlineStt } from "../assistant/sttLocal.js";
 import { localTts } from "../assistant/ttsLocal.js";
@@ -38,7 +40,7 @@ const KEPLER_DIR = fileURLToPath(new URL("../", import.meta.url));
 const BOOTED_AT = new Date().toISOString();
 
 const SECRETS = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "KEPLER_LAN_TOKEN"];
-const MARKABLE_STEPS = ["voice", "listening", "plugins", "phone", "vscode"];
+const MARKABLE_STEPS = ["voice", "listening", "one", "plugins", "phone", "vscode"];
 const CLOUD_ENV = { CLAUDE_CODE_USE_BEDROCK: "Amazon Bedrock", CLAUDE_CODE_USE_VERTEX: "Google Vertex AI", CLAUDE_CODE_USE_FOUNDRY: "Microsoft Foundry" };
 
 // The Copilot CLI here: installed (its version) and who is signed in.
@@ -85,7 +87,8 @@ const settled = (current, next) => Object.fromEntries(Object.entries(next).filte
 const WAITING = { voice: "voice.tts.provider", listening: "voice.stt.provider" };
 const waitingSteps = () => Object.keys(WAITING).filter((step) => waiting()[WAITING[step]] !== undefined);
 
-const stepMark = (id, extra = {}) => ({ setup: { steps: { [id]: { at: new Date().toISOString(), ...extra } } } });
+// skipped always written: the mark is merged into the one before, and a step skipped once can be done later.
+const stepMark = (id, extra = {}) => ({ setup: { steps: { [id]: { at: new Date().toISOString(), skipped: false, ...extra } } } });
 
 // supervised: a supervisor starts Kepler again after exit code 42 (scripts/supervise.js sets KEPLER_SUPERVISED=1);
 // without one, finishing stops Kepler and the owner starts it again. fetch, exit, runner: a test's own.
@@ -303,6 +306,16 @@ export default function createSetupRouter({
     patchConfig({ voice: { stt: { provider } }, ...stepMark("listening") });
     dropWait(WAITING.listening);
     console.log("[setup] saved: listening");
+    return state();
+  }));
+
+  // With both: the screen for Kepler One (assistant/one/), optional. A television's plugin runs only after the setup.
+  router.get("/api/setup/screens", handle(async () => ({ screens: (await keplerOne().screens(), keplerOne().options()) })));
+  router.put("/api/setup/one", handle(async (req) => {
+    const b = onlyKeys(req.body, ["screen"]);
+    if (b.screen !== cfgAt("one", "screen")) await keplerOne().pick(String(b.screen ?? "")); // the one chosen may be away for now
+    patchConfig(stepMark("one"));
+    console.log("[setup] saved: Kepler One's screen");
     return state();
   }));
 
@@ -530,7 +543,7 @@ export function readState({ supervised }) {
     waiting: waitingSteps(),
     supervised,
     // A setup from before listening had a step of its own chose it in the voice step.
-    steps: { ...steps, ...(models ? { models } : {}), ...(!steps.listening && steps.voice && cfg.voice?.stt?.provider ? { listening: steps.voice } : {}) },
+    steps: { ...steps, ...(models ? { models } : {}), ...(!steps.listening && steps.voice && cfg.voice?.stt?.provider ? { listening: steps.voice } : {}), ...((!steps.one || steps.one.skipped) && cfg.one?.screen ? { one: { at: null } } : {}) }, // picked in the orbit
     identity: {
       ownerName: id.ownerName ?? "", assistantName: id.assistantName ?? "", language: id.language ?? null,
       timezone: id.timezone ?? "", location: id.location ?? null, about: id.about ?? "",
@@ -548,8 +561,9 @@ export function readState({ supervised }) {
     memory: { provider: emb.provider ?? null, model: emb.model ?? null, ollamaUrl: emb.ollamaUrl ?? null },
     voice: {
       tts: { provider: cfg.voice?.tts?.provider ?? null, voice: cfg.voice?.tts?.voice ?? null, model: cfg.voice?.tts?.model ?? null, instructions: cfg.voice?.tts?.instructions ?? null, localVoice: cfg.voice?.tts?.localVoice ?? null },
-      stt: { provider: cfg.voice?.stt?.provider ?? null },
+      stt: { provider: cfg.voice?.stt?.provider ?? null }, lent: !!borrowedLabel(),
     },
+    one: { screen: cfg.one?.screen ?? null },
     code: {
       repoRoots: ws.repoRoots ?? [], repoRoot,
       atlasRepos: atlasPaths(cfg.atlas?.repos, repoRoot),

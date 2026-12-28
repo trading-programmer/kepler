@@ -10,7 +10,7 @@ import activate from "../../plugins/samsung-tv/server.js";
 import { createPosters } from "../../plugins/samsung-tv/lib/posters.js";
 import { servicesToOffer } from "../../plugins/samsung-tv/lib/films.js";
 import { typed, wayFor } from "../../plugins/samsung-tv/lib/title.js";
-import { magicPacket } from "../../plugins/samsung-tv/lib/net.js";
+import { magicPacket, ownAddressFor } from "../../plugins/samsung-tv/lib/net.js";
 import db from "../../core/db.js";
 import { migrate } from "../../core/pluginDb.js";
 import { fakeSamsungTv } from "../fixtures/fakeSamsungTv.js";
@@ -18,15 +18,15 @@ import { fakeSamsungTv } from "../fixtures/fakeSamsungTv.js";
 async function setUp(t, tv, { keep = false } = {}) {
   if (!keep) db.exec("DROP TABLE IF EXISTS samsung_tvs; DROP TABLE IF EXISTS samsung_tv_films; DROP TABLE IF EXISTS samsung_tv_facts");
   const on = new Map(), tools = new Map(), stop = [];
-  let context, connection, player;
+  let context, connection, player, screens;
   await activate({
     migrate: (v, sql) => migrate(`tv-test-${Math.random()}`, v, sql), db: async () => db, tool: (x) => tools.set(x.name, x), chatContext: (fn) => { context = fn; }, testConnection: (fn) => { connection = fn; },
-    playing: (p) => { player = p; }, orbit: { on: (m, fn) => on.set(m, fn), broadcast: () => {} }, onStart: () => {}, onStop: (fn) => stop.push(fn), log: { info: () => {}, warn: () => {} },
+    playing: (p) => { player = p; }, screens: (s) => { screens = s; }, orbit: { on: (m, fn) => on.set(m, fn), broadcast: () => {} }, onStart: () => {}, onStop: (fn) => stop.push(fn), log: { info: () => {}, warn: () => {} },
     router: () => {}, identity: { language: () => "de" }, import: (p) => import(`../../${p}`),
   }, { net: tv.net, ports: tv.ports, secure: false, pace: 0.01, fetch: async () => { throw new Error("no network in a test"); } });
   t.after(() => { for (const fn of stop) fn(); tv.close(); });
   const use = (name) => (a = {}) => tools.get(name).handler(z.object(tools.get(name).schema).parse(a));
-  return { do: (m, d) => on.get(m)(d ?? {}), set: use("setTv"), get: use("getTv"), films: use("getFilms"), remember: use("rememberFilms"), context: () => context(), connection: () => connection(), player, tools };
+  return { do: (m, d) => on.get(m)(d ?? {}), set: use("setTv"), get: use("getTv"), films: use("getFilms"), remember: use("rememberFilms"), context: () => context(), connection: () => connection(), player, screens, tools };
 }
 
 test("volume and apps work at once, the keys only after Allow on the TV", async (t) => {
@@ -75,6 +75,18 @@ test("on and off: a key only where it does the right thing, woken when it is out
   assert.deepEqual(tv.keys, ["KEY_POWER"]);
   tv.deaf = true;
   await assert.rejects(k.set({ on: true }), /Power On with Mobile/);
+});
+
+test("switched off although it owes the answer whether it is on; the key once more when it was lost", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv);
+  await k.set({ connect: true });
+  tv.deaf = true; // its web server is busy, its remote's line is not
+  await k.set({ on: false });
+  assert.deepEqual([tv.on, tv.keys], [false, ["KEY_POWER"]]);
+  Object.assign(tv, { deaf: false, on: true, lost: 1 });
+  tv.keys.length = 0;
+  await k.set({ on: false });
+  assert.deepEqual([tv.on, tv.keys], [false, ["KEY_POWER", "KEY_POWER"]]);
 });
 
 test("just switched on, the rest of it answers later", async (t) => {
@@ -236,4 +248,78 @@ test("the packet that wakes it, and the widget", async () => {
   tap({ stv: "service", name: "WOW" }, "false");
   assert.deepEqual(asked.splice(4), [["service", { name: "WOW", have: true }]]);
   assert.deepEqual(asked.slice(1), [["set", { id: "x", want: { volume: 12 } }], ["set", { id: "x", want: { app: "Netflix" } }], ["taste", { taste: "Space" }]]);
+});
+
+// What Kepler One's page would say, by what the TV was told so far.
+function pageOn(tv, { opensAt = 1, hearsAt = 1 } = {}) {
+  let over = false, gone = 0;
+  return { url: (own) => `http://${own}:8081/one/k/`, opened: () => Math.max(0, tv.pages.length - opensAt + 1), gone: () => { gone++; }, get wentAway() { return gone; }, pressed: () => tv.keys.filter((k) => k === "KEY_ENTER").length >= hearsAt, over: () => over, end: () => { over = true; } };
+}
+
+test("Kepler One's page: the TV woken, started again where the start got lost, OK until it is heard; and put back as it was", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv);
+  tv.net.ownAddressFor = () => "192.168.1.5";
+  await k.do("tvs");
+  const [{ id, note }] = await k.screens.list();
+  assert.match(note, /Connect it first/);
+  await assert.rejects(k.screens.open(id, pageOn(tv)), /connect it/i);
+  await k.set({ connect: true });
+  assert.deepEqual((await k.screens.list()).map((s) => [s.name, s.weak, s.press, s.note]), [["Den", true, true, "Television"]]);
+  await k.screens.open(id, pageOn(tv, { opensAt: 2, hearsAt: 3 }));
+  assert.deepEqual([tv.pages, tv.keys], [["http://192.168.1.5:8081/one/k/", "http://192.168.1.5:8081/one/k/"], ["KEY_ENTER", "KEY_ENTER", "KEY_ENTER"]]);
+  await k.screens.close(id);
+  await new Promise((r) => setTimeout(r, 50)); // the key is on its way
+  assert.deepEqual([tv.on, tv.keys.at(-1)], [true, "KEY_EXIT"], "it was on before: only the browser goes");
+
+  await k.set({ on: false });
+  tv.pages.length = tv.keys.length = 0;
+  await k.screens.open(id, pageOn(tv));
+  assert.equal(tv.on, true);
+  await k.screens.close(id);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([tv.on, tv.keys.slice(-2)], [false, ["KEY_POWER", "KEY_EXIT"]], "Kepler switched it on, Kepler switches it off, and its browser goes with it");
+  await k.screens.close(id);
+  assert.equal(tv.on, false, "asked twice it stays off");
+  const never = pageOn(tv, { opensAt: 9 });
+  never.end();
+  tv.pages.length = 0;
+  await k.screens.open(id, never);
+  assert.deepEqual(tv.pages, [], "closed while it woke: no browser any more");
+  await k.screens.close(id);
+  assert.equal(tv.on, false);
+});
+
+test("Kepler One's page: what the owner puts on the TV meanwhile stays on it", async (t) => {
+  const tv = await fakeSamsungTv(), k = await setUp(t, tv), show = async () => { tv.pages.length = tv.keys.length = 0; const run = pageOn(tv); await k.screens.open(id, run); tv.keys.length = 0; return run; };
+  tv.net.ownAddressFor = () => "192.168.1.5";
+  await k.do("tvs");
+  const [{ id }] = await k.screens.list();
+  await k.set({ connect: true });
+  await k.set({ on: false });
+  const run = await show();
+  await k.set({ app: "netflix" });
+  assert.equal(run.wentAway, 1, "an app put on from here: it is over");
+  await k.screens.close(id);
+  assert.deepEqual([tv.on, tv.shown, tv.keys], [true, "11", []]);
+
+  await k.set({ on: false });
+  tv.shown = null;
+  await show();
+  await k.screens.close(id, { taken: true }); // something put on with the remote: the page has gone quiet
+  assert.deepEqual([tv.on, tv.keys], [true, []]);
+  const left = await show();
+  await k.set({ press: ["exit"] });
+  assert.equal(left.wentAway, 1, "a key that leaves the page");
+
+  await k.set({ press: ["ok"] });
+  await show();
+  await k.screens.close(id);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([tv.on, tv.keys], [true, ["KEY_EXIT"]]);
+});
+
+test("this computer's address where the TV reaches it", () => {
+  const nets = { lan: [{ family: "IPv4", internal: false, address: "192.168.1.5", netmask: "255.255.255.0" }], vpn: [{ family: "IPv4", internal: false, address: "10.8.0.2", netmask: "255.255.0.0" }] };
+  assert.equal(ownAddressFor("192.168.1.77", nets), "192.168.1.5");
+  assert.throws(() => ownAddressFor("172.16.0.9", nets), /not in the TV's network/);
 });

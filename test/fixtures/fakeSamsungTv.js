@@ -4,7 +4,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 
 export async function fakeSamsungTv({ on = true, volume = 10, apps = { 11: "Netflix", 12: "YouTube", 13: "Example Channels" }, answer = "allow", lists = true } = {}) {
-  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], woken: 0, booting: false, starts: 0, loses: 0, token: "t-1", wakes: true };
+  const e = { on, deaf: false, volume, muted: false, shown: null, answer, lists, keys: [], pages: [], woken: 0, booting: false, starts: 0, loses: 0, lost: 0, token: "t-1", wakes: true };
   const web = http.createServer((req, res) => {
     if (e.deaf || (e.booting && req.url !== "/api/v2/")) return req.socket.destroy();
     let body = "";
@@ -33,7 +33,8 @@ export async function fakeSamsungTv({ on = true, volume = 10, apps = { 11: "Netf
     ws.on("message", (raw) => {
       const { params: p } = JSON.parse(raw);
       if (p.event === "ed.installedApp.get" && e.lists) send({ event: "ed.installedApp.get", data: { data: Object.entries(apps).map(([appId, name]) => ({ appId, name })) } });
-      if (p.DataOfCmd) { e.keys.push(p.DataOfCmd); if (p.DataOfCmd === "KEY_POWER") e.on = !e.on; }
+      if (p.event === "ed.apps.launch") e.pages.push(p.data.metaTag);
+      if (p.DataOfCmd) { e.keys.push(p.DataOfCmd); if (p.DataOfCmd === "KEY_POWER" && !(e.lost-- > 0)) e.on = !e.on; }
     });
   });
   await Promise.all([new Promise((r) => web.listen(0, "127.0.0.1", r)), new Promise((r) => wss.on("listening", r))]);

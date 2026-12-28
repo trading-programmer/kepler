@@ -5,8 +5,12 @@ import { appendChatMemory, getChatMemory, clearChatMemory, shownProactive, chatC
 import { distillMemories } from '../assistant/memoryStore.js';
 import { transcribe } from '../assistant/stt.js';
 import { synthesize } from '../assistant/tts.js';
-import { ownerFirstName } from '../core/identity.js';
+import { assistantName, language, ownerFirstName } from '../core/identity.js';
 import { requestOrigin } from '../core/access.js';
+import { keplerOne } from '../assistant/one/index.js';
+import { createDecider } from '../assistant/one/allow.js';
+import { createOpener } from '../assistant/one/open.js';
+import { thisName } from '../assistant/keplers/index.js';
 import { matchIntent } from '../assistant/intentMatcher.js';
 import { callCardId, callTurn, CALL_START, callFiller } from '../assistant/callTurn.js';
 import { splitSpoken, spokenSoFar, spokenText, writtenHint } from '../assistant/spokenPart.js';
@@ -18,7 +22,7 @@ import { onToolDone } from '../assistant/tools/index.js';
 import { isRoom, sessionTalk } from '../assistant/sessionTalk.js';
 import { keplers } from '../assistant/keplers/current.js';
 import { phrase } from '../core/i18n.js';
-import { playMs } from '../assistant/audioFile.js';
+import { playMs, silence } from '../assistant/audioFile.js';
 import { expectsReply } from '../assistant/followUp.js';
 import { MAX_IMAGES, MAX_FILES, uploadedImages, keepFiles, withAttachments } from '../assistant/attachments.js';
 import { proactiveBus } from '../assistant/proactiveBus.js';
@@ -102,6 +106,8 @@ const speakWithConfig = (text, opts) => synthesize({ text, ...opts });
 // The spoken answers under way, by the id their stream opens with: a mute (POST /voice/mute) leaves the rest of one
 // unspoken, so the speech it would still cost is not paid. Gone with the stream.
 const voiceTurns = new Map();
+  const SPOKE_MS = 6000; // so long ago somebody began to speak, where the device does not say
+  const AHEAD_MS = 300; // a piece of an answer heard elsewhere is with the device so long before its turn
 
 // ask: askAssistant (askKepler, or the owner's assistant session behind its front desk); remember: where a turn is kept (appendChatMemory); speak: text → mp3 Buffer, speakParts and inPieces: the voice of a spoken answer (assistant/spokenAnswer.js) — each a test's own (a
 // test's turn must never reach data/memory.json, nor its speech OpenAI). picturesDir: where the assistant's pictures are kept.
@@ -112,7 +118,9 @@ const AWAY = { en: { away: "{name} is not there right now." }, de: { away: "{nam
 // How long the phone app's waiting request is held open; the app gives up a minute later (Server.waiting).
 const PHONE_WAIT_MS = 4 * 60_000;
 
-export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, speakParts, inPieces, picturesDir = PICTURES_DIR, phoneWaitMs = PHONE_WAIT_MS }) {
+export default function createChatRouter({ cfg, ask = askAssistant, remember = appendChatMemory, speak = speakWithConfig, speakParts, inPieces, picturesDir = PICTURES_DIR, phoneWaitMs = PHONE_WAIT_MS,
+  opens = createOpener({ talks: sessionTalk, keplers: () => [{ id: null, name: thisName() }, ...(keplers()?.all() ?? []).filter((k) => k.connected)], language, name: assistantName, named: () => keplerOne().named(), listed: () => keplerOne().listed() }),
+  decides = createDecider({ talks: sessionTalk, seenBy: (start) => keplerOne().talk.seenBy(start), language, name: assistantName }) }) {
   const router = express.Router();
 
   // ######################## MANUAL TEACHING ########################
@@ -376,6 +384,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
   //   {type:"tool", name:"...", detail:"..."} // a step the assistant takes, as it takes it
   //   {type:"picture", url:"...", caption?:"..."} // a picture the assistant shows (GET url, with the same auth)
   //   {type:"through", session:"...", kepler:"..."|null, speaker:"..."|null, lasting:bool} // the owner is put through to a session: it answers, in its voice; lasting: until they say "back"
+  //   {type:"itself"}                       // what follows the assistant says itself: an order to the big screen is done, or the session it put them through to is silent or away
   //   {type:"connected", session:"...", kepler:"..."|null, lasting:bool} // before reply_text: the next sentence at this place goes to that session
   //   {type:"reply_text", text:"..."}       // full final reply
   //   {type:"expects_reply", reply:bool}    // the answer waits for the owner's reply now: the phone listens again (assistant/followUp.js)
@@ -407,7 +416,8 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     const senderName = req.body?.senderName || ownerFirstName();
     // The phone's switch: straight to the assistant session, past its front desk (assistant/assistantConversation.js).
     const direct = ['1', 'true', true].includes(req.body?.direct);
-    const place = typeof req.body?.place === 'string' && req.body.place ? req.body.place.slice(0, 80) : null, fresh = ['1', 'true', true].includes(req.body?.fresh);
+    // The phone and the PC are places only while Kepler One is led from them.
+    const place = typeof req.body?.place === 'string' && req.body.place ? req.body.place.slice(0, 80) : keplerOne().talk.here(requestOrigin(req)) ? requestOrigin(req) : null, fresh = ['1', 'true', true].includes(req.body?.fresh);
     const to = String(req.body?.to ?? '').trim().toLowerCase(), other = to ? keplers()?.all().find((k) => k.name.toLowerCase() === to) ?? null : null;
     // The phone's quiet switch (a seminar, a train): the answer as text only, nothing synthesized.
     const quiet = ['1', 'true', true].includes(req.body?.quiet);
@@ -431,15 +441,52 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     res.flushHeaders?.();
 
     let spoke = false;
-    const sendEvent = (obj) => {
-      if (obj.type === 'audio') floor.sounds(who, playMs(Buffer.from(obj.base64, 'base64')));
-      else if ((obj.type === 'done' || obj.type === 'error') && !spoke) floor.leave(who);
-      spoke ||= obj.type === 'audio';
+    // Kepler One led from here (assistant/one/talk.js): the answer is heard out of the big screen where that is the speaker, and
+    // this device gets as long a silence in its place, each piece only when its turn has come and the end once it was heard: so a
+    // stop here stops it there, and a screen that goes away in the middle leaves the rest to the device. A room does all of it itself.
+    const big = keplerOne().talk, ear = isRoom(place) ? null : place ?? requestOrigin(req);
+    let screen = null, paced = Promise.resolve(), till = 0, last = null;
+    const write = (obj) => {
       try {
         res.write(JSON.stringify(obj) + '\n');
         res.flush?.();
       } catch (_) {}
     };
+    const turnOf = async (at) => { while (Date.now() < at && !screen.gone() && !res.destroyed) await new Promise((r) => setTimeout(r, 50)); };
+    // The screen is gone: what it was at is said again, here.
+    const again = () => { if (screen.gone() && last?.till > Date.now()) write(last.obj); last = null; };
+    const hand = (obj, ms) => {
+      const at = Math.max(till, Date.now()), mine = { obj, till: at + ms };
+      till = mine.till;
+      screen.file(obj.base64, obj.text, ms);
+      paced = paced.then(async () => {
+        await turnOf(at - AHEAD_MS);
+        if (screen.gone()) { again(); write(obj); return; }
+        last = mine;
+        write({ ...obj, base64: silence(ms).toString('base64') });
+      });
+    };
+    const sendEvent = (obj) => {
+      const over = obj.type === 'done' || obj.type === 'error';
+      if (obj.type === 'audio' || obj.type === 'text') big.says(place ?? ear, obj.text);
+      if (obj.type === 'reply_text') big.answer(place ?? ear, obj.text);
+      if (obj.type === 'audio') {
+        const ms = playMs(Buffer.from(obj.base64, 'base64'));
+        floor.sounds(who, ms);
+        if (!spoke) { big.at(ear, 'speaking'); screen = big.voice(ear); }
+        spoke = true;
+        if (screen) { hand(obj, ms); return; }
+      }
+      if (over && !spoke) floor.leave(who);
+      if (screen && (over || obj.type === 'expects_reply')) {
+        screen.whole(); // nothing more of it comes
+        paced = paced.then(async () => { await screen.end(); again(); write(obj); if (over) big.at(ear, 'idle'); });
+        return;
+      }
+      write(obj);
+      if (over) big.at(ear, 'idle');
+    };
+    const close = () => paced.then(() => { try { res.end(); } catch (_) {} });
 
     // A phone that hung up hears nothing more either: what is left goes unspoken.
     const turnId = randomUUID(), turn = { muted: quiet }, gone = new AbortController();
@@ -468,7 +515,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         if (through || (chatId === DASHBOARD_CHAT && talking())) return heardPart(text);
         const cut = spokenSoFar(text, ended);
         written = cut.written;
-        return { text: written && !cut.told && !turn.muted ? `${cut.spoken}\n${writtenHint()}` : cut.spoken, over: written };
+        return { text: written && !cut.told && !turn.muted ? `${cut.spoken}\n${writtenHint(big.here(place ?? ear))}` : cut.spoken, over: written };
       },
       onText(text) { if (seen()) return; said = true; sendEvent({ type: 'text', text }); },
       onAudio({ audio, text, ms }) {
@@ -493,8 +540,9 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
     // A client that hung up (barge-in aborts the stream, a dropped connection) hears nothing more: nothing more is
     // synthesized. The answer is still kept in the thread — what of it the owner did not hear comes with their next
     // turn (heard / unheard).
-    res.on('close', () => { clearInterval(keepAlive); stopListening(); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) { floor.leave(who); gone.abort(); } });
+    res.on('close', () => { clearInterval(keepAlive); stopListening(); turn.muted = true; voiceTurns.delete(turnId); if (!res.writableFinished) { floor.leave(who); gone.abort(); screen?.stop(); big.at(ear, 'idle'); } });
     sendEvent({ type: 'turn', id: turnId });
+    big.hush(ear);
 
     try {
       const transcript = typed || (audio ? (await transcribe(audio.buffer, { filename, contentType })).trim() : '');
@@ -502,10 +550,19 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       sendEvent({ type: 'latency', stage: 'transcript', ms: Date.now() - t0 });
       const callId = callCardId(chatId);
       if (!(callId && transcript === CALL_START)) sendEvent({ type: 'transcript', text: transcript });
+      const helps = keplerOne().helpOrder(place ?? ear, transcript, { fresh }), film = helps ? null : keplerOne().showOrder(place ?? ear, transcript); // rests: a film speaks now, the microphone waits for its name
+      if (helps || film || big.readsOn(place ?? ear, transcript)) {
+        sendEvent({ type: 'expects_reply', reply: helps, ...(film?.rests && { rests: true }) });
+        sendEvent({ type: 'reply_text', text: '' });
+        sendEvent({ type: 'done' });
+        return close();
+      }
+      big.heard(place ?? ear, transcript);
+      if (transcript) big.at(ear, 'thinking');
       if (!transcript && !attached) {
         sendEvent({ type: 'reply_text', text: '' });
         sendEvent({ type: 'done' });
-        return res.end();
+        return close();
       }
 
       // A call about an urgent session question (assistant/callTurn.js): the opening
@@ -520,9 +577,25 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
           await answer.done();
           sendEvent({ type: 'reply_text', text: turn.reply });
           sendEvent({ type: 'done' });
-          return res.end();
+          return close();
         }
         question = turn.agentPrompt;
+      }
+
+      // "Open session web-app", said to Kepler One (assistant/one/open.js), also out of another session.
+      // … and "allow", or no, to one that waits for a permission (assistant/one/allow.js).
+      const onBig = chatId === DASHBOARD_CHAT && !attached && !other && big.here(place), opened = onBig ? (await opens(place, transcript)) ?? (await decides(place, transcript, { start: t0 - (Number(req.body?.spoke) || SPOKE_MS), sure: req.body?.sure !== '0' })) : null;
+      if (opened) {
+        if (opened.line || opened.changed || opened.home) await keplerOne().seeSession(); // it stands there before its name is said
+        if (opened.home) keplerOne().home(); else if (opened.start) keplerOne().start();
+        if (opened.reply) { appendChatMemory(chatId, { question: transcript, reply: opened.reply, sender: senderName }); sendEvent({ type: 'itself' }); answer.say(opened.reply); }
+        await answer.done();
+        if (opened.line) sendEvent({ type: 'connected', session: opened.line.title, kepler: opened.line.kepler?.name ?? null, lasting: true });
+        sendEvent({ type: 'expects_reply', reply: !opened.close, ...(opened.close && { rests: true }) });
+        sendEvent({ type: 'reply_text', text: opened.reply });
+        if (opened.close) keplerOne().close().catch((e) => console.error(`[voice/ask-stream] Kepler One was not closed: ${e.message}`));
+        sendEvent({ type: 'done' });
+        return close();
       }
 
       // Fast-path: check local intent matcher before calling LLM
@@ -537,7 +610,7 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         if (intent.silent) sendEvent({ type: 'expects_reply', reply: false });
         else await sendExpects(intent.reply);
         sendEvent({ type: 'done' });
-        res.end();
+        close();
         return;
       }
 
@@ -579,19 +652,25 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
         if (!told) await tell();
         sendEvent({ type: 'expects_reply', reply });
         sendEvent({ type: 'done' });
-        return res.end();
+        return close();
       }
 
-      const onPicture = (p) => sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
+      const onPicture = (p) => {
+        sendEvent({ type: 'picture', url: p.url, ...(p.caption && { caption: p.caption }) });
+        if (big.here(place ?? ear)) { const { file, contentType } = keptPicture(path.basename(p.url), { dir: picturesDir }); keplerOne().pictured(place ?? ear, { id: p.url, file, type: contentType }); }
+      };
 
       const { text: finalText, toolsUsed, toolDetails, via, pictures } = await ask(question, {
-        chatId, senderName, said: transcript, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent({ type: 'through', ...to }); }, onTextDelta, onSaid, onToolCall, onPicture,
+        chatId, senderName, said: transcript, voice: true, direct, origin: requestOrigin(req), place, fresh, signal: gone.signal, onLine: (to) => { through = to; sendEvent(to ? { type: 'through', ...to } : { type: 'itself' }); }, onTextDelta, onSaid, onToolCall, onPicture,
         ...(images.length && { images }), ...(files.length && { files }),
       });
       tlog(`answer done${via ? ` (${via})` : ''}: ${(finalText || '').length} chars, ${toolsUsed?.length || 0} tools`);
 
       // Nothing of it was written as it went (a reply built by tool calls alone): said now.
-      if (!firstDeltaLogged && finalText) answer.say(finalText);
+      if (!firstDeltaLogged && finalText) {
+        if (through) { through = null; sendEvent({ type: 'itself' }); } // the session is away: that is the assistant's to say
+        answer.say(finalText);
+      }
       await answer.done();
 
       // What was said to a session stands in that session's chat.
@@ -612,13 +691,13 @@ export default function createChatRouter({ cfg, ask = askAssistant, remember = a
       if (line) sendEvent({ type: 'expects_reply', reply: true });
       else await sendExpects(splitSpoken(finalText || '').spoken);
       sendEvent({ type: 'done' });
-      res.end();
+      close();
     } catch (e) {
       console.error('[voice/ask-stream] error:', e.message);
       // What was written before it is said first: its sound, come after the stream had ended, ended the process.
       await answer.done().catch((err) => console.warn('[voice-stream] the rest was not said:', err.message));
       sendEvent({ type: 'error', message: e.response?.data?.error?.message || e.message || 'unknown' });
-      try { res.end(); } catch (_) {}
+      close();
     }
   });
 

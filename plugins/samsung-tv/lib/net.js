@@ -19,6 +19,14 @@ async function fromEach(use, forMs) {
   })));
 }
 
+// This computer's address in the network a TV is in: where the TV reaches it.
+export function ownAddressFor(address, nets = os.networkInterfaces()) {
+  const num = (ip) => ip.split(".").reduce((n, x) => n * 256 + Number(x), 0) >>> 0;
+  const own = homeNets(nets).find((a) => ((num(a.address) ^ num(address)) & num(a.netmask)) === 0);
+  if (!own) throw new Error("this computer is not in the TV's network right now");
+  return own.address;
+}
+
 // → the addresses of the TVs that answer.
 export async function search() {
   const found = new Set();

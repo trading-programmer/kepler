@@ -18,7 +18,7 @@
 // other Keplers' as [{ id, name, why }] (why: it cannot be opened now), goto(id) one's settings, device() the app's own (null: not from here), leave() }.
 // It returns { render, news() the same for what came from outside, home() the first level again, up() a level up (false: it is the first),
 // receive(state, saved), error(errors, paths), connections(list), embeddings(d), sttModel(d, error), ttsVoices(d, error), ttsSample(m), bgHealth(map), service(m),
-// keplers(m), plugins(list), pluginResult(m), connectionResult(m), showPlugin(id), pair(m), identity(m) }.
+// keplers(m), plugins(list), pluginResult(m), connectionResult(m), showGroup(id), showPlugin(id), pair(m), identity(m) }.
 function mountSettings({ root, post, state: kept, keep, active, inVsCode, mutedChats, unmute, mutedPipelines, unmutePipeline, intro, openMarket, themes, touch = null }) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -579,7 +579,7 @@ function groupView(g) {
   const all = data.settings.filter((e) => e.group === g.id && fits(e)), hidden = all.filter((e) => !shows(e)).length;
   const rows = sections(all.filter(shows)), of = (name) => sections(all.filter((e) => shows(e) && e.section === name));
   const parts = g.id === "general" ? [inVsCode ? serviceSection() : "", introSection(), touch ? "" : setupSection(), themeSection(), rows]
-    : g.id === "voice" ? [of("Speaking"), liveVoicesSection(), ttsVoicesSection(), unusedVoicesSection(), of("Listening"), sttModelSection()]
+    : g.id === "voice" ? [of("Speaking"), liveVoicesSection(), ttsVoicesSection(), unusedVoicesSection(), of("Listening"), sttModelSection(), of("Kepler One")]
     : g.id === "connections" ? [connectionsView(), rows]
     : g.id === "remote" ? [of("Address"), pairSection(), of("Other Keplers"), keplersSection()]
     : g.id === "system" ? [rows, bgSection()]
@@ -948,6 +948,9 @@ return {
     news();
   },
   // A plugin's own settings, from its Marketplace page: the group, the plugin unfolded, scrolled to.
+  showGroup(id) {
+    if (touch) goTo([id]); else { group = id; q = ""; qEl.value = ""; keep({ group: id }); render(); }
+  },
   showPlugin(id) {
     group = "plugins";
     q = "";

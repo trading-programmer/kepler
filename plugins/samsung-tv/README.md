@@ -21,6 +21,11 @@ use the **TV** widget. Kepler is one more remote control in your home network; y
   enter in the **TV** widget (**What you like to watch**) or just say, and looks up on the web where it runs. The **Films**
   page has the best-known films and series to tick off, so it knows from the start what you have seen; "I know that one" or
   "that was great" is remembered, so it learns your taste and suggests nothing twice.
+- **Kepler One.** The TV can be the screen for it (Settings › Voice › Kepler One): Kepler wakes it, opens the page in the TV's
+  browser and presses OK until it fills the screen. If the browser shows a hint about its full screen, tick "Do not show
+  again" once. Closing it leaves the TV as it was: off, if Kepler switched it on. The TV loads the page from this computer,
+  so the computer's firewall has to let it in (the port Kepler's phone app uses, too). Tried on a model of 2019; another
+  one may take longer or do some of it differently.
 - **"Pause"** alone pauses whatever runs, the music or the TV; when both do, it asks.
 
 ## Setting it up

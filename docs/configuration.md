@@ -269,6 +269,20 @@ after speech ends, playback stopped under 200 ms after cutting in). Barge-in is 
 microphone stays closed while Kepler speaks, so its own voice cannot trigger it; wake-word listening with echo
 cancellation is the next step, not this one.
 
+**Kepler One** ([what you can say](kepler-one.md)) is a page of its own on one big screen, led by voice alone: a monitor of this computer, or a television (only Samsung
+ones for now, with the Samsung TV plugin). `one.screen` (default none; Settings › Voice, or asked for at the first opening): which one, as
+`monitor:<number>` or `<plugin's key>:<its id>`. The orbit's button, the tray's line and the assistant ("open Kepler One", "close
+Kepler One") open and close it; without a voice and listening set up it stays closed and says what is missing. A television
+Kepler switched on for it is switched off again; switching it off by hand, or putting something else on it, ends it, too. The page is served under a key that
+is made anew at every opening, and nothing else of Kepler is reached through it. To a television it goes through your
+home network unencrypted, with what your sessions say on it: open it only in a network you trust.
+
+You talk to it with `one.mic` (default none: one a plugin has in the room, else this computer's with F8) and hear it from `one.speaker` (`screen`, the default, or
+`mic`, the device you talk to); the card its sign in the orbit's bar opens has all three. As a microphone serve the
+phone with Kepler's app, this computer's with F8, and, with Kepler One on a monitor of this computer and offline listening set
+up, this computer's microphone always open: no key and no name, speaking into an answer ends it. A headset is best for that; a
+laptop's own microphone hears little from a sofa.
+
 ## Your code
 
 `workspace.repoRoots`: the folders that hold your git repositories. `workspace.repoRoot`: the working folder, where

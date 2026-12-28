@@ -1,6 +1,7 @@
 // The sessions Kepler drives itself (assistant/sessionHost.js): what the Agent SDK says becomes the items the session tab
 // draws, the owner's messages and answers go back into the session, and a resumed session shows what was said before.
 // The SDK is a fake here: a query whose messages the test emits and whose prompt stream it reads.
+import { createSessionTalk } from "../../assistant/sessionTalk.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -553,6 +554,86 @@ test("put through to it from elsewhere: written to be heard though its own voice
   host.send(meta.key, "From a colleague", { from: { kepler: "Work", session: "Builds" } });
   await tick();
   assert.deepEqual(tab.items().filter((i) => i.kind === "user").slice(-2).map((i) => i.elsewhere), [undefined, undefined]);
+  // Open on the big screen, they hear it there wherever they typed it; a colleague's session is still none of theirs.
+  q.emit({ type: "result", subtype: "success", uuid: "r5", is_error: false });
+  await tick();
+  host.setAway(meta.key, "screen");
+  host.send(meta.key, "Typed on the phone", { client: "phone" });
+  await tick();
+  assert.equal(sent().elsewhere, true);
+  q.emit({ type: "result", subtype: "success", uuid: "r6", is_error: false });
+  await tick();
+  // They go out and switch the voice on on the phone: it speaks there, and the screen is silent until they speak at it again.
+  host.setVoice(meta.key, "talk", "phone");
+  host.send(meta.key, "Typed on the way", { client: "phone" });
+  await tick();
+  assert.equal(sent().elsewhere, undefined);
+  q.emit({ type: "assistant", message: { id: "m9", content: [{ type: "text", text: "For the phone." }] } }, { type: "result", subtype: "success", uuid: "r7", is_error: false });
+  await tick();
+  assert.equal(tab.items().find((i) => i.text === "For the phone.").hush, undefined);
+  host.setAway(meta.key, "screen");
+  host.send(meta.key, "Said at the screen", { voice: "elsewhere" });
+  await tick();
+  assert.equal(sent().elsewhere, true);
+  host.send(meta.key, "From a colleague again", { from: { kepler: "Work", session: "Builds" } });
+  await tick();
+  assert.equal(sent().elsewhere, undefined);
+});
+
+test("the voice comes back to the big screen once the phone is switched off again, also in the middle of its work", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key), q = queries[0], says = async (id, text) => { q.emit({ type: "assistant", message: { id, content: [{ type: "text", text }] } }); await tick(); return tab.items().find((i) => i.text === text).hush; };
+  const { sessionId } = host.list().find((s) => s.key === meta.key) ?? {};
+  const talks = createSessionTalk({ host, consult: async () => ({}), log: { info() {}, warn() {} } }), over = new AbortController();
+  q.emit({ type: "system", subtype: "init", session_id: sessionId ?? "s-screen" });
+  await tick();
+  talks.serve.sessionWatch({ id: host.list().find((s) => s.key === meta.key).sessionId, screen: true }, { part() {}, signal: over.signal });
+  host.send(meta.key, "Build it", { client: "phone" });
+  await tick();
+  assert.equal(await says("m1", "On the screen."), "all");
+  host.setVoice(meta.key, "talk", "phone");
+  assert.equal(await says("m2", "In the kitchen."), undefined);
+  host.setVoice(meta.key, null);
+  assert.equal(await says("m3", "On the screen again."), "all", "its work goes on, and they are back in front of the screen");
+  // What another Kepler's session is told in between stays that one's, however the voice moves.
+  host.send(meta.key, "And yours?", { from: { kepler: "Work", session: "Builds" } });
+  await tick();
+  const forHer = await says("m5", "For the colleague.");
+  host.setVoice(meta.key, "talk", "phone");
+  host.setVoice(meta.key, null);
+  assert.deepEqual([forHer, await says("m6", "For her as well.")], ["text", "text"]);
+  // The line's end is told before the line is cut: nothing may bring it back in between.
+  host.setVoice(meta.key, "talk", "phone");
+  await talks.serve.sessionWatch({ id: host.list().find((s) => s.key === meta.key).sessionId, off: true });
+  host.setVoice(meta.key, null);
+  assert.equal(host.list().find((s) => s.key === meta.key).away ?? false, false);
+  over.abort();
+  await tick();
+  host.setVoice(meta.key, "talk", "phone");
+  host.setVoice(meta.key, null);
+  q.emit({ type: "result", subtype: "success", uuid: "r-screen", is_error: false });
+  await tick();
+  host.send(meta.key, "And now?", { client: "phone" });
+  await tick();
+  assert.equal(await says("m4", "Closed meanwhile."), undefined, "no screen any more: nothing to come back to");
+});
+
+test("opened on the big screen while the phone has the voice: switched off there, the rest of its work is heard at the screen", async (t) => {
+  const { host, queries } = fakeSdk();
+  const meta = await host.start({ cwd: process.cwd() });
+  const tab = watch(t, host, meta.key), q = queries[0], says = async (id, text) => { q.emit({ type: "assistant", message: { id, content: [{ type: "text", text }] } }); await tick(); return tab.items().find((i) => i.text === text).hush; };
+  const talks = createSessionTalk({ host, consult: async () => ({}), log: { info() {}, warn() {} } }), over = new AbortController();
+  q.emit({ type: "system", subtype: "init", session_id: "s-late" });
+  await tick();
+  host.setVoice(meta.key, "talk", "phone");
+  host.send(meta.key, "Build it", { client: "phone" });
+  await tick();
+  talks.serve.sessionWatch({ id: host.list().find((s) => s.key === meta.key).sessionId, screen: true }, { part() {}, signal: over.signal });
+  assert.equal(await says("m1", "On the phone."), undefined);
+  host.setVoice(meta.key, null);
+  assert.equal(await says("m2", "On the screen."), "all");
+  over.abort();
 });
 
 test("each item says who hears it: another Kepler's session gets the words of a turn it wrote into, what is said on purpose is the owner's", async (t) => {

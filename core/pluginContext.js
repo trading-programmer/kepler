@@ -20,7 +20,7 @@ export function createContext(plugin) {
   const id = manifest.id;
   const tag = `[plugin:${id}]`;
   const contributions = {
-    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [], playing: [],
+    routes: [], apiRoutes: [], tasks: [], tools: [], chatContext: [], briefing: [], research: [], proactive: [], feeds: [], playing: [], screens: [], microphones: [],
     testConnection: [], account: [], mascot: [], onStart: [], onStop: [], orbit: new Map(),
   };
 
@@ -106,6 +106,23 @@ export function createContext(plugin) {
       for (const f of ["label", "playing", "pause", "resume"]) needFn(p?.[f], "playing()");
       if (!p.key) throw new Error(`${tag} playing() needs a key`);
       contributions.playing.push(p);
+    },
+
+    // Screens Kepler One can be shown on (assistant/one/index.js provider): { key, list: async () => [{ id, name, weak?, press? }],
+    // open: async (id, run) => {}, close: async (id) => {} }. weak: a television's graphics, it gets the film as a video;
+    // press: its browser fills the screen only after a key, so the page waits for one.
+    screens: (s) => {
+      for (const f of ["list", "open", "close"]) needFn(s?.[f], "screens()");
+      if (!s.key) throw new Error(`${tag} screens() needs a key`);
+      contributions.screens.push(s);
+    },
+
+    // Microphones Kepler One can be led with (assistant/one/index.js): { key, list: async () => [{ id, name, place, ready }] }, the
+    // best first. place: what its turns carry to /api/voice/ask-stream. What its ear hears and says it tells keplerOne().talk.
+    microphones: (m) => {
+      needFn(m?.list, "microphones()");
+      if (!m.key) throw new Error(`${tag} microphones() needs a key`);
+      contributions.microphones.push(m);
     },
 
     // Material for the morning edition: { key, title, read: async ({ sinceIso }) => string | null }.

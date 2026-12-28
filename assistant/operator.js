@@ -27,6 +27,7 @@ import { assistantName, ownerFirstName, languageName } from "../core/identity.js
 import { phrase } from "../core/i18n.js";
 import { chatModel, fastModel } from "../core/llm.js";
 import { forOwner } from "./claudeReserve.js";
+import { getMeta } from "../core/db.js";
 import { insertJob, runningJobs, setJobSession, endJob, setJobReport } from "../core/db/jobs.js";
 
 // What the operator tells the owner itself, in the owner's language.
@@ -148,7 +149,7 @@ const summary = () => {
 };
 
 // errandsDir(): the folder an errand's session works in (it needs no repository). settleMs: SETTLE_MS (a test's own).
-export function createOperator({ host, llm, cards, deliver, resolveRepo, errandsDir = () => null, models = {}, log = console, settleMs = SETTLE_MS }) {
+export function createOperator({ host, llm, cards, deliver, resolveRepo, errandsDir = () => null, models = {}, log = console, settleMs = SETTLE_MS, goesOn = () => false }) {
   // session key → { id (session_jobs), key, kind, title, task, session, repo, cwd, sentId, sessionId, startedAt,
   //   asks: Set, cards: Map askId → cardId, background: background work seen, settle: the quiet's timer }
   const jobs = new Map();
@@ -404,6 +405,7 @@ export function createOperator({ host, llm, cards, deliver, resolveRepo, errands
       // restarted Kepler as its last step wrote its report just before (2026-12-21: "pull main + restart" read as cut off).
       const cutOff = phrase(PHRASES, "cutOff", { what: whatOf(row) });
       endJob(row.id, { state: "cut-off", report: cutOff });
+      if (goesOn(row.sessionId)) continue; // it had Kepler started again itself and is woken for it: nothing was broken off
       const tell = (last) => {
         const message = last ? `${cutOff} ${phrase(PHRASES, "lastWords", { text: last.length > 800 ? `${last.slice(0, 800)}…` : last })}` : cutOff;
         if (last) setJobReport(row.id, message);
@@ -443,6 +445,7 @@ const operator = createOperator({
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   },
+  goesOn: (sessionId) => !!sessionId && JSON.parse(getMeta("keplers.resume") ?? "null")?.sessionId === sessionId, // keplers/index.js resume
   models: { get judge() { return getConfig().operator?.model ?? chatModel(); }, get summary() { return fastModel(); } },
 });
 export const { assign, errand, answerFor, helper, talked, talkTaken, jobOf } = operator;

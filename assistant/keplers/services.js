@@ -26,6 +26,9 @@ async function* spokenHere(port, body, signal) {
 }
 
 // call(id, does, input): to the other Kepler (net.js); port: where this one listens; the rest are a test's stand-ins.
+// Whether a turn's text came through another Kepler (ask and act below put it so).
+export const viaKepler = (text) => /^\[[^\]]* through their other Kepler, "/.test(text ?? "");
+
 export function createServices({ call, port, log = console, listen = (body, signal) => spokenHere(port, body, signal), speak, answer, work, notify, note = (n) => noteStore().add(n), remember = appendChatMemory }) {
   speak ??= async (what) => (await import("../tts.js")).synthesizeParts(what);
   answer ??= async (question, ctx) => (await import("../chatAgent.js")).askKepler(question, ctx);

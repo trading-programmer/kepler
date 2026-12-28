@@ -136,6 +136,13 @@ async function firstUse() {
   await step("Introduction: skipped", async (note) => { await b.until("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip' && e.getBoundingClientRect().width > 0)", { what: "the introduction" }); note(await b.js("document.querySelector('.ki, .intro, [class*=intro]')?.innerText.replace(/\\s+/g, ' ').slice(0, 200) ?? ''")); await b.press("Skip"); await sleep(1500); for (const x of await leftovers()) note(x); }, { must: true });
   // Every place there is, by its name under Everything; what is no window of its own is left out.
   const views = await b.js(`(() => { document.querySelector("#oAllWay").click(); const all = [...document.querySelectorAll(".al-out .al-i:not([data-does]) b")].map((e) => e.textContent); document.querySelector("#oAllWay").click(); return all.filter((x) => x !== "Nova"); })()`); // its own is a sheet
+  await step("Kepler One: without a voice it says what it needs", async (note) => {
+    await b.press("css:#oOneSign");
+    await b.until("!document.querySelector('#oOnePop').hidden", { what: "its card" });
+    note(await b.js("document.querySelector('#oOnePop').innerText"));
+    await b.js("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+    await b.until("document.querySelector('#oOnePop').hidden", { what: "the card gone" });
+  });
   await step("Settings: by their sign in the bar", async () => {
     await b.press("css:#oSetSign");
     await b.until("document.querySelector('.dw-win.dw-on')?.getBoundingClientRect().width > 200", { what: "its window", ms: 5000 });

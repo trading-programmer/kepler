@@ -236,6 +236,10 @@ app.post("/api/dictation", (req, res) => { dictationCalls.push("start"); res.jso
 app.get("/api/dictation/stream", (req, res) => { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.write(`event: text\ndata: ${JSON.stringify({ text: "Hello Kep" })}\n\n`); });
 app.post("/api/dictation/stop", (req, res) => { dictationCalls.push("stop"); res.json({ text: "Hello Kepler" }); });
 app.delete("/api/dictation", (req, res) => { dictationCalls.push("cancel"); res.json({ ok: true }); });
+// Kepler One: a pick takes a moment to be kept.
+const oneCalls = [];
+app.put("/api/one/devices", express.json(), (req, res) => setTimeout(() => { oneCalls.push(`pick ${req.body.screen}`); res.json({ state: "off" }); }, 60));
+app.post("/api/one/open", (req, res) => { oneCalls.push("open"); res.json({ state: "opening" }); });
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 const base = `http://127.0.0.1:${server.address().port}`;
 // The Earth's image as assistant/earth.js would keep it (none until a test sets one), each read counted.
@@ -293,6 +297,14 @@ async function client(page, id = `test-client-${++n}-${Date.now()}`) {
   const post = (...messages) => fetch(`${base}/api/orbit/channel/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages }) });
   return { id, got, next, post, close: () => ctrl.abort() };
 }
+
+test("Kepler One: a screen picked and opened in one go is opened once it is kept", async () => {
+  const c = await client("orbit");
+  await c.post({ type: "orbit:one", do: "pick", devices: { screen: "tv:1", speaker: "screen" }, open: true });
+  assert.equal((await c.next((g) => g.type === "orbit:one" && g.data.state === "opening")).data.state, "opening");
+  assert.deepEqual(oneCalls, ["pick tv:1", "open"]);
+  c.close();
+});
 
 test("a new client hears hello, then — shown, its page ready — the orbit's sessions", async () => {
   const c = await client("orbit");

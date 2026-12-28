@@ -337,7 +337,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (s.provider === "claude") markHostedSession(s.sessionId);
     const k = {
       sessionId: s.sessionId, provider: s.provider, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.modelChoice, effort: s.effort,
-      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.away && { away: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
+      permissionMode: s.permissionMode, ...(s.chrome && { chrome: true }), ...(s.voice && { voice: s.voice, voiceAt: s.voiceAt }), ...(s.speaker && { speaker: s.speaker }), ...(s.away === true && { away: true }), ...(s.owner && { owner: true }), startedAt: s.startedAt, lastAt: s.lastAt ?? s.startedAt,
     };
     const said = saidLast(s) ?? kept.get(s.sessionId)?.said;
     if (said) k.said = said;
@@ -1135,7 +1135,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     // running turn without it takes nothing from the rest of that turn.
     // Another Kepler's session writes, and gets the answer: nothing the owner listens to. An answer to this one's is theirs.
     // away: the owner listens from elsewhere for good (setAway), so also to what comes of its own work — not to what is typed at a page.
-    if (!voice && s.away && !client && (!from?.kepler || from.answer)) voice = "elsewhere";
+    if (!voice && s.away && (!client || (s.away === "screen" && !s.voice)) && (!from?.kepler || from.answer)) voice = "elsewhere";
     const heard = voice === "elsewhere" || (!!s.voice && voice !== "none" && (!from?.kepler || !!from.answer));
     // Sent into a turn they listen to here, a word nobody hears an answer to must not take the rest of that turn's from them.
     const elsewhere = voice === "elsewhere" || (voice === "none" && !(s.busy && s.heard));
@@ -1275,16 +1275,20 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     if (!VOICES.includes(mode)) throw fail(400, `no such voice mode: ${mode}`);
     s.voice = mode;
     s.voiceAt = mode ? client ?? s.voiceAt : null;
+    // Switched on there while it is open on the big screen: they took it along, the screen is silent until they speak at it again.
+    if (mode && s.away === "screen") { s.away = false; if (s.hush !== "text") s.hush = null; } // words for another Kepler's session stay that one's
     emit(s, "meta", meta(s));
   }
 
   // The owner is put through to it for good (assistant/sessionTalk.js): all it says for them is written to be heard there. Kept
-  // over a restart, as its voice is.
-  function setAway(key, on) {
-    const s = get(key);
-    if (!!s.away === !!on) return;
-    s.away = !!on;
-    if (!s.busy) s.hush = on ? "all" : null;
+  // over a restart, as its voice is. on: "screen" while it is open on their big screen (assistant/one/), which says so again after
+  // one: there they hear what is typed at a page, too,
+  // unless that page speaks itself. back: a device had the voice and has just given it back, so what it is at now is heard there as well.
+  function setAway(key, on, { back = false } = {}) {
+    const s = get(key), away = on === "screen" ? on : !!on;
+    if ((s.away || false) === away && !back) return;
+    s.away = away;
+    if (!s.busy || (back && s.hush !== "text")) s.hush = on ? "all" : null;
     remember(s);
   }
   // Who speaks its answers (a voice's id, assistant/tts.js speakers), null: the one of the settings. Kept as its voice is.

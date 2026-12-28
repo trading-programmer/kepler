@@ -17,6 +17,7 @@ import { isPluginActive, pluginSummaries } from "../core/plugins.js";
 import { assistantName, ownerFirstName } from "../core/identity.js";
 import { isSetUp } from "../core/setupState.js";
 import { handlePluginMessage, joinBroadcasts, pageAnswered, toEveryPage } from "./orbitPlugins.js";
+import { keplerOne } from "./one/index.js";
 import { renameOver } from "../core/renameOver.js";
 import { mediaType } from "./mediaTool.js";
 import { listRepos } from "../git/repoRegistry.js";
@@ -154,6 +155,7 @@ const sessionTitle = (meta) => {
 // The hosts of one Kepler: base is its own address (loopback); retryMs how soon a failed read is asked again; active(id)
 // whether a plugin runs, plugins() the plugin list (core/plugins.js; a test's own).
 export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActive, plugins = pluginSummaries }) {
+  keplerOne().on((data) => toEveryPage({ type: "orbit:one", data }));
   async function api(pathname, { method = "GET", body, timeout = 15000 } = {}) {
     const res = await fetch(base + pathname, {
       method,
@@ -678,6 +680,7 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
       post({ type: "orbit:server", assistant: who(), owner: done ? ownerFirstName() : null, setUp: done });
       post({ type: "orbit:plugins", plugins: plugins() });
       post({ type: "orbit:theme", theme: orbitTheme() });
+      post({ type: "orbit:one", data: keplerOne().view() });
     }
     // What a poll brought; onlyNew (the timers, the orbit shown again): nothing when it is what the page has.
     const sent = new Map();
@@ -1430,6 +1433,15 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           const desk = savedWidgets(kept().desk, msg.mode, msg.widgets);
           keep({ desk });
           toEveryPage({ type: "orbit:widgets", mode: msg.mode, widgets: desk.widgets[msg.mode], by: String(msg.by ?? "") });
+          break;
+        }
+        // Kepler One (assistant/one/): opened, closed; devices: its screens, microphones and speakers there are now; pick: the ones
+        // picked, and opened with them.
+        case "orbit:one": {
+          const did = msg.do === "devices" ? api("/api/one/devices", { timeout: 30000 })
+            : msg.do === "pick" ? api("/api/one/devices", { method: "PUT", body: msg.devices, timeout: 30000 }).then((data) => (msg.open ? api("/api/one/open", { method: "POST" }) : data))
+            : msg.do === "close" ? api("/api/one/close", { method: "POST", timeout: 60000 }) : Promise.reject(new Error(`Kepler One: no such order "${msg.do}"`));
+          did.then((data) => post({ type: "orbit:one", data }), (e) => post({ type: "orbit:one", data: { ...keplerOne().view(), error: e.message } }));
           break;
         }
         case "orbit:done": pageAnswered(msg); break; // what became of a word of the owner's (assistant/tools/orbit.js)

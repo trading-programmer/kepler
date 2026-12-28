@@ -89,11 +89,11 @@ test("put through: only in a talk aloud, for the place it was said at, until the
   const host = fakeHost(["Lights"]), talk = talkOf(host, { now: () => t });
   await assert.rejects(talk.connect("lights"), /for a talk in a room/);
   talk.spokenAt("room:1");
-  assert.deepEqual(await talk.connect("lights"), { session: '"Lights"', asks: null });
+  assert.deepEqual(await talk.connect("lights"), { session: '"Lights"', asks: null, lasting: false });
   assert.equal(talk.through("room:2"), null);
   assert.equal(talk.through("room:1").title, "Lights");
-  for (const words of ["zurück", "Okay, zurück zu Jarvis.", "leg auf", "back", "hang up."]) assert.equal(talk.leaves(words), "", words);
-  for (const words of ["Zurück zum Thema Licht, was meinst du?", "back up the config", "und jetzt?"]) assert.equal(talk.leaves(words), null, words);
+  for (const words of ["zurück", "Job zurück.", "Okay, zurück zu Jarvis.", "leg auf", "back", "hang up."]) assert.equal(talk.leaves(words), "", words);
+  for (const words of ["Zurück zum Thema Licht, was meinst du?", "back up the config", "und jetzt?", "Commit zurück", "Switch back to main", "Job Leitung beenden"]) assert.equal(talk.leaves(words), null, words);
   const { assistantName } = await import("../../core/identity.js");
   assert.equal(talk.leaves(`${assistantName()}, wie spät ist es?`), "wie spät ist es?");
   talk.hangUp();
@@ -273,4 +273,52 @@ test("put through for good: over a restart, and past a moment without the other 
   on = false;
   await tick(250);
   assert.deepEqual([talk.through("room:1"), kept], [null, null], "not reached for long");
+});
+
+test("what a screen beside the talk shows of the session put through to: here at once, on the other Kepler asked for now and then", async () => {
+  const host = fakeHost(["Lights"]), [s] = host.all;
+  const talk = talkOf(host);
+  assert.equal(await talk.look("room:1"), null, "nobody");
+  talk.spokenAt("room:1");
+  await talk.connect("lights");
+  assert.equal(await talk.look("room:2"), null, "another room");
+  Object.assign(s, { status: "working", since: "2026-12-26T10:00:00.000Z" });
+  s.items.push({ id: "t", kind: "text", text: "Both are **done**." }, { id: "u", kind: "tool", state: "running", name: "Bash", input: { description: "Run the tests" } });
+  assert.deepEqual(await talk.look("room:1"), { id: "id-Lights", title: "Lights", kepler: null, status: "working", since: "2026-12-26T10:00:00.000Z", doing: "Run the tests", said: "Both are **done**.", show: null, ask: null, rights: [] });
+  s.asks.push({ id: "q", tool: "AskUserQuestion", input: { questions: [{ question: "Which hub?", options: [{ label: "Hue", description: "the old one" }, { label: "Zigbee" }] }] } });
+  assert.deepEqual((await talk.look("room:1")).ask, { id: "q", questions: [{ question: "Which hub?", options: [{ label: "Hue", description: "the old one" }, { label: "Zigbee", description: null }] }] });
+  s.asks[0] = { id: "p", tool: "Bash", title: "Run npm test?" };
+  assert.deepEqual((await talk.look("room:1")).ask, { id: "p", rights: "Run npm test?", why: null, wants: { kind: "command", tool: "Bash", text: "", change: null, more: null, cut: false } });
+  host.all.length = 0;
+  assert.deepEqual(await talk.look("room:1"), { away: true, id: "id-Lights", title: "Lights", kepler: null }, "gone, and still told by its name");
+
+  const there = talkOf(fakeHost(["Door"])), asked = [];
+  let up = true, t = Date.now();
+  const other = { id: "k2", name: "Den", connected: true }, near = talkOf(fakeHost([]), {
+    now: () => t, net: () => ({ all: () => [other], call: async (id, does, input) => { asked.push(does); if (!up) throw new Error("not connected"); return does === "sessions" ? { sessions: [{ id: "id-Door", title: "Door", repo: "app", status: "idle", at: null }] } : there.serve[does](input); } }),
+  });
+  near.spokenAt("room:1");
+  await near.connect("door");
+  asked.length = 0;
+  const seen = await near.look("room:1");
+  assert.deepEqual([seen.title, seen.kepler, seen.status], ["Door", "Den", "idle"]);
+  await near.look("room:1");
+  assert.deepEqual(asked, ["sessionGlance"], "not at every look");
+  up = false;
+  t += 3000;
+  assert.deepEqual(await near.look("room:1"), { away: true, id: "id-Door", title: "Door", kepler: "Den" });
+  near.hangUp();
+  assert.equal(await near.look("room:1"), null);
+});
+
+test("all of them for the screen: the other Kepler's as they were while it is out of reach", async () => {
+  let up = true, t = Date.now();
+  const other = { id: "k2", name: "Den", get connected() { return up; } };
+  const talk = talkOf(fakeHost(["Lights"]), { now: () => t, net: () => ({ all: () => [other], call: async () => ({ sessions: [{ id: "d", title: "Door", status: "idle", asks: "Which?" }] }) }) });
+  assert.deepEqual((await talk.overview()).map((s) => [s.title, s.kepler]), [["Lights", null], ["Door", "Den"]]);
+  up = false;
+  t += 60_000;
+  assert.equal((await talk.overview()).length, 2);
+  t += 11 * 60_000;
+  assert.equal((await talk.overview()).length, 1);
 });

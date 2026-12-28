@@ -1,4 +1,4 @@
-// The setup wizard's page. Ten steps on a rail; each saves to Kepler as it goes (api/setup.js), so the wizard can be
+// The setup wizard's page. Its steps on a rail; each saves to Kepler as it goes (api/setup.js), so the wizard can be
 // left and resumed, and opened again later prefilled. What the owner typed but has not saved yet lives in `drafts`, so
 // a redraw (a check's result, the language switched) keeps it. Keys typed here go to the server once and are never
 // shown again: the state only says whether one is set.
@@ -6,8 +6,11 @@
 import { STRINGS, CATEGORY_ORDER } from "./i18n.js";
 import { markdown } from "./markdown.js";
 
-const STEPS = ["identity", "models", "memory", "voice", "listening", "code", "plugins", "phone", "vscode", "done"];
-const OPTIONAL = new Set(["voice", "listening", "plugins", "phone", "vscode"]);
+const STEPS = ["identity", "models", "memory", "voice", "listening", "one", "code", "plugins", "phone", "vscode", "done"];
+const OPTIONAL = new Set(["voice", "listening", "one", "plugins", "phone", "vscode"]);
+// Kepler One is led by voice alone: its step is there once speaking and listening are picked (their downloads may still run).
+const picked = (step, provider) => S.waiting.includes(step) || (!!provider && provider !== "none");
+const steps = () => STEPS.filter((id) => id !== "one" || (picked("voice", S.voice.lent ? S.voice.tts.provider ?? "lent" : S.voice.tts.provider) && picked("listening", S.voice.stt.provider)));
 const LINKS = {
   anthropicKeys: "https://console.anthropic.com/settings/keys",
   voyage: "https://dash.voyageai.com/",
@@ -83,8 +86,8 @@ function setStatus(kind, text) {
 // ── Navigation ───────────────────────────────────────────────────────────────
 
 const isDone = (id) => Boolean(S.steps[id]);
-const next = () => STEPS[Math.min(STEPS.indexOf(current) + 1, STEPS.length - 1)];
-const prev = () => STEPS[Math.max(STEPS.indexOf(current) - 1, 0)];
+const next = () => steps()[Math.min(steps().indexOf(current) + 1, steps().length - 1)];
+const prev = () => steps()[Math.max(steps().indexOf(current) - 1, 0)];
 
 function go(id) {
   current = id;
@@ -138,7 +141,7 @@ function renderRail() {
   const rail = document.querySelector(".rail");
   rail.replaceChildren(...[
     h("div", { class: "brand" }, h("span", { class: "orb", "aria-hidden": "true" }), h("span", {}, t("brand"))),
-    h("ol", {}, STEPS.map((id, i) => {
+    h("ol", {}, steps().map((id, i) => {
       const st = S.steps[id];
       const cls = [st ? (st.skipped ? "skipped" : "done") : "", id === current ? "current" : ""].filter(Boolean).join(" ");
       return h("li", { class: cls || null },
@@ -158,9 +161,9 @@ function renderMain() {
   const active = document.activeElement;
   const focusId = active && main.contains(active) ? active.id : null;
   const sel = focusId && "selectionStart" in active ? [active.selectionStart, active.selectionEnd] : null;
-  const i = STEPS.indexOf(current);
+  const i = steps().indexOf(current);
   main.replaceChildren(h("section", { class: "panel", "aria-labelledby": "stepTitle" },
-    h("p", { class: "kicker" }, t("stepOf", { n: i + 1, total: STEPS.length }), OPTIONAL.has(current) ? ` · ${t("optional")}` : ""),
+    h("p", { class: "kicker" }, t("stepOf", { n: i + 1, total: steps().length }), OPTIONAL.has(current) ? ` · ${t("optional")}` : ""),
     h("h1", { id: "stepTitle", tabindex: "-1" }, t(`title.${current}`)),
     RENDER[current]()));
   if (focusId) {
@@ -855,6 +858,32 @@ function renderListening() {
   footer({ skip: true }));
 }
 
+// ── With a voice and listening: Kepler One's screen ─────────────────────────
+
+let screens = null; // the screens there are (GET /api/setup/screens), null: being looked for
+async function loadScreens() {
+  try { screens = (await api("GET", "/api/setup/screens")).screens; } catch (e) { screens = []; if (current === "one") setStatus("error", e.message); }
+  if (current === "one") renderMain();
+}
+// A monitor in the owner's words; a plugin's screen by its own name.
+const screenName = (s) => (s.missing ? t("oneMissing") : !s.id.startsWith("monitor:") ? s.name : `${s.main ? t("oneMain") : screens.length > 2 ? t("oneNth", { n: s.id.slice(8) }) : t("oneSecond")}${s.w ? ` (${s.w} × ${s.h})` : ""}`);
+
+function renderOne() {
+  const d = drafts.one ??= { screen: S.one.screen };
+  // The one beside the owner's own work, where there is one.
+  if (screens?.length && !screens.some((s) => s.id === d.screen)) d.screen = (screens.find((s) => !s.main) ?? screens[0]).id;
+  return form(async () => {
+    if (!screens?.length) return setStatus("error", t("oneNone"));
+    await save(() => api("PUT", "/api/setup/one", { screen: d.screen }));
+  },
+  h("p", { class: "lead" }, t("oneLead")),
+  !screens ? h("p", { class: "check wait", role: "status" }, t("oneLooking"))
+    : screens.length ? choice(d, "screen", t("oneLabel"), screens.map((s) => ({ value: s.id, title: screenName(s) }))) : h("p", { class: "check warn" }, t("oneNone")),
+  h("p", { class: "help" }, t("oneTv")),
+  h("p", { class: "help" }, t("oneHow")),
+  footer({ skip: true }));
+}
+
 // ── Step 6: your code ───────────────────────────────────────────────────────
 
 function codeDraft() {
@@ -1528,6 +1557,7 @@ function summaryRows() {
     { step: "memory", what: t("step.memory"), value: S.steps.memory ? t(`provider.${m.provider}`) : t("notYetLocal"), cost: S.steps.memory ? memCost : t("costFree") },
     { step: "voice", what: t("step.voice"), value: skippedOr("voice", `${v.tts.provider && v.tts.provider !== "none" ? v.tts.provider === "local" ? `${t("offlineShort")}, ${v.tts.localVoice}` : `${v.tts.provider} (${v.tts.voice})` : t("off")}`), cost: ttsCost ?? "" },
     { step: "listening", what: t("step.listening"), value: skippedOr("listening", v.stt.provider === "openai" ? "Whisper" : v.stt.provider === "local" ? t("offlineShort") : t("off")), cost: sttCost ?? "" },
+    ...(steps().includes("one") ? [{ step: "one", what: t("step.one"), value: skippedOr("one", screens?.some((s) => s.id === S.one.screen) ? screenName(screens.find((s) => s.id === S.one.screen)) : t("onePicked")), cost: t("costFree") }] : []),
     { step: "code", what: t("step.code"), value: S.steps.code ? t("codeSummary", { roots: code.repoRoots.length, repos: code.atlasRepos.length }) : t("notYet"), cost: code.atlasRepos.length ? t("costAtlas") : "" },
     { step: "plugins", what: t("step.plugins"), value: on.length ? on.map((p) => p.name).join(", ") : t("none"), cost: on.map((p) => p.setup?.cost).filter(Boolean).join(" · ") },
     { step: "phone", what: t("step.phone"), value: S.secrets.KEPLER_LAN_TOKEN ? t("phoneReady") : skippedOr("phone", t("phoneNotPaired")), cost: "" },
@@ -1638,7 +1668,7 @@ function showStarting(mode) {
 }
 
 const RENDER = {
-  identity: renderIdentity, models: renderModels, memory: renderMemory, voice: renderVoice, listening: renderListening, code: renderCode,
+  identity: renderIdentity, models: renderModels, memory: renderMemory, voice: renderVoice, listening: renderListening, one: renderOne, code: renderCode,
   plugins: renderPlugins, phone: renderPhone, vscode: renderVscode, done: renderDone,
 };
 
@@ -1646,6 +1676,7 @@ const ON_ENTER = {
   models: () => { if (!tools) loadTools(); },
   voice: () => readTtsVoices(),
   listening: () => { if (!tools) loadTools(); loadSttModel(); },
+  one: () => loadScreens(),
   code: () => { const d = codeDraft(); if (!d.scan && d.roots.size) scanRepos(d); },
 };
 
@@ -1681,8 +1712,8 @@ async function start() {
   lang = S.identity.language ?? (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
   await firstHello();
   const wanted = location.hash.slice(1);
-  const resume = STEPS.find((id) => id !== "done" && !isDone(id) && !S.waiting.includes(id)) ?? "done";
-  go(STEPS.includes(wanted) ? wanted : resume);
+  const resume = steps().find((id) => id !== "done" && !isDone(id) && !S.waiting.includes(id)) ?? "done";
+  go(steps().includes(wanted) ? wanted : resume);
   // Opened again while something still downloads for a step: how far it is.
   if (S.waiting.includes("voice") && current !== "voice") readTtsVoices();
   if (S.waiting.includes("listening") && current !== "listening") loadSttModel();
@@ -1690,7 +1721,7 @@ async function start() {
 
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);
-  if (S && STEPS.includes(id) && id !== current) go(id);
+  if (S && steps().includes(id) && id !== current) go(id);
 });
 
 start();

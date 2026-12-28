@@ -93,6 +93,15 @@ front desk too; a question that came from another Kepler is a read-only turn and
 several names says which one was called (`to` of `/api/voice/ask-stream`): another Kepler's name has that one answer, in its
 own conversation and voice (`spoken`), wherever the room hangs.
 
+**Kepler One** (`assistant/one/`): a full-screen page led by voice on a screen the owner picks. `index.js` holds the one that
+is open and its way up and down; screens come from providers, this computer's monitors (`monitors.js`: a browser with a
+profile of its own, `data/one-browser`) or a plugin's (`ctx.screens`). `pages.js` serves the page (`media/one/`) before the
+access guard, under a key that ends with it. A strong screen draws the start film live (`media/boot.js`), a television gets it
+as a video without words, and the page writes this Kepler's own over it. `talk.js` is
+the talk on it: what a microphone's ear understood and is at, and the answer's sound, which the page plays while the device
+that asked stays silent; `help.js` is what one can say there, over whatever stands there ([all of it](kepler-one.md)), and each
+of its examples is tried in `test/sessions/helpOnScreen.test.js`; `ear.js` is this computer's own microphone, always open, through hands-free (`handsFree.js`).
+
 **A talk and the sessions** (`assistant/sessionTalk.js`): every turn of the owner's names their sessions, here and on their other
 Kepler, and what each is at. A question about one's work goes to it (`sessionAsk`: its transcript is read by the fast model,
 and only where that does not say the session itself is asked), a word for its work is passed on (`sessionTell`), and "put me

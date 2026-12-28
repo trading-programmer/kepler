@@ -8,6 +8,7 @@ import express from "express";
 import { isDeepStrictEqual } from "node:util";
 import { getConfig, patchConfig } from "../core/config.js";
 import { language } from "../core/identity.js";
+import { keplerOne } from "../assistant/one/index.js";
 import { GROUPS, SETTINGS, KNOWN_MODELS, settingError, optionsOf, lookup, effective } from "../core/settingsSchema.js";
 import { pluginSummaries } from "../core/plugins.js";
 import { isSecretSet, setSecret, deleteSecret } from "../core/secrets.js";
@@ -235,7 +236,7 @@ export default function createSettingsRouter({ copilotModels = copilotModelsHere
   const copilotFor = (entries) => (entries.some((e) => e.copilot) ? copilotModels() : []);
 
   router.get("/settings", async (req, res) => {
-    try { res.json(settingsState(await copilotFor(allEntries()))); } catch (e) { res.status(500).json({ error: e.message }); }
+    try { await keplerOne().look(); res.json(settingsState(await copilotFor(allEntries()))); } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   router.patch("/settings", async (req, res) => {

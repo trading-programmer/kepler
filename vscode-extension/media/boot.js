@@ -391,7 +391,7 @@
   // Kepler's figure as points: strewn over its picture by how bright it is there, its eyes where the picture leaves them out
   // (media/avatar.js EYES), a thin net over all of it for the lights to lie on. In its unit the figure with its ring just
   // fits the circle: UNIT of the picture's 1024 px.
-  const UNIT = 392, MIDDLE = [512, 500];
+  const UNIT = 392, MIDDLE = [512, 500], FRONT = { E: [0, 1, 0], N: [0, 0, 1], F: [1, 0, 0] }; // FRONT: the view that sees it so
   async function kepler() {
     const img = new Image();
     img.src = new URL("mascot.webp", document.querySelector('script[src*="boot.js"]').src).href;
@@ -484,7 +484,7 @@
       fetch("/api/orbit/boot", { method: "POST" }).catch(() => {});
       const heard = story.sound ? sound(story.systems.length) : null;
       const film = play({
-        host: document.body, shape, facts: story.facts, place, sound: heard, view: { E: [0, 1, 0], N: [0, 0, 1], F: [1, 0, 0] }, ready: () => sessions() !== null,
+        host: document.body, shape, facts: story.facts, place, sound: heard, view: FRONT, ready: () => sessions() !== null,
         cold: look.colors ? hex(look.colors[0], "#7cc8ff") : triple(look.light, [0.43, 0.75, 1]), warm: look.colors ? hex(look.colors[1], "#dfebfc") : triple(look.pale, [0.81, 0.91, 1]),
         // Under the page's card, when one asks there already
         story: { ...story, calls, above: () => { const c = document.querySelector(".stage.asks .o-need")?.getBoundingClientRect(); return c && `${Math.min(innerHeight - 90, Math.max(c.bottom + 70, innerHeight * 0.76))}px`; }, line: () => { const n = sessions()?.need ?? 0; return story.lines[n === 0 ? "none" : n === 1 ? "one" : "more"].replace("{n}", n); } },
@@ -513,5 +513,5 @@
     })?.done;
   }
 
-  window.KeplerBoot = { play, start, hello, over };
+  window.KeplerBoot = { play, start, hello, over, kepler, FRONT };
 })();

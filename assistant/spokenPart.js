@@ -5,8 +5,8 @@
 import { phrase } from "../core/i18n.js";
 
 const PHRASES = {
-  en: { writtenHint: "I've written the rest into the chat." },
-  de: { writtenHint: "Den Rest hab ich dir in den Chat geschrieben." },
+  en: { writtenHint: "I've written the rest into the chat.", onScreen: "You can see the rest up here." },
+  de: { writtenHint: "Den Rest hab ich dir in den Chat geschrieben.", onScreen: "Den Rest siehst du hier oben." },
 };
 
 // Month names a date line ("1. October") starts with after its number, per language: such a line is no numbered step.
@@ -20,8 +20,8 @@ const MONTH_NAMES = [...new Set(Object.values(MONTHS).flat())].join("|");
 const WRITTEN_LINE = new RegExp(`^\\s*(?:[-•*+]\\s|\\d+[.)]\\s(?!(?:${MONTH_NAMES})\\b)|#{1,6}\\s|\\||\`\`\`|\\*\\*[^*\\n]+\\*\\*:?\\s*$)`);
 const RULE = /^\s*(?:-{3,}|\*{3,})\s*$/;
 
-// What the voice says instead of the written part, in the owner's language.
-export const writtenHint = () => phrase(PHRASES, "writtenHint");
+// What the voice says instead of the written part, in the owner's language. onScreen: Kepler One shows it (assistant/one/).
+export const writtenHint = (onScreen = false) => phrase(PHRASES, onScreen ? "onScreen" : "writtenHint");
 
 /**
  * Splits a text at its first written line: `spoken` is what comes before it,

@@ -25,6 +25,9 @@ import { maintainDb } from "./core/dbMaintenance.js";
 import { bootMcpHub } from "./assistant/mcpHub.js";
 import { startKeplers } from "./assistant/keplers/index.js";
 import { keplers } from "./assistant/keplers/current.js";
+import { createOnePages } from "./assistant/one/pages.js";
+import { keplerOne } from "./assistant/one/index.js";
+import { beforeRestart } from "./core/restart.js";
 import { takeUpgrades } from "./assistant/keplers/net.js";
 
 process.on('unhandledRejection', (reason) => {
@@ -40,6 +43,10 @@ process.on('uncaughtException', (err) => {
 
 const app = express();
 const PORT = Number(process.env.PORT || 8081);
+
+// Kepler One's page, for the one screen it is open on (a television has no login): its own key, before the guard.
+app.use(createOnePages());
+beforeRestart(() => keplerOne().close());
 
 // Access (core/access.js): loopback free, anyone else with the remote-access token; then the cross-site guard.
 app.use(createAccessGuard({ port: PORT }));
@@ -173,18 +180,20 @@ function gracefulShutdown(signal) {
   insertAudit({ action: 'shutdown', details: signal });
   stopBackgroundTasks();
   keplers()?.stop();
+  const waits = keplerOne().view().state === "off" ? 5000 : 12_000, put = keplerOne().close(); // the television as it was
   for (const s of contributions("onStop")) {
     try { s.fn(); } catch (e) { console.warn(`[plugins] ${s.plugin}: onStop failed: ${e.message}`); }
   }
-  server.close(() => {
+  server.close(async () => {
+    await put;
     console.log('[shutdown] all connections drained — exiting');
     process.exit(0);
   });
-  // Hard timeout: force exit after 5s if connections won't drain
+  // Hard timeout: force exit after 5s if connections won't drain; a television takes longer to be put out
   setTimeout(() => {
     console.error('[shutdown] timeout — forcing exit');
     process.exit(1);
-  }, 5000).unref();
+  }, waits).unref();
 }
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

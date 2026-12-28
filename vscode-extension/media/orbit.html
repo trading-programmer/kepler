@@ -74,6 +74,18 @@
   .o-chip { display: inline-flex; align-items: center; gap: 6px; font: 400 14px var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
   .o-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .o-grow { flex: 1; }
+  /* Kepler One (assistant/one/): its sign in the bar, its eyes shut while it is off, and the card it opens */
+  .o-sign.one svg { width: 23px; height: 23px; } .o-sign.one .oo { opacity: 0; } .o-sign.one:is(.busy, [aria-pressed=true]) .oo { opacity: 1; } .o-sign.one:is(.busy, [aria-pressed=true]) .zz { opacity: 0; }
+  .o-sign.one path { transition: opacity .2s; } .o-sign.one.busy { color: rgb(var(--pale)); animation: o-one 1.2s ease-in-out infinite; }
+  @keyframes o-one { 50% { opacity: .45; } }
+  .o-onep { position: absolute; z-index: 8000; top: 66px; right: 40px; box-sizing: border-box; width: 440px; max-width: calc(100% - 32px); padding: 22px 28px 26px; background: var(--pane); border-radius: 26px; color: var(--said); font: 400 15px/1.5 var(--sans); box-shadow: var(--pane-edge), 0 24px 60px rgba(0,0,0,.55); }
+  .o-onep[hidden] { display: none; }
+  .o-onep h3 { margin: 0 0 8px; font: 500 21px var(--display); color: var(--ink); }
+  .o-onep p { margin: 0 0 16px; }
+  .o-onep label { display: grid; grid-template-columns: 104px 1fr; align-items: center; margin: 0 0 10px; color: var(--mute); }
+  .o-onep select { min-width: 0; height: 38px; padding: 0 14px; border-radius: 12px; background: rgba(var(--light),.08); color: var(--said); border: 1px solid rgba(var(--rim),.14); font: inherit; }
+  .o-onep .go { background: var(--go); color: var(--on-ice); font: 500 15px var(--display); height: 40px; padding: 0 22px; }
+  .o-onep button { margin-top: 8px; } .o-onep .go + button { margin-left: 10px; }
   .o-orb { width: 11px; height: 11px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 14px 2px rgba(var(--light),.8); }
   .o-off { color: var(--red); font-size: 13.5px; }
   .o-upd { color: var(--mute); font: 400 13px var(--sans); } /* the cache's list (orbit.js drawStale) */
@@ -795,6 +807,7 @@
     <button type="button" class="o-way" id="oAllWay" title="Every place there is">Everything</button>
     <button type="button" class="o-way" id="oMakeWay" title="Arrange the widgets: put some there, take some away, move and size them" hidden>Make it yours</button>
     <button type="button" class="o-way new" id="oNew">New session</button>
+    <button type="button" class="o-sign one" id="oOneSign" aria-pressed="false" aria-haspopup="dialog" hidden></button>
     <button type="button" class="o-sign" id="oArcSign" aria-pressed="false" hidden></button>
     <button type="button" class="o-sign" id="oSetSign" title="Settings" aria-label="Settings" hidden></button>
     <button type="button" class="o-way" id="oStartOver" hidden>Start over</button>
@@ -806,6 +819,7 @@
       <div class="o-signin" id="oSignIn" role="alert" hidden></div>
       <div class="o-greet" id="oGreet" role="status" title="Click to close" hidden></div>
     </div>
+    <div class="o-onep" id="oOnePop" role="dialog" aria-label="Kepler One" hidden></div>
     <div class="o-sky" id="oSky" aria-hidden="true"></div>
     <svg class="o-rings" id="oRings" aria-hidden="true"></svg>
     <svg class="o-horizon" id="oHorizon" role="img" aria-label="Today's meetings"></svg>

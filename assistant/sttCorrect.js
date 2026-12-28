@@ -44,6 +44,22 @@ export function misheard(text, entries) {
   return known.reduce((t, { from, to }) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${wordsOf(from).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]+")}(?![\\p{L}\\p{N}])`, "giu"), () => to), text);
 }
 
+// Kepler One's own name, an English one that is heard as German ("Kepler ohne", "Kepler eins"). Only where the name can stand: at
+// the end of what is said or before what one does with it; "Kepler ohne Plugins" is meant as it stands.
+const ONE = /(?<![\p{L}\p{N}])Kepler[\s-]+(?:one|ohne|eins|1|wan|won|van|on it)(?=\s*(?:$|[.,;:!?…"“”»)])|\s+(?:bitte|jetzt|auf|zu|an|aus|öffnen|aufmachen|starten|anmachen|beenden|schließen|zumachen|ausmachen|please|now|up)(?![\p{L}\p{N}]))/giu;
+export const nameOfOne = (text) => text.replace(ONE, "Kepler One");
+
+// A word or two said alone comes out in English now and then, the owner's language or not: "Danke" as "Thank you.".
+const ALONE = { de: { "thank you": "Danke", thanks: "Danke", "thank you very much": "Vielen Dank", "so look": "Zurück", "zu look": "Zurück", "help menu": "Hauptmenü", "kids help menu": "Geh ins Hauptmenü", "kepler won by empton": "Kepler One beenden" } };
+// A hum, a yawn, a cleared throat: written as one of these, and nobody said anything ("Mhm" is one of them:
+// whoever means yes says so). "Um" is a German word ("um … zehn Uhr", recognized in two pieces).
+const NO_WORD = /^\s*(?:h+m+|m+|m+-?h+m*|ä+h*m*|ö+h*m*|u+[hm]+|e+[hr]*m+|o+h+|a+h+)[\s.,!?…]*$/i;
+export function alone(text, language) {
+  if (NO_WORD.test(text) && !(language === "de" && /^\s*um\b/i.test(text))) return "";
+  const m = /^\s*(.+?)([.!]?)\s*$/.exec(text), own = m && ALONE[language]?.[m[1].toLowerCase()];
+  return own ? own + m[2] : text;
+}
+
 // ── phonetic codes: words that sound alike share one ────────────────────────────────────────────────────────────────
 
 // Kölner Phonetik, the German one: vowels and h fall away, similar consonants share a digit.
@@ -90,7 +106,7 @@ export function soundex(word) {
 // A language without one here is matched by edit distance alone.
 const PHONETIC = { de: koelner, en: soundex };
 
-function levenshtein(a, b) {
+export function levenshtein(a, b) {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];

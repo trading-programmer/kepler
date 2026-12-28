@@ -65,7 +65,7 @@ function fakeHost({ sessions = [], asleep = [], transcripts = {} } = {}) {
   return { host, calls };
 }
 
-function rig({ sessions, asleep, transcripts, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt." } = {}) {
+function rig({ sessions, asleep, transcripts, verdict = { sure: false, why: "a product decision" }, summary = "Alles erledigt.", goesOn } = {}) {
   const { host, calls } = fakeHost({ sessions, asleep, transcripts });
   const out = { cards: [], bound: [], dropped: [], asked: [], reports: [], origins: [], llm: [] };
   const op = createOperator({
@@ -76,7 +76,7 @@ function rig({ sessions, asleep, transcripts, verdict = { sure: false, why: "a p
     resolveRepo: (name) => ({ "web-app": { name: "web-app", path: "C:/code/web-app" }, kepler: { name: "Kepler", path: "C:/code/Kepler" } })[String(name).toLowerCase()] ?? null,
     errandsDir: () => "C:/kepler/data/errands",
     log: { warn() {} },
-    settleMs: SETTLE,
+    settleMs: SETTLE, goesOn,
   });
   return { op, host, calls, out };
 }
@@ -409,6 +409,18 @@ test("a job keeps where it was ordered, and its end is reported there: every kin
   host.say("own", { id: "r0", kind: "result", ok: true });
   op.helper({ key: "own", request: "Review my PRs", sentId: "r0", origin: "phone" });
   await ends("own", "phone");
+});
+
+test("the work of a session that had Kepler started again itself is not told as broken off: it goes on", async () => {
+  db.exec("DELETE FROM session_jobs");
+  const own = insertJob({ sessionKey: "old-1", sessionId: "s-goes-on", session: "web main", kind: "talk", title: "How far are you?", sentId: "u1" });
+  insertJob({ sessionKey: "old-2", sessionId: "s-gone", session: "billing main", kind: "talk", title: "And you?", sentId: "u2" });
+  const { op, out } = rig({ goesOn: (id) => id === "s-goes-on" });
+  op.recover();
+  await tick();
+  assert.equal(out.reports.length, 1);
+  assert.match(out.reports[0], /^billing main/);
+  assert.equal(db.prepare("SELECT state FROM session_jobs WHERE id = ?").get(own).state, "cut-off");
 });
 
 test("a job ordered from the phone and cut off by a restart is told there; one followed on still ends there", async () => {

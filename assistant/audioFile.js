@@ -21,6 +21,14 @@ export function playMs(b) {
   return kbps ? Math.round(((b.length - i) * 8) / kbps) : 0;
 }
 
+// A WAV without a sound, for a device whose answer is heard elsewhere: it goes on as if it had played it.
+export function silence(ms, rate = 16_000) {
+  const size = Math.round((ms * rate) / 1000) * 2, b = Buffer.alloc(44 + size);
+  b.write("RIFF", 0, "latin1"); b.writeUInt32LE(36 + size, 4); b.write("WAVEfmt ", 8, "latin1"); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36, "latin1"); b.writeUInt32LE(size, 40);
+  return b;
+}
+
 function wavMs(b) {
   let perSecond = 0;
   for (let at = 12; at + 8 <= b.length;) {

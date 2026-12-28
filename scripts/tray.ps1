@@ -208,6 +208,7 @@ function Show-Logs {
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add('Open orbit')
 $openItem.Font = New-Object System.Drawing.Font($openItem.Font, [System.Drawing.FontStyle]::Bold)
+$oneItem = $menu.Items.Add('Open Kepler One')
 $showItem = $menu.Items.Add('Show logs')
 $setupItem = $menu.Items.Add('Open setup')
 $restartItem = $menu.Items.Add('Restart Kepler')
@@ -218,6 +219,16 @@ $tray.ContextMenuStrip = $menu
 # double-click.
 function Open-Orbit([string]$Page = '') { Start-Process -FilePath $Node -ArgumentList "`"$root\scripts\open-app.mjs`" $Page" -WorkingDirectory $root -WindowStyle Hidden }
 $openItem.Add_Click({ Open-Orbit })
+# Kepler One, the big screen led by voice (assistant\one\): the same line opens it and closes it. What is missing for it (a voice,
+# a screen) the orbit asks for.
+function Invoke-One([string]$Path, [string]$Method = 'Post') { Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/one$Path" -Method $Method -TimeoutSec $(if ($Method -eq 'Get') { 1 } else { 4 }) }
+$menu.Add_Opening({ try { $oneItem.Text = if ((Invoke-One '' 'Get').state -eq 'off') { 'Open Kepler One' } else { 'Close Kepler One' }; $oneItem.Enabled = $true } catch { $oneItem.Text = 'Open Kepler One'; $oneItem.Enabled = $false } })
+$oneItem.Add_Click({
+  try {
+    $now = Invoke-One '' 'Get'
+    if ($now.state -ne 'off') { [void](Invoke-One '/close') } elseif ($now.needs) { Open-Orbit '/orbit' } else { [void](Invoke-One '/open') }
+  } catch { Write-TrayLog "Kepler One: $($_.Exception.Message)" }
+})
 $setupItem.Add_Click({ Open-Orbit '/setup' })
 $showItem.Add_Click({ Show-Logs })
 $tray.Add_DoubleClick({ Open-Orbit })

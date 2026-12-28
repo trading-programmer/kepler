@@ -37,6 +37,7 @@ export default async function activate(ctx, deps = {}) {
   const tv = createTv({ ports: deps.ports, secure: deps.secure });
   const home = createHome({ tv, net: deps.net ?? network, store, log: ctx.log, pace: deps.pace, changed: () => ctx.orbit.broadcast("changed", { ...home.view(), films: filmsView() }) });
 
+  ctx.screens(home.screens);
   ctx.playing({ key: "tv", label: home.label, playing: home.playing, pause: home.pause, resume: home.resume });
 
   let clock = null, failed = null;

@@ -123,8 +123,14 @@ export function createTv({ ports = PORTS, secure = true, idleMs = IDLE_MS } = {}
     });
   }
 
+  // A page in its browser. Started over the remote's line; whether it arrived only the page itself can tell.
+  async function browse(address, token, url) {
+    const ws = await open(address, token);
+    ws.send(JSON.stringify({ method: "ms.channel.emit", params: { event: "ed.apps.launch", to: "host", data: { appId: "org.tizen.browser", action_type: "NATIVE_LAUNCH", metaTag: url } } }));
+  }
+
   return {
-    about, volume, muted, app, start, stop, running, up, press, installed, close: drop,
+    browse, about, volume, muted, app, start, stop, running, up, press, installed, close: drop,
     setVolume: (address, v) => sound(address, "SetVolume", `<DesiredVolume>${v}</DesiredVolume>`),
     setMuted: (address, on) => sound(address, "SetMute", `<DesiredMute>${on ? 1 : 0}</DesiredMute>`),
     // Asks for the owner's Allow on the TV → its token.

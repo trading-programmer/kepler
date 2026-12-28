@@ -71,5 +71,5 @@ test("it did not work, they asked for more, they asked how it is, or they are no
 });
 
 test("the front desk knows it may do that itself, at once", () => {
-  assert.match(frontDeskSetup("x").systemInstruction, /- what switchLamp can do: call it at once, without a word before it/);
+  assert.match(frontDeskSetup("x").systemInstruction, /- what (?:\w+, )*switchLamp can do: call it at once, without a word before it/);
 });

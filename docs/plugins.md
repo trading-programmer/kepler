@@ -108,6 +108,14 @@ export default async function activate(ctx) {
   ctx.chatContext(async ({ chatId, question, readOnly }) => null);
   // A player, for a bare "pause": the one that plays is paused, and the owner is asked when two do.
   ctx.playing({ key: "example", label: () => "Example", playing: async () => true /* false; null: cannot tell */, pause: async () => {}, resume: async () => {} });
+  // Screens Kepler One can open on. run: url(address) is the page's address, where this computer is reached at `address`; opened()
+  // how many pages came up, pressed() whether the newest had its key; over(): closed meanwhile, stop trying; gone(): the screen
+  // went away, or shows something else by now. weak: a television's graphics, it gets the film as a video. press: its browser
+  // fills the screen only after a key. close is asked once open is through; taken: something else is on the screen, leave it.
+  ctx.screens({ key: "example", list: async () => [{ id: "1", name: "Projector", weak: false, press: false, note: "" }], open: async (id, run) => {}, close: async (id, { taken }) => {} });
+  // Something Kepler One can be led with, the best first. place: what its turns carry to /api/voice/ask-stream; what its talk is
+  // at it tells keplerOne().talk (assistant/one/talk.js).
+  ctx.microphones({ key: "example", list: async () => [{ id: "1", name: "Desk microphone", place: "example:1", ready: true }] });
   ctx.researchSource({ key: "example", label: "Example", search: async (query) => [{ title, text, url }] });
   ctx.briefingSource({ key: "example", title: "Example", read: async ({ sinceIso }) => "what happened since" });
   ctx.proactiveSignals(async () => [{ text: "The nightly import failed", severity: "med" }]);

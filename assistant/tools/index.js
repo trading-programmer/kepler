@@ -16,6 +16,7 @@ import phoneTools from "./phone.js";
 import talkTools from "./talk.js";
 import webTools from "./web.js";
 import keplersTools from "./keplers.js";
+import oneTools from "./one.js";
 import playingTools from "./playing.js";
 import orbitTools from "./orbit.js";
 
@@ -31,6 +32,7 @@ const BUILTIN_TOOLS = [
   ...talkTools,
   ...webTools,
   ...keplersTools,
+  ...oneTools,
   ...playingTools,
   ...orbitTools,
 ];

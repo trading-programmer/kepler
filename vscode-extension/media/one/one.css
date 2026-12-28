@@ -1,0 +1,212 @@
+/* Kepler One (one.js). Sizes in rem: one is a hundredth of the picture's width (one.js fit), so it reads the same from a sofa and at
+   a desk. For browsers from 2018 on: no clamp(), no inset, no backdrop-filter; and nothing big that moves but in transform and opacity. */
+@font-face { font-family: D; src: url(display.ttf); }
+@font-face { font-family: M; src: url(mono.ttf); }
+@font-face { font-family: S; src: url(sans.ttf); }
+html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; }
+body { color: #e8f1fe; font-family: S, sans-serif; }
+#stage, #film { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
+#stage { visibility: hidden; }
+#stage.on { visibility: visible; }
+/* everything wanders a little, for screens in which a picture that stands still burns in */
+#drift { position: absolute; left: 0; top: 0; width: 100%; height: 100%; animation: drift 300s ease-in-out infinite; }
+@keyframes drift { 0%, 100% { transform: translate3d(0, 0, 0); } 25% { transform: translate3d(.7rem, .4rem, 0); } 50% { transform: translate3d(-.3rem, .8rem, 0); } 75% { transform: translate3d(-.7rem, -.3rem, 0); } }
+/* Kepler, the middle of its figure at 78.5, 23.5 (one.js PLACE: where the film sets it down). It floats and blinks: transform alone, a
+   television moves that without effort. */
+#kepler { position: absolute; left: 78.5rem; top: 23.5rem; width: 40.5rem; height: 40.5rem; margin: -19.78rem 0 0 -20.25rem; transform-origin: 50% 48.8%; transition: opacity 3s, transform 1.5s cubic-bezier(.6,0,.8,.4); }
+#kepler div, #kepler img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#stage.on #kepler div { animation: float 8s ease-in-out 1s infinite; }
+#stage.on .eyes { animation: blink 5.3s linear 2s infinite; }
+.eyes { transform-origin: 50% 47.66%; }
+@keyframes float { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -.8rem, 0); } }
+@keyframes blink { 0%, 40%, 42.6%, 95%, 97.6%, 100% { transform: scaleY(1); } 40.9%, 41.7%, 95.9%, 96.7% { transform: scaleY(.07); } }
+#top { position: absolute; left: 4.4rem; top: 3rem; font: 500 1.15rem M; letter-spacing: .32em; color: #8fb4da; transition: opacity 2s; }
+#top b { color: #e8f1fe; font-weight: 500; }
+#clock { margin-left: 2.4rem; }
+/* the other sessions, by the colour of what they want */
+#others { margin-left: 3.2rem; letter-spacing: 0; font: 500 1.32rem S; }
+#others i { position: relative; display: inline-block; margin-right: 2rem; padding-left: 1.25rem; font-style: normal; color: #cfe2f8; opacity: 0; transition: opacity .8s; }
+#others i.on { opacity: 1; }
+#others i::before { content: ""; position: absolute; left: 0; top: 50%; width: .74rem; height: .74rem; margin-top: -.35rem; border-radius: 50%; background: #7cc8ff; }
+#others i.asks { color: #ffd9a8; }
+#others i.asks::before { background: #ffbe78; animation: at 2.4s ease-in-out infinite; }
+#others i.more { padding-left: 0; color: #8fb4da; }
+#others i.more::before { display: none; }
+#one { position: absolute; left: 4.4rem; top: 15.5rem; width: 46rem; transition: opacity .5s; }
+#one h1 { margin: 0; font: 500 5.6rem/1.04 D; letter-spacing: -.02em; }
+#one h1 { transition: none; overflow-wrap: break-word; }
+#one .s1 { font-size: 5rem; }
+#one .s2 { font-size: 3.9rem; line-height: 1.12; letter-spacing: -.015em; }
+#one .s3 { font-size: 3rem; line-height: 1.2; letter-spacing: -.01em; }
+#one .s4 { font-size: 2.4rem; line-height: 1.28; letter-spacing: 0; }
+#one.off { opacity: 0; transition: opacity .24s; }
+/* answered: the question small above, the answer under it, one size so that nothing jumps while it grows */
+.said #one { top: 8.4rem; width: 52rem; }
+.said #one h1 { font: 400 1.75rem/1.35 S; letter-spacing: 0; color: #8fb4da; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#say { position: absolute; left: 4.4rem; top: 14.9rem; width: 53rem; height: 28.9rem; overflow: hidden; opacity: 0; transition: opacity .5s; }
+.said #say { opacity: 1; }
+#text, #text code, #text pre { word-break: break-word; overflow-wrap: break-word; } /* nothing runs out of the picture, least of all a command */
+#text pre code { word-break: break-all; }
+#text { position: relative; font: 400 2.35rem/1.46 S; color: #e8f1fe; transition: transform .9s cubic-bezier(.4,0,.2,1); }
+#text > :first-child { margin-top: 0; }
+#text p { margin: 0 0 .7em; }
+#text ul, #text ol { margin: 0 0 .7em; padding-left: 1.25em; }
+#text li { margin: 0 0 .28em; }
+#text li::marker { color: #7cc8ff; }
+#text h3, #text h4 { margin: .5em 0 .35em; font: 500 1.12em/1.25 D; color: #cfe6ff; }
+#text strong { font-weight: 600; color: #fff; }
+#text code { font: 400 .84em M; color: #bfe0ff; }
+#text pre { margin: 0 0 .7em; padding: .7em .9em; border-left: .16rem solid rgba(124,200,255,.5); white-space: pre-wrap; font-size: .82em; }
+#text hr { margin: .7em 0; border: 0; border-top: 1px solid rgba(124,200,255,.3); }
+#text table { margin: 0 0 .7em; border-collapse: collapse; font-size: .82em; }
+#text th, #text td { padding: .38em 1.1em .38em 0; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(124,200,255,.2); }
+#text th { font: 500 .8em M; letter-spacing: .08em; color: #7cc8ff; }
+#text i { font-style: normal; transition: color .45s; }
+#text i.n { color: transparent; }
+/* a long text that runs on: it begins again behind its end, a short line between them */
+#text .again { position: absolute; left: 0; top: 100%; width: 100%; margin-top: 5.6rem; }
+#text .again::before { content: ""; position: absolute; left: 0; top: -2.9rem; width: 7rem; height: .12rem; background: rgba(124,200,255,.45); }
+#text .again > :first-child { margin-top: 0; }
+/* more above or below than fits */
+#say::before, #say::after { content: ""; position: absolute; left: 0; width: 100%; height: 4rem; z-index: 1; opacity: 0; transition: opacity .5s; }
+#say::before { top: 0; background: linear-gradient(#000, rgba(0,0,0,0)); }
+#say::after { bottom: 0; background: linear-gradient(rgba(0,0,0,0), #000); }
+#say.up::before, #say.down::after { opacity: 1; }
+#one #tip { margin-top: 2.6rem; font: 500 1.12rem/1.5 M; letter-spacing: .05em; color: #7cc8ff; }
+#greet:empty + #tip { display: none; }
+#one p { margin: 1.6rem 0 0; font: 400 1.9rem/1.45 S; color: #b8cbe4; }
+/* the last picture or film, on the right: Kepler steps back, corners open, the picture comes into them. Straight and square, for a
+   television shows a film in a plane of its own that cannot be turned or cut */
+.shows #kepler { opacity: .16; transition: opacity .9s; }
+#show > div { position: absolute; opacity: 0; transition: opacity .6s, transform .8s cubic-bezier(.3,0,.2,1); }
+#show > div.in { opacity: 1; }
+#show img, #show video { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1s .35s; background: #000; }
+#show .on img, #show .on video { opacity: 1; }
+#show i { position: absolute; width: 2.6rem; height: 2.6rem; border: 0 solid #7cc8ff; transition: transform .8s cubic-bezier(.2,.8,.2,1); }
+#show .a { left: -.9rem; top: -.9rem; border-width: .16rem 0 0 .16rem; transform: translate3d(6rem, 6rem, 0); }
+#show .b { right: -.9rem; top: -.9rem; border-width: .16rem .16rem 0 0; transform: translate3d(-6rem, 6rem, 0); }
+#show .c { left: -.9rem; bottom: -.9rem; border-width: 0 0 .16rem .16rem; transform: translate3d(6rem, -6rem, 0); }
+#show .e { right: -.9rem; bottom: -.9rem; border-width: 0 .16rem .16rem 0; transform: translate3d(-6rem, -6rem, 0); }
+#show .on .a, #show .on .b, #show .on .c, #show .on .e { transform: none; }
+/* a line of light goes down over it once */
+#show .ray { left: 0; top: 0; width: 100%; height: 100%; border-width: .14rem 0 0; opacity: 0; transition: none; }
+#show .on .ray { animation: ray 1.5s .2s ease-in-out; }
+@keyframes ray { 0% { opacity: 0; transform: translate3d(0, 0, 0); } 15%, 80% { opacity: .8; } 100% { opacity: 0; transform: translate3d(0, 100%, 0); } }
+#show p { position: absolute; left: 0; top: 100%; width: 100%; margin: 1.9rem 0 0; white-space: nowrap; }
+#show p b { display: inline-block; max-width: 20rem; margin-right: 1.4rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font: 500 1.35rem/1.4 S; color: #cfe2f8; }
+#show p span { font: 500 1.05rem/1.8 M; letter-spacing: .04em; color: #7cc8ff; }
+#show u { position: absolute; left: 0; bottom: -.9rem; width: 100%; height: .16rem; background: #7cc8ff; transform: scaleX(0); transform-origin: 0 0; }
+/* as large as the screen: how to get back stands there for a moment, and while a film does not play */
+#show .wide i { opacity: 0; }
+#show .wide p { left: 3rem; top: auto; bottom: 2.4rem; width: auto; margin: 0; padding: .7rem 1.3rem; background: rgba(4,12,26,.78); animation: way 7s forwards; }
+#show .wide.still p, #show .wide.paused p, #show .wide.ended p { animation: none; }
+#show .wide u { bottom: 0; }
+@keyframes way { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+/* it can be started: the sign for it, over the picture */
+#show s { position: absolute; left: 50%; top: 50%; width: 7rem; height: 7rem; margin: -3.5rem 0 0 -3.5rem; border-radius: 50%; background: rgba(4,12,26,.72); box-shadow: 0 0 0 .14rem #7cc8ff; transition: opacity .4s; }
+#show s::before { content: ""; position: absolute; left: 2.75rem; top: 2rem; border: solid transparent; border-width: 1.5rem 0 1.5rem 2.4rem; border-left-color: #e8f1fe; }
+#show .playing s { opacity: 0; }
+/* put through to a session: who it is above all that is said */
+#who { position: absolute; left: 4.4rem; top: 7.7rem; width: 53rem; opacity: 0; transition: opacity .6s; }
+.sess #who { opacity: 1; }
+#who b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 2.9rem/1.2 D; letter-spacing: -.015em; color: #fff; }
+#who em { display: inline-block; margin-top: .5rem; font: 500 1.12rem/1.5 M; letter-spacing: .05em; color: #7cc8ff; }
+#who em::before { content: ""; display: inline-block; width: .72rem; height: .72rem; margin-right: .75rem; border-radius: 50%; background: currentColor; }
+#who.working em::before { animation: at 1.8s ease-in-out infinite; }
+#who.asks em { color: #ffbe78; }
+#who.idle em, #who.asleep em, #who.away em { color: #8fb4da; }
+@keyframes at { 50% { opacity: .25; } }
+#who span { display: block; overflow: hidden; height: 1.6em; white-space: nowrap; text-overflow: ellipsis; margin-top: .15rem; font: 400 1.45rem/1.6 S; color: #8fb4da; }
+.sess #one { top: 18.6rem; }
+.sess.said #one { top: 16.7rem; }
+.sess #say { top: 20.2rem; height: 23.6rem; }
+/* its own words, no question above them: all the room for them */
+.sess.own #say { top: 15.4rem; height: 28.6rem; }
+.sess.own.step #say { top: 17.2rem; height: 26.8rem; } /* the step it is at stands between */
+.sess.own.must #say { height: 24.2rem; }
+.sess.own.step.must #say { height: 22.4rem; }
+#text .card { font-size: .87em; }
+/* what to say to a permission: apart from it, in sight however long it is; and that it goes on below, as long as it does */
+#must { position: absolute; left: 4.4rem; top: 40.6rem; width: 53rem; opacity: 0; font: 500 2rem/1.35 S; color: #ffbe78; transition: opacity .5s; }
+#must span { display: none; margin-top: .15rem; font: 400 1.45rem/1.4 S; color: #ffd9a8; }
+#say.down ~ #must span { display: block; }
+.must #must { opacity: 1; }
+.sess.said #one h1:empty { display: none; }
+#text ol { counter-reset: n; }
+/* the overview: all sessions */
+.home #one { top: 7.7rem; }
+.home #one h1 { font-size: 2.9rem; }
+.home #say { top: 12.9rem; height: 31.1rem; opacity: 1; }
+.home #others { display: none; }
+#text .m { position: relative; margin: 0 0 1.15rem; padding-left: 1.7rem; font-size: 1.95rem; line-height: 1.2; }
+#text .m::before { content: ""; position: absolute; left: 0; top: .86rem; width: .82rem; height: .82rem; border-radius: 50%; background: #55708f; }
+#text .m.asks::before { background: #ffbe78; animation: at 2.4s ease-in-out infinite; }
+#text .m.done::before { background: #7cc8ff; }
+#text .m.working::before { background: #7cc8ff; opacity: .6; animation: at 1.8s ease-in-out infinite; }
+#text .m b { font: 500 1.95rem/1.2 D; letter-spacing: -.01em; color: #fff; }
+#text .m.idle b { color: #cfe2f8; }
+#text .m u { margin-left: .8rem; text-decoration: none; font: 400 1.15rem S; color: #6f8fb3; }
+#text .m em { margin-left: 1.1rem; font: 500 1.02rem M; letter-spacing: .04em; color: #8fb4da; }
+#text .m.asks em { color: #ffbe78; }
+#text .m.done em, #text .m.working em { color: #7cc8ff; }
+#text .m p { margin: .15rem 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 1.38rem/1.45 S; color: #a9c0dc; }
+#text .sleeps, #text .none { margin: 1.9rem 0 0; font: 400 1.3rem/1.5 S; color: #6f8fb3; }
+#text .sleeps b { margin-right: .5rem; font: 500 1rem M; letter-spacing: .04em; color: #6f8fb3; }
+/* what one can say, over whatever stands there */
+#help { position: absolute; left: 4.4rem; top: 7.7rem; width: 91rem; height: 39.2rem; opacity: 0; visibility: hidden; }
+.help #help { opacity: 1; visibility: visible; transition: opacity .5s; }
+.help #one, .help #say, .help #who, .help #must, .help #show { visibility: hidden; }
+.help #kepler { opacity: .12; transition: opacity .9s; }
+#help h1 { margin: 0 0 1.5rem; font: 500 2.9rem/1.2 D; letter-spacing: -.015em; color: #fff; }
+#help h1 em { margin-left: 2rem; font: 500 1.12rem M; letter-spacing: .05em; color: #7cc8ff; }
+#help > div { float: left; width: 46rem; margin-right: 3rem; }
+#help > div + div { width: 41rem; margin-right: 0; }
+#help h2 { margin: 1.5rem 0 .5rem; font: 500 1.12rem/1.5 M; letter-spacing: .05em; color: #7cc8ff; }
+#help h1 + div h2:first-child, #help div + div h2:first-child { margin-top: 0; }
+#help p { margin: 0 0 .75rem; }
+#help b { font: 500 1.75rem/1.3 S; color: #fff; }
+#help b + b::before { content: "·"; margin: 0 .8rem; color: #55708f; }
+#help span { display: block; font: 400 1.32rem/1.4 S; color: #a9c0dc; }
+#wave { position: absolute; left: 0; bottom: 2.6rem; width: 100%; height: 9rem; transition: opacity 2s; }
+/* nobody speaks for a while: only Kepler is left, darker */
+/* a picture as large as the screen: nothing else beside it but the voice's line */
+.big #one, .big #say, .big #who, .big #top, .big #must { opacity: 0; transition: opacity .5s; }
+.big #kepler, .big #wave { opacity: 0; }
+.big.awake #wave { opacity: 1; }
+.rest #one, .rest #say, .rest #who, .rest #must, .rest #wave { opacity: 0; transition: opacity 2s; }
+.rest #top { opacity: .45; }
+.rest #kepler { opacity: .4; }
+.rest #show { opacity: 0; transition: opacity 2s; }
+/* the way back: Kepler draws together into a light, and the light goes out */
+.leaving #help, .leaving #one, .leaving #say, .leaving #who, .leaving #must, .leaving #wave, .leaving #top { opacity: 0; transition: opacity .5s; }
+.leaving #kepler { transform: scale(.004); opacity: 1; }
+.leaving .boot { opacity: 0; transition: opacity 1.4s; }
+.gone #stage, .gone #film, .gone #wait { opacity: 0; transition: opacity .5s; }
+
+#wait { position: fixed; left: 0; right: 0; top: 50%; margin-top: 4.4rem; text-align: center; font: 500 1.5rem M; letter-spacing: .34em; text-indent: .34em; color: #cfe2f8; opacity: 0; transition: opacity .7s; }
+#wait.on { opacity: 1; }
+#wait i { position: absolute; left: 50%; top: -6.2rem; width: 9rem; height: 9rem; margin: -4.5rem 0 0 -4.5rem; border-radius: 50%; animation: breath 2.6s ease-in-out infinite;
+  background: radial-gradient(circle, #fff 0, #bfe0ff 6%, rgba(124,200,255,.35) 14%, rgba(124,200,255,.08) 34%, transparent 62%); }
+@keyframes breath { 0%, 100% { opacity: .45; transform: scale(.86); } 50% { opacity: 1; transform: scale(1.08); } }
+
+/* the film: live (media/boot.js) … */
+.boot { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; z-index: 5; }
+.boot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.boot-hello, .boot-say { display: none; }
+/* … or as a video, with this Kepler's own words over it */
+#film video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; }
+.w { position: absolute; opacity: 0; transition: opacity .35s; will-change: opacity; } /* drawn while it is dark, not when it is due */
+.w.on { opacity: 1; }
+.w-name { left: 0; right: 0; top: 48.6rem; text-align: center; font: 500 1.3rem M; letter-spacing: .5em; text-indent: .5em; }
+.w-call { width: 17rem; font: 400 1.15rem M; color: rgba(223,235,252,.6); border-top: 1px solid rgba(124,200,255,.4); padding-top: .8rem; margin-top: 4.2rem; }
+.w-call b { position: absolute; left: 0; right: 0; top: -4rem; font: 500 2.9rem D; color: #dfebfc; }
+.w-call i { display: block; margin-bottom: .4rem; font: 500 1.05rem M; letter-spacing: .2em; color: #7cc8ff; }
+.w-call.memory i { color: #ffbe78; }
+.w-call.right { text-align: right; }
+.w-ring { left: 50%; top: 26.44rem; width: 0; height: 0; opacity: 1; }
+.w-sys { position: absolute; left: 0; top: 0; width: 34rem; height: 1.2rem; margin-top: -.6rem; transform-origin: 0 50%; opacity: 0; transition: opacity .25s; will-change: opacity; }
+.w-sys.on { opacity: 1; }
+.w-sys span { position: absolute; left: 21.9rem; top: 0; white-space: nowrap; font: 500 .82rem/1.2rem M; color: rgba(223,235,252,.75); }
+.w-sys.back span { transform: rotate(180deg); }
+.w-sys::before { content: ""; position: absolute; left: 20.7rem; top: 50%; width: .22rem; height: var(--arc); margin-top: calc(var(--arc) / -2); border-radius: .1rem; background: #7cc8ff; }
+.w-ring.off, .w.off { opacity: 0; transition: opacity .5s; }

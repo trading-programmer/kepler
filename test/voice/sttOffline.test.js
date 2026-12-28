@@ -2,6 +2,7 @@
 // model, no network): assistant/stt.js picks the provider at every call and corrects to the configured vocabulary,
 // falling back to Whisper only as the guard says; Settings refuses "local" until the model is whole, downloads and
 // removes it, loads and lets go of the recognizer as the choice changes; the setup's listening step does the same.
+import { alone } from "../../assistant/sttCorrect.js";
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -141,6 +142,22 @@ test("what is always misheard is put right, by the owner's own list, and is no w
   assert.match(vocabularyPrompt(), /Git\. Wakeword, Grafana\.$/);
   texts.push("The wakeboard and the Weight-Word, but no Wakeboarder.");
   assert.equal(await transcribe(wav()), "The Wakeword and the Wakeword, but no Wakeboarder.");
+});
+
+test("Kepler One is written as its name, and \"Kepler ohne\" stays where it is meant", async () => {
+  cfg.voice = { stt: { provider: "local" } };
+  for (const [heard, meant] of [["Starte Kepler ohne", "Starte Kepler One"], ["Kepler ohne starten.", "Kepler One starten."], ["Mach mal Kepler ohne auf", "Mach mal Kepler One auf"], ["Kepler ohne, bitte", "Kepler One, bitte"],
+    ["Start a Kepler one.", "Start a Kepler One."], ["Close Kepler on it", "Close Kepler One"], ["Läuft Kepler ohne Plugins?", "Läuft Kepler ohne Plugins?"], ["Kepler ohne anderes Mikrofon", "Kepler ohne anderes Mikrofon"]]) {
+    texts.push(heard);
+    assert.equal(await transcribe(wav()), meant);
+  }
+});
+
+test("a thank-you said alone is written in the owner's language, one in a sentence as it is", () => {
+  assert.deepEqual([alone("Thank you.", "de"), alone("Thank you.", "en"), alone("Thank you for that", "de"), alone("", "de")], ["Danke.", "Thank you.", "Thank you for that", ""]);
+  assert.deepEqual(["So look.", "Help menu.", "Kids help menu.", "Kepler won by Empton.", "So look at this file"].map((t) => alone(t, "de")), ["Zurück.", "Hauptmenü.", "Geh ins Hauptmenü.", "Kepler One beenden.", "So look at this file"], "short orders heard so at an Echo");
+  assert.deepEqual(["Hmm.", "Mm.", "Mm", "Uh.", "Äh...", "Oh.", "Mh.", "Mhm.", "Um.", "Hm, ja.", "Um acht.", "Er", "Oh nein"].map((t) => alone(t, "de")), ["", "", "", "", "", "", "", "", "Um.", "Hm, ja.", "Um acht.", "Er", "Oh nein"], "a hum or a yawn is no sentence");
+  assert.equal(alone("Um.", "en"), "");
 });
 
 test("a switch holds from the next utterance on; the recognizer is let go and comes back", async () => {
