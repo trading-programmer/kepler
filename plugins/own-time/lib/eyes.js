@@ -21,7 +21,7 @@ export function opener(open) {
   const press = (find) => `(() => { const el = ${find}; if (!el) return false; el.click(); return true; })()`;
   return async ({ value, sleep }) => {
     // The views are the places under Everything; what does something instead (the screensaver, a reload) is no view.
-    const PLACES = '[...document.querySelectorAll("#oAll .al-g .al-i:not([data-does])")]', everything = press('document.querySelector("#oAllWay")');
+    const PLACES = '[...document.querySelectorAll("#oAll .al-out .al-i:not([data-does])")]', everything = press('document.querySelector("#oAllWay")');
     const all = !open?.changes && await value(everything);
     if (all) await sleep(400);
     const names = all ? await value(`${PLACES}.map((b) => b.querySelector("b").textContent)`) ?? [] : [];

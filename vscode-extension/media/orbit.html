@@ -333,7 +333,7 @@
   .stage.arranging .o-ask { display: none; }
 
   /* ── Everything (media/everything.js): the way to every place there is, over the orbit ── */
-  .o-all { position: absolute; inset: 0; z-index: 7400; overflow-y: auto; padding: clamp(150px, 19vh, 210px) 24px 60px; background: radial-gradient(900px 560px at 50% 12%, rgba(var(--deep),.26), transparent 70%), var(--space); animation: al-in .3s ease-out; }
+  .o-all { position: absolute; inset: 0; z-index: 7400; overflow: hidden auto; padding: clamp(136px, 19vh, 210px) 24px 0; background: radial-gradient(900px 560px at 50% 12%, rgba(var(--deep),.26), transparent 70%), var(--space); animation: al-in .3s ease-out; }
   @keyframes al-in { from { opacity: 0; } }
   .stage.all .o-core { z-index: 7450; pointer-events: none; }
   .o-all[hidden] { display: none; }
@@ -341,30 +341,29 @@
   .al-m { position: absolute; right: 12px; top: 11px; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--soft); } .al-m:hover { color: #fff; background: rgba(var(--rim),.12); }
   .al-f { width: 100%; box-sizing: border-box; height: 64px; padding: 0 32px; border: 0; border-radius: 32px; background: rgba(var(--glass),.20); box-shadow: var(--pane-edge); font: 400 21px var(--display); color: var(--ink); outline: 0; }
   .al-f:focus { box-shadow: var(--pane-edge), 0 0 0 1px rgba(var(--rim),.22), 0 0 60px rgba(var(--light),.10); } .al-f::placeholder { color: var(--mute); }
-  .al-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px 40px; margin-top: 52px; }
+  .al-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px 40px; margin: clamp(24px, 5.2vh, 52px) 0 0; }
   .al-g h3 { margin: 0 0 12px; font: 500 13px var(--sans); letter-spacing: .02em; color: #7F94B8; }
-  .al-i { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 0; border: 0; border-radius: 8px; background: none; text-align: left; font: 500 18px/1.35 var(--display); color: var(--said); }
+  .al-i { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: clamp(3px, .7vh, 7px) 0; border: 0; border-radius: 8px; background: none; text-align: left; font: 500 18px/1.35 var(--display); color: var(--said); }
   .al-i > b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .al-g .al-i > b { flex: none; max-width: 100%; } .al-i span { font: 400 13.5px var(--sans); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .al-i:hover { color: #fff; } .al-i:focus-visible { outline: 0; color: #fff; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: rgba(var(--rim),.5); }
   .al-i.hi { color: var(--ink); } .al-i.hi span { color: var(--amber); }
-  /* A place that is a card of its own (the Marketplace): in the free corner under the two short lists */
-  .al-g { grid-template-rows: auto 1fr; } .al-g > :is(.al-know, .al-around) { grid-row: 1 / span 2; }
-  .al-c { grid-column: 1 / span 2; grid-row: 2; align-self: start; margin-top: 10px; padding: 20px 26px 22px; border-radius: 26px; background: rgba(var(--glass),.16); box-shadow: var(--pane-edge); }
-  .al-c > .al-i { padding: 0; font-size: 23px; color: var(--ink); }
-  .al-c > p { margin: 4px 0 16px; font: 400 15px/1.45 var(--sans); color: var(--soft); } .al-c > p em { font-style: normal; color: var(--amber); }
-  .al-c > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0 -10px -8px; }
-  .al-c > div button { display: flex; align-items: flex-start; gap: 13px; min-width: 0; padding: 10px; border: 0; border-radius: 18px; background: none; text-align: left; }
-  .al-c > div button:is(:hover, :focus-visible) { background: rgba(var(--rim),.08); outline: 0; }
-  .al-c :is(img, i) { flex: none; box-sizing: border-box; width: 46px; height: 46px; padding: 9px; border-radius: 15px; background: rgba(4,9,17,.5); } .al-c i { display: grid; place-items: center; font: 500 20px var(--display); color: rgb(var(--pale)); }
-  .al-c > div span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font: 400 13.5px/1.4 var(--sans); color: var(--mute); }
-  .al-c > div b { display: block; font: 500 15px/1.4 var(--sans); color: var(--said); }
-  .al-r { display: grid; gap: 2px; margin-top: 34px; }
+  /* A place that is a horizon of its own (the Marketplace: everything.js sky), at the foot of the page */
+  .o-all > .al, .al-out { flex: 1 0 auto; display: flex; flex-direction: column; } .o-all { display: flex; flex-direction: column; }
+  .al-s { position: relative; flex: none; width: 100vw; height: 232px; margin: auto 0 0 calc(50% - 50vw); padding-top: 10px; box-sizing: border-box; text-align: center; overflow: hidden; }
+  .al-s > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .al-s > .al-i { position: relative; justify-content: center; width: auto; margin: 0 auto; padding: 0; font-size: 24px; color: var(--ink); }
+  .al-s > p { position: relative; margin: 2px 0 0; font: 400 14.5px var(--sans); color: var(--soft); } .al-s > p em { font-style: normal; color: var(--amber); }
+  .al-p { position: absolute; width: 48px; height: 48px; padding: 0; translate: -50% -50%; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, rgb(var(--glass)) 16%, var(--space)); box-shadow: inset 0 0 0 1px rgba(var(--rim),.2); transition: scale .2s var(--out), box-shadow .2s; }
+  .al-p :is(img, i) { width: 26px; height: 26px; opacity: .55; } .al-p i { display: grid; place-items: center; font: 500 18px var(--display); color: rgb(var(--pale)); }
+  .al-p.lit, .al-p:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px rgba(var(--pale),.6), 0 0 28px rgba(var(--light),.6); background: color-mix(in srgb, rgb(var(--glass)) 30%, var(--space)); outline: 0; }
+  .al-p.lit :is(img, i), .al-p:is(:hover, :focus-visible) :is(img, i) { opacity: 1; } .al-p:hover { scale: 1.12; z-index: 1; }
+  .al-p span { position: absolute; top: 55px; width: 92px; font: 400 13px/1.25 var(--sans); color: var(--said); opacity: 0; } .al-p:is(.lit, :hover, :focus-visible) span { opacity: 1; }
+  .al-r { display: grid; gap: 2px; margin: 34px 0 60px; }
   .al-r .al-i { padding: 11px 24px; border-radius: 20px; } .al-r .al-i.on { background: rgba(var(--rim),.10); color: #fff; } .al-r .al-i > i { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 12px rgba(var(--light),.8); }
   .al-r .al-i > i.dim { background: #6E7F9C; box-shadow: none; } .al-r .al-i > i.am { background: #FFD29B; box-shadow: 0 0 12px rgba(var(--call),.9); }
   .al-r .al-i em { margin-left: auto; font: 400 13.5px var(--sans); color: var(--dim); }
   .al-n { padding: 18px 24px; font: 400 16px var(--sans); color: var(--mute); }
-  @media (max-width: 900px) { .al-g { grid-template: none / repeat(2, minmax(0, 1fr)); } .al-g > :is(.al-know, .al-around, .al-c) { grid-row: auto; } }
-  @media (max-width: 620px) { .al-c > div { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 900px) { .al-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
   /* ── panes: a session's chat, Teams, the Backlog, every station — glass, a window each (media/desk.js), or on a narrow
      page and on the phone the whole of it ── */

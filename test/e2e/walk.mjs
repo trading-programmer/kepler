@@ -135,7 +135,7 @@ async function firstUse() {
   });
   await step("Introduction: skipped", async (note) => { await b.until("[...document.querySelectorAll('button')].some((e) => e.innerText.trim() === 'Skip' && e.getBoundingClientRect().width > 0)", { what: "the introduction" }); note(await b.js("document.querySelector('.ki, .intro, [class*=intro]')?.innerText.replace(/\\s+/g, ' ').slice(0, 200) ?? ''")); await b.press("Skip"); await sleep(1500); for (const x of await leftovers()) note(x); }, { must: true });
   // Every place there is, by its name under Everything; what is no window of its own is left out.
-  const views = await b.js(`(() => { document.querySelector("#oAllWay").click(); const all = [...document.querySelectorAll(".al-g .al-i:not([data-does]) b")].map((e) => e.textContent); document.querySelector("#oAllWay").click(); return all.filter((x) => x !== "Nova"); })()`); // its own is a sheet
+  const views = await b.js(`(() => { document.querySelector("#oAllWay").click(); const all = [...document.querySelectorAll(".al-out .al-i:not([data-does]) b")].map((e) => e.textContent); document.querySelector("#oAllWay").click(); return all.filter((x) => x !== "Nova"); })()`); // its own is a sheet
   await step("Settings: by their sign in the bar", async () => {
     await b.press("css:#oSetSign");
     await b.until("document.querySelector('.dw-win.dw-on')?.getBoundingClientRect().width > 200", { what: "its window", ms: 5000 });
@@ -144,7 +144,7 @@ async function firstUse() {
   });
   for (const name of QUICK ? [] : views) await step(`View: ${name}`, async (note) => {
     if (await b.js("document.querySelector('#oAll').hidden")) await b.press("css:#oAllWay");
-    await b.js(`[...document.querySelectorAll(".al-g .al-i")].find((e) => e.querySelector("b").textContent === ${JSON.stringify(name)}).id = "walk-to"`); // a widget may be called so, too
+    await b.js(`[...document.querySelectorAll(".al-out .al-i")].find((e) => e.querySelector("b").textContent === ${JSON.stringify(name)}).id = "walk-to"`); // a widget may be called so, too
     await b.press("css:#walk-to");
     await b.until("[...document.querySelectorAll('.dw-win.dw-on')].some((e) => e.getBoundingClientRect().width > 200)", { what: "its window", ms: 5000 });
     await sleep(1600);
