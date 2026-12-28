@@ -5,7 +5,7 @@ screensaver. A plugin can add background tasks, HTTP routes, chat tools, context
 sources for research and the morning edition, and widgets or whole stations to the orbit.
 
 The smallest working plugin is in [`examples/plugins/hello-widget`](../examples/plugins/hello-widget). Copy it to
-`data/plugins/hello-widget`, switch it on in the Marketplace, restart Kepler, and its widget is there to put on the orbit (Everything, Make it yours).
+`data/plugins/hello-widget`, switch it on in the Marketplace, restart Kepler, and its widget is there to put on the orbit (Make it yours, in its bar).
 
 ## Layout
 

@@ -12,7 +12,7 @@ html[data-device] * { scrollbar-width: none; } /* a thumb scrolls; no bars */
 html[data-device] { --area: color-mix(in srgb, rgb(var(--glass)) 13%, var(--space)); --lift: color-mix(in srgb, rgb(var(--glass)) 30%, var(--space)); }
 /* The list has a plain background with a breath of light at its top; the orbit and its sky are the tablet's */
 html[data-device] .stage.list .o-sky { background: radial-gradient(120% 300px at 50% -60px, rgba(var(--deep),.30), transparent 75%); }
-html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .ol-m) { display: none !important; }
+html[data-device] :is(.o-undock, .o-brand, #oSearch, #oAllWay, #oMakeWay, #oStartOver, #oDone, #oTeamsWay, #oBlWay, .ol-m) { display: none !important; }
 
 /* the header (orbit.js touchHead): the place's name, which Kepler, the settings */
 html[data-device] .t-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }

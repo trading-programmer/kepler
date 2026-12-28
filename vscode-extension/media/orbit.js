@@ -1010,6 +1010,7 @@
     way($("oTeamsWay"), teamsChats.length > 0, teamsNeed(), stationOpen("teams"));
     way($("oBlWay"), blOn, blMark, stationOpen("backlog"));
     drawMailChip();
+    drawBar();
   }
   $("oTeamsWay").addEventListener("click", () => zoomTeams());
   $("oBlWay").addEventListener("click", () => zoomBacklog());
@@ -1041,7 +1042,6 @@
       ...station("around"),
       ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins" }),
       ...p("around", "Settings", () => zoomSettings(), { words: "options setup connections voice" }),
-      ...p("around", "Make it yours", () => arrange(true), { does: true, on: docked(), note: "arrange the orbit", words: "widgets layout customize arrange move" }),
       ...p("around", "Windows back in place", () => desk.reset(), { does: true, on: docked() && desk.touched(), words: "reset desk layout" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
       ...p("around", "Archive", () => showArchive(!archiveOn), { does: true, on: archivedN() > 0 || archiveOn, note: archiveOn ? "shown, back to the others" : `${archivedN()} rest` }),
@@ -1059,10 +1059,20 @@
   }
   const everything = window.KeplerEverything({
     el: $("oAll"), places, sessions: sessionRows, name: () => Who(), ask: (t) => { if (under()) zoomOut(); pluginAsk(t); }, lookUp: (t) => research(t), talk: () => $("oAkMic").click(),
-    changed(shown) { $("oAllWay").textContent = shown ? "Close" : "Everything"; $("oSearch").hidden = $("oNew").hidden = shown; for (const el of [orbit, needEl, $("oWidgets"), focusEl, $("oAsk"), $("oCore"), $("oCalm")]) el.inert = shown; if (shown) arrange(false); relayout(); },
+    changed(shown) { drawBar(); for (const el of [orbit, needEl, $("oWidgets"), focusEl, $("oAsk"), $("oCore"), $("oCalm")]) el.inert = shown; if (shown) arrange(false); relayout(); },
   });
   $("oAllWay").addEventListener("click", () => { if (everything.shown) everything.close(); else everything.open(); });
   $("oSearch").addEventListener("click", () => everything.open(true));
+  $("oMakeWay").addEventListener("click", () => arrange(true));
+  // What the bar offers at its right, for what is open now; the widgets are arranged where the page has them.
+  function drawBar() {
+    const all = everything.shown, at = widgets.arranging;
+    $("oAllWay").textContent = all ? "Close" : "Everything";
+    $("oAllWay").hidden = at;
+    $("oSearch").hidden = $("oNew").hidden = all || at;
+    $("oMakeWay").hidden = all || at || !docked();
+    $("oDone").hidden = $("oStartOver").hidden = !at;
+  }
   // The greeting when it ends, at the stage's top for a minute (a click closes it).
   let greetTimer = null;
   function greet(text) {
@@ -1646,8 +1656,7 @@
     everything.close();
     closeSheet();
     widgets.arrange(yes);
-    $("oDone").hidden = $("oStartOver").hidden = !yes;
-    $("oSearch").hidden = $("oAllWay").hidden = $("oNew").hidden = yes;
+    drawBar();
     $("oMakeHow").textContent = `Drag a widget to where you want it. Or tell ${Who()}: “music to the right, small”.`;
     for (const id of shownWindows()) desk.el(id).classList.toggle("dw-aside", yes);
     relayout();
@@ -3724,7 +3733,7 @@
   function deskLeave(was) {
     deskLayouts[was] = desk.rects();
     deskWidgets[was] = widgets.layout();
-    if (widgets.arranging) { widgets.arrange(false); $("oDone").hidden = $("oStartOver").hidden = true; $("oSearch").hidden = $("oAllWay").hidden = $("oNew").hidden = false; }
+    if (widgets.arranging) { widgets.arrange(false); drawBar(); }
     const first = deskChats[0] ?? null;
     deskChats.forEach((k, p) => { if (k != null && p > 0) vscode.postMessage({ type: "orbit:release", pane: p }); desk.show(`chat-${p}`, false); });
     for (const k of deskOpen) { leaveStation(k); desk.show(k, false); }

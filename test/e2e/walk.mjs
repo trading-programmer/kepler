@@ -151,7 +151,7 @@ async function firstUse() {
     await sleep(300);
   });
   await step("Widgets: arranged with the mouse, kept over a reload", async (note) => {
-    await b.press("css:#oAllWay"); await b.press("Make it yours");
+    await b.press("Make it yours");
     await b.until("!document.querySelector('#oTray').hidden", { what: "the tray" });
     const tray = await b.js("[...document.querySelectorAll('[data-tray]')].map((e) => e.textContent)");
     note(`to put there: ${tray.join(", ")}`);
