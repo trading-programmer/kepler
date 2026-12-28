@@ -256,24 +256,38 @@
   }
 
   // A mic for every field in the app: while a text field has the focus — a Teams reply, a story, an
-  // answer — a round button at the bottom right; a tap dictates into the field where the caret is, the words as they
-  // come, a second tap ends it. The chat's composer has its own (session.js #mic).
+  // answer — a button at the field's own right end; a tap dictates into it where the caret is, the words as they come, a
+  // second tap ends it. The chat's composer has its own (session.js #mic).
   function fieldMic() {
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("aria-label", "Dictate into this field");
-    b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:98;width:52px;height:52px;border-radius:50%;border:1px solid rgba(124,200,255,.45);"
-      + "background:#0F1526;color:#9FD6FF;display:none;place-items:center;box-shadow:0 8px 24px rgba(0,0,0,.5);padding:0";
+    b.className = "t-fieldmic";
+    b.style.cssText = "position:fixed;left:0;top:0;z-index:9700;border-radius:50%;border:0;color:#9FD6FF;display:none;place-items:center;padding:0";
     b.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
     document.body.append(b);
     const takes = (el) => el?.matches?.("textarea, input:not([type]), input[type=text], input[type=search]") && !el.matches("[id^=msg], [data-own-mic]") && !el.readOnly && !el.disabled;
-    let target = null;
+    let target = null, roomy = null, was = ""; // roomy: the field whose words keep clear of the button, and its padding before
+    const at = () => (field && !field.el.matches("[data-own-mic]") ? field.el : target);
+    // In the field at its right end, a large one's upper corner; gone while the field is scrolled away.
+    function place() {
+      const el = at(), r = el?.isConnected ? el.getBoundingClientRect() : null;
+      if (roomy && roomy !== el) { roomy.style.paddingRight = was; roomy = null; }
+      const seen = r && r.width > 90 && r.bottom > 20 && r.top < innerHeight - 20;
+      b.style.display = seen ? "grid" : "none";
+      if (!seen) return;
+      const size = Math.min(40, Math.max(28, r.height - 6)), y = r.height > 70 ? r.top + 5 : r.top + (r.height - size) / 2;
+      b.style.width = b.style.height = `${size}px`;
+      b.style.transform = `translate(${Math.round(r.right - size - 5)}px, ${Math.round(y)}px)`;
+      if (roomy !== el) { roomy = el; was = el.style.paddingRight; el.style.paddingRight = `${size + 10}px`; }
+    }
     const show = () => {
-      b.style.display = target || (field && !field.el.matches("[data-own-mic]")) ? "grid" : "none";
-      b.style.background = field ? "#FF6B6B" : "#0F1526";
+      place();
+      b.style.background = field ? "#FF6B6B" : "none";
       b.style.color = field ? "#0A0E18" : "#9FD6FF";
       document.documentElement.classList.toggle("t-dictating", !!field); // a field's own mic shows it too
     };
+    for (const [on, type] of [[document, "scroll"], [window, "resize"], [document, "input"]]) on.addEventListener(type, () => { if (at()) place(); }, { capture: true, passive: true });
     document.addEventListener("focusin", (e) => { if (takes(e.target)) { target = e.target; show(); } });
     document.addEventListener("focusout", () => setTimeout(() => { if (!takes(document.activeElement)) { target = null; show(); } }, 0));
     // A tap must not take the focus from the field (the keyboard would fold, the caret go).
