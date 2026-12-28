@@ -7,7 +7,7 @@ import { createSystemLoad, parseSample, summarize } from "../../assistant/system
 
 const S = 10_000_000; // 1 s in 100 ns ticks
 const sample = (ticks, rows) => `S ${ticks}\n${rows.map((r) => r.join(",")).join("\n")}\nE\n`;
-// [pid, ppid, cpu (100 ns), private bytes, name]
+// [pid, ppid, cpu (100 ns), its own bytes in RAM, name]
 const ROWS_A = [
   [0, 0, 0, 8192, "System Idle Process"], [4, 0, 0, 0, "System"],
   [100, 50, 0, 50e6, "node.exe"], // the supervisor

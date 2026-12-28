@@ -1932,7 +1932,7 @@
       <div class="sy-sub">Kepler <b>${sysPct(jCpu)}</b> · ${Math.round(share)} % of the load</div>
       <div class="sy-row"><span class="sy-l">RAM</span><span class="sy-v">${(v.ram.used / 2 ** 30).toFixed(1)}<small>GB</small></span>
         <div class="sy-bar" title="${sysBytes(v.ram.used)} of ${sysBytes(v.ram.total)} in use"><i class="j" style="width: ${jPct.toFixed(1)}%"></i><i class="o" style="width: ${(usedPct - jPct).toFixed(1)}%"></i></div></div>
-      <div class="sy-sub" title="What Kepler holds — in RAM or paged out">of ${(v.ram.total / 2 ** 30).toFixed(1)} · Kepler holds <b>${sysBytes(jRam)}</b></div>
+      <div class="sy-sub" title="What Kepler holds in RAM">of ${(v.ram.total / 2 ** 30).toFixed(1)} · Kepler holds <b>${sysBytes(jRam)}</b></div>
       <div class="sy-tree">
         ${row(" top", "Kepler", jCpu, jRam)}
         ${row(" in", "Server", v.kepler.server.cpu, v.kepler.server.ram)}

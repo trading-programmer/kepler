@@ -2,14 +2,15 @@
 // CPU (all cores, as Task Manager counts it) and the RAM in use, Kepler's part of both — its server with its helpers,
 // and its sessions — and the three busiest programs besides it.
 //
-// Per process: Win32_Process (CPU time so far, private memory, parent) read by one PowerShell that stays up and samples
+// Per process: Win32_Process (CPU time so far, memory, parent) read by one PowerShell that stays up and samples
 // when asked (measured: ~0.5 s of WMI work for ~450 processes; the per-process performance counters took over 10 s) —
 // every 10 s, and only while someone asks: 60 s without a read and it ends. Its cost is Kepler's and shows in its line.
 // A process's CPU is its CPU time between two samples over the time between them and the cores; the system's comes
 // from Node (os.cpus) at the same moments. Kepler: its supervisor (the server's parent), the server, and everything
 // under them; a session is a subtree under the server holding a Claude (claude.exe) or a Copilot (copilot.exe) — with
-// all it started. A process's memory is its private bytes (PrivatePageCount): what it holds, in RAM or paged out — the
-// working set leaves out what was paged out, and counts pages shared between processes in each of them.
+// all it started. A process's memory is what of its own lies in RAM: its private bytes, at most its working set. The
+// private bytes alone count what is only reserved (the live voice reserves the graphics card's memory: 9 GB, 16 MB of
+// it in RAM), the working set alone the pages processes share in each of them.
 import os from "node:os";
 import { spawn } from "node:child_process";
 
@@ -92,10 +93,10 @@ function cpuTimes() {
 const SAMPLER = `$ErrorActionPreference = 'Stop'
 while ($null -ne [Console]::In.ReadLine()) {
   $t = [DateTime]::UtcNow.Ticks
-  $rows = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,KernelModeTime,UserModeTime,PrivatePageCount
+  $rows = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,KernelModeTime,UserModeTime,PrivatePageCount,WorkingSetSize
   $sb = New-Object System.Text.StringBuilder
   [void]$sb.Append("S $t\`n")
-  foreach ($p in $rows) { [void]$sb.Append("$($p.ProcessId),$($p.ParentProcessId),$([uint64]$p.KernelModeTime + [uint64]$p.UserModeTime),$([uint64]$p.PrivatePageCount),$($p.Name)\`n") }
+  foreach ($p in $rows) { [void]$sb.Append("$($p.ProcessId),$($p.ParentProcessId),$([uint64]$p.KernelModeTime + [uint64]$p.UserModeTime),$([Math]::Min([uint64]$p.PrivatePageCount, [uint64]$p.WorkingSetSize)),$($p.Name)\`n") }
   [void]$sb.Append("E\`n")
   [Console]::Out.Write($sb.ToString())
   [Console]::Out.Flush()
