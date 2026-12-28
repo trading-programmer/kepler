@@ -376,7 +376,7 @@
   function toast(text, level) {
     const t = document.createElement("div");
     t.textContent = text;
-    t.style.cssText = `position:fixed;left:50%;bottom:18px;translate:-50% 0;z-index:99;max-width:min(640px,90vw);padding:13px 24px;border-radius:24px;font:400 15px var(--sans,system-ui),sans-serif;background:var(--pane,#0C1626);color:${level === "error" ? "#FF8B82" : "#EAF1FB"};box-shadow:var(--pane-edge,none),0 20px 60px rgba(0,0,0,.55)`;
+    t.style.cssText = `position:fixed;left:50%;bottom:18px;translate:-50% 0;z-index:9600;max-width:min(640px,90vw);padding:13px 24px;border-radius:24px;font:400 15px var(--sans,system-ui),sans-serif;background:var(--pane,#0C1626);color:${level === "error" ? "#FF8B82" : "#EAF1FB"};box-shadow:var(--pane-edge,none),0 20px 60px rgba(0,0,0,.55)`;
     document.body.append(t);
     setTimeout(() => t.remove(), level === "error" ? 9000 : 5000);
   }

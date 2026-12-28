@@ -413,7 +413,7 @@
   a.lnk:hover { text-decoration-color: currentColor; }
   a[data-file] code, a.lnk code { color: var(--ice); }
   /* A picture large (viewer.js): the slides beside each other, the foot under them. */
-  .lightbox { position: fixed; inset: 0; z-index: 100; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); /* no wider than the screen, however long the name below is */ background: rgba(4,6,10,.92); outline: none;
+  .lightbox { position: fixed; inset: 0; z-index: 9500; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); /* no wider than the screen, however long the name below is */ background: rgba(4,6,10,.92); outline: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .lightbox[hidden] { display: none; }
   .lb-stage { position: relative; overflow: hidden; touch-action: none; user-select: none; }
