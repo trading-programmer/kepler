@@ -15,6 +15,9 @@
   @font-face { font-family: "Kepler Display"; src: url("{{fontDisplay}}") format("truetype"); font-weight: 300 700; }
   /* The light and the colours of every page: a theme sets them (docs/plugins.md, Themes) — as r,g,b where they are needed
      at several strengths. */
+  /* The browser's own parts are dark, too: the list a dropdown opens was white under light words. */
+  :root { color-scheme: dark; }
+  select :is(option, optgroup) { background-color: var(--solid); color: var(--said); }
   :root {
     --space: #04060B;            /* what lies behind everything */
     --light: 110,190,255;        /* the light: Kepler's, the sessions', the horizon's */
@@ -487,7 +490,6 @@
   .seg button[aria-checked="true"] { background: rgba(var(--rim),.16); color: var(--ink); }
   .seg button.bypass[aria-checked="true"] { color: var(--red); }
   .pick { width: 100%; padding: 8px 10px; border-radius: 16px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font: inherit; font-size: 12.5px; }
-  .pick option { background: var(--card); color: var(--ink); }
   .views { display: flex; gap: 8px; }
   .pop-note { margin: 8px 0 0; font-size: 11.5px; color: var(--soft); }
   /* slash commands (session.js drawSlash): the session's commands over the composer while "/" starts the message; the

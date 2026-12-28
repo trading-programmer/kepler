@@ -347,12 +347,24 @@
   .al-i > b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .al-g .al-i > b { flex: none; max-width: 100%; } .al-i span { font: 400 13.5px var(--sans); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .al-i:hover { color: #fff; } .al-i:focus-visible { outline: 0; color: #fff; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: rgba(var(--rim),.5); }
   .al-i.hi { color: var(--ink); } .al-i.hi span { color: var(--amber); }
+  /* A place that is a card of its own (the Marketplace): in the free corner under the two short lists */
+  .al-g { grid-template-rows: auto 1fr; } .al-g > :is(.al-know, .al-around) { grid-row: 1 / span 2; }
+  .al-c { grid-column: 1 / span 2; grid-row: 2; align-self: start; margin-top: 10px; padding: 20px 26px 22px; border-radius: 26px; background: rgba(var(--glass),.16); box-shadow: var(--pane-edge); }
+  .al-c > .al-i { padding: 0; font-size: 23px; color: var(--ink); }
+  .al-c > p { margin: 4px 0 16px; font: 400 15px/1.45 var(--sans); color: var(--soft); } .al-c > p em { font-style: normal; color: var(--amber); }
+  .al-c > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0 -10px -8px; }
+  .al-c > div button { display: flex; align-items: flex-start; gap: 13px; min-width: 0; padding: 10px; border: 0; border-radius: 18px; background: none; text-align: left; }
+  .al-c > div button:is(:hover, :focus-visible) { background: rgba(var(--rim),.08); outline: 0; }
+  .al-c :is(img, i) { flex: none; box-sizing: border-box; width: 46px; height: 46px; padding: 9px; border-radius: 15px; background: rgba(4,9,17,.5); } .al-c i { display: grid; place-items: center; font: 500 20px var(--display); color: rgb(var(--pale)); }
+  .al-c > div span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font: 400 13.5px/1.4 var(--sans); color: var(--mute); }
+  .al-c > div b { display: block; font: 500 15px/1.4 var(--sans); color: var(--said); }
   .al-r { display: grid; gap: 2px; margin-top: 34px; }
   .al-r .al-i { padding: 11px 24px; border-radius: 20px; } .al-r .al-i.on { background: rgba(var(--rim),.10); color: #fff; } .al-r .al-i > i { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: rgb(var(--pale)); box-shadow: 0 0 12px rgba(var(--light),.8); }
   .al-r .al-i > i.dim { background: #6E7F9C; box-shadow: none; } .al-r .al-i > i.am { background: #FFD29B; box-shadow: 0 0 12px rgba(var(--call),.9); }
   .al-r .al-i em { margin-left: auto; font: 400 13.5px var(--sans); color: var(--dim); }
   .al-n { padding: 18px 24px; font: 400 16px var(--sans); color: var(--mute); }
-  @media (max-width: 900px) { .al-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 900px) { .al-g { grid-template: none / repeat(2, minmax(0, 1fr)); } .al-g > :is(.al-know, .al-around, .al-c) { grid-row: auto; } }
+  @media (max-width: 620px) { .al-c > div { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── panes: a session's chat, Teams, the Backlog, every station — glass, a window each (media/desk.js), or on a narrow
      page and on the phone the whole of it ── */

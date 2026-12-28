@@ -66,7 +66,7 @@
   let holoItems = []; // the recent holograms (assistant/holodeck/): the widget's last three, the station's list
   let newsSum = null; // the newest morning edition and the days there are (assistant/edition.js): the News widget and station
   let music = null, musicAt = 0, musicNote = null; // the Spotify player (api/spotify.js): the Music widget; null: not connected
-  let marketNeeds = 0; // the plugins that need the owner (media/marketplace.js): the Marketplace's badge on the rail
+  let pluginList = [], marketNeeds = 0; // every plugin there is, and how many need the owner (media/marketplace.js): the Marketplace's card
   let asks = [], oncallO = null, questions = null; // questions: the knowledge questions' overview (assistant/factChecks.js)
   // Whether the orbit's tab shows, as the extension says it (orbit:visible): document.hidden follows the window, not
   // the tab. Hidden, nothing is drawn; what came meanwhile is drawn when it shows again (`missed`: the sessions).
@@ -1020,8 +1020,15 @@
   $("oBlWay").addEventListener("click", () => zoomBacklog());
 
   // ── Everything (media/everything.js): every place there is, in four groups; a plugin's stations say which is theirs. ──
+  // The Marketplace's card: what is on, and what else there is — those not switched on yet, each a way to its page; with all
+  // of them on, a few of those.
+  function marketCard() {
+    const able = pluginList.filter((p) => p.state !== "unsupported"), off = able.filter((p) => !p.enabled), n = able.length - off.length;
+    return { line: off.length ? `What else ${Who()} can do: ${off.length} more to switch on${n ? `, ${n} ${n === 1 ? "is" : "are"} on` : ""}.` : `What ${Who()} can do: all ${n} are on.`,
+      items: (off.length ? off : able).map((p) => ({ id: p.id, name: p.name, says: p.description, icon: p.icon })), open(id) { zoomMarket(); marketStation.show(id); } };
+  }
   function places() {
-    const p = (group, title, go, { note = "", hot = false, words = "", does = false, bar = false, on: there = true } = {}) => (there ? [{ group, title, go, note, hot, words, does, bar }] : []); // does: it does something, no view opens; bar: it has its sign there, so it is only found, not listed
+    const p = (group, title, go, { note = "", hot = false, words = "", does = false, bar = false, card = null, on: there = true } = {}) => (there ? [{ group, title, go, note, hot, words, does, bar, card }] : []); // does: it does something, no view opens; bar: it has its sign there, so it is only found, not listed; card: it stands under the lists as a card of its own
     const wait = teamsNeed(), mail = cockpit?.mail?.length ?? 0, oc = oncallO?.status ? ocState(oncallO) : null, ask = questions?.forOwner ?? 0;
     const station = (group) => [...pluginStations].filter(([k, st]) => st.group === group && k !== MAIL_STATION).flatMap(([k, st]) => {
       const n = st.note?.() ?? null;
@@ -1044,7 +1051,7 @@
       ...p("around", "Music", () => zoomMedia(), { on: mediaOn(), note: playing, words: "spotify playlists podcasts media" }),
       ...p("around", "Holodeck", () => zoomHolodeck(), { on: !device && on("holodeck"), words: "3d hologram" }),
       ...station("around"),
-      ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins" }),
+      ...p("around", "Marketplace", () => zoomMarket(), { on: !device, note: marketNeeds ? `${marketNeeds} to set up` : "", hot: marketNeeds > 0, words: "plugins", card: marketCard() }),
       ...p("around", "Settings", () => zoomSettings(), { bar: window.innerWidth > 520, words: "options setup connections voice" }),
       ...p("around", "Windows back in place", () => desk.reset(), { does: true, on: docked() && desk.touched(), words: "reset desk layout" }),
       ...p("around", "Hidden sessions", () => vscode.postMessage({ type: "orbit:unhide" }), { does: true, on: hiddenN > 0, note: `show ${hiddenN} again` }),
@@ -3845,6 +3852,7 @@
   }
   function pluginsHeard(list) {
     plugOn.clear();
+    pluginList = list;
     for (const p of list) if (p.state === "active") plugOn.add(p.id);
     settingsStation.plugins(list);
     marketStation.plugins(list);
