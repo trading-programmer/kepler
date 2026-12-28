@@ -1432,8 +1432,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           toEveryPage({ type: "orbit:widgets", mode: msg.mode, widgets: desk.widgets[msg.mode], by: String(msg.by ?? "") });
           break;
         }
-        // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
         case "orbit:done": pageAnswered(msg); break; // what became of a word of the owner's (assistant/tools/orbit.js)
+        // A theme picked on one page: kept, and every open page (phone, tablet, the other screens) shows it.
         case "orbit:themeSet": toEveryPage({ type: "orbit:theme", theme: keep({ theme: themeOf(msg.theme) }).theme }); break;
         // Text, with pasted screenshots as the endpoint's multipart `images` (Graph hosted contents, ≤ 6); then its thread
         // and the chats read again.
