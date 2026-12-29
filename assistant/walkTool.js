@@ -104,8 +104,9 @@ export function walkAsked(round = null, { latest = false, now = new Date() } = {
       + `${files.slice(0, CONTEXT_FILES).join(", ")}${files.length > CONTEXT_FILES ? ` and ${files.length - CONTEXT_FILES} more` : ""}.${commits.length ? ` Committed in it: ${commits.map((c) => `${c.sha.slice(0, 10)} ${c.subject}`).join("; ")}.` : ""} ${how})`,
   };
 }
-// The files a round changed in repositories, by their paths: only those can be walked through.
-export const changedFiles = (round) => [...new Set(round.steps.flatMap((s) => (s.repos ?? []).flatMap((r) => r.files.map((f) => path.join(r.root, f.path).replace(/\\/g, "/")))))];
+// The files a round changed in repositories, by their paths: only those can be walked through. A step without a call is
+// nobody's (assistant/sessionRounds.js settle): another program wrote meanwhile.
+export const changedFiles = (round) => [...new Set(round.steps.filter((s) => s.id).flatMap((s) => (s.repos ?? []).flatMap((r) => r.files.map((f) => path.join(r.root, f.path).replace(/\\/g, "/")))))];
 
 // The walk is kept as it is built, once; the answer names it, so the chat finds it again after a restart and in a fork, and
 // what it shows stays what the words were written to.

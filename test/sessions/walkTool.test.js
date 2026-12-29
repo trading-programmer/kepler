@@ -128,7 +128,7 @@ test("what is not in the change, or not to be shown, goes back to the session in
 
 test("the button's words: the last turn, an older one by its time or its day, all of it; what was committed in it is named", () => {
   const now = new Date(2026, 11, 29, 18, 0), at = (d, h) => new Date(2026, 11, d, h, 5).toISOString();
-  const round = (d, h, prompt, made) => ({ startedAt: at(d, h), endedAt: at(d, h), prompt, steps: [{ repos: [{ root: "C:/code/app", files: [{ path: "a.js" }, { path: "b.js" }], made }] }, { loose: [{ path: "C:/note.md" }] }, { repos: [{ root: "C:/code/app", files: [{ path: "a.js" }] }] }] });
+  const round = (d, h, prompt, made) => ({ startedAt: at(d, h), endedAt: at(d, h), prompt, steps: [{ id: "1", repos: [{ root: "C:/code/app", files: [{ path: "a.js" }, { path: "b.js" }], made }] }, { id: "2", loose: [{ path: "C:/note.md" }] }, { id: "3", repos: [{ root: "C:/code/app", files: [{ path: "a.js" }] }] }, { id: null, repos: [{ root: "C:/code/app", files: [{ path: "nobodys.js" }] }] }] });
   assert.equal(walkAsked(round(29, 13, "x"), { latest: true, now }).text, "Walk me through what you changed just now.");
   assert.equal(walkAsked(round(29, 13, "x"), { now }).text, "Walk me through what you changed at 13:05.");
   assert.equal(walkAsked(round(27, 9, "x"), { now }).text, "Walk me through what you changed on 27 December at 09:05.");

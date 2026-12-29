@@ -152,8 +152,10 @@ async function firstUse() {
   });
   for (const name of QUICK ? [] : views) await step(`View: ${name}`, async (note) => {
     if (await b.js("document.querySelector('#oAll').hidden")) await b.press("css:#oAllWay");
-    await b.js(`[...document.querySelectorAll(".al-out .al-i")].find((e) => e.querySelector("b").textContent === ${JSON.stringify(name)}).id = "walk-to"`); // a widget may be called so, too
-    await b.press("css:#walk-to");
+    for (let tries = 1; ; tries++) { // the list draws itself anew as its data comes: found again then
+      await b.js(`[...document.querySelectorAll(".al-out .al-i")].find((e) => e.querySelector("b").textContent === ${JSON.stringify(name)}).id = "walk-to"`); // a widget may be called so, too
+      try { await b.press("css:#walk-to"); break; } catch (e) { if (tries === 3 || !/went away/.test(e.message)) throw e; }
+    }
     await b.until("[...document.querySelectorAll('.dw-win.dw-on')].some((e) => e.getBoundingClientRect().width > 200)", { what: "its window", ms: 5000 });
     await sleep(1600);
     const text = await b.js("[...document.querySelectorAll('.dw-win.dw-on')].at(-1).innerText.replace(/\\s+/g, ' ').trim()");

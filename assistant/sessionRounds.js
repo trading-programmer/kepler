@@ -299,6 +299,7 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     if (!r) return null;
     s.round = null;
     r.endedAt = new Date().toISOString();
+    save(s); // Kepler may stop before the rest is measured: it was over all the same
     const t = trackOf(s), repos = t.repos, pending = [...t.pending.values()];
     r.closing = queue(t, async () => {
       await Promise.all(pending);

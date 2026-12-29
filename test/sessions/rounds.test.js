@@ -365,6 +365,8 @@ test("a turn's result says how many files it changed in repositories, a sub-agen
   await h.until(() => h.item("w1").changed);
   host.send(key, "Let somebody else do it");
   const inner = { tool_name: "Write", tool_input: { file_path: path.join(repo, "sub.js") }, tool_use_id: "inside" }; // a sub-agent's call: no item of its own
+  await h.say({ type: "assistant", parent_tool_use_id: null, message: { id: "m-ag", content: [{ type: "tool_use", id: "ag", name: "Agent", input: { description: "Write the script", prompt: "Write it", subagent_type: "general-purpose" } }] } });
+  await h.say({ type: "assistant", parent_tool_use_id: "ag", message: { id: "m-in", content: [{ type: "tool_use", id: "inside", name: "Write", input: inner.tool_input }] } });
   await h.hook("PreToolUse", inner); fs.writeFileSync(inner.tool_input.file_path, "1\n"); await h.hook("PostToolUse", inner);
   await h.done("r3");
   assert.deepEqual(await h.until(() => h.item("r3").round), { n: 3, files: 1 });
