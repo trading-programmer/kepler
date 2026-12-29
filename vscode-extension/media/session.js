@@ -87,8 +87,8 @@ function mountChat(root, pane) {
     chat: $("chat"), post, touch, jump: (id) => jump(id), items: () => [...items.values()],
     onShow: (on) => $("changesView").setAttribute("aria-expanded", String(on)),
     // To be shown and told what it changed: the session makes a walk of it (assistant/walkTool.js), its card comes in the chat.
-    explain: () => { const free = !msg.value.trim(); if (free) msg.value = "Walk me through what you changed."; else msg.value += "\nWalk me through what you changed."; msg.dispatchEvent(new Event("input", { bubbles: true })); if (free) send(); },
-    explains: () => !onAcp(), // the tool is one of Claude's sessions
+    explain: () => askWalk(),
+    explains: () => !!meta?.walks && !["ended", "gone"].includes(meta.status),
     about: (text) => { msg.value = msg.value.trim() ? `${msg.value.trimEnd()}\n${text}` : text; msg.dispatchEvent(new Event("input", { bubbles: true })); msg.focus(); },
   });
   // The session's voice (media/voice.js): the headset beside the mic, its bar over the message.
@@ -1087,8 +1087,14 @@ function mountChat(root, pane) {
     const [inner, title] = s?.busy ? [`<span class="ag-spin"></span>${esc(AName())} sums up…`, `${esc(AName())} sums this turn up for you`]
       : on ? [`${STOP_ICON}Stop`, "Stop reading"]
       : [`${SAY_ICON}${s ? "Again" : "Read aloud"}`, s ? "Hear it again" : `${esc(AName())} sums this turn up and reads it to you`];
-    return `<button type="button" class="say${on ? " on" : ""}" data-say${s?.busy ? " disabled" : ""} title="${title}">${inner}</button>${s?.text ? `<div class="said">${esc(s.text)}</div>` : ""}`;
+    return `<button type="button" class="say${on ? " on" : ""}" data-say${s?.busy ? " disabled" : ""} title="${title}">${inner}</button>${walkHTML(id)}${s?.text ? `<div class="said">${esc(s.text)}</div>` : ""}`;
   }
+  // Beside it, where the turn changed a file (item.round, assistant/sessionHost.js tellRound): the session walks the owner
+  // through it (assistant/walkTool.js), its card comes in the chat as its next answer. Asked once: a second walk of the same
+  // change comes only after the line is drawn anew.
+  const WALK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h7 M2.5 8h4 M2.5 12h4 M9.5 7.2v6l4.5-3z"/></svg>';
+  const walkHTML = (id) => (meta?.walks && items.get(id)?.round ? `<button type="button" class="say" data-walk-turn title="The session goes through what this turn changed with you: the places that matter, and why">${WALK_ICON}Walk me through it</button>` : "");
+  function askWalk(id = null) { following = true; talk.cut(); post({ type: "walkAsk", client: talk.client, id }); }
   function drawSay(id) {
     replace(id);
   }
@@ -1321,6 +1327,7 @@ function mountChat(root, pane) {
         break;
       case "bookmarks": setMarks(m.data); break;
       case "changes": case "changedFile": changes.onMessage(m); break;
+      case "walkRefused": if (m.id) replace(m.id); break;
       case "unseen": walk.hold(); break; // the app is away
       case "walk": case "walkVoice": if (m.data.key === meta?.key) walk.onMessage(m); break;
       case "item":
@@ -1840,6 +1847,8 @@ function mountChat(root, pane) {
     if (forkB) { forkB.disabled = true; post({ type: "fork", id: forkB.closest(".e").dataset.id }); return; }
     const sayB = e.target.closest("[data-say]");
     if (sayB) { say(sayB.closest(".e").dataset.id); return; }
+    const turnB = e.target.closest("[data-walk-turn]");
+    if (turnB) { turnB.disabled = true; askWalk(turnB.closest(".e").dataset.id); return; }
     const link = e.target.closest("[data-href]");
     if (link) { e.preventDefault(); post({ type: "openLink", url: link.dataset.href }); return; }
     const pic = e.target.closest("img.pv, .u-imgs img");

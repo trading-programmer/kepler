@@ -89,6 +89,24 @@ export async function buildWalk({ title, repo, from = "HEAD", to = null, steps, 
 }
 export const secondsOf = (w) => Math.round([...w.steps.map((s) => s.say), w.open].reduce((n, t) => n + t.length / CHARS_A_SECOND + .6, 0));
 
+// What the owner's button asks for (assistant/sessionHost.js askWalk): one turn's change — round (assistant/sessionRounds.js),
+// latest: nothing came after it —, or without one all of the session's. text: their words in the chat; context: which change
+// they mean, for the session alone, so it need not guess what "just now" was. The card is the answer, spoken or not.
+const CONTEXT_FILES = 40;
+const clock = (at, now) => { const d = new Date(at), t = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === now.toDateString() ? `at ${t}` : `on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} at ${t}`; };
+export function walkAsked(round = null, { latest = false, now = new Date() } = {}) {
+  const how = "Make it with walkThrough, also when your answer is heard; beside the card one sentence is enough.";
+  if (!round) return { text: "Walk me through what you changed.", context: `(${how})` };
+  const files = changedFiles(round), commits = round.steps.flatMap((s) => (s.repos ?? []).flatMap((r) => r.made ?? [])), prompt = round.prompt?.trim().replace(/\s+/g, " ");
+  return {
+    text: latest ? "Walk me through what you changed just now." : `Walk me through what you changed ${clock(round.endedAt ?? round.startedAt, now)}.`,
+    context: `(One turn of yours is meant, from ${round.startedAt} to ${round.endedAt ?? "its end"}, ${prompt ? `begun by: "${prompt.slice(0, 200)}"` : "begun by yourself"}. It changed ${files.length} file${files.length === 1 ? "" : "s"}: `
+      + `${files.slice(0, CONTEXT_FILES).join(", ")}${files.length > CONTEXT_FILES ? ` and ${files.length - CONTEXT_FILES} more` : ""}.${commits.length ? ` Committed in it: ${commits.map((c) => `${c.sha.slice(0, 10)} ${c.subject}`).join("; ")}.` : ""} ${how})`,
+  };
+}
+// The files a round changed in repositories, by their paths: only those can be walked through.
+export const changedFiles = (round) => [...new Set(round.steps.flatMap((s) => (s.repos ?? []).flatMap((r) => r.files.map((f) => path.join(r.root, f.path).replace(/\\/g, "/")))))];
+
 // The walk is kept as it is built, once; the answer names it, so the chat finds it again after a restart and in a fork, and
 // what it shows stays what the words were written to.
 const MARK = /\[walk ([0-9a-f]{12})\]\s*$/;

@@ -285,10 +285,11 @@ test("a repo whose folder goes in the round costs its own part, not the others';
 async function hosted(t, rounds, cwd) {
   const { createSessionHost } = await import("../../assistant/sessionHost.js");
   let q = null;
+  const sent = [];
   const query = ({ prompt, options }) => {
     const out = [];
     let wake = null;
-    (async () => { for await (const m of prompt) void m; })();
+    (async () => { for await (const m of prompt) sent.push(m.message.content); })();
     return q = {
       options, emit(...ms) { out.push(...ms); wake?.(); }, setPermissionMode: async () => {}, supportedModels: async () => [], supportedCommands: async () => [],
       async *[Symbol.asyncIterator]() { for (;;) { if (out.length) { yield out.shift(); continue; } await new Promise((r) => { wake = r; }); } },
@@ -311,7 +312,7 @@ async function hosted(t, rounds, cwd) {
   const done = (uuid) => say({ type: "result", uuid, subtype: "success", is_error: false, duration_ms: 5, total_cost_usd: 0 });
   const until = async (fn) => { for (let i = 0; i < 300; i++) { const v = await fn(); if (v) return v; await tick(); } throw new Error("waited in vain"); };
   await say({ type: "system", subtype: "init", session_id: "s-r", model: "m", permissionMode: "default", mcp_servers: [] });
-  return { host, key, say, says, does, done, until, metas, item: (id) => host.itemsAfter(key, null).find((i) => i.id === id) };
+  return { host, key, say, says, does, done, until, metas, sent, hook, asks: (...a) => q.options.canUseTool(...a), item: (id) => host.itemsAfter(key, null).find((i) => i.id === id) };
 }
 
 test("the host: a call's numbers on its row, the session's on its button, the list by the words before; seen, it is new no more", async (t) => {
@@ -350,6 +351,42 @@ test("the host: a call's numbers on its row, the session's on its button, the li
   assert.deepEqual((await host.changes(key, { range: "all" })).total, { files: [{ root: repo, repo: "app", path: "README.md", adds: 2, dels: 0 }, { root: repo, repo: "app", path: "made.js", adds: 2, dels: 0 }], adds: 4, dels: 0 });
   await assert.rejects(host.changes(key, { range: "week" }), { status: 400 });
   await assert.rejects(host.changes(key, { range: "day" }), { status: 400 });
+});
+
+test("a turn's result says how many files it changed in repositories, a sub-agent's and late ones too; its button names just that turn", async (t) => {
+  const { dir, open, at } = fleet(["app"]), repo = at("app"), h = await hosted(t, open(), repo), { host, key } = h, readme = path.join(repo, "README.md"), note = path.join(dir, "note.md");
+  host.send(key, "Add a line");
+  await h.does("e1", "Edit", { file_path: readme }, () => fs.writeFileSync(readme, "# app\nnew\n"));
+  await h.done("r1");
+  assert.equal((await h.until(() => h.item("r1").round)).files, 1);
+  host.send(key, "Write yourself a note");
+  await h.does("w1", "Write", { file_path: note, content: "x" }, () => fs.writeFileSync(note, "x"));
+  await h.done("r2");
+  await h.until(() => h.item("w1").changed);
+  host.send(key, "Let somebody else do it");
+  const inner = { tool_name: "Write", tool_input: { file_path: path.join(repo, "sub.js") }, tool_use_id: "inside" }; // a sub-agent's call: no item of its own
+  await h.hook("PreToolUse", inner); fs.writeFileSync(inner.tool_input.file_path, "1\n"); await h.hook("PostToolUse", inner);
+  await h.done("r3");
+  assert.deepEqual(await h.until(() => h.item("r3").round), { n: 3, files: 1 });
+  assert.equal(h.item("r2").round, undefined, "a file outside of any repository cannot be walked through");
+
+  const last = () => host.itemsAfter(key, null).findLast((i) => i.kind === "user").text;
+  host.askWalk(key, "r3");
+  assert.equal(last(), "Walk me through what you changed just now.");
+  await h.until(() => h.sent.length === 4);
+  assert.match(h.sent[3], /begun by: "Let somebody else do it"\. It changed 1 file: \S+\/app\/sub\.js\. Make it with walkThrough, also when your answer is heard/);
+  host.askWalk(key, "r3"); // it is at work on the one asked for: "just now" would be this one
+  assert.match(last(), /^Walk me through what you changed at \d\d:\d\d\.$/);
+  await h.done("r4");
+  host.askWalk(key);
+  assert.equal(last(), "Walk me through what you changed.");
+  assert.throws(() => host.askWalk(key, "r2"), { status: 404 });
+  const n = h.sent.length, answered = h.asks("AskUserQuestion", { questions: [{ question: "Which?", options: [] }] }, { requestId: "q1", toolUseID: "a1", signal: new AbortController().signal });
+  await h.until(() => host.list()[0].status === "waiting");
+  assert.throws(() => host.askWalk(key, "r1"), { status: 409 }, "their wish is no answer to the question");
+  assert.equal(host.list()[0].status, "waiting"); assert.equal(h.sent.length, n);
+  host.answer(key, host.itemsAfter(key, null).findLast((i) => i.kind === "ask").id, { answers: { "Which?": "this" } });
+  await answered;
 });
 
 test("a turn the session starts on its own is a round of its own: what it changes is known as any other's", async (t) => {

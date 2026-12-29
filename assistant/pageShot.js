@@ -132,7 +132,7 @@ export async function pageShotAnswer(args, { shoot = shootPage } = {}) {
 }
 
 // The in-process MCP server of a Claude session (one per query: an SDK server takes one transport).
-// cwd: the session's folder; keepWalk: assistant/walkTool.js.
+// cwd: the session's folder; keepWalk: assistant/walkTool.js, null: without walks (config sessions.walkThrough).
 export function viewMcpServer(cwd, keepWalk) {
   return createSdkMcpServer({
     name: VIEW_SERVER, version: "1.0.0",
@@ -149,6 +149,6 @@ export function viewMcpServer(cwd, keepWalk) {
       },
       (args) => pageShotAnswer(args),
       { annotations: { readOnlyHint: true }, alwaysLoad: true },
-    ), mediaTool(), walkTool(cwd, keepWalk)],
+    ), mediaTool(), ...(keepWalk ? [walkTool(cwd, keepWalk)] : [])],
   });
 }

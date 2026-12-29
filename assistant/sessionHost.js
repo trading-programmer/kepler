@@ -27,7 +27,7 @@ import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER, SHOT_TOOL_NAME } from "./pageShot.js";
 import { MEDIA_TOOL, mediaName, mediaType } from "./mediaTool.js";
-import { WALK_TOOL, secondsOf, walkNamed } from "./walkTool.js";
+import { WALK_TOOL, changedFiles, secondsOf, walkAsked, walkNamed } from "./walkTool.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { othersOf } from "./keplers/index.js";
 import { OTHERS_FREE } from "./keplers/sessionTools.js";
@@ -139,7 +139,7 @@ const chromeRule = () => {
 };
 // The owner reads the session in Kepler's pane, which shows pictures: a page's before and after side by side, a mermaid
 // block as its diagram, and plays sound and video (vscode-extension/media/session.js).
-const picturesRule = () => {
+const picturesRule = (walks) => {
   const owner = ownerFirstName();
   return `## Pictures for ${owner}\n${owner} reads your work in a pane that shows pictures — use them where a picture says it faster than text:\n`
     + "- When you change how a web page looks, show it with pageShot: one picture of the page before the change and one after, same URL "
@@ -147,8 +147,8 @@ const picturesRule = () => {
     + "picture yourself before you call the change done.\n"
     + "- When a flow, an architecture or how parts connect is easier seen than read, draw it as a ```mermaid block (flowchart, "
     + "sequenceDiagram, stateDiagram, erDiagram): the pane renders it. Keep it small — the parts that matter, with their real names.\n"
-    + `- What ${owner} is to hear or watch — a voice, a recording, a screen capture — goes into the chat with showMedia, never as a path or a page to open.\n`
-    + `- When ${owner} wants to go through a change in the code with you, or be shown it, that is walkThrough. Asked what you changed, answer in words.`;
+    + `- What ${owner} is to hear or watch — a voice, a recording, a screen capture — goes into the chat with showMedia, never as a path or a page to open.`
+    + (walks ? `\n- When ${owner} wants to go through a change in the code with you, or be shown it, that is walkThrough. Asked what you changed, answer in words.` : "");
 };
 // What a session's system prompt gets on top of Claude Code's own: the owner's profile (getting to know them,
 // assistant/introduction.js) when there is one, how to show them pictures, and the Chrome rule for a session in their
@@ -157,7 +157,7 @@ function promptAppend(s) {
   const profile = ownerProfile()?.text;
   const parts = [
     profile ? `## Who you work for\n${ownerFirstName()}'s own profile, from getting to know them. Follow it in how you talk, plan, ask and report; what they ask for in the moment comes first.\n${profile}` : null,
-    picturesRule(),
+    picturesRule(s.walks),
     sayRule(ownerFirstName()),
     heardRule(ownerFirstName()),
     s.chrome ? chromeRule() : null,
@@ -372,7 +372,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     key: s.key, rev: s.rev, provider: s.provider, providers: providers(), sessionId: s.sessionId, cwd: s.cwd, repo: sessionRepo(s.sessionId), title: s.title, model: s.model,
     modelChoice: s.modelChoice, models: s.models, permissionMode: s.permissionMode, modeChoices: s.driver ? ACP_MODES : null,
     effort: s.effort, chrome: !!s.chrome, voice: s.voice, voiceAt: s.voiceAt, speaker: s.speaker, owner: !!s.owner, status: s.status, costUsd: s.costUsd, requests: s.requests ?? null, startedAt: s.startedAt, error: s.error,
-    context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null, changes: s.changes ?? null,
+    context: s.context ?? null, since: s.since ?? null, retry: s.retry ?? null, changes: s.changes ?? null, walks: !!s.walks,
   });
   // How full the context window is (the owner; the official extension's context indicator — they want the
   // tokens in sight): asked of the CLI at its init (a resumed session's transcript) and after every turn (a compaction
@@ -465,6 +465,18 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const s = get(key), w = await walkOf(key, id), text = [...w.steps.map((x) => x.say), w.open][n];
     if (!text) throw fail(404, "no such place");
     return { n, audio: (await shots.walkSound(itemOf(s, id).walk.of, `${n}-${createHash("sha1").update(`${s.speaker ?? ""}|${text}`).digest("hex").slice(0, 8)}`, () => speak(text))).toString("base64") };
+  }
+
+  // The owner's button: walk me through what this turn changed (id: its result's), or all of it (none). Their words in the
+  // chat, and which change they mean beside them. Not while Claude asks them something: their words would be its answer.
+  function askWalk(key, id = null, { client = null } = {}) {
+    const s = get(key);
+    if (!s.walks) throw fail(409, "This session was started without walks through a change (Settings › Sessions)");
+    if (s.asks.size) throw fail(409, "The session waits for your answer first, then it can walk you through it");
+    const round = id == null ? null : s.rounds.find((r) => r.n === itemOf(s, id)?.round?.n);
+    if (id != null && !round) throw fail(404, "What this turn changed is no longer known");
+    const { text, context } = walkAsked(round, { latest: round === s.rounds.at(-1) });
+    return send(key, text, { client, context });
   }
 
   // A question for the owner waits as an item until they answer it (answer()) or it is dropped: respond(their answer) and
@@ -863,13 +875,16 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       // A call the turn ended while Claude still wrote it (interrupted): never made.
       for (const c of s.composing.values()) { const tool = itemOf(s, c.toolId); if (tool?.state === "composing") upsert(s, { ...tool, state: "stopped", unwritten: true }); else if (tool?.streaming) upsert(s, saidItem(tool.id, tool.text)); }
       s.composing.clear();
+      const ended = s.round;
       endRound(s);
       s.costUsd = m.total_cost_usd ?? s.costUsd;
       // A compaction the turn ended without (an interrupted /compact) did not happen; a summary never comes after it.
       if (s.compaction && !s.compaction.boundary) upsert(s, { ...itemOf(s, s.compaction.id), state: "failed", error: "it ended with the turn" });
       s.compaction = null;
+      const done = m.uuid ?? randomUUID();
+      if (ended) s.results.set(ended.n, done);
       upsert(s, {
-        id: m.uuid ?? randomUUID(), kind: "result", ok: !m.is_error, subtype: m.subtype, durationMs: m.duration_ms,
+        id: done, kind: "result", ok: !m.is_error, subtype: m.subtype, durationMs: m.duration_ms,
         costUsd: m.total_cost_usd, error: m.is_error ? String(m.result ?? m.errors?.join("; ") ?? m.subtype) : null,
       });
       if (!s.queued.size) s.hush = s.away ? "all" : null; // what it takes on by itself next is the owner's
@@ -899,7 +914,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       const by = new Map(ended.steps.map((x) => [x.why?.item, x]));
       for (const g of changesOf({ steps: ended.steps, items: s.items }).groups) by.get(g.steps.at(-1).id).check = g.check;
     });
-    r?.closing.then(() => tellChanges(s));
+    r?.closing.then(() => { tellRound(s, r); return tellChanges(s); });
+  }
+  // On a round's result in the chat, how many files it changed: its button to be walked through it stands there. A round's last
+  // changes are counted after its result, a command's in the background long after.
+  function tellRound(s, r) {
+    const it = r && itemOf(s, s.results.get(r.n)), files = it ? changedFiles(r).length : 0;
+    if (files && it.round?.files !== files) upsert(s, { ...it, round: { n: r.n, files } });
   }
   // Its result in the chat ends a call too: one refused or broken off has no hook after it.
   const callEnded = (s, id) => { afterTool(s, id).catch((e) => console.warn(`[rounds] after a call: ${e.message}`)); };
@@ -911,7 +932,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       const it = step.id && itemOf(s, step.id);
       if (it) upsert(s, it);
     }
-    if (made.length) await tellChanges(s);
+    if (made.length) { tellRound(s, s.rounds?.at(-1)); await tellChanges(s); }
   }
   // A provider without hooks (Copilot) says of its calls when they start and end, and waits for neither.
   function toolTold(s, { id, name, input, state }) {
@@ -1045,9 +1066,10 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     const s = {
       key: randomUUID(), provider, sessionId: resume ?? null, cwd, title: title ?? null, model: null, modelChoice: model || settings.model || null, models: [],
       permissionMode: permissionMode ?? null, effort: effort || settings.effortLevel || null, chrome: !!chrome, voice: kept.get(resume)?.voice ?? null, voiceAt: kept.get(resume)?.voiceAt ?? null, speaker: kept.get(resume)?.speaker ?? null, away: !!kept.get(resume)?.away, hush: kept.get(resume)?.away ? "all" : null, items: [], index: new Map(), rev: 0, asks: new Map(), clients: new Set(), inbox: inbox(), blocks: new Map(), streamed: new Set(), blocksSeen: new Map(), entries: new Map(), live: new Map(), tasks: new Map(), composing: new Map(), originals: new Map(), queued: new Set(), takenAt: new Map(),
-      rounds: resume ? rounds.load(resume) : [], round: null, changed: new Map(), changes: null, told: new Map(),
+      rounds: resume ? rounds.load(resume) : [], round: null, changed: new Map(), results: new Map(), changes: null, told: new Map(),
       message: null, unsaid: new Set(), busy: false, ended: false, status: "idle", costUsd: 0, startedAt: new Date().toISOString(), error: null,
       commands: null, unprimed: !def && !resume && !owner, primed: null, waiting: null, owner: !!owner, renamed: !!owner,
+      walks: !def && getConfig().sessions?.walkThrough !== false, // whether it can walk the owner through a change (assistant/walkTool.js)
     };
     if (def) {
       try { s.driver = await startAcp(s, hands, def, { model, effort, resume, Agent }); }
@@ -1105,7 +1127,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // and its readOnlyHint tells the CLI it changes nothing.
         // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either. So is a page's
         // picture (kepler-view, assistant/pageShot.js): read only, pages on this computer only.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(s.cwd, shots.keepWalk), ...sayServer(), ...othersOf(() => ({ sessionId: s.sessionId, title: s.title })), ...(extra.mcpServers ?? {}) },
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(s.cwd, s.walks ? shots.keepWalk : null), ...sayServer(), ...othersOf(() => ({ sessionId: s.sessionId, title: s.title })), ...(extra.mcpServers ?? {}) },
         canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || OTHERS_FREE.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
@@ -1751,11 +1773,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { mediaOf, walkOf, walkVoice, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
+  return { mediaOf, walkOf, walkVoice, askWalk, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
 }
 
 const host = createSessionHost();
-export const { mediaOf, walkOf, walkVoice, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
+export const { mediaOf, walkOf, walkVoice, askWalk, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

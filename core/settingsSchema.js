@@ -252,6 +252,7 @@ export const SETTINGS = [
   // ── Agents & Sessions ──
   ...section("agents", "Sessions", [
     { path: "sessions.parkAfterMinutes", label: "Park idle sessions after", help: "A hosted session quiet this long — not working, asking nothing, no sub-agent or background task, no tab showing it — has its process ended to free memory; the orbit keeps it, a click wakes it. 0 keeps them running.", type: "number", unit: "min", min: 0, max: 1440, step: 5, default: 30 },
+    { path: "sessions.walkThrough", label: "Walk through a change", help: "A Claude session can walk you through what it changed: from place to place in the code, its voice saying why. The button for it stands under each answer that changed something, and nothing of it happens unasked. Off: no button, and sessions do not know of it, which saves each about 600 tokens. For sessions started from then on.", type: "bool", default: true },
     { path: "sessions.userConfig", label: "Your Claude Code configuration in sessions", help: "The sessions Kepler runs load your ~/.claude: the CLAUDE.md chain, settings, hooks, MCP servers and your account's claude.ai connectors. Off for a demo or a shared screen: only the repository's own settings and Kepler's tools, and your own Claude Code sessions (the panel's, a terminal's) stay off the orbit. A new session follows it.", type: "bool", default: true, advanced: true },
   ]),
   ...section("agents", "Runs", [

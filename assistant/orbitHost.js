@@ -598,6 +598,12 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: msg.type, id: msg.id, n: msg.n ?? null, data: { key: of, error: e.message } }));
           break;
         }
+        // To be walked through a turn's change, or all of it: the button waits for this word.
+        case "walkAsk":
+          voice = msg.client ?? voice;
+          api("/api/sessions/" + key() + "/walks", { method: "POST", body: { id: msg.id, ...(msg.client && { client: msg.client }) }, timeout: 30000 })
+            .catch((e) => { post({ type: "walkRefused", id: msg.id }); post({ type: "error", error: e.message }); });
+          break;
         case "walkSounds": api("/api/sessions/" + key() + "/walks/" + encodeURIComponent(msg.id) + "/sounds", { method: "POST", body: { ms: msg.ms } }).catch((e) => console.warn(`[orbit] ${e.message}`)); break;
         // Of the session it names: the page tells it as another one comes into its place.
         case "changesSeen": call("/api/sessions/" + encodeURIComponent(msg.key) + "/changes/seen", { method: "POST", body: { at: msg.at } }); break;

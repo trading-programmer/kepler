@@ -1156,6 +1156,14 @@ test("a session carries the owner's settings and MCP servers, unless sessions.us
   }
 });
 
+test("a walk through a change can be switched off: a session started then has no tool for it, hears nothing of it and says so to its chat", async () => {
+  const { host, queries } = fakeSdk(), cfg = getConfig();
+  const of = async (n) => { const meta = await host.start({ cwd: process.cwd() }), o = queries[n].options; return [meta.walks, /walkThrough/.test(o.systemPrompt.append), Object.keys(o.mcpServers["kepler-view"].instance._registeredTools).includes("walkThrough")]; };
+  assert.deepEqual(await of(0), [true, true, true]);
+  cfg.sessions = { ...(cfg.sessions ?? {}), walkThrough: false };
+  try { assert.deepEqual(await of(1), [false, false, false]); } finally { delete cfg.sessions.walkThrough; }
+});
+
 test("the tab gets the account's models with the efforts each supports, and a switch goes to the CLI; the mode comes after the start", async (t) => {
   const { host, queries } = fakeSdk();
   const meta = await host.start({ cwd: process.cwd(), model: "fable", permissionMode: "bypassPermissions" });

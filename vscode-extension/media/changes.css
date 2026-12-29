@@ -172,6 +172,7 @@
 .wk .wk-ctl > button { min-width: 44px; height: 44px; border-radius: 22px; font: 500 14px var(--sans); color: var(--mute); } .wk .wk-ctl > button:hover { color: var(--ink); }
 .wk .wk-ctl > [data-go] { font-size: 26px; } .wk .wk-speed { position: absolute; left: 0; font-variant-numeric: tabular-nums; } .wk .wk-ask { position: absolute; right: 0; padding: 0 6px; color: var(--ice); }
 .wk .wk-ctl > .wk-play { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: var(--on-ice, #07121F); background: var(--go, var(--ice)); }
+.say[data-walk-turn]:disabled { opacity: .5; }
 .wk.waits .wk-play { animation: cg-breathe 1.2s ease-in-out infinite; }
 .chat.cg-docked > .wk { grid-column: 1 / -1; }
 [data-device] .wk-bars { padding: 10px 14px 0; } [data-device] .wk header { padding: 6px 12px 10px 16px; } [data-device] .wk-title { font-size: 17px; } [data-device] .wk-code { margin: 0 6px; } [data-device] .wk-code .cg-diff { font-size: 11.5px; padding-top: 24px; }

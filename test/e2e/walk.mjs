@@ -211,6 +211,7 @@ async function firstUse() {
     await b.js("[...document.querySelectorAll('.cg-btn')].find((e) => e.offsetParent).click()");
     note(await b.until("document.querySelector('.cg:not([hidden]) .cg-diff .r.a')?.closest('.cg-card').innerText.replace(/\\s+/g, ' ')", { what: "the file's code" }));
   });
+  await step("Session: the turn that changed something offers to walk through it", async (note) => { note(await b.until("[...document.querySelectorAll('[data-walk-turn]')].find((e) => e.offsetParent)?.innerText", { what: "the button", ms: 10_000 })); });
   // 2026-12-29: Kepler answered before the page's last scripts were in, and the chat stood at "Connecting" for good.
   await step("Session: its chat is there again after a reload", async (note) => {
     await b.js("location.reload()"); await sleep(600);

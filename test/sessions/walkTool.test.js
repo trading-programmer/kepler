@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildWalk, secondsOf, walkAnswer, walkNamed } from "../../assistant/walkTool.js";
+import { buildWalk, secondsOf, walkAnswer, walkAsked, walkNamed } from "../../assistant/walkTool.js";
 
 const numbered = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
 function repo(t) {
@@ -124,4 +124,15 @@ test("what is not in the change, or not to be shown, goes back to the session in
   assert.match(ok.content[0].text, / 1 place, about \d+ s\. Not among them: .*\.env/);
   assert.equal(walkNamed(ok.content[0].text), "0123456789ab");
   assert.equal(walkNamed("[walk 0123456789ab] and more"), null);
+});
+
+test("the button's words: the last turn, an older one by its time or its day, all of it; what was committed in it is named", () => {
+  const now = new Date(2026, 11, 29, 18, 0), at = (d, h) => new Date(2026, 11, d, h, 5).toISOString();
+  const round = (d, h, prompt, made) => ({ startedAt: at(d, h), endedAt: at(d, h), prompt, steps: [{ repos: [{ root: "C:/code/app", files: [{ path: "a.js" }, { path: "b.js" }], made }] }, { loose: [{ path: "C:/note.md" }] }, { repos: [{ root: "C:/code/app", files: [{ path: "a.js" }] }] }] });
+  assert.equal(walkAsked(round(29, 13, "x"), { latest: true, now }).text, "Walk me through what you changed just now.");
+  assert.equal(walkAsked(round(29, 13, "x"), { now }).text, "Walk me through what you changed at 13:05.");
+  assert.equal(walkAsked(round(27, 9, "x"), { now }).text, "Walk me through what you changed on 27 December at 09:05.");
+  assert.equal(walkAsked(null).text, "Walk me through what you changed.");
+  const { context } = walkAsked(round(29, 13, "", [{ sha: "0123456789abcdef", subject: "Pay again" }]), { now });
+  assert.match(context, /begun by yourself\. It changed 2 files: C:\/code\/app\/a\.js, C:\/code\/app\/b\.js\. Committed in it: 0123456789 Pay again\./);
 });

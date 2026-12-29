@@ -1,5 +1,5 @@
 import express from "express";
-import { mediaOf, walkOf, walkVoice, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, changes, changesSeen, changedFile } from "../assistant/sessionHost.js";
+import { mediaOf, walkOf, walkVoice, askWalk, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, changes, changesSeen, changedFile } from "../assistant/sessionHost.js";
 import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
 import { speakers, synthesize, warmTts } from "../assistant/tts.js";
 import { floor } from "../assistant/floor.js";
@@ -281,6 +281,8 @@ export default function createSessionsRouter() {
     if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
     return readout(turnText(req.params.key, id));
   }));
+  // The owner wants to be walked through what a turn changed, { id } its result's; without one, through all of it.
+  router.post("/sessions/:key/walks", handle((req) => { askWalk(req.params.key, req.body?.id ?? null, { client: req.body?.client ?? null }); return { ok: true }; }));
   // A walk through a change (assistant/walkTool.js): its places with their code; and the voice to one of them, { n }.
   router.get("/sessions/:key/walks/:id", handle((req) => walkOf(req.params.key, req.params.id)));
   router.post("/sessions/:key/walks/:id/voice", handle((req) => {
