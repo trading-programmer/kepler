@@ -13,8 +13,8 @@
 Kepler is an open-source AI assistant that you put together yourself: give it a name, plug in the tools you use, and
 talk to it, at your PC or [from your phone](#on-your-phone). It runs on your own machine, on **Claude or GitHub Copilot**.
 
-[![A film: late at the office a man says "Take over", Kepler rises from the laptop as a small being of light and answers "Go. I've got this", one tap on the phone in the street, and he is home in time](docs/screenshots/film.webp)](https://github.com/user-attachments/assets/decda195-a1af-404e-a454-446b9a7db61e)
-<br><sub>[Watch the film](https://github.com/user-attachments/assets/decda195-a1af-404e-a454-446b9a7db61e): half a minute, with sound. And [what it can do](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48), in one minute.</sub>
+[![A film: Kepler runs Claude and Copilot sessions, a tap on the phone allows the next step, it explains a line of its own code, answers a spoken question, sorts the mail, and makes a plugin somebody asks for](docs/screenshots/film.webp)](https://github.com/user-attachments/assets/5b2cd92d-c604-4f34-a8f8-ab17784f869f)
+<br><sub>[Watch it with sound](https://github.com/user-attachments/assets/5b2cd92d-c604-4f34-a8f8-ab17784f869f), 22 seconds. And [what it can do](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48), in one minute.</sub>
 
 ```bash
 git clone https://github.com/trading-programmer/kepler && cd kepler
