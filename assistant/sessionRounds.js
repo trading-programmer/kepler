@@ -113,9 +113,10 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
   if (!process.env.NODE_TEST_CONTEXT) setTimeout(() => snap.prune().catch((e) => console.warn(`[rounds] the snapshot store was not pruned: ${e.message}`)), 600_000).unref();
   const kept = Object.fromEntries(Object.entries(store.load()).map(([id, rs]) => [id, rs.filter((r) => r.steps && now - Date.parse(r.startedAt) < KEEP_MS)]).filter(([, rs]) => rs.length));
 
-  // What a resumed session had: its rounds as they were kept; one a restart cut off ended with its last step.
-  const load = (sessionId) => (kept[sessionId] ?? []).map((r) => ({ ...r, endedAt: r.endedAt ?? r.steps.at(-1)?.at ?? r.startedAt }));
-  const plain = ({ n, promptId, prompt, startedAt, endedAt, steps, seen }) => ({ n, promptId, prompt, startedAt, endedAt, steps, ...(seen && { seen }) });
+  // What a resumed session had: its rounds as they were kept; one a restart cut off ended with its last step. error: why one
+  // did not come to its end.
+  const load = (sessionId) => (kept[sessionId] ?? []).map((r) => ({ ...r, endedAt: r.endedAt ?? r.steps.at(-1)?.at ?? r.startedAt, ...(!r.endedAt && { error: "cut off by a restart" }) }));
+  const plain = ({ n, promptId, prompt, startedAt, endedAt, steps, seen, error }) => ({ n, promptId, prompt, startedAt, endedAt, steps, ...(seen && { seen }), ...(error && { error }) });
   function save(s) {
     if (!s.sessionId) return;
     kept[s.sessionId] = s.rounds.slice(-ROUNDS_KEPT).map(plain);

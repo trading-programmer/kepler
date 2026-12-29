@@ -282,7 +282,7 @@ test("a repo whose folder goes in the round costs its own part, not the others';
 });
 
 // ── the host: from the hooks around a call to the list the page shows ──
-async function hosted(t, rounds, cwd) {
+async function hosted(t, rounds, cwd, { history = [], resume = undefined } = {}) {
   const { createSessionHost } = await import("../../assistant/sessionHost.js");
   let q = null;
   const sent = [];
@@ -295,7 +295,7 @@ async function hosted(t, rounds, cwd) {
       async *[Symbol.asyncIterator]() { for (;;) { if (out.length) { yield out.shift(); continue; } await new Promise((r) => { wake = r; }); } },
     };
   };
-  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds }), { key } = await host.start({ cwd }), metas = [];
+  const host = createSessionHost({ query, primer: { prime: async () => null, record() {} }, rounds, getSessionMessages: async () => history, getSessionInfo: async () => null }), { key } = await host.start({ cwd, resume }), metas = [];
   t.after(host.attach(key, { write: (c) => { const m = /^event: meta\ndata: (.*)\n\n$/s.exec(c); if (m) metas.push(JSON.parse(m[1])); }, end() {} }));
   const tick = () => new Promise((r) => setTimeout(r, 15));
   const say = async (...ms) => { q.emit(...ms); await tick(); };
@@ -387,6 +387,31 @@ test("a turn's result says how many files it changed in repositories, a sub-agen
   assert.equal(host.list()[0].status, "waiting"); assert.equal(h.sent.length, n);
   host.answer(key, host.itemsAfter(key, null).findLast((i) => i.kind === "ask").id, { answers: { "Which?": "this" } });
   await answered;
+});
+
+test("Kepler started again: each turn's end stands in the chat as before, with the files it changed; one that did not come to its end says why", async (t) => {
+  const { open, at } = fleet(["app"]), repo = at("app"), h = await hosted(t, open(), repo), { host, key } = h, readme = path.join(repo, "README.md"), history = [];
+  const asks = (text) => { const uuid = host.send(key, text); history.push({ type: "user", uuid, message: { role: "user", content: text } }); };
+  const answers = async (id, text) => { await h.says(id, text); history.push({ type: "assistant", uuid: `u-${id}`, message: { id, content: [{ type: "text", text }] } }); };
+  asks("Add a line"); await h.does("e1", "Edit", { file_path: readme }, () => fs.writeFileSync(readme, "# app\nnew\n")); await answers("t1", "It is there."); await h.done("r1");
+  await h.until(() => h.item("r1").round);
+  asks("What did you do?"); await answers("t2", "I added a line."); await h.done("r2");
+  asks("Go on"); await answers("t3", "I look."); await h.say({ type: "result", uuid: "r3", subtype: "error_during_execution", is_error: true, result: "interrupted", duration_ms: 5, total_cost_usd: 0 });
+  await new Promise((r) => setTimeout(r, 700)); // the rounds are kept a moment later
+
+  const b = await hosted(t, open(), repo, { history, resume: "s-r" }), lines = b.host.itemsAfter(b.key, null);
+  assert.deepEqual(lines.map((i) => [i.kind, i.kind === "result" ? [i.ok, i.error, i.round?.files ?? 0] : i.text]), [
+    ["user", "Add a line"], ["text", "It is there."], ["result", [true, null, 1]],
+    ["user", "What did you do?"], ["text", "I added a line."], ["result", [true, null, 0]],
+    ["user", "Go on"], ["text", "I look."], ["result", [false, "interrupted", 0]],
+  ]);
+  const first = lines.find((i) => i.kind === "result");
+  assert.equal(b.host.turnText(b.key, first.id), "It is there.");
+  b.host.askWalk(b.key, first.id);
+  await b.until(() => b.sent.length === 1);
+  assert.match(b.sent[0], /^Walk me through what you changed at .*begun by: "Add a line"\. It changed 1 file: \S+README\.md\./s);
+  await b.says("t4", "Here."); await b.done("r4"); // and it goes on after them
+  assert.deepEqual(b.host.itemsAfter(b.key, null).slice(-3).map((i) => i.kind), ["user", "text", "result"]);
 });
 
 test("a turn the session starts on its own is a round of its own: what it changes is known as any other's", async (t) => {

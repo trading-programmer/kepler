@@ -875,7 +875,8 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       // A call the turn ended while Claude still wrote it (interrupted): never made.
       for (const c of s.composing.values()) { const tool = itemOf(s, c.toolId); if (tool?.state === "composing") upsert(s, { ...tool, state: "stopped", unwritten: true }); else if (tool?.streaming) upsert(s, saidItem(tool.id, tool.text)); }
       s.composing.clear();
-      const ended = s.round;
+      const ended = s.round, error = m.is_error ? String(m.result ?? m.errors?.join("; ") ?? m.subtype) : null;
+      if (ended && error) ended.error = error.slice(0, 300);
       endRound(s);
       s.costUsd = m.total_cost_usd ?? s.costUsd;
       // A compaction the turn ended without (an interrupted /compact) did not happen; a summary never comes after it.
@@ -885,7 +886,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       if (ended) s.results.set(ended.n, done);
       upsert(s, {
         id: done, kind: "result", ok: !m.is_error, subtype: m.subtype, durationMs: m.duration_ms,
-        costUsd: m.total_cost_usd, error: m.is_error ? String(m.result ?? m.errors?.join("; ") ?? m.subtype) : null,
+        costUsd: m.total_cost_usd, error,
       });
       if (!s.queued.size) s.hush = s.away ? "all" : null; // what it takes on by itself next is the owner's
       emit(s, "meta", meta(s));
@@ -985,6 +986,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     } finally {
       s.ended = true;
       s.busy = false;
+      if (s.round) s.round.error = "the session ended";
       endRound(s);
       for (const id of s.queued) upsert(s, { ...itemOf(s, id), queued: false });
       s.queued.clear();
@@ -1041,6 +1043,28 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     }
     for (const item of s.items) if (item.kind === "tool" && item.state === "running") Object.assign(item, { state: "stopped" });
     s.title ??= s.items.find((i) => i.kind === "user")?.text.slice(0, 80) ?? null;
+    endsBack(s);
+  }
+  // The transcript says nowhere that a turn was over, so its line in the chat went with every restart, and what stands on it:
+  // Read aloud, and the walk through what it changed. It comes back from the rounds kept, before the next one's first item.
+  function endsBack(s) {
+    const begins = new Map(s.rounds.map((r) => [r.promptId, r])), items = [];
+    let open = null;
+    const end = () => {
+      if (!open) return;
+      const id = `end-${open.n}`, files = changedFiles(open).length;
+      s.results.set(open.n, id);
+      items.push({ id, kind: "result", ok: !open.error, durationMs: Date.parse(open.endedAt) - Date.parse(open.startedAt), costUsd: null, error: open.error ?? null, at: open.endedAt, rev: ++s.rev, ...(files && { round: { n: open.n, files } }) });
+      open = null;
+    };
+    for (const item of s.items) {
+      const r = begins.get(item.id);
+      if (r) { end(); open = r; }
+      items.push(item);
+    }
+    end();
+    s.items = items;
+    s.index = new Map(items.map((item, i) => [item.id, i]));
   }
 
   const hands = { upsert, itemOf, note, emit, refresh, openAsk, meta, beginRound, endRound, toolTold };
