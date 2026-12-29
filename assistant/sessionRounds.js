@@ -100,6 +100,7 @@ function fileStore(file) {
 
 // No rounds kept (the host under node --test): nothing is listed, nothing waits.
 export const NO_ROUNDS = {
+  keep: () => {},
   load: () => [], begin: () => null, before: async () => {}, after: async () => [], taskEnded: async () => [], end: () => null, steps: () => [], seen: () => null, see() {},
   commonOf: async (root) => root, pairs: async (root, list) => list.map(() => ({ adds: 0, dels: 0 })),
   text: async () => { throw Object.assign(new Error("no rounds are kept here"), { status: 404 }); },
@@ -115,8 +116,8 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
 
   // What a resumed session had: its rounds as they were kept; one a restart cut off ended with its last step. error: why one
   // did not come to its end.
-  const load = (sessionId) => (kept[sessionId] ?? []).map((r) => ({ ...r, endedAt: r.endedAt ?? r.steps.at(-1)?.at ?? r.startedAt, ...(!r.endedAt && { error: "cut off by a restart" }) }));
-  const plain = ({ n, promptId, prompt, startedAt, endedAt, steps, seen, error }) => ({ n, promptId, prompt, startedAt, endedAt, steps, ...(seen && { seen }), ...(error && { error }) });
+  const load = (sessionId) => (kept[sessionId] ?? []).map((r) => ({ ...r, endedAt: r.endedAt ?? r.steps.at(-1)?.at ?? r.startedAt, ...(!r.endedAt && { cut: true, error: "cut off by a restart" }) }));
+  const plain = ({ n, promptId, prompt, startedAt, endedAt, steps, seen, error, cut }) => ({ n, promptId, prompt, startedAt, endedAt: cut ? null : endedAt, steps, ...(seen && { seen }), ...(error && !cut && { error }) });
   function save(s) {
     if (!s.sessionId) return;
     kept[s.sessionId] = s.rounds.slice(-ROUNDS_KEPT).map(plain);
@@ -151,6 +152,7 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
     const t = trackOf(s);
     s.rounds.push(r);
     s.round = r;
+    save(s); // so one a restart cuts off is known, whatever it had done by then
     if (![...t.touches.values()].some((x) => x.running)) { t.repos = []; t.pending = new Map(); }
     else {
       const repos = t.repos;
@@ -331,5 +333,5 @@ export function createRounds({ snap = createSnapshots(), store = fileStore(FILE)
   }
   const pairs = async (root, list) => snap.pairs(root ?? await snap.store(), list);
 
-  return { load, begin, before, after, taskEnded, end, steps, seen, see, text, pairs, commonOf: snap.commonOf };
+  return { load, keep: save, begin, before, after, taskEnded, end, steps, seen, see, text, pairs, commonOf: snap.commonOf };
 }

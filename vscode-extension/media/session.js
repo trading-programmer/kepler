@@ -105,7 +105,7 @@ function mountChat(root, pane) {
   // page's cache, the first it kept. stale: drawn from the cache, the host's answer not here yet ("Updating…"). asked:
   // a catch-up asked, its snapshot not here yet.
   let rev = 0, from = null, stale = false, asked = false;
-  const STREAMED = new Set(["snapshot", "item", "delta", "meta", "gone", "bookmarks", "current"]);
+  const STREAMED = new Set(["snapshot", "item", "round", "delta", "meta", "gone", "bookmarks", "current"]);
   // ── catching up (a page opened after a while, its session moved on meanwhile): while this chat waits for the
   // server's answer — drawn from the page's cache
   // (restore), the page in front again (resumed: media/host-client.js, the app's word or a browser tab's), a gap it asked
@@ -1341,6 +1341,13 @@ function mountChat(root, pane) {
         if (m.data.kind === "tool") { drawHint(); changes.onItem(); }
         if (m.data.agent) { if (shownAgent === m.data.id) drawPanel(); drawAgents(); }
         break;
+      // How many files a turn changed, counted after its end: on its line, which is no new one (media/voice.js).
+      case "round": {
+        if (m.data.rev === rev + 1) rev = m.data.rev; else if (m.data.rev > rev) lacks();
+        const it = items.get(m.data.id);
+        if (it) { it.round = m.data.round; it.rev = m.data.rev; replace(it.id); keepSoon(); }
+        break;
+      }
       // A streaming text or thought grows.
       case "delta": { const it = items.get(m.data.id); if (it) { it.text += m.data.text; redrawSoon(it.id); } break; }
       // Its stream ran on while the page was away (assistant/orbitHost.js show): what it sent up to rev is all there is, and

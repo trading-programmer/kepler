@@ -331,8 +331,8 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
           }
           if (event === "item") {
             if (d.streaming) streaming.add(d.id); else streaming.delete(d.id);
-            if (have?.key === current.key && d.rev > have.rev) have.rev = d.rev;
           }
+          if ((event === "item" || event === "round") && have?.key === current.key && d.rev > have.rev) have.rev = d.rev;
           // With its key: a chat drawn from the page's cache for another session takes none of it
           // (media/session.js), and one whose init got lost on the way still takes what is its own.
           post({ type: event, data: d, key: of });

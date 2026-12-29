@@ -416,7 +416,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     item.at ??= i === undefined ? new Date().toISOString() : s.items[i].at;
     // A round without a prompt of the owner's (one the session started on its own) begins at its first item: its id is
     // the one the transcript gives it too, so the round finds its items after a resume.
-    if (i === undefined && s.round && s.round.promptId == null && item.kind !== "note") s.round.promptId = item.id;
+    if (i === undefined && s.round && s.round.promptId == null && item.kind !== "note") { s.round.promptId = item.id; rounds.keep(s); }
     // hush: what of it no page speaks — "text": its words, they go to another Kepler's session; "all": the owner hears it elsewhere.
     // Said here, on each item: a page that came back in between does not know who asked.
     const hush = i === undefined ? ["text", "ask", "result"].includes(item.kind) && s.hush : s.items[i].hush;
@@ -918,10 +918,13 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     r?.closing.then(() => { tellRound(s, r); return tellChanges(s); });
   }
   // On a round's result in the chat, how many files it changed: its button to be walked through it stands there. A round's last
-  // changes are counted after its result, a command's in the background long after.
+  // changes are counted after its result, a command's in the background long after — so it goes out as a word of its own, not
+  // as the item once more: who waits for a turn's end (the voice, the assistant's answer) would take it for another one.
   function tellRound(s, r) {
     const it = r && itemOf(s, s.results.get(r.n)), files = it ? changedFiles(r).length : 0;
-    if (files && it.round?.files !== files) upsert(s, { ...it, round: { n: r.n, files } });
+    if (!files || it.round?.files === files) return;
+    Object.assign(it, { round: { n: r.n, files }, rev: ++s.rev });
+    emit(s, "round", { id: it.id, round: it.round, rev: it.rev });
   }
   // Its result in the chat ends a call too: one refused or broken off has no hook after it.
   const callEnded = (s, id) => { afterTool(s, id).catch((e) => console.warn(`[rounds] after a call: ${e.message}`)); };
@@ -1046,25 +1049,31 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     endsBack(s);
   }
   // The transcript says nowhere that a turn was over, so its line in the chat went with every restart, and what stands on it:
-  // Read aloud, and the walk through what it changed. It comes back from the rounds kept, before the next one's first item.
+  // Read aloud, and the walk through what it changed. It comes back from the rounds kept: before the first item of the next
+  // one, or by its time, behind the last item from before its end — what came later is not its own (a turn in a terminal, a
+  // task's word), and a first item may be gone (a compaction). One cut off has no end of its own: it lasts till the next.
   function endsBack(s) {
-    const begins = new Map(s.rounds.map((r) => [r.promptId, r])), items = [];
-    let open = null;
+    const items = [], rounds = [...s.rounds].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)), begins = new Map(rounds.map((r, n) => [r.promptId, n])), slack = 1000;
+    const till = (i) => (rounds[i].cut ? Date.parse(rounds[i + 1]?.startedAt ?? "9999-12-31") - slack : Date.parse(rounds[i].endedAt) + slack);
+    let i = 0, own = 0; // the round it is in, and how many of the items are its
     const end = () => {
-      if (!open) return;
-      const id = `end-${open.n}`, files = changedFiles(open).length;
-      s.results.set(open.n, id);
-      items.push({ id, kind: "result", ok: !open.error, durationMs: Date.parse(open.endedAt) - Date.parse(open.startedAt), costUsd: null, error: open.error ?? null, at: open.endedAt, rev: ++s.rev, ...(files && { round: { n: open.n, files } }) });
-      open = null;
+      const r = rounds[i++], files = changedFiles(r).length, id = `end-${r.n}`;
+      if (own) {
+        s.results.set(r.n, id);
+        items.push({ id, kind: "result", ok: !r.error, durationMs: r.cut ? null : Date.parse(r.endedAt) - Date.parse(r.startedAt), costUsd: null, error: r.error ?? null, at: r.endedAt, rev: ++s.rev, ...(files && { round: { n: r.n, files } }) });
+      }
+      own = 0;
     };
     for (const item of s.items) {
-      const r = begins.get(item.id);
-      if (r) { end(); open = r; }
+      const at = Date.parse(item.at), first = begins.get(item.id);
+      while (i < (first ?? 0)) end();
+      while (i < rounds.length && first === undefined && at > till(i)) end();
+      if (i === first || (i < rounds.length && at >= Date.parse(rounds[i].startedAt) - slack)) own++;
       items.push(item);
     }
-    end();
+    while (i < rounds.length) end();
     s.items = items;
-    s.index = new Map(items.map((item, i) => [item.id, i]));
+    s.index = new Map(items.map((item, n) => [item.id, n]));
   }
 
   const hands = { upsert, itemOf, note, emit, refresh, openAsk, meta, beginRound, endRound, toolTold };
