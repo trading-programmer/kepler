@@ -115,7 +115,7 @@
 .fls-field { display: grid; gap: 6px; }
 .fls-lbl { font: 500 15px var(--sans); color: var(--mute); }
 .fls-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.fls-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 99px; border: 0;,.32)); background: var(--ice-soft, rgba(var(--light),.10)); color: var(--ink); font-size: 13.5px; }
+.fls-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 99px; border: 0; background: var(--ice-soft, rgba(var(--light),.10)); color: var(--ink); font-size: 13.5px; }
 .fls-chip button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: var(--mute); line-height: 1; padding: 0; }
 .fls-chip button:hover { color: var(--ink); background: rgba(var(--rim),.08); }
 .fls-add { display: flex; gap: 6px; align-items: center; }

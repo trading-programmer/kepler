@@ -33,9 +33,9 @@
 .ml-file span { color: var(--dim); font: 400 14px var(--sans); margin-left: 4px; }
 .ml-triage { display: grid; gap: 4px; padding: 8px 10px; border-radius: 14px; background: var(--card2); color: var(--soft); }
 .ml-next { color: var(--ink); }
-.ml-go { display: grid; gap: 8px; padding: 10px 12px; border-radius: 99px; border: 0;,.32)); background: var(--ice-soft, rgba(var(--light),.06)); }
+.ml-go { display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 0; background: var(--ice-soft, rgba(var(--light),.06)); }
 .ml-go label { display: grid; gap: 4px; font: 500 15px var(--sans); color: var(--dim); }
-.ml-go textarea, .ml-go select { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 99px; border: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.16); background: var(--sunk, rgba(255,255,255,.04)); color: var(--ink); font: 14.5px var(--sans); letter-spacing: 0; text-transform: none; resize: vertical; }
+.ml-go textarea, .ml-go select { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 14px; border: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.16); background: var(--sunk, rgba(255,255,255,.04)); color: var(--ink); font: 14.5px var(--sans); letter-spacing: 0; text-transform: none; resize: vertical; }
 .ml-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--said); padding: 12px 14px; border-radius: 14px; background: var(--sunk, rgba(255,255,255,.03)); }
 .ml-empty { display: grid; gap: 8px; max-width: 520px; padding: 20px 0; color: var(--soft); }
 @media (max-width: 760px) { .ml { grid-template-columns: 1fr; } .ml aside { position: static; max-height: none; } }
