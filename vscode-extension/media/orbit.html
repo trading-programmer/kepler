@@ -319,8 +319,8 @@
   .sy-l { font: 400 13px/1.4 var(--sans); color: var(--mute); }
   .sy-spark { display: block; width: 100%; height: 34px; margin-top: 14px; }
   .sy-spark .all { fill: rgba(var(--rim),.13); stroke: rgba(var(--rim),.35); stroke-width: 1; vector-effect: non-scaling-stroke; } .sy-spark .j { fill: rgba(var(--light),.75); }
-  .sy-t { width: 100%; margin-top: 14px; border-collapse: collapse; font: 400 13.5px/1.9 var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
-  .sy-t td { padding: 0; border-top: 1px solid rgba(var(--rim),.07); } .sy-t td + td { text-align: right; color: var(--mute); width: 62px; } .sy-t .in td:first-child { padding-left: 14px; color: var(--mute); }
+  .sy-t { width: 100%; table-layout: fixed; margin-top: 14px; border-collapse: collapse; font: 400 13.5px/1.9 var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
+  .sy-t td { padding: 0; border-top: 1px solid rgba(var(--rim),.07); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sy-t td + td { text-align: right; color: var(--mute); width: 64px; } .sy-t td:nth-child(2) { width: 46px; } .sy-t .in td:first-child { padding-left: 14px; color: var(--mute); }
   /* On-call: the last day on one line */
   .o-tl { position: relative; height: 14px; margin: 10px 0; border-radius: 7px; background: rgba(var(--rim),.07); }
   .o-tl .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(var(--rim),.12) 0 4px, transparent 4px 8px); }

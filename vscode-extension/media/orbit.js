@@ -1981,7 +1981,7 @@
     const v = sysView, o = v.orbit ?? { cpu: 0, ram: 0 }, jCpu = v.cpu.kepler + o.cpu, jRam = v.ram.kepler + o.ram;
     const top = `<div class="sy"><div class="sy-v">${Math.round(v.cpu.total)}<small>% CPU</small></div><div class="sy-v">${(v.ram.used / 2 ** 30).toFixed(1)}<small>of ${Math.round(v.ram.total / 2 ** 30)} GB</small></div><div class="sy-l">${esc(Who())} ${sysPct(jCpu)}</div><div class="sy-l" title="What it holds in RAM">${esc(Who())} ${sysBytes(jRam)}</div></div>`;
     if (size === "s") return top;
-    const row = (name, cpu, ram, cls = "") => `<tr${cls}><td>${esc(name)}</td><td>${sysPct(cpu)}</td><td>${sysBytes(ram)}</td></tr>`;
+    const row = (name, cpu, ram, cls = "") => `<tr${cls}><td title="${esc(name)}">${esc(name)}</td><td>${sysPct(cpu)}</td><td>${sysBytes(ram)}</td></tr>`;
     const busy = v.top.slice(0, 3).map((t) => row(t.name, t.cpu, t.ram)).join("");
     if (size === "m") return `${top}${sysSpark(v.history)}<table class="sy-t">${v.top.slice(0, 2).map((t) => row(t.name, t.cpu, t.ram)).join("")}</table>`;
     return `${top}${sysSpark(v.history)}<table class="sy-t">${row(Who(), jCpu, jRam)}${row("Server", v.kepler.server.cpu, v.kepler.server.ram, ' class="in"')}${row(`Sessions (${v.kepler.sessions.count})`, v.kepler.sessions.cpu, v.kepler.sessions.ram, ' class="in"')}${row("This view", o.cpu, o.ram, ' class="in"')}${busy}</table>`;
