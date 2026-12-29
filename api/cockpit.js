@@ -7,6 +7,7 @@ import {
   readCalendarEvents, readRecentGithubFailures, readPendingOffer,
   acknowledgeGithubRun, dismissMail, setPipelineMuted, mutedPipelines, readDroppedMail,
 } from "../core/db.js";
+import { awayNow } from "../core/away.js";
 import { isPluginActive } from "../core/plugins.js";
 import { getKeplerState } from "../core/keplerState.js";
 import { updateState } from "../core/updates.js";
@@ -41,6 +42,17 @@ function todaysMeetings(now) {
     .map(e => ({ subject: e.subject, startAt: e.startAt, endAt: e.endAt, isAllDay: e.isAllDay, location: e.location }));
 }
 
+// The red pipelines of the last day. waits: the owner is away from work (core/away.js): they are listed, but none is a thing
+// that needs them now, so the orbit keeps them out of its middle.
+export function redPipelines(now = new Date()) {
+  const waits = awayNow(now) !== null;
+  return readRecentGithubFailures(new Date(now.getTime() - 24 * 3600_000).toISOString(), 6).map(g => ({
+    repo: g.repo, runId: g.run_id, name: g.name, branch: g.branch, url: g.url,
+    cause: g.failure_summary ? String(g.failure_summary).split("\n")[0].slice(0, 200) : null,
+    updatedAt: g.updated_at, waits,
+  }));
+}
+
 export default function createCockpitRouter() {
   const router = express.Router();
 
@@ -58,11 +70,7 @@ export default function createCockpitRouter() {
       dnd: state.dnd,
       meetings: calendar ? upcomingMeetings(now) : null,
       today: calendar ? todaysMeetings(now) : null,
-      github: github ? readRecentGithubFailures(new Date(now.getTime() - 24 * 3600_000).toISOString(), 6).map(g => ({
-        repo: g.repo, runId: g.run_id, name: g.name, branch: g.branch, url: g.url,
-        cause: g.failure_summary ? String(g.failure_summary).split("\n")[0].slice(0, 200) : null,
-        updatedAt: g.updated_at,
-      })) : null,
+      github: github ? redPipelines(now) : null,
       // the pipelines muted from their card (Settings lists them to hear one again)
       githubMuted: github ? mutedPipelines() : null,
       offer: pending ? { id: pending.id, message: pending.message, action: pending.offer.action, expiresAt: pending.expiresAt } : null,

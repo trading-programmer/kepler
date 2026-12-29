@@ -4,6 +4,8 @@
 // is a local stand-in, the repos and workflows made up.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import express from "express";
 import db from "../../core/db/connection.js";
 import { getConfig } from "../../core/config.js";
@@ -11,7 +13,9 @@ import {
   upsertGithubRuns, setPipelineMuted, mutedPipelines,
   readRecentGithubFailures, readUnnotifiedGithubFailures, readGithubRunsSince,
 } from "../../core/db.js";
-import createCockpitRouter from "../../api/cockpit.js";
+import createCockpitRouter, { redPipelines } from "../../api/cockpit.js";
+import { mutesByPipeline } from "../../core/db/schema.js";
+import { pipelineOf, pipelineSql } from "../../core/pipelines.js";
 import { runGithubSync } from "../../work/githubSync.js";
 
 const at = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -45,6 +49,66 @@ test("a muted pipeline's red runs leave the cockpit's, the proactive check's and
   assert.deepEqual(rows, [{ run_id: 1, conclusion: "failure", notified_at: null, acknowledged_at: null }, { run_id: 3, conclusion: "failure", notified_at: null, acknowledged_at: null }]);
   setPipelineMuted("shop-web", "CI", false);
   assert.deepEqual(keys(readRecentGithubFailures(since, 10)).filter((k) => k.startsWith("shop-web")), ["shop-web#1", "shop-web#2", "shop-web#3"]);
+});
+
+// 2026-12-28: two of Dependabot's muted, each held for its own run alone, and the next one was red in the middle again.
+test("Dependabot's next run of a muted kind is muted, too; another kind, another repo and other workflows are not", () => {
+  const bot = { actor: "dependabot[bot]", event: "dynamic" };
+  upsertGithubRuns([run("shop-cart", 20, "nuget in /. - Update #3097323", bot)]);
+  setPipelineMuted("shop-cart", "nuget in /. - Update #3097323", true);
+  upsertGithubRuns([
+    run("shop-cart", 21, "nuget in /. - Update #3097751", bot), run("shop-cart", 22, "nuget in /. for Newtonsoft.Json - Update #3098000", bot),
+    run("shop-cart", 23, "nuget in /tools - Update #3098001", bot), run("shop-cart", 24, "github_actions in /. - Update #3098002", bot), run("shop-cart", 25, "CI", bot),
+    run("shop-pay", 26, "nuget in /. - Update #3098003", bot),
+  ]);
+  const left = (rows) => keys(rows).filter((k) => /^shop-(cart|pay)/.test(k));
+  assert.deepEqual(left(readRecentGithubFailures(since, 50)), ["shop-cart#23", "shop-cart#24", "shop-cart#25", "shop-pay#26"]);
+  assert.deepEqual(readGithubRunsSince(since).filter((r) => r.repo === "shop-cart").length, 3);
+  assert.deepEqual(mutedPipelines().map((p) => [p.repo, p.workflow]), [["shop-cart", "Dependabot: nuget in /."]]);
+  setPipelineMuted("shop-cart", "Dependabot: nuget in /.", false); // as the settings name it
+  assert.equal(left(readRecentGithubFailures(since, 50)).length, 7);
+});
+
+test("a run's pipeline: the same in SQL; only Dependabot's own shape of a name is cut", () => {
+  const names = {
+    "nuget in /. - Update #3097751": "Dependabot: nuget in /.",
+    "github_actions in /. - Update #1": "Dependabot: github_actions in /.",
+    "npm_and_yarn in /web/app for lodash, for-each - Update #12": "Dependabot: npm_and_yarn in /web/app",
+  };
+  for (const same of ["CI", "Dependabot: nuget in /.", ".github/workflows/nightly.yml", "Deploy web in /eu - Update #7", "nuget in /. - Update #12 again", "nuget in /. - Update #", "Release - Update #5", "dev ➡️ app ✅ Apply 2.11.0-alpha0942"]) names[same] = same;
+  const sql = db.prepare(`SELECT ${pipelineSql("n")} AS p FROM (SELECT ? AS n)`);
+  for (const [name, pipeline] of Object.entries(names)) assert.deepEqual([pipelineOf(name), sql.get(name).p], [pipeline, pipeline], name);
+});
+
+test("mutes kept with a run's number hold for the pipeline after the next start, one for each", () => {
+  const put = db.prepare("INSERT INTO github_mute (repo, workflow, mutedAt) VALUES (?, ?, ?)");
+  put.run("old-app", "nuget in /. - Update #11", "2026-12-07T10:00:00Z");
+  put.run("old-app", "nuget in /. - Update #22", "2026-12-23T10:00:00Z");
+  put.run("old-app", "Build App", "2026-12-03T10:00:00Z");
+  mutesByPipeline();
+  mutesByPipeline(); // every start
+  assert.deepEqual(mutedPipelines().filter((p) => p.repo === "old-app"), [
+    { repo: "old-app", workflow: "Build App", mutedAt: "2026-12-03T10:00:00Z" }, { repo: "old-app", workflow: "Dependabot: nuget in /.", mutedAt: "2026-12-07T10:00:00Z" }]);
+  db.prepare("DELETE FROM github_mute WHERE repo = 'old-app'").run();
+});
+
+test("a red pipeline waits while the owner is away from work, and needs them again on the day they are back", (t) => {
+  const cfg = getConfig(), before = cfg.away, noon = (day) => new Date(`${day}T12:00:00Z`);
+  t.after(() => { if (before === undefined) delete cfg.away; else cfg.away = before; });
+  const waits = (day) => { upsertGithubRuns([run("trip-app", 40, "CI", { createdAt: `${day}T11:00:00Z`, updatedAt: `${day}T11:00:00Z` })]); return redPipelines(noon(day)).find((g) => g.repo === "trip-app").waits; };
+  delete cfg.away;
+  assert.equal(waits("2027-07-01"), false, "at work");
+  cfg.away = { from: "2027-07-05", back: "2027-07-19" };
+  assert.deepEqual(["2027-07-04", "2027-07-05", "2027-07-18", "2027-07-19"].map(waits), [false, true, true, false]);
+  db.prepare("DELETE FROM github_runs WHERE repo = 'trip-app'").run();
+});
+
+test("on the orbit's page one that waits is no card in the middle and nobody's need, but stays in the list", () => {
+  const src = fs.readFileSync(new URL("../../vscode-extension/media/orbit.js", import.meta.url), "utf8"), line = (name) => new RegExp(`const ${name} = .*`).exec(src)[0];
+  const needs = vm.runInNewContext(`let cockpit = null, asks = []; ${line("redNow")}\n${line("keplerNeeds")}\n(c) => { cockpit = c; return redNow().length + ":" + keplerNeeds(); }`);
+  assert.deepEqual([needs(null), needs({ github: [{ waits: true }, { waits: true }] }), needs({ github: [{ waits: false }] })], ["0:0", "0:0", "1:1"]);
+  assert.match(src, /for \(const g of redNow\(\)\) \{\s+list\.push\(\{ key: `ci:/, "the card in the middle");
+  assert.match(src, /function pipelinesHTML\(\) \{\s+const red = cockpit\?\.github \?\? \[\];/, "the list behind Kepler");
 });
 
 const app = express();

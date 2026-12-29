@@ -3,6 +3,7 @@
 // last ETag (unchanged: a 304 that costs nothing against the rate limit). Pushes are left to the git source (Kepler's
 // own sync). And the Actions runs the github-sync task already keeps (no request): a failure, or a run that concerns the
 // owner; a muted workflow never.
+import { pipelineSql } from "../../core/pipelines.js";
 
 const VERBS = { opened: "opened", reopened: "reopened", ready_for_review: "ready for review" };
 // At most this many repositories asked at once.
@@ -79,7 +80,7 @@ export function githubFeed({ github, ticketKeys, network = () => false, log = co
 export function actionsFeed({ db, ticketKeys, syncMinutes }) {
   const runs = db.prepare(`SELECT * FROM github_runs r WHERE r.status = 'completed' AND r.updated_at > ?
     AND (r.conclusion = 'failure' OR r.relevant = 1)
-    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = r.repo AND m.workflow = r.name) ORDER BY r.updated_at LIMIT 300`);
+    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = r.repo AND m.workflow = ${pipelineSql("r.name")}) ORDER BY r.updated_at LIMIT 300`);
   return {
     key: "actions", label: "GitHub Actions", how: "the github plugin's own sync · no extra call",
     read: async (ctx) => {

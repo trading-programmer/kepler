@@ -195,9 +195,9 @@ test("Actions: a failure or a run that concerns the owner, never a muted workflo
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE github_runs (repo TEXT, run_id INTEGER, name TEXT, status TEXT, conclusion TEXT, branch TEXT, event TEXT, actor TEXT, url TEXT, attempt INTEGER, relevant INTEGER, failure_summary TEXT, created_at TEXT, updated_at TEXT, notified_at TEXT, acknowledged_at TEXT);
     CREATE TABLE github_mute (repo TEXT, workflow TEXT, mutedAt TEXT);
-    INSERT INTO github_mute VALUES ('acme/web', 'Nightly', '${iso(0)}');`);
+    INSERT INTO github_mute VALUES ('acme/web', 'Nightly', '${iso(0)}'), ('acme/web', 'Dependabot: nuget in /.', '${iso(0)}');`);
   const run = (id, name, conclusion, relevant, branch = "main") => db.prepare("INSERT INTO github_runs (repo, run_id, name, status, conclusion, branch, relevant, attempt, updated_at) VALUES ('acme/web', ?, ?, 'completed', ?, ?, ?, 1, ?)").run(id, name, conclusion, branch, relevant, iso(id));
-  run(1, "CI", "failure", 1, "fix/PROJ-5"); run(2, "CI", "success", 1); run(3, "CI", "success", 0); run(4, "Nightly", "failure", 0);
+  run(1, "CI", "failure", 1, "fix/PROJ-5"); run(2, "CI", "success", 1); run(3, "CI", "success", 0); run(4, "Nightly", "failure", 0); run(5, "nuget in /. - Update #77", "failure", 1);
   const items = await actionsFeed({ db, ticketKeys: async () => keys, syncMinutes: () => 5 }).read({ since: iso(0) });
   assert.deepEqual(items.map((i) => [i.text, i.level, i.refs]), [["acme/web · CI failed on fix/PROJ-5", "high", ["PROJ-5"]], ["acme/web · CI passed on main", "low", []]]);
   let calls = 0;

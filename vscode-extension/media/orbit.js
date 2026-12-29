@@ -673,11 +673,11 @@
     }
     const offer = cockpit?.offer;
     if (offer) list.push({ key: `offer:${offer.id}`, id: offer.id, title: "An idea", where: Who(), until: offer.expiresAt, tone: "asks", question: offer.message, opts: [{ label: "Yes", do: () => vscode.postMessage({ type: "orbit:offer", accept: true }) }, { label: "No", do: () => vscode.postMessage({ type: "orbit:offer", accept: false }) }] });
-    for (const g of cockpit?.github ?? []) {
+    for (const g of redNow()) {
       list.push({ key: `ci:${g.repo}:${g.runId}`, id: g.runId, title: g.repo, where: g.branch, tone: "red", question: `${g.name || "A workflow"} is red.`, detail: g.cause || null, opts: [
         ...(g.url ? [{ label: "Open the run", do: () => vscode.postMessage({ type: "orbit:openLink", url: g.url }), stays: true }] : []),
         { label: "Seen", title: "Off the orbit until the next red one", do: () => vscode.postMessage({ type: "orbit:ack", repo: g.repo, runId: Number(g.runId) }) },
-        ...(g.name ? [{ label: "Mute it", title: "This pipeline never comes up again (Settings, GitHub hears it again)", do: () => vscode.postMessage({ type: "orbit:pipelineMute", repo: g.repo, workflow: g.name, muted: true }) }] : []),
+        ...(g.name ? [{ label: "Mute it", title: "This pipeline never comes up again, however many runs follow (Settings, GitHub hears it again)", do: () => vscode.postMessage({ type: "orbit:pipelineMute", repo: g.repo, workflow: g.name, muted: true }) }] : []),
       ] });
     }
     const first = (n) => (n.alarm ? 0 : 1);
@@ -1323,7 +1323,7 @@
         break;
       case "orbit:cockpit": {
         // What it adds to "need you" (the owner's offer, a red pipeline) changed: the count and the cards drawn again.
-        const needy = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => g.runId)]);
+        const needy = (c) => JSON.stringify([c?.offer?.id ?? null, (c?.github ?? []).map((g) => [g.runId, !!g.waits])]);
         const was = needy(cockpit), newWas = cockpit?.newVersion, mutedWas = JSON.stringify(cockpit?.githubMuted ?? []);
         cockpit = m.data;
         if (cockpit?.newVersion !== newWas) drawBar();
@@ -1563,7 +1563,8 @@
   const RCLS = { running: "run", quiet: "ok", held: "alert", kept: "alert", alerted: "alert", failed: "fail", unreached: "dim" };
   const ADVICE = { true: "True", false: "False", backlog: "Backlog", text: "In other words", unknown: "Don't know" };
   const drafts = {}; // ask id → what he typed, over the redraws
-  const keplerNeeds = () => asks.filter((a) => a.kind === "oncall" || a.kind === "report").length + (cockpit?.github?.length ?? 0);
+  const redNow = () => (cockpit?.github ?? []).filter((g) => !g.waits); // while the owner is away from work a red pipeline waits, in Kepler's sheet
+  const keplerNeeds = () => asks.filter((a) => a.kind === "oncall" || a.kind === "report").length + redNow().length;
   // What Kepler asks himself, as cards in the orbit too (in the column alone he never saw them over
   // the orbit): an alert or a report waits for the owner (amber, counted once in keplerNeeds); a fact check and the owner's offer ask
   // (ice, counted nowhere). A click opens them in the Kepler sheet; their options answer on the card.
@@ -1656,7 +1657,7 @@
   // Red pipelines (the cockpit's GitHub runs): open the run, or seen — off the list until the next red one.
   function pipelinesHTML() {
     const red = cockpit?.github ?? [];
-    return red.length ? `<div class="k">Pipelines<span class="n">${red.length} red</span></div>${red.map((g) => `<div class="j-card red">
+    return red.length ? `<div class="k">Pipelines<span class="n">${red.length} red${red.every((g) => g.waits) ? ", can wait until you are back" : ""}</span></div>${red.map((g) => `<div class="j-card red">
         <div class="lb">CI · ${esc(g.repo)}</div><div class="q">${esc(g.name || "workflow")} is red</div><div class="ctx">${esc([g.branch, g.cause || "cause not parsed yet"].filter(Boolean).join(" · "))}</div>
         <div class="j-acts">${g.url ? `<button type="button" data-ci-open="${esc(g.url)}">Open</button>` : ""}<button type="button" class="quiet" data-ack="${esc(g.repo)}" data-run="${esc(g.runId)}" title="Seen — off the list">Seen</button>${g.name ? `<button type="button" class="quiet" data-mute-repo="${esc(g.repo)}" data-mute-wf="${esc(g.name)}" title="Mute this pipeline — it never pops up again (Settings › GitHub hears it again)">Mute</button>` : ""}</div></div>`).join("")}` : "";
   }

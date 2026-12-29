@@ -2,6 +2,7 @@
 // before any area module prepares a statement.
 
 import db from "./connection.js";
+import { pipelineSql } from "../pipelines.js";
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS usage_events (
@@ -658,7 +659,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS github_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_github_runs_updated ON github_runs(updated_at);
 CREATE INDEX IF NOT EXISTS idx_github_runs_line ON github_runs(repo, name, branch, conclusion);`);
-// A pipeline the owner muted (the orbit's red-pipelines popup): repo as github_runs keeps it, workflow the run's name.
+// A pipeline the owner muted (the orbit's red-pipelines popup): repo as github_runs keeps it, workflow the pipeline (core/pipelines.js).
 // Its runs stay in github_runs as they are; it pops up no more, counts nowhere, wakes nothing.
 db.exec(`CREATE TABLE IF NOT EXISTS github_mute (
   repo TEXT NOT NULL,
@@ -666,6 +667,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS github_mute (
   mutedAt TEXT NOT NULL,
   PRIMARY KEY (repo, workflow)
 );`);
+// Kept with one run's number until 2026-12-29: they hold for the pipeline from now on, the first of several stays.
+export const mutesByPipeline = () => db.exec(`
+INSERT OR IGNORE INTO github_mute (repo, workflow, mutedAt) SELECT repo, ${pipelineSql("workflow")}, MIN(mutedAt) FROM github_mute GROUP BY 1, 2;
+DELETE FROM github_mute WHERE workflow <> ${pipelineSql("workflow")};`);
+mutesByPipeline();
 
 // ── Colleague offers ─────────────────────────────────────
 // A proactive message may carry ONE concrete action Kepler offers to take.

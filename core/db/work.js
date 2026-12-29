@@ -2,6 +2,7 @@
 
 import db from "./connection.js";
 import "./schema.js";
+import { pipelineOf, pipelineSql } from "../pipelines.js";
 
 // Backfill rule: ON CONFLICT upserts the email when the existing row has none.
 // Lets a re-scan populate emails on rows captured before %ae was tracked,
@@ -303,7 +304,7 @@ const selectUnnotifiedFailuresStmt = db.prepare(`
         AND g2.branch = github_runs.branch AND g2.conclusion = 'success'
         AND g2.created_at > github_runs.created_at
     )
-    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = github_runs.name)
+    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = ${pipelineSql("github_runs.name")})
     AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10
 `);
 export function readUnnotifiedGithubFailures(sinceIso) {
@@ -325,7 +326,7 @@ const selectRecentGithubFailuresStmt = db.prepare(`
         AND g2.branch = github_runs.branch AND g2.conclusion = 'success'
         AND g2.created_at > github_runs.created_at
     )
-    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = github_runs.name)
+    AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = ${pipelineSql("github_runs.name")})
     AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?
 `);
 export function readRecentGithubFailures(sinceIso, limit = 10) {
@@ -334,20 +335,20 @@ export function readRecentGithubFailures(sinceIso, limit = 10) {
 // Every run updated from `since` on, newest first, a muted pipeline's left out: the morning edition's desks
 // (assistant/edition.js).
 const selectGithubRunsSinceStmt = db.prepare(`SELECT repo, name, branch, event, actor, conclusion, status, failure_summary, updated_at FROM github_runs
-  WHERE updated_at >= ? AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = github_runs.name)
+  WHERE updated_at >= ? AND NOT EXISTS (SELECT 1 FROM github_mute m WHERE m.repo = github_runs.repo AND m.workflow = ${pipelineSql("github_runs.name")})
   ORDER BY updated_at DESC LIMIT ?`);
 export const readGithubRunsSince = (sinceIso, limit = 2000) => selectGithubRunsSinceStmt.all(sinceIso, limit);
 const ackGithubRunStmt = db.prepare(`UPDATE github_runs SET acknowledged_at = ? WHERE repo = ? AND run_id = ?`);
 export function acknowledgeGithubRun(repo, runId) {
   return ackGithubRunStmt.run(new Date().toISOString(), repo, runId).changes;
 }
-// Muted pipelines (repo + the run's name): never red for the owner again — not in the cockpit, the proactive check, the
+// Muted pipelines (repo + the pipeline, core/pipelines.js: a workflow's name, Dependabot's by what it updates): never red for the owner again — not in the cockpit, the proactive check, the
 // assistant's or the briefing's red runs — until heard again. Their runs stay as they are.
 const muteGithubStmt = db.prepare(`INSERT INTO github_mute (repo, workflow, mutedAt) VALUES (?, ?, ?) ON CONFLICT(repo, workflow) DO NOTHING`);
 const unmuteGithubStmt = db.prepare(`DELETE FROM github_mute WHERE repo = ? AND workflow = ?`);
 export function setPipelineMuted(repo, workflow, muted) {
-  if (muted) muteGithubStmt.run(repo, workflow, new Date().toISOString());
-  else unmuteGithubStmt.run(repo, workflow);
+  if (muted) muteGithubStmt.run(repo, pipelineOf(workflow), new Date().toISOString());
+  else unmuteGithubStmt.run(repo, pipelineOf(workflow));
 }
 const selectMutedPipelinesStmt = db.prepare(`SELECT repo, workflow, mutedAt FROM github_mute ORDER BY repo, workflow`);
 export const mutedPipelines = () => selectMutedPipelinesStmt.all();
