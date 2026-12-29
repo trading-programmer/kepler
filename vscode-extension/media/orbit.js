@@ -864,6 +864,7 @@
   // real screen: the app may swap it in (media/host-client.js keplerPainted, once a load).
   document.addEventListener("DOMContentLoaded", () => {
     restoreAtLoad();
+    deskRestore(); // the desk's, where Kepler was faster than the page's last scripts
     if (stale) window.keplerPainted?.("cache");
   });
   // Each pane's ×: on the desk its window closes, its stream ends; on a narrow page back to the list.
@@ -3882,7 +3883,9 @@
         w.open.delete(k);
         ({ teams: () => zoomTeams(teamsSel), backlog: () => zoomBacklog(), oncall: () => zoomOncall(), knowledge: () => zoomKnowledge(), research: () => zoomResearch(), news: () => zoomNews(), settings: () => zoomSettings(), holodeck: () => zoomHolodeck(), git: () => zoomGit(), media: () => zoomMedia(), marketplace: () => zoomMarket() })[k]?.() ?? zoomPluginStation(k);
       }
-      if (w.chats && sessionsIn) {
+      // Only into panes that are mounted: media/session.js loads after this script, and a pane's first word lets go of the
+      // session it follows — a chat opened before it stood at "Connecting" for good.
+      if (w.chats && sessionsIn && window.keplerChats) {
         const chats = w.chats;
         w.chats = null;
         chats.forEach((key, p) => { const s = key && byKey(key); if (s?.kind === "kepler" && !deskChats.includes(key)) deskZoom(metaOf(s), p); });

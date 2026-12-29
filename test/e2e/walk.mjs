@@ -211,6 +211,11 @@ async function firstUse() {
     await b.js("[...document.querySelectorAll('.cg-btn')].find((e) => e.offsetParent).click()");
     note(await b.until("document.querySelector('.cg:not([hidden]) .cg-diff .r.a')?.closest('.cg-card').innerText.replace(/\\s+/g, ' ')", { what: "the file's code" }));
   });
+  // 2026-12-29: Kepler answered before the page's last scripts were in, and the chat stood at "Connecting" for good.
+  await step("Session: its chat is there again after a reload", async (note) => {
+    await b.js("location.reload()"); await sleep(600);
+    note(await b.until("[...document.querySelectorAll('.chat')].filter((e) => e.offsetParent).map((e) => e.innerText.replace(/\\s+/g, ' ')).join(' ').match(/Done\\. It said: [^.]{0,60}/)?.[0]", { what: "what was said, in the chat again", ms: 20_000 }));
+  });
 
 }
 
@@ -224,7 +229,7 @@ const main = async () => {
   try { await setup(); await firstUse(); } catch (e) { console.log(`\n${e.message}`); }
 };
 const t0 = Date.now();
-try { await main(); } finally {
+try { await main(); } catch (e) { console.log(e.message); process.exitCode = 1; } finally {
   const failed = steps.filter((s) => s.error), log = k?.log() ?? "", errors = [...new Set(log.split("\n").filter((l) => /\b(ERR|ERROR|TypeError|ReferenceError|Unhandled)\b/.test(l) && !/samsung-tv\/poster/.test(l)).map((l) => l.slice(0, 220)))];
   fs.writeFileSync(path.join(OUT, "report.md"), [`# A new user's first hour, with ${{ claude: "Claude", copilot: "Copilot", both: "Claude and Copilot" }[MIND]}: ${failed.length ? `${failed.length} of ${steps.length} steps failed` : `all ${steps.length} steps went through`}`, "",
     ...steps.map((s) => `- ${s.error ? "✖" : s.trouble.length ? "!" : "✓"} **${s.name}**${s.error ? ` — ${s.error}` : ""}${s.trouble.map((t) => `\n  - ${t}`).join("")}${s.notes.map((t) => `\n  - ${t}`).join("")}${s.file ? ` ([picture](${s.file}))` : ""}`),
@@ -232,5 +237,5 @@ try { await main(); } finally {
   fs.writeFileSync(path.join(OUT, "stand-in.json"), JSON.stringify(claude?.calls ?? [], null, 1));
   console.log(`\n${steps.length - failed.length} of ${steps.length} steps in ${Math.round((Date.now() - t0) / 1000)} s · Kepler started ${k?.starts} time(s) · stand-in asked ${claude?.calls.length} time(s)\noutside: ${k?.outside().join(", ") || "nothing"}\nerrors in the log: ${errors.length}${errors.slice(0, 8).map((e) => `\n  ${e}`).join("")}`);
   await b?.close(); await k?.stop(); await claude?.stop();
-  process.exit(failed.length ? 1 : 0);
+  process.exit(failed.length ? 1 : process.exitCode ?? 0);
 }
