@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { query as sdkQuery, listSessions, getSessionMessages as sdkSessionMessages, getSessionInfo as sdkSessionInfo, renameSession as sdkRenameSession, forkSession as sdkForkSession } from "@anthropic-ai/claude-agent-sdk";
 import { agents, agent as agentDef, isAcp } from "./agents/index.js";
 import { AcpAgent } from "./agents/acp.js";
@@ -27,6 +27,7 @@ import { ownerProfile } from "./introduction.js";
 import { ide as ideHub, ideMcpServer, IDE_TOOLS, IDE_SERVER } from "./ide.js";
 import { viewMcpServer, VIEW_TOOLS, VIEW_SERVER, SHOT_TOOL_NAME } from "./pageShot.js";
 import { MEDIA_TOOL, mediaName, mediaType } from "./mediaTool.js";
+import { WALK_TOOL, secondsOf, walkNamed } from "./walkTool.js";
 import { SAY_TOOL, sayRule, sayServer } from "./sayTool.js";
 import { othersOf } from "./keplers/index.js";
 import { OTHERS_FREE } from "./keplers/sessionTools.js";
@@ -146,7 +147,8 @@ const picturesRule = () => {
     + "picture yourself before you call the change done.\n"
     + "- When a flow, an architecture or how parts connect is easier seen than read, draw it as a ```mermaid block (flowchart, "
     + "sequenceDiagram, stateDiagram, erDiagram): the pane renders it. Keep it small — the parts that matter, with their real names.\n"
-    + `- What ${owner} is to hear or watch — a voice, a recording, a screen capture — goes into the chat with showMedia, never as a path or a page to open.`;
+    + `- What ${owner} is to hear or watch — a voice, a recording, a screen capture — goes into the chat with showMedia, never as a path or a page to open.\n`
+    + `- When ${owner} wants to go through a change in the code with you, or be shown it, that is walkThrough. Asked what you changed, answer in words.`;
 };
 // What a session's system prompt gets on top of Claude Code's own: the owner's profile (getting to know them,
 // assistant/introduction.js) when there is one, how to show them pictures, and the Chrome rule for a session in their
@@ -176,6 +178,7 @@ export function createShots(dir = SHOTS_DIR, now = Date.now) {
     const d = path.join(dir, f);
     if (now() - fs.statSync(d).mtimeMs > SHOTS_KEEP_MS) fs.rmSync(d, { recursive: true, force: true });
   }
+  const speaking = new Map(); // a walk's sound under way: file → its promise
   return {
     keep(sessionId, id, { media_type, data }) {
       const file = path.join(dir, path.basename(sessionId), `${path.basename(id)}${SHOT_EXT[media_type]}`);
@@ -194,6 +197,23 @@ export function createShots(dir = SHOTS_DIR, now = Date.now) {
         await fs.promises.rename(`${file}.part`, file);
       }
       return file;
+    },
+    // A walk (assistant/walkTool.js) in a folder of its own, not its session's: a fork shows it too. Its sounds beside it, two
+    // asked for at once made once.
+    async keepWalk(w) {
+      const id = randomBytes(6).toString("hex"), d = path.join(dir, `walk-${id}`);
+      await fs.promises.mkdir(d, { recursive: true });
+      await fs.promises.writeFile(path.join(d, "walk.json"), JSON.stringify(w));
+      return id;
+    },
+    async walk(id) {
+      try { return JSON.parse(await fs.promises.readFile(path.join(dir, `walk-${path.basename(id)}`, "walk.json"), "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw e; }
+    },
+    async walkSound(id, name, speak) {
+      const file = path.join(dir, `walk-${path.basename(id)}`, `${path.basename(name)}.snd`);
+      if (fs.existsSync(file)) return fs.promises.readFile(file);
+      if (!speaking.has(file)) speaking.set(file, (async () => { const b = await speak(); await fs.promises.writeFile(`${file}.part`, b); await fs.promises.rename(`${file}.part`, file); return b; })().finally(() => speaking.delete(file)));
+      return speaking.get(file);
     },
     // One of those by its session and name, for the player's request; null: none such.
     media(sessionId, name) {
@@ -427,6 +447,24 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
       catch (e) { console.warn(`[sessions] ${f.path} was not kept: ${e.message}`); return { ...what, file: null }; }
     }));
     upsert(s, { ...itemOf(s, id), media });
+  }
+
+  // A walk through a change (assistant/walkTool.js): kept as it was built, its step is its card. Read back after two weeks it
+  // is gone and says so: built anew it would show today's code to the words of then.
+  async function showWalk(s, id, answer) {
+    const of = walkNamed(answer), w = of && await shots.walk(of);
+    upsert(s, { ...itemOf(s, id), walk: w ? { of, title: w.title, places: w.steps.length, seconds: secondsOf(w), files: new Set(w.steps.map((x) => x.path)).size } : { title: itemOf(s, id).input.title, gone: true } });
+  }
+  // One of them whole, and what is said to a place of it (n), or at its end: its sound, spoken once.
+  async function walkOf(key, id) {
+    const of = itemOf(get(key), id)?.walk?.of, w = of && await shots.walk(of);
+    if (!w) throw fail(404, "This walk is no longer kept");
+    return w;
+  }
+  async function walkVoice(key, id, n, speak) {
+    const s = get(key), w = await walkOf(key, id), text = [...w.steps.map((x) => x.say), w.open][n];
+    if (!text) throw fail(404, "no such place");
+    return { n, audio: (await shots.walkSound(itemOf(s, id).walk.of, `${n}-${createHash("sha1").update(`${s.speaker ?? ""}|${text}`).digest("hex").slice(0, 8)}`, () => speak(text))).toString("base64") };
   }
 
   // A question for the owner waits as an item until they answer it (answer()) or it is dropped: respond(their answer) and
@@ -817,6 +855,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         if (tool) upsert(s, { ...tool, state: b.is_error ? "error" : "done", result: resultText(b.content).slice(0, 20000), ...(shot && { shot }) });
         callEnded(s, b.tool_use_id);
         if (tool?.name === MEDIA_TOOL && !b.is_error) keepMedia(s, tool.id, tool.input.files);
+        if (tool?.name === WALK_TOOL && !b.is_error) showWalk(s, tool.id, resultText(b.content)).catch((e) => console.error(`[sessions] the walk ${tool.id}: ${e.message}`));
       }
     } else if (m.type === "result") {
       s.busy = false;
@@ -1066,7 +1105,7 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
         // and its readOnlyHint tells the CLI it changes nothing.
         // The owner session's Kepler tools (extra.mcpServers) are the owner's own, asked for nothing either. So is a page's
         // picture (kepler-view, assistant/pageShot.js): read only, pages on this computer only.
-        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(), ...sayServer(), ...othersOf(() => ({ sessionId: s.sessionId, title: s.title })), ...(extra.mcpServers ?? {}) },
+        mcpServers: { [IDE_SERVER]: ideMcpServer(ide, s.cwd), [VIEW_SERVER]: viewMcpServer(s.cwd, shots.keepWalk), ...sayServer(), ...othersOf(() => ({ sessionId: s.sessionId, title: s.title })), ...(extra.mcpServers ?? {}) },
         canUseTool: (toolName, input, opts) => (IDE_TOOLS.includes(toolName) || VIEW_TOOLS.includes(toolName) || toolName === SAY_TOOL || OTHERS_FREE.includes(toolName) || (s.owner && toolName.startsWith("mcp__kepler__"))
           ? Promise.resolve({ behavior: "allow", updatedInput: input }) : ask(s, toolName, input, opts)),
         // Before a tool changes anything, the round keeps what it changes from (assistant/sessionRounds.js before): an
@@ -1712,11 +1751,11 @@ export function createSessionHost({ query = sdkQuery, getSessionMessages = sdkSe
     return start({ ...opts, resume: sessionId });
   }
 
-  return { mediaOf, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
+  return { mediaOf, walkOf, walkVoice, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile };
 }
 
 const host = createSessionHost();
-export const { mediaOf, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
+export const { mediaOf, walkOf, walkVoice, inFrontFor, start, send, answer, interrupt, background, stopTask, transcriptLastWords, setMode, setModel, setEffort, setVoice, setAway, setSpeaker, speakerOf, rename, close, attach, list, hosts, providerModels, commands, overview, onChange, dormant, wake, waking, speaking, forget, setChrome, asksOf, itemsAfter, inBackground, turnText, spokenOf, saidAsWritten, writtenOf, fork, showDiff, recentAcp, pin, pinsOf, changes, changesSeen, changedFile } = host;
 
 // The sessions on this machine, newest first, for Resume: not Kepler's own SDK calls (their cwd is data/sdk-home, as
 // assistant/deck.js tells them apart), which run many a day.

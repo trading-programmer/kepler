@@ -1,7 +1,7 @@
 import express from "express";
-import { mediaOf, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, changes, changesSeen, changedFile } from "../assistant/sessionHost.js";
+import { mediaOf, walkOf, walkVoice, start, send, answer, interrupt, background, stopTask, setMode, setModel, setEffort, setVoice, setSpeaker, speakerOf, rename, close, attach, list, hosts, providers, isProviderReady, recentSessions, recentAcp, claudeCodeSessions, setChrome, sessionRepo, tallyRepos, providerModels, commands, overview, onChange, dormant, madeBy, wake, waking, speaking, forget, showDiff, pin, pinsOf, turnText, spokenOf, saidAsWritten, writtenOf, fork, changes, changesSeen, changedFile } from "../assistant/sessionHost.js";
 import { readout, talk, asWritten, warmTalk } from "../assistant/sessionReadout.js";
-import { speakers, warmTts } from "../assistant/tts.js";
+import { speakers, synthesize, warmTts } from "../assistant/tts.js";
 import { floor } from "../assistant/floor.js";
 import { playMs } from "../assistant/audioFile.js";
 import { createHandsFree } from "../assistant/handsFree.js";
@@ -280,6 +280,21 @@ export default function createSessionsRouter() {
     const id = req.body?.id;
     if (typeof id !== "string") throw Object.assign(new Error("read aloud: { id } of a turn's result"), { status: 400 });
     return readout(turnText(req.params.key, id));
+  }));
+  // A walk through a change (assistant/walkTool.js): its places with their code; and the voice to one of them, { n }.
+  router.get("/sessions/:key/walks/:id", handle((req) => walkOf(req.params.key, req.params.id)));
+  router.post("/sessions/:key/walks/:id/voice", handle((req) => {
+    if (!Number.isInteger(req.body?.n)) throw Object.assign(new Error("voice: { n } of a place"), { status: 400 });
+    return walkVoice(req.params.key, req.params.id, req.body.n, (text) => synthesize({ text, speaker: speakerOf(req.params.key), markState: false }));
+  }));
+  // How much longer it will be heard, { ms }, 0: quiet. The owner started it, so it waits for nobody; whoever wants to speak
+  // waits for it (assistant/floor.js).
+  router.post("/sessions/:key/walks/:id/sounds", handle((req) => {
+    const ms = req.body?.ms, who = `walk:${req.params.key}`;
+    if (!(ms >= 0 && ms <= 10 * 60_000)) throw Object.assign(new Error("sounds: { ms } still to be heard"), { status: 400 });
+    floor.leave(who);
+    if (ms) floor.sounds(who, ms);
+    return { ok: true };
   }));
   // The session's voice (assistant/sessionHost.js setVoice): { mode: "talk" | "hands" | null, client } — the chat that
   // speaks. What it says of an item: { id, after } → a line of JSON per sentence, { text, audio }, none when nothing is

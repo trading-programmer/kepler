@@ -590,6 +590,15 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => post({ type: msg.type, req: msg.req ?? null, data: { key: of, error: e.message } }));
           break;
         }
+        // A walk through a change (media/walk.js): its places, and the voice to each.
+        case "walk": case "walkVoice": {
+          const of = current.key, at = "/api/sessions/" + key() + "/walks/" + encodeURIComponent(msg.id);
+          (msg.type === "walk" ? api(at) : api(at + "/voice", { method: "POST", body: { n: msg.n }, timeout: 120000 }))
+            .then((data) => post({ type: msg.type, id: msg.id, n: msg.n ?? null, data: { ...data, key: of } }))
+            .catch((e) => post({ type: msg.type, id: msg.id, n: msg.n ?? null, data: { key: of, error: e.message } }));
+          break;
+        }
+        case "walkSounds": api("/api/sessions/" + key() + "/walks/" + encodeURIComponent(msg.id) + "/sounds", { method: "POST", body: { ms: msg.ms } }).catch((e) => console.warn(`[orbit] ${e.message}`)); break;
         // Of the session it names: the page tells it as another one comes into its place.
         case "changesSeen": call("/api/sessions/" + encodeURIComponent(msg.key) + "/changes/seen", { method: "POST", body: { at: msg.at } }); break;
       }

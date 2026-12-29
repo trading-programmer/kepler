@@ -69,7 +69,9 @@ app does, plays the voice as a call (so the phone cancels its echo) and keeps th
 What a session changed is one page behind one button (`media/changes.js`): the working tree is kept as a git tree after every
 edit and command (`assistant/sessionRounds.js`, `assistant/roundSnapshot.js`, a store of its own, never the repository's), so a
 script's files and a commit are known to the step that made them, and `assistant/sessionChanges.js` groups the steps by the
-session's own words before them, with the check that ran after. No model takes part.
+session's own words before them, with the check that ran after. No model takes part. To be told as well, the session walks
+you through it (`assistant/walkTool.js`, `media/walk.js`): it writes a few sentences to the places that matter, Kepler takes
+their code out of git and speaks them, and its last word is what it did not test.
 
 **Runs** (`assistant/runs.js`) are one-shot agent runs Kepler starts on its own — a deep research, a fact check, a
 watchdog round — strictly reading, behind the guard (`scripts/delegate-guard.mjs`).

@@ -30,6 +30,7 @@
 .cg .cg-menu button { padding: 8px 11px; border-radius: 12px; white-space: nowrap; color: var(--said); }
 .cg .cg-menu button:hover { background: var(--ice-soft); color: var(--ink); }
 .cg .cg-menu [aria-checked="true"] { color: var(--ice); font-weight: 600; }
+.cg .cg-walk { font: 500 13px var(--sans); color: var(--ice); white-space: nowrap; } .cg .cg-walk:hover { color: var(--ice-hi); } .cg-walk[hidden] { display: none; }
 .cg-sum { margin-left: auto; font: 600 13.5px var(--mono); white-space: nowrap; }
 .cg-sum small { margin-right: 10px; font: 500 12px var(--sans); color: var(--mute); }
 .cg .cg-x { font-size: 19px; line-height: 1; color: var(--dim); } .cg .cg-x:hover { color: var(--ink); }
@@ -140,3 +141,39 @@
 .cg.touch .cg-fr { min-height: 46px; padding: 8px 14px; font-size: 12.5px; } .cg.touch .cg-fr em { display: none; }
 .cg.touch .cg-diff { font-size: 11.5px; } .cg.touch .cg-act { padding: 4px 14px 8px; } .cg.touch .cg-act button { min-height: 40px; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .cg, .cg * { animation: none !important; transition: none !important; } }
+
+/* A walk through a change (media/walk.js): its card in the chat, and over the chat the code with a light on the place that is spoken of. */
+.wk-card { display: flex; align-items: center; gap: 16px; width: min(460px, 100%); margin: 6px 0; padding: 14px 20px 14px 14px; border: 0; border-radius: 22px; text-align: left; cursor: pointer; color: var(--ink);
+  background: linear-gradient(120deg, rgba(var(--light), .20), rgba(var(--light), .07)); box-shadow: inset 0 0 0 1px rgba(var(--light), .22); transition: background .2s; }
+.wk-card:hover { background: linear-gradient(120deg, rgba(var(--light), .30), rgba(var(--light), .12)); }
+.wk-card > i { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; color: var(--on-ice, #07121F); background: var(--go, var(--ice)); }
+.wk-card b { display: block; font: 500 16px/1.35 var(--display); } .wk-card small { font: 400 13px var(--sans); color: var(--mute); }
+.wk-card.gone { cursor: default; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 20px; } .wk-card.gone span { font-size: 13px; color: var(--mute); }
+.wk { position: absolute; inset: 0; z-index: 60; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; border-radius: inherit; background: var(--pane); color: var(--ink); font: 14px/1.5 var(--sans); animation: cg-in .22s cubic-bezier(.2, .8, .2, 1); }
+.wk[hidden], .wk [hidden] { display: none !important; } .wk:focus { outline: none; }
+.wk button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.wk :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; border-radius: 10px; }
+.wk-bars { display: flex; gap: 5px; padding: 14px 22px 0; }
+.wk .wk-bars button { flex: 1; padding: 8px 0; } .wk-bars button::before { content: none; }
+.wk-bars button > i { display: block; height: 3px; width: 0; border-radius: 2px; background: var(--ice); } .wk .wk-bars button { background: linear-gradient(rgba(var(--rim), .16), rgba(var(--rim), .16)) center / 100% 3px no-repeat; }
+.wk header, .wk footer { background: none; backdrop-filter: none; }
+.wk header { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 16px; padding: 8px 24px 12px; border: 0; } .wk header > div { min-width: 0; margin-right: auto; }
+.wk-title { display: block; font: 500 19px/1.3 var(--display); } .wk-file { display: block; min-height: 19px; font: 400 12.5px/19px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wk-file span { margin-left: 8px; }
+.wk .wk-x { font-size: 24px; line-height: 1; color: var(--dim); padding: 2px 6px; } .wk .wk-x:hover { color: var(--ink); }
+.wk-code { overflow: auto; margin: 0 14px; border-radius: 18px; background: rgba(5, 10, 19, .55); cursor: pointer; scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgba(var(--rim), .18) transparent; }
+.wk-code .cg-diff { padding: 60px 0 45vh; font-size: 13.5px; }
+.wk-code .cg-diff .r { opacity: .34; transition: opacity .45s; } .wk-code .cg-diff .r.lit { opacity: 1; }
+.wk-code .cg-diff .r.c.lit { background: rgba(var(--rim), .05); box-shadow: inset 3px 0 0 rgba(var(--rim), .4); }
+.wk-code .cg-diff.in { animation: cg-open .35s ease-out; } .wk-code .cg-diff.in .r { animation: none; }
+.wk-end { overflow: auto; padding: 6vh 40px 24px; } .wk-end small { font: 400 13px var(--sans); color: var(--mute); }
+.wk-end p { max-width: 44em; margin: 6px 0 30px; font: 400 21px/1.5 var(--display); } .wk-end ul { margin: 6px 0 0; padding: 0; list-style: none; font: 400 13px/1.8 var(--mono); color: var(--said); }
+.wk footer { padding: 14px 28px 20px; border: 0; } .wk-say { min-height: 4.4em; max-width: 52em; margin: 0 auto 12px; font: 400 17.5px/1.5 var(--sans); color: var(--ink); text-wrap: pretty; }
+.wk-ctl { display: flex; align-items: center; justify-content: center; gap: 10px; position: relative; min-height: 48px; }
+.wk .wk-ctl > button { min-width: 44px; height: 44px; border-radius: 22px; font: 500 14px var(--sans); color: var(--mute); } .wk .wk-ctl > button:hover { color: var(--ink); }
+.wk .wk-ctl > [data-go] { font-size: 26px; } .wk .wk-speed { position: absolute; left: 0; font-variant-numeric: tabular-nums; } .wk .wk-ask { position: absolute; right: 0; padding: 0 6px; color: var(--ice); }
+.wk .wk-ctl > .wk-play { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: var(--on-ice, #07121F); background: var(--go, var(--ice)); }
+.wk.waits .wk-play { animation: cg-breathe 1.2s ease-in-out infinite; }
+.chat.cg-docked > .wk { grid-column: 1 / -1; }
+[data-device] .wk-bars { padding: 10px 14px 0; } [data-device] .wk header { padding: 6px 12px 10px 16px; } [data-device] .wk-title { font-size: 17px; } [data-device] .wk-code { margin: 0 6px; } [data-device] .wk-code .cg-diff { font-size: 11.5px; padding-top: 24px; }
+html[data-device] .chat .wk footer { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: none; } [data-device] .wk-say { font-size: 16px; min-height: 6em; } [data-device] .wk-end { padding: 4vh 20px 20px; } [data-device] .wk-end p { font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .wk, .wk * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

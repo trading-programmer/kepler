@@ -858,6 +858,9 @@ private class OrbitBridge(private val ctx: Context, private val dictation: Dicta
     /** The microphone for Kepler's own dictation: its sound to keplerOrbit.micAudio(). */
     @JavascriptInterface fun mic(on: Boolean) = main.post { if (on) web.mic.open() else web.mic.close() }
 
+    /** Something plays in the page that is to be watched (a walk through a change): the screen stays on meanwhile. */
+    @JavascriptInterface fun screenOn(on: Boolean) = main.post { web.view.keepScreenOn = on }
+
     /** The microphone in full quality for a recording: its sound to keplerOrbit.recorded(). */
     @JavascriptInterface fun record(on: Boolean) = main.post { web.record(on) }
 

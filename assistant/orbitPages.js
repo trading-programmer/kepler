@@ -12,10 +12,10 @@ export const MEDIA = path.resolve("vscode-extension/media");
 const FONTS = { fontSans: "fonts/plex_sans.ttf", fontMono: "fonts/jetbrains_mono.ttf", fontDisplay: "fonts/space_grotesk.ttf" };
 // The orbit's files, by the placeholders its template names them with.
 export const ORBIT_FILES = {
-  appIcon: "app-icon.png", orbitUri: "orbit.js", keplersUri: "keplers.js", deskUri: "desk.js", widgetsUri: "widgets.js", everythingUri: "everything.js", sessionUri: "session.js", diffUri: "diff.js", changesUri: "changes.js", changesCss: "changes.css", voiceUri: "voice.js", viewerUri: "viewer.js", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
+  appIcon: "app-icon.png", orbitUri: "orbit.js", keplersUri: "keplers.js", deskUri: "desk.js", widgetsUri: "widgets.js", everythingUri: "everything.js", sessionUri: "session.js", diffUri: "diff.js", changesUri: "changes.js", walkUri: "walk.js", changesCss: "changes.css", voiceUri: "voice.js", viewerUri: "viewer.js", avatarUri: "avatar.js", teamsUri: "teams.js", backlogUri: "backlog.js",
   oncallUri: "oncall.js", knowledgeUri: "knowledge.js", knowledgeCss: "knowledge.css", researchUri: "research.js", researchCss: "research.css", holodeckUri: "holodeck.js", holodeckCss: "holodeck.css", marketplaceUri: "marketplace.js", marketplaceCss: "marketplace.css", newsUri: "news.js", newsCss: "news.css", introUri: "intro.js", introCss: "intro.css", figureUri: "figure.js", fontFraktur: "fonts/unifraktur_maguntia.ttf", settingsUri: "settings.js", settingsCss: "settings.css", gitUri: "git.js", gitCss: "git.css", mediaUri: "media.js", mediaCss: "media.css", kitCss: "kit.css", backlogCss: "backlog.css", oncallCss: "oncall.css", ...FONTS,
 };
-export const SESSION_FILES = { appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", changesUri: "changes.js", changesCss: "changes.css", voiceUri: "voice.js", viewerUri: "viewer.js", ...FONTS };
+export const SESSION_FILES = { appIcon: "app-icon.png", sessionUri: "session.js", diffUri: "diff.js", changesUri: "changes.js", walkUri: "walk.js", changesCss: "changes.css", voiceUri: "voice.js", viewerUri: "viewer.js", ...FONTS };
 const TRANSPORTS = new Set(["browser", "app"]);
 const read = (f) => fs.readFileSync(path.join(MEDIA, f), "utf8");
 

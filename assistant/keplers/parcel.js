@@ -14,7 +14,8 @@ const TRIES = 12, AGAIN_MS = 5_000;
 // tool's settings with keys in them. Code that is only called so goes along.
 const SECRET_FILE = /passw(or[dt]|ö|oe)|passwd|kennw(o|ö|oe)rt|api[-_. ]?keys?|\.(kdbx?|jks|keystore|ppk|tfvars|tfstate)(\.|$)|^(kubeconfig|local\.settings\.json|auth\.json|service[-_]?account.*\.json)$/i;
 const CODE = /\.([cm]?[jt]sx?|py|cs|kt|java|go|rs|rb|php|ps1|sh|sql|html?|s?css|svg|vue)$/i;
-const holdsSecrets = (file, st) => SECRET_PATH.test(file) || (st.isFile() && SECRET_FILE.test(path.basename(file).normalize("NFC")) && !CODE.test(file));
+export const secretByName = (file) => SECRET_PATH.test(file) || (SECRET_FILE.test(path.basename(file).normalize("NFC")) && !CODE.test(file));
+const holdsSecrets = (file, st) => (st.isFile() ? secretByName(file) : SECRET_PATH.test(file));
 
 // Files and folders by their absolute paths → { files: [{ file, path: "plugin/server.js", size }], left: what stays here }.
 // What holds secrets does, and Kepler's own data folder: its database keeps the other Keplers' keys, and the chats are

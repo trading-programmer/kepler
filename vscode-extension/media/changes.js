@@ -4,7 +4,7 @@
 // a file opens its code in place. While the session works the page follows: the step at work on top, and what it changed
 // glides in once it is done. All of it from what Kepler keeps of each step (assistant/sessionChanges.js): no model.
 //   mount({ chat, post, touch, jump, about, items, onShow }) — chat: the chat's element; post: to its host (orbitHost:
-// changes, changedFile, changesSeen, openFile); jump(id): to a call in the chat; about(text): into the composer; items(): the
+// changes, changedFile, changesSeen, openFile); jump(id): to a call in the chat; about(text): into the composer; explain(): the session asked to walk through it, where explains() says it can; items(): the
 // chat's items (the step at work). The chat hands it the host's answers (onMessage), its session (setSession) and items (onItem).
 (() => {
   "use strict";
@@ -41,7 +41,7 @@
     return f.adds == null ? [.12, 0] : [h(f.adds), h(f.dels)];
   }
 
-  function mount({ chat, post, touch = false, jump = () => {}, about = () => {}, items = () => [], onShow = () => {} }) {
+  function mount({ chat, post, touch = false, jump = () => {}, about = () => {}, items = () => [], onShow = () => {}, explain = null, explains = () => true }) {
     const el = document.createElement("section");
     el.className = touch ? "cg touch" : "cg";
     el.hidden = true;
@@ -50,7 +50,7 @@
     el.innerHTML = `
       <header class="cg-top">${touch ? '<button type="button" class="cg-back" data-close aria-label="Back to the chat"></button>' : ""}<i class="cg-live" hidden title="The session works"></i><h2>Changes</h2>
         <div class="cg-range"><button type="button" class="cg-pick" aria-haspopup="menu" aria-expanded="false"></button><div class="cg-menu" role="menu" hidden>${Object.entries(RANGES).map(([k, t]) => `<button type="button" role="menuitemradio" data-range="${k}">${t}</button>`).join("")}</div></div>
-        <span class="cg-sum"></span>${touch ? "" : '<button type="button" class="cg-x" data-close title="Close (Esc)" aria-label="Close">×</button>'}</header>
+        ${explain ? `<button type="button" class="cg-walk" title="The session goes through it with you: the places that matter, and why">${touch ? "Explain" : "Walk me through it"}</button>` : ""}<span class="cg-sum"></span>${touch ? "" : '<button type="button" class="cg-x" data-close title="Close (Esc)" aria-label="Close">×</button>'}</header>
       <div class="cg-sky" aria-hidden="true"></div>
       <div class="cg-now"></div>
       <main class="cg-feed" tabindex="-1"><div class="cg-list"></div><div class="cg-others"></div></main>`;
@@ -134,6 +134,7 @@
       const t = data?.total, n = t?.files.length ?? 0;
       pick.textContent = (touch ? SHORT : RANGES)[data?.range ?? range];
       for (const b of menu.children) b.setAttribute("aria-checked", String(b.dataset.range === (data?.range ?? range)));
+      if (explain) $(".cg-walk").hidden = !n || !explains();
       $(".cg-sum").innerHTML = n ? `<small>${n} file${n === 1 ? "" : "s"}</small>${lines({ adds: t.adds, dels: t.dels })}` : "";
     }
     function drawSky() {
@@ -287,6 +288,7 @@
       if (!on(".cg-range")) toggleMenu(false);
       if (on("[data-close]")) { close(); return; }
       if (on(".cg-pick")) { toggleMenu(menu.hidden); return; }
+      if (on(".cg-walk")) { if (!docked) close(); explain(); return; }
       const r = on("[data-range]");
       if (r) { range = r.dataset.range; shown = GROUPS_AT_ONCE; hands = false; told = ""; toggleMenu(false); open.clear(); load(); return; }
       if (on(".cg-more")) { shown += GROUPS_AT_ONCE; drawList(); return; }

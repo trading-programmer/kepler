@@ -86,10 +86,14 @@ function mountChat(root, pane) {
   const changes = window.KeplerChanges.mount({
     chat: $("chat"), post, touch, jump: (id) => jump(id), items: () => [...items.values()],
     onShow: (on) => $("changesView").setAttribute("aria-expanded", String(on)),
+    // To be shown and told what it changed: the session makes a walk of it (assistant/walkTool.js), its card comes in the chat.
+    explain: () => { const free = !msg.value.trim(); if (free) msg.value = "Walk me through what you changed."; else msg.value += "\nWalk me through what you changed."; msg.dispatchEvent(new Event("input", { bubbles: true })); if (free) send(); },
+    explains: () => !onAcp(), // the tool is one of Claude's sessions
     about: (text) => { msg.value = msg.value.trim() ? `${msg.value.trimEnd()}\n${text}` : text; msg.dispatchEvent(new Event("input", { bubbles: true })); msg.focus(); },
   });
   // The session's voice (media/voice.js): the headset beside the mic, its bar over the message.
   const talk = window.KeplerVoice.mount({ el: $, pane, post, key: () => meta?.key ?? null, title: () => meta?.title, onSpeak: () => hush(), showError: (t) => showError(t) });
+  const walk = window.KeplerWalk.mount({ chat: $("chat"), post, wait: (on) => { for (const c of Object.values(window.keplerChats ?? {})) c.rest(`walk ${pane ?? 0}`, on); }, about: (text) => { msg.value = msg.value.trim() ? `${msg.value.trimEnd()}\n${text}` : text; msg.dispatchEvent(new Event("input", { bubbles: true })); msg.focus(); } });
   let meta = pane == null ? vscode.getState()?.meta ?? null : null;
   let offline = false;
   const items = new Map();   // id → item
@@ -424,19 +428,27 @@ function mountChat(root, pane) {
     };
     return `<div class="e media" data-id="${esc(it.id)}"><i class="tl"></i><div class="m-list">${it.media.map((m, i) => `<figure><figcaption>${it.media.length > 1 ? `<b>${i + 1}</b>` : ""}${esc(m.name)}</figcaption>${player(m)}</figure>`).join("")}</div></div>`;
   }
-  // One at a time, and nobody talks over it: the voice stops and waits, the open microphone does not take it for the owner.
+  // One at a time, and nobody talks over it: the voice stops and waits, the open microphone does not take it for the owner —
+  // until none of them is heard any more: a player in this chat ("media"), a walk through a change in any chat of the page.
   let sounding = null;
+  const resting = new Set();
+  function rest(who, on) {
+    if (on) { hush(); if (who !== "media") sounding?.pause(); if (who !== `walk ${pane ?? 0}`) walk.hold(); resting.add(who); talk.wait(true); }
+    else if (resting.delete(who) && !resting.size) talk.wait(false);
+  }
+  log.addEventListener("click", (e) => { const b = e.target.closest("[data-walk]"); if (b) walk.open(b.dataset.walk); });
   log.addEventListener("play", (e) => {
     const el = e.target;
     if (!el.closest(".m-list")) return;
     if (sounding !== el) sounding?.pause();
     sounding = el;
-    hush();
-    talk.wait(true);
-    el.onpause = el.onended = el.onerror = () => { if (sounding === el) { sounding = null; talk.wait(false); } };
+    for (const c of Object.values(window.keplerChats ?? {})) c.holdWalk();
+    rest("media", true);
+    el.onpause = el.onended = el.onerror = () => { if (sounding === el) { sounding = null; rest("media", false); } };
   }, true);
   function toolNode(it) {
     if (it.media) return mediaNode(it);
+    if (it.walk) return `<div class="e media" data-id="${esc(it.id)}"><i class="tl"></i>${window.KeplerWalk.card(it)}</div>`;
     if (it.agent) return agentNode(it);
     if (it.state === "composing" || it.unwritten) return composingNode(it);
     // Touch (the phone, the tablet): every step one line until a tap opens it, an error's too open. A command running
@@ -1256,7 +1268,7 @@ function mountChat(root, pane) {
     switch (m.type) {
       case "init":
         // The same session under another key (Kepler started again): its voice stays the app's, which could not take it up again unseen.
-        if (m.meta?.key !== meta?.key) { const same = !!meta?.sessionId && m.meta?.sessionId === meta.sessionId; switchedTo(); talk.switched(same); }
+        if (m.meta?.key !== meta?.key) { const same = !!meta?.sessionId && m.meta?.sessionId === meta.sessionId; switchedTo(same); talk.switched(same); }
         meta = m.meta?.key === meta?.key ? { ...meta, ...m.meta } : m.meta; // the cache's model and cost stay until the snapshot
         offline = false;
         if (meta?.key) syncStart(); // its stream starts (again): its snapshot follows
@@ -1285,6 +1297,7 @@ function mountChat(root, pane) {
           anchor = null;
         }
         rev = m.data.rev ?? rev;
+        walk.again();
         drawEarlier();
         if (shownAgent) { if (items.get(shownAgent)?.agent) drawPanel(); else closeAgent(); }
         drawAgents();
@@ -1308,6 +1321,8 @@ function mountChat(root, pane) {
         break;
       case "bookmarks": setMarks(m.data); break;
       case "changes": case "changedFile": changes.onMessage(m); break;
+      case "unseen": walk.hold(); break; // the app is away
+      case "walk": case "walkVoice": if (m.data.key === meta?.key) walk.onMessage(m); break;
       case "item":
         moving.delete(m.data.id);
         stopping.delete(m.data.id);
@@ -1764,6 +1779,7 @@ function mountChat(root, pane) {
   document.addEventListener("keydown", (e) => {
     if (viewer.key(e) || e.key !== "Escape") return;
     if (!ours(document.activeElement)) return;
+    if (walk.isOpen()) { e.preventDefault(); walk.close(); msg.focus(); return; }
     if (changes.takesEscape()) { e.preventDefault(); changes.close(); msg.focus(); return; }
     if (!marksPop.hidden) { e.preventDefault(); showMarks(false); $("marks").focus(); return; }
     if (shownAgent) { e.preventDefault(); closeAgent(); return; }
@@ -1917,8 +1933,9 @@ function mountChat(root, pane) {
 
   // Another session in this chat (the orbit zoomed into one): what belonged to the last one goes — its items, the
   // screenshots and files waiting to go, a dictation, the open panel.
-  function switchedTo() {
+  function switchedTo(same = false) {
     viewer.close();
+    if (!same) walk.close(); // under another key it goes on, see the snapshot
     strips.clear();
     chromeWant = null;
     closeAgent();
@@ -2065,7 +2082,7 @@ function mountChat(root, pane) {
   // For the orbit: whether Esc is the chat's now (the panel, a dictation, a name being typed, a turn to stop) — per
   // pane in keplerChats, the first one also as keplerChat.
   const api = {
-    takesEscape: () => changes.takesEscape() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
+    takesEscape: () => changes.takesEscape() || walk.isOpen() || viewer.isOpen() || !marksPop.hidden || !!shownAgent || !pop.hidden || !slash.hidden || dictation !== "idle" || !titleEdit.hidden || (escapeStops && (meta?.status === "working" || meta?.status === "waiting")),
     focus: () => msg.focus(),
     // Whose voice this chat is on this device (media/voice.js), and the session it has.
     voiceClient: talk.client,
@@ -2073,6 +2090,11 @@ function mountChat(root, pane) {
     showPicture: (src) => openPic({ src }), // the orbit's Teams pane: its pictures in the same lightbox
     pictureOpen: viewer.isOpen,
     closePicture: viewer.close,
+    // A walk through a change lies over this chat (media/walk.js): what goes back or closes the chat closes it first.
+    walking: walk.isOpen,
+    endWalk: walk.close,
+    holdWalk: walk.hold,
+    rest, // a walk in another chat is heard
     attachImages, // the phone's photos (media/host-client.js): a file picker there, no paths
     md, // the orbit's assistant chat (orbit.js): its replies in the chat's own markdown
     drawDiagrams, // …and their diagrams

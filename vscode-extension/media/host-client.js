@@ -150,10 +150,11 @@
       // device's own page for the app, its permissions.
       seen: () => appShown, // the app in front, on this page's tab: a WebView runs a page's timers on behind a locked screen
       record: app.record ? (on) => app.record(on) : null, onRecorded: null, phoneSettings: () => app.phoneSettings(),
+      screenOn: app.screenOn ? (on) => app.screenOn(!!on) : null, // while something plays that is to be watched
       dictate: (el) => dictateInto(el), // a field's own mic (the Teams reply's): into it, a second tap ends it
     };
     window.keplerOrbit = {
-      visible: (on) => { appShown = !!on; if (!on && listening) speech("stop"); seen(appShown); },
+      visible: (on) => { appShown = !!on; if (!on && listening) speech("stop"); seen(appShown); if (!on) toPage({ type: "unseen" }); },
       micAudio: (b64, error) => micHeard(b64, error), // the microphone lent for Kepler's dictation
       audio: (b64, error) => window.keplerApp.onAudio?.(pcm(b64), error),
       recorded: (b64, error) => window.keplerApp.onRecorded?.(pcm(b64), error),

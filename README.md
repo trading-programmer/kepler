@@ -50,6 +50,7 @@ up in the middle. For the sessions Kepler runs, you can:
 
 - answer a question or allow a command right there, or [from your phone](#on-your-phone)
 - see what it changed and why, step by step, each with its diff and whether the tests ran
+- have it walk you through the change before it goes out: from place to place in the code, its voice saying why
 - ask your assistant how a session is doing, or have it pass on new work
 - talk with the session itself, hands-free, in a voice of its own if you like
   ([what that needs](docs/configuration.md#talking-with-a-session))

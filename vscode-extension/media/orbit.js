@@ -1151,6 +1151,7 @@
   $("oGreet").addEventListener("click", () => { clearTimeout(greetTimer); $("oGreet").hidden = true; });
   // Esc: the sheet, then — when the chat does not take it (its panel, a dictation, a turn to stop) — back to the orbit.
   const closedPicture = () => { const c = Object.values(window.keplerChats ?? {}).find((x) => x.pictureOpen()); c?.closePicture(); return !!c; }; // a chat's large picture first
+  const endedWalk = () => { const c = Object.values(window.keplerChats ?? {}).find((x) => x.walking()); c?.endWalk(); return !!c; }; // a walk through a change, too
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !device && !inVsCode) { // VS Code begins shortcuts of its own with it
        e.preventDefault(); if (everything.shown) everything.close(); else everything.open(true); return; }
@@ -1160,7 +1161,7 @@
       if (widgets.arranging) { e.preventDefault(); arrange(false); return; }
       if (!onePop.hidden) { e.preventDefault(); e.stopImmediatePropagation(); oneShut(); return; }
       if (called) { e.preventDefault(); e.stopImmediatePropagation(); uncall(); return; }
-      if (closedPicture()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (closedPicture() || endedWalk()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (sess) { e.preventDefault(); e.stopImmediatePropagation(); closeSession(); return; } // the Teams session popover, and only it
       if (!sheet.hidden) { e.preventDefault(); closeSheet(); return; }
       if (docked()) { deskEscape(e); return; }
@@ -3656,7 +3657,7 @@
         reportChrome();
       },
       back() {
-        if (closedPicture()) return true;
+        if (closedPicture() || endedWalk()) return true;
         if (wanted) { wanted = false; reportChrome(); return true; }
         if (!sheet.hidden) { closeSheet(); return true; }
         if (everything.shown) { everything.close(); return true; }
@@ -3797,6 +3798,7 @@
     if (deskChats[p] == null) return;
     deskChats[p] = null;
     while (deskChats.length && deskChats[deskChats.length - 1] == null) deskChats.pop();
+    window.keplerChats?.[p]?.endWalk(); // while its session still hears that it is quiet
     vscode.postMessage({ type: "orbit:release", pane: p });
     desk.show(`chat-${p}`, false);
     rearrange();
@@ -3862,7 +3864,7 @@
     deskWidgets[was] = widgets.layout();
     if (widgets.arranging) { widgets.arrange(false); drawBar(); }
     const first = deskChats[0] ?? null;
-    deskChats.forEach((k, p) => { if (k != null && p > 0) vscode.postMessage({ type: "orbit:release", pane: p }); desk.show(`chat-${p}`, false); });
+    deskChats.forEach((k, p) => { if (k != null && p > 0) { window.keplerChats?.[p]?.endWalk(); vscode.postMessage({ type: "orbit:release", pane: p }); } desk.show(`chat-${p}`, false); });
     for (const k of deskOpen) { leaveStation(k); desk.show(k, false); }
     deskChats = [];
     deskOpen.clear();

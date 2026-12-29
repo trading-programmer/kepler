@@ -10,11 +10,12 @@ import { z } from "zod";
 import { findChromium, withChromium, drawingDir, removeDrawing } from "./sketch.js";
 import { SECRET_PATH } from "../scripts/delegate-guard.mjs";
 import { mediaTool, MEDIA_TOOL } from "./mediaTool.js";
+import { WALK_TOOL, walkTool } from "./walkTool.js";
 
 export const VIEW_SERVER = "kepler-view";
 // Read only: allowed without a question (sessionHost's canUseTool), as kepler-ide's getDiagnostics is.
 export const SHOT_TOOL_NAME = `mcp__${VIEW_SERVER}__pageShot`;
-export const VIEW_TOOLS = [SHOT_TOOL_NAME, MEDIA_TOOL];
+export const VIEW_TOOLS = [SHOT_TOOL_NAME, MEDIA_TOOL, WALK_TOOL];
 
 export const SHOT_WIDTH = 1280, SHOT_HEIGHT = 800;
 const MAX_WIDTH = 2560, MAX_HEIGHT = 6000, MAX_WAIT_MS = 10_000;
@@ -131,7 +132,8 @@ export async function pageShotAnswer(args, { shoot = shootPage } = {}) {
 }
 
 // The in-process MCP server of a Claude session (one per query: an SDK server takes one transport).
-export function viewMcpServer() {
+// cwd: the session's folder; keepWalk: assistant/walkTool.js.
+export function viewMcpServer(cwd, keepWalk) {
   return createSdkMcpServer({
     name: VIEW_SERVER, version: "1.0.0",
     tools: [tool(
@@ -147,6 +149,6 @@ export function viewMcpServer() {
       },
       (args) => pageShotAnswer(args),
       { annotations: { readOnlyHint: true }, alwaysLoad: true },
-    ), mediaTool()],
+    ), mediaTool(), walkTool(cwd, keepWalk)],
   });
 }

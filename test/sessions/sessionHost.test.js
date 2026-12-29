@@ -1360,6 +1360,35 @@ test("what a session gives to play is kept beside its pictures and named by the 
   assert.equal(fs.readFileSync(media[0].file, "utf8"), "first");
 });
 
+test("a walk through a change is kept as it was built: read back or forked it shows the same, each place spoken once; no longer kept, it says so", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-")), store = createShots(dir);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const step = (path, say) => ({ path, say, side: "b", from: 1, to: 1, before: "one", after: "one\ntwo", atA: 0, atB: 0, adds: 1, dels: 0 });
+  const of = await store.keepWalk({ title: "Two", repo: "code", steps: [step("a.js", "The second one was missing.")], open: "Nothing else tried.", rest: [] });
+  const call = (n, title, answer, is_error) => [
+    { type: "assistant", uuid: `a${n}`, parent_tool_use_id: null, message: { id: `m${n}`, content: [{ type: "tool_use", id: `w${n}`, name: "mcp__kepler-view__walkThrough", input: { title, steps: [], open: "" } }] } },
+    { type: "user", uuid: `u${n}`, parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: `w${n}`, is_error, content: [{ type: "text", text: answer }] }] } }];
+  const history = [...call(1, "Two", `In the chat now.\n[walk ${of}]`), ...call(2, "Gone", "In the chat now.\n[walk 0123456789ab]"), ...call(3, "Refused", "Place 1: did not change", true)];
+  const readBack = async (resume) => {
+    const { host } = fakeSdk(history, undefined, undefined, { shots: store }), meta = await host.start({ cwd: process.cwd(), resume });
+    const items = () => watch(t, host, meta.key).events.find((e) => e.event === "snapshot").data.items;
+    for (let n = 0; n < 200 && !["w1", "w2"].every((id) => items().find((i) => i.id === id).walk); n++) await new Promise((r) => setTimeout(r, 10));
+    return { host, key: meta.key, walk: (id) => items().find((i) => i.id === id).walk };
+  };
+  const { host, key, walk } = await readBack("s-walk");
+  assert.deepEqual(walk("w1"), { of, title: "Two", places: 1, seconds: 4, files: 1 });
+  assert.deepEqual([walk("w2"), walk("w3")], [{ title: "Gone", gone: true }, undefined], "one refused is no walk");
+  const said = [], speak = async (text) => { said.push(text); await new Promise((r) => setTimeout(r, 5)); return Buffer.from(`sound of ${text}`); };
+  const [first, twice, end] = await Promise.all([host.walkVoice(key, "w1", 0, speak), host.walkVoice(key, "w1", 0, speak), host.walkVoice(key, "w1", 1, speak)]);
+  assert.deepEqual([first, Buffer.from(first.audio, "base64").toString(), Buffer.from(end.audio, "base64").toString()], [twice, "sound of The second one was missing.", "sound of Nothing else tried."]);
+  assert.deepEqual(said.sort(), ["Nothing else tried.", "The second one was missing."]);
+  await assert.rejects(host.walkVoice(key, "w1", 2, speak), { status: 404 });
+  for (const id of ["w2", "w3", "none"]) await assert.rejects(host.walkOf(key, id), { status: 404 });
+  const fork = await readBack("s-its-fork");
+  assert.equal((await fork.host.walkOf(fork.key, "w1")).steps[0].after, "one\ntwo");
+  await fork.host.walkVoice(fork.key, "w1", 0, () => { throw new Error("spoken again"); });
+});
+
 test("a session's screenshots go two weeks after its last one", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kepler-shots-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
