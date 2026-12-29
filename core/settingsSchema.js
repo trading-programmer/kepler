@@ -353,9 +353,6 @@ export const SETTINGS = [
     { path: "contactDigests.enabled", label: "Daily contact digests", help: "Each morning, a digest of the day before per person you chatted with.", type: "bool", default: false, via: "/feature" },
     { path: "contactDigests.runAfterHour", label: "Not before", help: "The hour from which the day's digests are written.", ...hour, default: 9 },
   ]),
-  ...pluginSection("teams", "Persona", [
-    { path: "personaAdapt.enabled", label: "Persona adaptation", help: "The assistant's persona learns from how you correct its drafts, once a day.", type: "bool", default: true },
-  ]),
   ...pluginSection("teams", "Polling", [
     { path: "scanTeamsMessages.intervalSeconds", label: "Poll every", help: "How often the assistant looks for new Teams messages.", type: "number", unit: "s", min: 5, max: 600, step: 1, default: 30, advanced: true },
     { path: "scanTeamsMessages.initialDelaySeconds", label: "First poll after start", help: "How long after a start the first Teams poll waits.", type: "number", unit: "s", min: 0, max: 3600, step: 1, default: 0, advanced: true, restart: true },

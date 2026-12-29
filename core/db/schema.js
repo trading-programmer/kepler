@@ -346,18 +346,6 @@ db.exec(`
     updatedAt TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS persona_changelog (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts TEXT NOT NULL,
-    trigger TEXT NOT NULL,
-    reason TEXT,
-    diff TEXT,
-    fullText TEXT NOT NULL,
-    previousText TEXT,
-    reverted INTEGER DEFAULT 0
-  );
-  CREATE INDEX IF NOT EXISTS idx_persona_changelog_ts ON persona_changelog(ts);
-
   -- Proactive voice/chat messages produced by the brainProactive module.
   -- route='voice' rows are claimed by the long-poll companion endpoint;
   -- route='chat' / 'silent' / 'push' rows are dispatched server-side and

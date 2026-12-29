@@ -316,13 +316,3 @@ const digestsExistForDateStmt = db.prepare(
 export function digestsExistForDate(dateStr) {
   return !!digestsExistForDateStmt.get(dateStr);
 }
-
-// ##################### PERSONA CHANGELOG #####################
-
-const insertPersonaChangeStmt = db.prepare(
-  `INSERT INTO persona_changelog (ts, trigger, reason, diff, fullText, previousText, reverted)
-   VALUES (?, ?, ?, ?, ?, ?, ?)`
-);
-export function insertPersonaChange({ ts, trigger, reason, diff, fullText, previousText, reverted }) {
-  return insertPersonaChangeStmt.run(ts, trigger, reason ?? null, diff ?? null, fullText, previousText ?? null, reverted ?? 0);
-}

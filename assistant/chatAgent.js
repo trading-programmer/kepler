@@ -229,10 +229,6 @@ function loadOwnChannelPrompt() {
   return _ownChannelPromptCache;
 }
 
-export function invalidatePersonaCache() {
-  _personaCache = null;
-}
-
 function formatTemplatesForPrompt(templates) {
   if (!templates || !templates.length) return "";
   const examples = templates.map((t, i) =>
