@@ -208,7 +208,7 @@
   .ol-q button.go { height: 32px; padding: 0 20px; border-radius: 16px; background: var(--go); color: var(--on-ice); }
 
   /* Who needs the owner: one card of glass, the largest thing there is (orbit.js drawNeed) */
-  .o-need { position: absolute; left: 0; top: 0; z-index: 6; width: var(--nw, 640px); box-sizing: border-box; padding: calc(28px * var(--u)) calc(34px * var(--u)) calc(30px * var(--u)); border-radius: 28px;
+  .o-need { position: absolute; left: 0; top: 0; z-index: 6; width: var(--nw, 540px); box-sizing: border-box; padding: calc(22px * var(--u)) calc(28px * var(--u)) calc(24px * var(--u)); border-radius: 24px;
     background: linear-gradient(180deg, rgba(var(--glass),.26), rgba(var(--glass-low),.30) 60%); box-shadow: var(--pane-edge), 0 40px 110px rgba(0,0,0,.55); backdrop-filter: blur(14px);
     transform: translate(calc(var(--kx) - 50%), var(--need, 45vh)); transition: transform .75s var(--out), opacity .35s; }
   .o-need[hidden] { display: none; }
@@ -220,17 +220,17 @@
   .nd-l { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #FFD29B; box-shadow: 0 0 10px rgba(var(--call),1), 0 0 30px 5px rgba(var(--call),.5); }
   .o-need.red .nd-l { background: #FFB4AC; box-shadow: 0 0 10px #FF6B6B, 0 0 30px 5px rgba(255,90,80,.5); }
   .o-need.asks .nd-l { background: rgb(var(--pale)); box-shadow: 0 0 10px rgba(var(--light),1), 0 0 30px 5px rgba(var(--light),.5); }
-  .o-need h2 { margin: calc(15px * var(--u)) 0 0; font: 400 calc(29px * var(--u))/1.3 var(--display); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
-  .o-need.long h2 { font-size: calc(22px * var(--u)); } .o-need.longer h2 { font-size: max(16px, calc(18px * var(--u))); line-height: 1.42; max-height: 11.4em; overflow-y: auto; }
+  .o-need h2 { margin: calc(12px * var(--u)) 0 0; font: 400 max(20px, calc(23px * var(--u)))/1.3 var(--display); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+  .o-need.long h2 { font-size: max(17px, calc(19px * var(--u))); } .o-need.longer h2 { font-size: max(16px, calc(16.5px * var(--u))); line-height: 1.42; max-height: 11.4em; overflow-y: auto; }
   .o-need code { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; margin-top: calc(14px * var(--u)); font: 400 max(13px, calc(14.5px * var(--u)))/1.55 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
   .nd-c { margin-top: calc(12px * var(--u)); max-height: 9em; overflow-y: auto; white-space: pre-line; font: 400 max(14px, calc(15px * var(--u)))/1.5 var(--sans); color: var(--soft); }
   .nd-c b { font-weight: 500; color: rgb(var(--pale)); } .nd-c .src { display: block; font: 400 13px var(--mono); color: var(--mute); word-break: break-all; } .nd-c.bad { color: var(--red); }
-  .nd-b { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-top: calc(26px * var(--u)); }
-  .nd-b button { min-height: calc(54px * var(--u)); padding: 0 6px; border: 0; border-radius: 99px; background: none; font: 500 calc(18px * var(--u)) var(--display); color: var(--soft); }
+  .nd-b { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: calc(20px * var(--u)); }
+  .nd-b button { min-height: max(38px, calc(44px * var(--u))); padding: 0 6px; border: 0; border-radius: 99px; background: none; font: 500 max(14.5px, calc(16px * var(--u))) var(--display); color: var(--soft); }
   .nd-b button:hover { color: var(--ink); }
-  .nd-b button.go { padding: 0 calc(52px * var(--u)); color: var(--on-ice); background: var(--go); box-shadow: 0 0 34px rgba(var(--light),.34); }
+  .nd-b button.go { padding: 0 calc(38px * var(--u)); color: var(--on-ice); background: var(--go); box-shadow: 0 0 34px rgba(var(--light),.34); }
   .nd-b button.go:hover { filter: brightness(1.05); color: #000; }
-  .nd-b button.also { padding: 0 calc(24px * var(--u)); color: rgb(var(--pale)); background: rgba(var(--rim),.12); font-size: max(14.5px, calc(16px * var(--u))); }
+  .nd-b button.also { padding: 0 calc(20px * var(--u)); color: rgb(var(--pale)); background: rgba(var(--rim),.12); font-size: max(14.5px, calc(15px * var(--u))); }
   .nd-b em { margin-left: auto; font: 400 max(13px, calc(14px * var(--u))) var(--sans); color: var(--dim); }
   .nd-f { width: 100%; box-sizing: border-box; height: 44px; margin-top: 14px; padding: 0 18px; border: 0; border-radius: 22px; background: rgba(6,12,22,.5); box-shadow: inset 0 0 0 1px rgba(var(--rim),.16); font: 400 15px var(--sans); color: var(--ink); }
   .nd-f:focus { outline: 0; box-shadow: inset 0 0 0 1px rgba(var(--rim),.45); } .nd-f::placeholder { color: var(--dim); }

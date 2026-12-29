@@ -509,7 +509,7 @@
     else if (open) { kx = col.w ? col.x + col.w / 2 - 6 : -200; ky = 74 + 112 * u; kz = 0.62 * u; }
     else if (arranging) { ky = Math.max(150, H * 0.226); kz = 0.72 * u; setVar("--calm", px(ky + 150 * u)); }
     else if (asking) {
-      const nw = Math.min(640 * Math.max(u, 0.9), W - 48), more = needEl.querySelector(".nd-n") ? 40 : 0;
+      const nw = Math.min(540 * Math.max(u, 0.9), W - 48), more = needEl.querySelector(".nd-n") ? 40 : 0;
       setVar("--nw", px(nw));
       wholeSeen(needEl);
       const nh = needEl.offsetHeight, top = Math.max(H < 520 ? 12 : 150, Math.min(H * 0.446, floor - more - nh)), use = top - 52 * u; // the usage's line stands between the two
@@ -770,7 +770,7 @@
     if (!called) { if (over) needEl.hidden = true; return; }
     if (!gone.some((n) => n.key === needPick)) needPick = gone[0].key;
     drawNeed(true);
-    setVar("--nw", `${Math.min(640, stage.clientWidth - 32)}px`);
+    setVar("--nw", `${Math.min(540, stage.clientWidth - 32)}px`);
     wholeSeen(needEl);
     setVar("--called", `${Math.round(clamp((stage.clientHeight - needEl.offsetHeight) * 0.3, 20, 160))}px`);
   }
