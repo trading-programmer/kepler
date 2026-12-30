@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { slowAfterMs } from "../../core/httpSlow.js";
 
 test("routes that wait on another service get 5 s, Kepler's own 1 s", () => {
-  for (const p of ["/teams/messages", "/teams/all-chats", "/teams/attachment", "/spotify/playback", "/spotify/podcasts", "/plugins/swarm/state", "/dictation", "/dictation/stop", "/sessions/wake"]) {
+  for (const p of ["/teams/messages", "/teams/all-chats", "/teams/attachment", "/spotify/playback", "/spotify/podcasts", "/plugins/flights/state", "/dictation", "/dictation/stop", "/sessions/wake"]) {
     assert.equal(slowAfterMs(p), 5000, p);
   }
   for (const p of ["/sessions", "/sessions/abc/messages", "/orbit/channel/x", "/state", "/brain/modules", "/teamsx", "/spotify", "/dictationx"]) {

@@ -149,7 +149,6 @@ too small or too odd. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps, for plug
 | FortiClient VPN | logs the free FortiClient back in after its timeout | Windows |
 | **What it knows** | | |
 | Knowledge Net | shows what Kepler knows, and a map of your code, as a net you can search and fly through | — |
-| Swarm | shares general lessons with other Keplers over Nostr, or only with your team | — (a relay of your own: [setup](plugins/swarm/relay/README.md)) |
 | **Home and music** | | |
 | Spotify | plays music and podcasts, and runs a radio from your taste | a Spotify developer app; Premium for playback |
 | Samsung TV | controls your TV by voice, chat or tap, over your home network only | a Samsung TV from 2016 or later |
@@ -217,7 +216,6 @@ Some plugins make model calls of their own. Their setup page says what they cost
 - Once a day Kepler fetches a small file from this repository to see whether there is a new version. GitHub sees your address, as with
   any download; Kepler sends nothing else about you. GitHub counts the downloads, so we know roughly how many Keplers are in use, and nothing more. Settings › System switches it off.
 - Only you can have it act outside Kepler, such as sending a message. People who write to you cannot.
-- The Swarm is off until you switch it on. Then it shares only lessons on topics you release, after its filters.
 - A plugin runs with Kepler's rights, so install only plugins from people you trust.
 
 Details: [SECURITY.md](SECURITY.md).

@@ -14,8 +14,6 @@ Your knowledge net and the atlas of your code as a glowing particle net, a stati
   up for a moment, and a line at the bottom says what happened.
 - **Trust**: confirmed facts (a fact check or you confirmed them, or one of your notes) bright, doubtful ones (the
   evaluator doubts them, a fact check is open, or it came back false) hollow, expired ones faded.
-- **Swarm** (with the Swarm plugin): other Keplers' lessons as golden particles at the net's rim, by the topic they
-  are about; a new one flies in.
 - **Search**: entities, facts and code units, forgiving about spelling. Enter flies to the best hit, lights its
   neighbours and opens its facts.
 

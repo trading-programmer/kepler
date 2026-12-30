@@ -1,9 +1,9 @@
 // The Knowledge Net station: the knowledge net and the code atlas as the neon particle net of the VS Code side bar's
 // Knowledge Net (vscode-extension/media/graph.js) — entities and atlas units as glowing nodes, their facts as dust, the
 // atlas clusters as clouds — big, with pan and zoom, a side panel for what is clicked, a search that flies to what it
-// finds, live pulses where a session searches the net or touches a file, a trust layer and the swarm's lessons at the
-// rim. The server lays the net out (server.js), so the page never simulates: it draws only while something changes —
-// the camera moving, a hover, a pulse or an arrival fading, new data — and nothing at rest or while hidden.
+// finds, live pulses where a session searches the net or touches a file, and a trust layer. The server lays the
+// net out (server.js), so the page never simulates: it draws only while something changes — the camera moving, a hover,
+// a pulse fading, new data — and nothing at rest or while hidden.
 // Everything under .knet; it talks to its plugin's server only.
 (() => {
   const K = window.KeplerOrbit;
@@ -26,19 +26,13 @@
   const DPR_CAP = 1.5;        // the net's backing store at most 1.5 device pixels per pixel
   const PULSE_MS = 1500;      // a lit node or fact fades over this
   const FLY_MS = 700;         // the camera's flight to a search hit
-  const ARRIVE_MS = 1400;     // a new swarm lesson flying in
   const GOLDEN = 2.39996323;  // a node's facts on a sunflower spiral
-  const RIM_BINS = 48;        // the net's outline, measured in this many directions
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   const seeded = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const radiusOf = (n) => (n.repo ? Math.min(2.5 + Math.sqrt(n.f) * 1.3, 12) : Math.min(4 + Math.sqrt(n.f) * 1.6, 17));
-  // The Swarm plugin's topic tag (plugins/swarm/lib/sanitize.js): a lesson names its topics so.
-  const topicTag = (name) => String(name ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-  const easeOut = (t) => 1 - (1 - t) ** 3;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const dateOf = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); };
-  const ago = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`; };
   const count = (n) => (n >= 10000 ? `${(n / 1000).toFixed(0)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
   function sheet(w, h, paint) {
@@ -127,7 +121,7 @@
   function mount(root, api) {
     const page = Math.random().toString(36).slice(2, 10);
     const prefs = readPrefs();
-    const st = { mode: prefs.mode === "linked" ? "linked" : "full", trust: prefs.trust === true, swarm: prefs.swarm !== false, sig: null, loadedAt: 0, loading: false, panel: null, hits: [], hit: 0, q: "", ticks: [] };
+    const st = { mode: prefs.mode === "linked" ? "linked" : "full", trust: prefs.trust === true, sig: null, loadedAt: 0, loading: false, panel: null, hits: [], hit: 0, q: "", ticks: [] };
     root.innerHTML = `<div class="knet">
       <canvas class="knet-ground" aria-hidden="true"></canvas>
       <canvas class="knet-cv" role="img" aria-label="The knowledge net"></canvas>
@@ -142,7 +136,6 @@
       <div class="knet-hud knet-tr">
         <div class="knet-seg" role="group" aria-label="Atlas"><button type="button" data-mode="linked">Linked code</button><button type="button" data-mode="full">Full atlas</button></div>
         <button type="button" class="knet-tog" data-layer="trust"><i></i>Trust</button>
-        <button type="button" class="knet-tog" data-layer="swarm" hidden><i></i>Swarm</button>
         <div class="knet-legend" hidden></div>
       </div>
       <div class="knet-ticker" aria-live="polite"></div>
@@ -160,8 +153,8 @@
     let D = null;          // the net as drawn (build)
     let userCam = false;   // the owner moved the camera: a new payload keeps it
     let shown = false, raf = 0, cam = null, hover = null, sel = null, drag = null, pinch = null;
-    let ro = null, offPulse = null, offLessons = null, leaseTimer = 0, searchTimer = 0, tickTimer = 0;
-    const pointers = new Map(), flashes = new Map(), factFlashes = new Map(), arrivals = new Map(), widths = new Map();
+    let ro = null, offPulse = null, leaseTimer = 0, searchTimer = 0, tickTimer = 0;
+    const pointers = new Map(), flashes = new Map(), factFlashes = new Map(), widths = new Map();
     const sprites = new Map();
     const glowOf = (rgb) => sprites.get(rgb) ?? sprites.set(rgb, glowSprite(rgb)).get(rgb);
     const cloudOf = (rgb) => sprites.get(`c${rgb}`) ?? sprites.set(`c${rgb}`, cloudSprite(rgb)).get(`c${rgb}`);
@@ -228,58 +221,21 @@
         const rgb = [0, 1, 2].map((c) => Math.round(list.reduce((s, n) => s + n.rgbA[c], 0) / list.length));
         return { name, x, y, r: spread * 1.7 + 40, rgb: rgb.join(","), n: list.length, top: y - spread * 1.2 - 20 };
       });
-      // The net's centre and its outline (how far it reaches in each direction): where the swarm's lessons land.
-      const cx = nodes.reduce((s, n) => s + n.x, 0) / (nodes.length || 1), cy = nodes.reduce((s, n) => s + n.y, 0) / (nodes.length || 1);
-      const bins = new Float64Array(RIM_BINS);
-      for (const n of nodes) {
-        const b = Math.floor(((Math.atan2(n.y - cy, n.x - cx) + Math.PI) / (Math.PI * 2)) * RIM_BINS) % RIM_BINS;
-        bins[b] = Math.max(bins[b], Math.hypot(n.x - cx, n.y - cy) + n.r + (n.cloud ?? 0));
-      }
-      const rim = Array.from(bins, (_, b) => Math.max(bins[(b + RIM_BINS - 1) % RIM_BINS], bins[b], bins[(b + 1) % RIM_BINS], 80));
-      D = { mode: d.mode, nodes, byKey, adj, edgesOf, edges, buckets: [...buckets.values()], paths, hubs, facts, factById, clusters, cx, cy, rim,
-        trustCounts: d.trust ?? {}, factTotal: d.factTotal ?? facts.length, swarm: !!d.swarm, lessons: [], lessonById: new Map(), anchors: new Map() };
-      for (const n of nodes) if (["topic", "service", "tool"].includes(n.kind)) D.anchors.set(topicTag(n.name), n);
-      for (const l of d.swarm?.lessons ?? []) addLesson(l);
-      placeLessons();
+      D = { mode: d.mode, nodes, byKey, adj, edgesOf, edges, buckets: [...buckets.values()], paths, hubs, facts, factById, clusters,
+        trustCounts: d.trust ?? {}, factTotal: d.factTotal ?? facts.length };
       if (sel != null) sel = byKey.get(selKey)?.i ?? null;
       hover = null;
-      flashes.clear(); factFlashes.clear(); arrivals.clear();
+      flashes.clear(); factFlashes.clear();
       drawHud(); // and with it a new bitmap
     }
     let selKey = null;
-    function addLesson(l) {
-      if (D.lessonById.has(l.id)) return null;
-      const home = l.topics.map((t) => D.anchors.get(t)).find(Boolean) ?? null;
-      const lesson = { ...l, home, x: 0, y: 0, sx: 0, sy: 0 };
-      D.lessons.push(lesson); D.lessonById.set(l.id, lesson);
-      return lesson;
-    }
-    // Each lesson just outside the net's outline, in the direction of the node it is about (spread when several are),
-    // else where its id falls; it flies in from far out along the same line.
-    function placeLessons() {
-      const per = new Map();
-      for (const l of D.lessons) { const k = l.home?.key ?? ""; if (!per.has(k)) per.set(k, []); per.get(k).push(l); }
-      for (const [, list] of per) {
-        list.forEach((l, j) => {
-          const rnd = seeded(hash(l.id));
-          const dir = l.home ? Math.atan2(l.home.y - D.cy, l.home.x - D.cx) : rnd() * Math.PI * 2;
-          const a = dir + (j - (list.length - 1) / 2) * 0.06 + (rnd() - 0.5) * 0.03;
-          const b = Math.floor(((a + Math.PI * 3) / (Math.PI * 2)) * RIM_BINS) % RIM_BINS, r = D.rim[b] + 30 + rnd() * 40;
-          Object.assign(l, { a, x: D.cx + Math.cos(a) * r, y: D.cy + Math.sin(a) * r, sx: D.cx + Math.cos(a) * r * 2.4, sy: D.cy + Math.sin(a) * r * 2.4 });
-        });
-      }
-    }
 
     function drawHud() {
       if (!D) { stats.textContent = ""; return; }
       const units = D.nodes.filter((n) => n.kind === "code").length;
       stats.textContent = `${count(D.nodes.length - units)} entities · ${count(units)} units · ${count(D.edges.length)} links · ${count(D.factTotal)} facts`;
       for (const b of el.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === st.mode));
-      const trustBtn = $('[data-layer="trust"]'), swarmBtn = $('[data-layer="swarm"]');
-      trustBtn.setAttribute("aria-pressed", String(st.trust));
-      swarmBtn.hidden = !D.swarm;
-      swarmBtn.setAttribute("aria-pressed", String(st.swarm));
-      swarmBtn.lastChild.textContent = `Swarm · ${D.lessons.length}`;
+      $('[data-layer="trust"]').setAttribute("aria-pressed", String(st.trust));
       const t = D.trustCounts;
       legend.hidden = !st.trust;
       legend.innerHTML = `<span class="knet-l-confirmed"><i></i>confirmed <b>${count(t.confirmed ?? 0)}</b></span><span class="knet-l-doubtful"><i></i>doubtful <b>${count(t.doubtful ?? 0)}</b></span><span class="knet-l-stale"><i></i>expired <b>${count(t.stale ?? 0)}</b></span><span class="knet-l-plain"><i></i>unchecked <b>${count(t.plain ?? 0)}</b></span>`;
@@ -335,11 +291,11 @@
     }
 
     // ── a frame: the net from its bitmap, what lights up on a canvas above it ──
-    // The net itself — everything but what fades or flies in — is drawn into a bitmap a margin larger than the view: a
-    // pan moves the bitmap, a zoom or a flight scales it while it lasts. It is drawn anew when what it shows changes
-    // (stamp), when the view outruns its margin, and once a gesture ends (crisp, the names placed anew). What fades or
-    // flies in has a canvas of its own above the net, so a pulse leaves the net's canvas as it is; it fades at 30 frames a
-    // second, as graph.js animates (a gesture draws as fast as the hand moves).
+    // The net itself — everything but what fades — is drawn into a bitmap a margin larger than the view: a pan moves the
+    // bitmap, a zoom or a flight scales it while it lasts. It is drawn anew when what it shows changes (stamp), when the
+    // view outruns its margin, and once a gesture ends (crisp, the names placed anew). What fades has a canvas of its own
+    // above the net, so a pulse leaves the net's canvas as it is; it fades at 30 frames a second, as graph.js
+    // animates (a gesture draws as fast as the hand moves).
     const base = { cv: null, stamp: -1, tx: 0, ty: 0, k: 1, M: 0, w: 0, h: 0, vw: 0, vh: 0, dpr: 0 };
     const shownAs = { stamp: -1, x: NaN, y: NaN, k: NaN, w: 0, h: 0, dpr: 0, loose: false }; // what the net's canvas shows
     let stamp = 0, wheelUntil = 0, wheelTimer = 0, waitTimer = 0, fxDrawn = false;
@@ -357,7 +313,6 @@
       }
       for (const [k, t0] of flashes) if (now - t0 >= PULSE_MS) flashes.delete(k); else busy = true;
       for (const [k, t0] of factFlashes) if (now - t0 >= PULSE_MS) factFlashes.delete(k); else busy = true;
-      for (const [k, t0] of arrivals) if (now - t0 >= ARRIVE_MS) { arrivals.delete(k); stamp++; } else if (st.swarm) busy = true;
       const { w, h, dpr } = view, moving = gesturing(now);
       const netStale = shownAs.stamp !== stamp || shownAs.x !== tf.x || shownAs.y !== tf.y || shownAs.k !== tf.k || shownAs.w !== w || shownAs.h !== h
         || shownAs.dpr !== dpr || (shownAs.loose && !moving);
@@ -385,12 +340,12 @@
         }
         Object.assign(shownAs, { stamp, x: tf.x, y: tf.y, k: tf.k, w, h, dpr, loose });
       }
-      const focus = D && (hover?.node ?? (sel != null ? D.nodes[sel] : null)), hl = D && st.swarm ? hover?.lesson ?? null : null;
-      const fxNow = !!D && (!!focus || !!hl || flashes.size > 0 || factFlashes.size > 0 || (arrivals.size > 0 && st.swarm));
+      const focus = D && (hover?.node ?? (sel != null ? D.nodes[sel] : null));
+      const fxNow = !!D && (!!focus || flashes.size > 0 || factFlashes.size > 0);
       if (fxNow || fxDrawn) {
         q.setTransform(1, 0, 0, 1, 0, 0);
         q.clearRect(0, 0, fx.width, fx.height);
-        if (fxNow) overlay(q, now, focus, hl);
+        if (fxNow) overlay(q, now, focus);
         fxDrawn = fxNow;
       }
       if (!busy) return;
@@ -496,23 +451,6 @@
       }
       dust(g, D.nodes.filter((n) => n.facts.length && inView(n.x, n.y, n.cloud)), k);
       for (const n of D.nodes) if (inView(n.x, n.y, n.r * 5)) drawNode(g, n, k, false);
-      // the swarm's lessons at the rim, golden, with a faint thread to the node each is about (one flying in is the
-      // overlay's until it lands)
-      if (st.swarm && D.lessons.length) {
-        const s = 13 / k, c = 2.6 / k, gold = glowOf(GOLD);
-        g.lineWidth = 0.8 / k;
-        g.strokeStyle = `rgb(${GOLD})`;
-        g.globalAlpha = 0.12;
-        g.beginPath();
-        for (const l of D.lessons) if (l.home && !arrivals.has(l.id)) { g.moveTo(l.x, l.y); g.lineTo(l.home.x, l.home.y); }
-        g.stroke();
-        g.fillStyle = `rgb(${GOLD})`;
-        for (const l of D.lessons) {
-          if (arrivals.has(l.id) || !inView(l.x, l.y, s)) continue;
-          g.globalAlpha = 0.85; g.drawImage(gold, l.x - s, l.y - s, s * 2, s * 2);
-          g.globalAlpha = 1; g.fillRect(l.x - c / 2, l.y - c / 2, c, c);
-        }
-      }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.globalCompositeOperation = "source-over";
       g.globalAlpha = 1;
@@ -520,39 +458,26 @@
     }
 
     // What the hand points at, into the overlay's context: a veil over the net, then the focus — hovered, else
-    // selected — with its links, its neighbours and their facts drawn bright on it, and their names; a hovered lesson
-    // brighter, with its thread.
-    function drawFocus(g, focus, hl) {
+    // selected — with its links, its neighbours and their facts drawn bright on it, and their names.
+    function drawFocus(g, focus) {
       const { w, h, dpr } = view, k = tf.k, inView = viewTest(tf, w, h), selNode = sel != null ? D.nodes[sel] : null;
-      const near = focus ? [...D.adj[focus.i]].map((i) => D.nodes[i]) : [];
+      const near = [...D.adj[focus.i]].map((i) => D.nodes[i]);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.globalCompositeOperation = "source-over";
       g.globalAlpha = 1;
-      if (focus) { g.fillStyle = "rgba(4,2,14,0.72)"; g.fillRect(0, 0, w, h); }
+      g.fillStyle = "rgba(4,2,14,0.72)"; g.fillRect(0, 0, w, h);
       g.setTransform(dpr * k, 0, 0, dpr * k, dpr * tf.x, dpr * tf.y);
       g.globalCompositeOperation = "lighter";
-      if (focus) {
-        for (const e of D.edgesOf[focus.i]) {
-          const gr = g.createLinearGradient(e.a.x, e.a.y, e.b.x, e.b.y);
-          gr.addColorStop(0, `rgba(${e.a.rgb},0.9)`); gr.addColorStop(1, `rgba(${e.b.rgb},0.9)`);
-          g.strokeStyle = gr;
-          g.globalAlpha = 1; g.lineWidth = 1.5 / k; g.stroke(e.p);
-          g.globalAlpha = 0.18; g.lineWidth = 5 / k; g.stroke(e.p);
-        }
-        const lit = [...near, focus].filter((n) => inView(n.x, n.y, n.cloud + n.r * 5));
-        dust(g, lit.filter((n) => n.facts.length), k);
-        for (const n of lit) drawNode(g, n, k, n === focus);
+      for (const e of D.edgesOf[focus.i]) {
+        const gr = g.createLinearGradient(e.a.x, e.a.y, e.b.x, e.b.y);
+        gr.addColorStop(0, `rgba(${e.a.rgb},0.9)`); gr.addColorStop(1, `rgba(${e.b.rgb},0.9)`);
+        g.strokeStyle = gr;
+        g.globalAlpha = 1; g.lineWidth = 1.5 / k; g.stroke(e.p);
+        g.globalAlpha = 0.18; g.lineWidth = 5 / k; g.stroke(e.p);
       }
-      if (st.swarm) {
-        const s = 13 / k, gold = glowOf(GOLD);
-        g.lineWidth = 0.8 / k; g.strokeStyle = `rgb(${GOLD})`;
-        for (const l of D.lessons) {
-          if (arrivals.has(l.id) || !(l === hl || (focus && l.home === focus))) continue;
-          if (l.home) { g.globalAlpha = 0.5; g.beginPath(); g.moveTo(l.x, l.y); g.lineTo(l.home.x, l.home.y); g.stroke(); }
-          const gs = l === hl ? s * 1.6 : s;
-          g.globalAlpha = 1; g.drawImage(gold, l.x - gs, l.y - gs, gs * 2, gs * 2);
-        }
-      }
+      const lit = [...near, focus].filter((n) => inView(n.x, n.y, n.cloud + n.r * 5));
+      dust(g, lit.filter((n) => n.facts.length), k);
+      for (const n of lit) drawNode(g, n, k, n === focus);
       if (selNode) {
         g.globalCompositeOperation = "source-over";
         g.globalAlpha = 0.85; g.strokeStyle = `rgb(${GOLD})`; g.lineWidth = 1.2 / k;
@@ -561,7 +486,6 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.globalCompositeOperation = "source-over";
       g.globalAlpha = 1;
-      if (!focus) return;
       const L = [focus, ...(selNode && selNode !== focus ? [selNode] : []), ...near.sort((a, b) => b.f - a.f)].map((n) => ({
         text: n.name.length > 30 ? `${n.name.slice(0, 29)}…` : n.name, sx: n.x * k + tf.x, sy: (n.y - n.r * 1.5) * k + tf.y - 6,
         size: n === focus ? 11 : 9, color: n === focus || n === selNode ? "rgba(244,238,255,0.96)" : "rgba(204,194,236,0.85)",
@@ -569,12 +493,12 @@
       place(g, L, w, h, hudRects());
     }
 
-    // The canvas above the net's, in the view's own camera: what the hand points at (drawFocus), then what fades or
-    // flies — a lit node's hot glow, widening ring and links, a lit fact, a lesson flying in, the lit nodes' names.
+    // The canvas above the net's, in the view's own camera: what the hand points at (drawFocus), then what fades —
+    // a lit node's hot glow, widening ring and links, a lit fact, the lit nodes' names.
     const linksOf = (n) => n.links ?? (n.links = D.edgesOf[n.i].reduce((p, e) => (p.addPath(e.p), p), new Path2D()));
-    function overlay(g, now, focus, hl) {
-      if (focus || hl) drawFocus(g, focus, hl);
-      if (!flashes.size && !factFlashes.size && !(arrivals.size && st.swarm)) return;
+    function overlay(g, now, focus) {
+      if (focus) drawFocus(g, focus);
+      if (!flashes.size && !factFlashes.size) return;
       const { w, h, dpr } = view, k = tf.k, inView = viewTest(tf, w, h);
       const fade = (t0) => { const f = 1 - (now - t0) / PULSE_MS; return f > 0 ? f * f : 0; };
       g.setTransform(dpr * k, 0, 0, dpr * k, dpr * tf.x, dpr * tf.y);
@@ -595,21 +519,6 @@
         if (!f || !inView(fct.x, fct.y, s)) continue;
         g.globalAlpha = f; g.drawImage(glowOf(HOT), fct.x - s, fct.y - s, s * 2, s * 2);
         g.fillStyle = "rgb(255,255,255)"; g.fillRect(fct.x - c / 2, fct.y - c / 2, c, c);
-      }
-      if (st.swarm) {
-        const s = 13 / k, c = 2.6 / k, gold = glowOf(GOLD);
-        g.fillStyle = `rgb(${GOLD})`;
-        for (const [id, t0] of arrivals) {
-          const l = D.lessonById.get(id), t = Math.min(1, (now - t0) / ARRIVE_MS), e = easeOut(t);
-          if (!l) continue;
-          for (let j = 1; j <= 4; j++) {
-            const e2 = easeOut(Math.max(0, t - j * 0.035)), tx = l.sx + (l.x - l.sx) * e2, ty = l.sy + (l.y - l.sy) * e2;
-            g.globalAlpha = 0.5 * (1 - j / 5); g.fillRect(tx - c / 2, ty - c / 2, c, c);
-          }
-          const x = l.sx + (l.x - l.sx) * e, y = l.sy + (l.y - l.sy) * e;
-          g.globalAlpha = 0.95; g.drawImage(gold, x - s, y - s, s * 2, s * 2);
-          g.globalAlpha = 1; g.fillRect(x - c / 2, y - c / 2, c, c);
-        }
       }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.globalCompositeOperation = "source-over";
@@ -683,28 +592,18 @@
         const d = Math.hypot(n.x - p.x, n.y - p.y);
         if (d < n.r + slack && d < bd) { best = { node: n }; bd = d; }
       }
-      if (best || !st.swarm) return best;
-      for (const l of D.lessons) {
-        const d = Math.hypot(l.x - p.x, l.y - p.y);
-        if (d < 9 / tf.k && d < bd) { best = { lesson: l }; bd = d; }
-      }
       return best;
     }
     let cursor = "", tipSize = null;
     const setCursor = (c) => { if (c !== cursor) cv.style.cursor = cursor = c; };
     function setHover(t, mx, my) {
-      const same = (hover?.node ?? hover?.lesson ?? null) === (t?.node ?? t?.lesson ?? null);
+      const same = (hover?.node ?? null) === (t?.node ?? null);
       hover = t;
       setCursor(t ? "pointer" : drag?.moved ? "grabbing" : "grab");
       if (!t) { tip.hidden = true; if (!same) schedule(); return; }
       if (!same) {
-        if (t.node) {
-          const n = t.node, where = n.repo ? [n.repo, n.area].filter(Boolean).join(" · ") : "";
-          tip.innerHTML = `<b>${esc(n.name)}</b><span>${esc(n.kind === "code" ? "code unit" : n.kind)} · ${n.f} fact${n.f === 1 ? "" : "s"} · ${n.deg} link${n.deg === 1 ? "" : "s"}</span>${where ? `<span>${esc(where)}</span>` : ""}`;
-        } else {
-          const l = t.lesson;
-          tip.innerHTML = `<b>From the swarm${l.circle === "team" ? " · team" : ""}</b><p>${esc(l.text)}</p><span>${esc(l.topics.join(", "))} · ${ago(l.at)}${l.up ? ` · confirmed by ${l.up}` : ""}</span>`;
-        }
+        const n = t.node, where = n.repo ? [n.repo, n.area].filter(Boolean).join(" · ") : "";
+        tip.innerHTML = `<b>${esc(n.name)}</b><span>${esc(n.kind === "code" ? "code unit" : n.kind)} · ${n.f} fact${n.f === 1 ? "" : "s"} · ${n.deg} link${n.deg === 1 ? "" : "s"}</span>${where ? `<span>${esc(where)}</span>` : ""}`;
         tip.hidden = false;
         tipSize = null;
         schedule();
@@ -769,7 +668,6 @@
     function click(p) {
       const t = thingAt(p.x, p.y);
       if (t?.node) return select(t.node, { fly: false });
-      if (t?.lesson) return showLesson(t.lesson);
       sel = null; selKey = null;
       closePanel();
     }
@@ -806,15 +704,6 @@
     function drawPanel() {
       const p = st.panel;
       if (!p) return;
-      if (p.lesson) {
-        const l = p.lesson;
-        pbody.innerHTML = `<div class="knet-kind" style="--knet-c: rgb(${GOLD})">swarm lesson${l.circle === "team" ? " · team" : ""}</div>
-          <h2>${esc(l.topics.join(", ") || "A lesson")}</h2><div class="knet-sub">${esc(dateOf(new Date(l.at).toISOString()))}${l.up ? ` · confirmed by ${l.up}` : ""}</div>
-          <div class="knet-fact knet-t-swarm"><p>${esc(l.text)}</p></div>
-          ${l.home ? `<div class="knet-sec">About</div><div class="knet-chips"><button type="button" class="knet-chip" data-fly="${esc(l.home.key)}">${esc(l.home.name)}</button></div>` : '<p class="knet-quiet">No node in your net carries its topic.</p>'}
-          <p class="knet-quiet">Another Kepler's words, unverified. The Swarm station has the rest.</p>`;
-        return;
-      }
       const n = D?.byKey.get(p.key), d = p.data;
       const name = d?.name ?? n?.name ?? p.key, kind = d?.kind ?? n?.kind ?? "", c = n ? `rgb(${n.rgb})` : "var(--mute)";
       const where = [d?.repo ?? n?.repo, d?.area ?? n?.area].filter(Boolean).join(" · ");
@@ -831,14 +720,6 @@
       const nb = d.neighbours.length ? `<div class="knet-sec">Beside it</div><div class="knet-chips">${d.neighbours.map((x) => `<button type="button" class="knet-chip" data-fly="${esc(x.key)}" style="--knet-c: ${esc(KIND_COLORS[x.kind] ?? "#8b93a1")}">${esc(x.name)}</button>`).join("")}</div>` : "";
       pbody.innerHTML = `${head}${tally}${units}${nb}<div class="knet-sec">Facts</div><div class="knet-facts">${facts}</div>`;
       pbody.querySelector(".knet-hl")?.scrollIntoView({ block: "center" });
-    }
-    function showLesson(l) {
-      sel = null; selKey = null;
-      st.panel = { lesson: l };
-      panel.classList.add("knet-open");
-      panel.setAttribute("aria-hidden", "false");
-      hudChanged();
-      drawPanel();
     }
     panel.addEventListener("click", (e) => {
       const b = e.target.closest("button");
@@ -898,14 +779,13 @@
       if (!b) return;
       if (b.dataset.mode && b.dataset.mode !== st.mode) {
         st.mode = b.dataset.mode; st.sig = null;
-        savePrefs({ mode: st.mode, trust: st.trust, swarm: st.swarm });
+        savePrefs({ mode: st.mode, trust: st.trust });
         drawHud(); load();
         return;
       }
-      if (b.dataset.layer === "trust") st.trust = !st.trust;
-      else if (b.dataset.layer === "swarm") st.swarm = !st.swarm;
-      else return;
-      savePrefs({ mode: st.mode, trust: st.trust, swarm: st.swarm });
+      if (b.dataset.layer !== "trust") return;
+      st.trust = !st.trust;
+      savePrefs({ mode: st.mode, trust: st.trust });
       drawHud();
     });
 
@@ -919,16 +799,6 @@
         for (const id of p.facts ?? []) { const f = D.factById.get(id); if (f) { factFlashes.set(f, now); flashes.set(f.n.i, now); lit++; } }
         tick(p, lit);
       }
-      schedule();
-    }
-    function onLessons(m) {
-      if (!D?.swarm) return;
-      const now = performance.now(), fresh = (m?.lessons ?? []).map(addLesson).filter(Boolean);
-      if (!fresh.length) return;
-      placeLessons();
-      if (running()) for (const l of fresh) arrivals.set(l.id, now);
-      drawHud(); // the new ones into the net's bitmap (one flying in joins it once it lands)
-      for (const l of fresh) tick({ source: "swarm", label: `lesson · ${l.topics.join(", ")}`, who: l.circle === "team" ? "team" : "swarm", at: new Date().toISOString() }, 1);
       schedule();
     }
     function tick(p, lit) {
@@ -970,7 +840,6 @@
         shown = true;
         if (!ro) { ro = new ResizeObserver(resize); ro.observe(el); }
         offPulse ??= api.on("pulse", onPulse);
-        offLessons ??= api.on("lessons", onLessons);
         document.addEventListener("visibilitychange", onVisible);
         lease();
         clearInterval(leaseTimer);
@@ -998,11 +867,11 @@
         cancelAnimationFrame(raf); raf = 0;
         clearInterval(leaseTimer); clearTimeout(searchTimer); clearTimeout(tickTimer); clearTimeout(wheelTimer); clearTimeout(waitTimer);
         ro?.disconnect(); ro = null;
-        offPulse?.(); offLessons?.(); offPulse = offLessons = null;
+        offPulse?.(); offPulse = null;
         document.removeEventListener("visibilitychange", onVisible);
         api.send("watch", { page, on: false }).catch(() => {});
         cam = null; drag = null; pinch = null; pointers.clear(); hover = null; tip.hidden = true;
-        flashes.clear(); factFlashes.clear(); arrivals.clear();
+        flashes.clear(); factFlashes.clear();
         cv.width = cv.height = fx.width = fx.height = 0; groundCv.width = groundCv.height = 0;
         if (base.cv) base.cv.width = base.cv.height = 0;
         base.cv = null; base.stamp = -1;

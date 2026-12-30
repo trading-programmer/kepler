@@ -14,6 +14,7 @@ for (const root of ["plugins", path.join("examples", "plugins")]) {
     if (!entry.isDirectory()) continue;
     const dir = path.join(root, entry.name);
     const file = path.join(dir, "plugin.json");
+    if (fs.readdirSync(dir).every((f) => f === "node_modules")) continue; // what git leaves of a plugin that was removed; Kepler passes it over too
     try {
       const m = validateManifest(JSON.parse(fs.readFileSync(file, "utf-8")), dir);
       if (m.id !== entry.name) throw new Error(`folder "${entry.name}" holds plugin "${m.id}"`);

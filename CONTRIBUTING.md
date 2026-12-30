@@ -45,7 +45,6 @@ there.
 git clone <your fork>
 cd kepler
 npm install
-npm install --prefix plugins/swarm   # the Swarm plugin's own packages, for its tests
 npm run doctor                       # checks the install; warnings about unfinished setup are fine here
 npm test
 npm start          # then open http://localhost:8081/setup

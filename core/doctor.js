@@ -250,24 +250,17 @@ export async function buildDoctorReport({
   const installed = (name) => isFile(path.join(root, "node_modules", ...name.split("/"), "package.json"));
   const missingRequired = required.filter((n) => !installed(n));
   const missingOptional = optional.filter((n) => !installed(n));
-  const swarmPkg = readJson(path.join(root, "plugins", "swarm", "package.json")).value;
-  const swarmMissing = Object.keys(swarmPkg?.dependencies ?? {})
-    .filter((n) => !isFile(path.join(root, "plugins", "swarm", "node_modules", ...n.split("/"), "package.json")));
   if (!pkg) {
     add("dependencies", "Dependencies", "warn", "not checked: package.json could not be read");
   } else if (missingRequired.length) {
     add("dependencies", "Dependencies", "error",
       `${missingRequired.length} of ${required.length} packages missing from node_modules (${missingRequired.slice(0, 5).join(", ")}${missingRequired.length > 5 ? ", …" : ""})`,
       "Run npm install in Kepler's folder.");
-  } else if (missingOptional.length || swarmMissing.length) {
-    const parts = [
-      ...(missingOptional.length ? [`optional packages missing (${missingOptional.join(", ")}); voice and hotkeys may not work`] : []),
-      ...(swarmMissing.length ? [`the Swarm plugin's packages missing (${swarmMissing.join(", ")})`] : []),
-    ];
-    add("dependencies", "Dependencies", "warn", `all ${required.length} required packages installed; ${parts.join("; ")}`,
-      swarmMissing.length ? "Run npm install --prefix plugins/swarm for the Swarm plugin." : "Run npm install without --omit=optional.");
+  } else if (missingOptional.length) {
+    add("dependencies", "Dependencies", "warn", `all ${required.length} required packages installed; optional packages missing (${missingOptional.join(", ")}); voice and hotkeys may not work`,
+      "Run npm install without --omit=optional.");
   } else {
-    add("dependencies", "Dependencies", "ok", `all ${required.length} required packages installed${swarmPkg ? ", the Swarm plugin's too" : ""}`);
+    add("dependencies", "Dependencies", "ok", `all ${required.length} required packages installed`);
   }
   const depsInstalled = pkg !== null && missingRequired.length === 0;
 

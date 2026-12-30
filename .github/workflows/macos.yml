@@ -22,6 +22,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --omit=optional || npm ci --omit=optional
-      - run: npm ci --prefix plugins/swarm --ignore-scripts --no-audit --no-fund
       - run: node scripts/check-plugins.mjs
       - run: npm test

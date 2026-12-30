@@ -90,7 +90,6 @@ test("a fact's home is its most specific drawn node — the code the atlas links
   const p = payload(GRAPH, new Map([["repo:billing-api", [1, 2]]]), idx.index, layer, null);
   assert.deepEqual(p.nodes[0], { key: "repo:billing-api", kind: "repo", name: "billing-api", f: 5, x: 1, y: 2 });
   assert.deepEqual(p.edges.at(-1), [at("ticket:PROJ-1"), at("code:billing-api/src/Invoices/Export"), 0.8, 3]);
-  assert.equal(p.swarm, null);
 });
 
 test("a touched file lights its deepest drawn unit and its repository", () => {
@@ -194,7 +193,6 @@ test("the station's net: nodes in place, facts with home and trust, laid out onc
     [4, at("service:Billing"), TRUST.indexOf("doubtful")], [5, at("topic:Terraform"), TRUST.indexOf("stale")], [6, at("code:billing-api/src/Invoices/Export"), 0],
   ], "archived facts and dossiers are not in the net");
   assert.deepEqual(g.trust, { plain: 1, confirmed: 2, doubtful: 2, stale: 1 });
-  assert.equal(g.swarm, null, "no swarm tables, no swarm layer");
   assert.deepEqual(await p.on.graph({ mode: "full", have: g.sig }), { same: true, sig: g.sig });
   assert.equal(p.logs.filter((l) => /laid out/.test(l)).length, 1);
 
@@ -229,21 +227,6 @@ test("the side panel: a node's facts with their trust, its code and what is besi
   assert.deepEqual(s.hits.map((h) => [h.type, h.key, h.factId]), [["fact", "code:billing-api/src/Invoices/Export", 6]]);
   assert.equal((await p.on.search({ q: "terrafrm", mode: "full" })).hits[0].key, "topic:Terraform", "a letter missing");
   assert.deepEqual(await p.on.search({ q: "  " }), { q: "", hits: [] });
-});
-
-test("the swarm layer: the lessons that came in, without muted authors", async () => {
-  const db = dbWith();
-  db.exec(`CREATE TABLE swarm_lessons (event_id TEXT PRIMARY KEY, circle TEXT, pubkey TEXT, d TEXT, content TEXT, topics TEXT, version TEXT,
-      created_at INTEGER, received_at TEXT, up INTEGER DEFAULT 0, down INTEGER DEFAULT 0, embedding BLOB);
-    CREATE TABLE swarm_muted (pubkey TEXT PRIMARY KEY, at TEXT);`);
-  const lesson = (id, pubkey, topics, at) => db.prepare("INSERT INTO swarm_lessons (event_id, circle, pubkey, d, content, topics, created_at, received_at, up) VALUES (?, 'public', ?, ?, ?, ?, ?, ?, 2)")
-    .run(id, pubkey, id, `Lesson ${id}`, JSON.stringify(topics), at, new Date(at * 1000).toISOString());
-  lesson("e1", "a".repeat(64), ["terraform"], 1_700_000_000);
-  lesson("e2", "b".repeat(64), ["kafka"], 1_700_000_100);
-  db.prepare("INSERT INTO swarm_muted (pubkey, at) VALUES (?, 'x')").run("b".repeat(64));
-  const p = await activated(db);
-  const g = await p.on.graph({ mode: "full" });
-  assert.deepEqual(g.swarm.lessons, [{ id: "e1", text: "Lesson e1", topics: ["terraform"], circle: "public", at: 1_700_000_000_000, up: 2 }]);
 });
 
 test("the live pulses: only while a page watches — a session's search with the facts it recalled, a file it read", async (t) => {

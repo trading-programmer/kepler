@@ -73,11 +73,8 @@ export function factsLayer({ facts, checks, links }, nodes, index, now = new Dat
   return { facts: out, counts, total: facts.length, homes };
 }
 
-// The swarm's lessons as the page needs them: short, their topic tags (the page puts each by the topic it is about).
-export const lessonOf = (l) => ({ id: l.event_id, text: clip(l.content, 320), topics: tagsOf(l.topics), circle: l.circle, at: Number(l.created_at) * 1000, up: l.up ?? 0 });
-
-// The page's payload: the nodes with their places, the edges by index, the facts layer, the swarm's lessons.
-export function payload(graph, positions, index, layer, lessons) {
+// The page's payload: the nodes with their places, the edges by index, the facts layer.
+export function payload(graph, positions, index, layer) {
   return {
     nodes: graph.nodes.map((n) => {
       const p = positions.get(n.key) ?? [0, 0];
@@ -88,15 +85,14 @@ export function payload(graph, positions, index, layer, lessons) {
       return a == null || b == null ? [] : [[a, b, Math.round((e.w ?? 1) * 100) / 100, REL[e.rel] ?? 0]];
     }),
     facts: layer.facts, trust: layer.counts, factTotal: layer.total,
-    swarm: lessons ? { lessons } : null,
   };
 }
 
-// What the page has: a change in the graph, a fact's trust or home, or the lessons means a new payload.
-export function payloadSig(graphSigValue, layer, lessons) {
+// What the page has: a change in the graph or in a fact's trust or home means a new payload.
+export function payloadSig(graphSigValue, layer) {
   let h = hash(graphSigValue);
   for (const [id, home, t] of layer.facts) h = Math.imul(h ^ (id * 31 + home * 7 + t), 16777619) >>> 0;
-  return `${graphSigValue}-${h.toString(36)}-${lessons ? lessons.length + ":" + (lessons[0]?.id ?? "") : "x"}`;
+  return `${graphSigValue}-${h.toString(36)}`;
 }
 
 // The atlas unit a file is in (the deepest drawn one) and its repository's node: the repo is the first folder of the

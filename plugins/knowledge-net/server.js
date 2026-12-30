@@ -3,16 +3,16 @@
 // table so the net stands still across restarts and pages; the facts with their trust; an entity's facts and code for
 // the side panel; the search. And the live pulses while a page shows the station (a lease the page renews): the
 // deck's file touches as they happen (assistant/deck.js onDeckChange, in process), the knowledge calls and the
-// recalled facts read every few seconds (knowledge_calls by id, memories.last_recalled_at), new swarm lessons —
+// recalled facts read every few seconds (knowledge_calls by id, memories.last_recalled_at) —
 // broadcast to the orbit pages. Nobody watching: no timer, no listener.
 import { layoutGraph } from "./lib/layout.js";
-import { graphSig, indexOf, factsLayer, payload, payloadSig, lessonOf, trustOf, pulseOfCall, pulseOfFile } from "./lib/net.js";
+import { graphSig, indexOf, factsLayer, payload, payloadSig, trustOf, pulseOfCall, pulseOfFile } from "./lib/net.js";
 import { rank, factTerms } from "./lib/search.js";
 import { createReads } from "./lib/reads.js";
 
 const LAYOUT_V1 = "CREATE TABLE IF NOT EXISTS knowledge_net_layout (mode TEXT PRIMARY KEY, sig TEXT NOT NULL, positions TEXT NOT NULL, at TEXT NOT NULL)";
 const WATCH_MS = 45_000;  // a page's lease: it renews every 20 s while the station shows
-const POLL_MS = 3_000;    // the knowledge calls, the recalls, the lessons while watched
+const POLL_MS = 3_000;    // the knowledge calls and the recalls while watched
 const FLUSH_MS = 250;     // a burst of file reads goes out as one broadcast
 const LAYER_MS = 20_000;  // the facts layer a search maps its hits with, reused this long
 const modeOf = (m) => (m === "linked" ? "linked" : "full");
@@ -64,15 +64,14 @@ export default async function activate(ctx) {
     layers.set(net.mode, { at: Date.now(), sig: net.sig, layer });
     return layer;
   }
-  const lessonsNow = async () => { const r = await R(); return r.hasSwarm() ? r.lessons().map(lessonOf) : null; };
 
-  // The net with its facts and lessons; have: the payload the page holds (unchanged → { same }).
+  // The net with its facts; have: the payload the page holds (unchanged → { same }).
   ctx.orbit.on("graph", async (d) => {
     const net = await netOf(modeOf(d?.mode));
-    const layer = await layerOf(net, true), lessons = await lessonsNow();
-    const sig = payloadSig(net.sig, layer, lessons);
+    const layer = await layerOf(net, true);
+    const sig = payloadSig(net.sig, layer);
     if (d?.have === sig) return { same: true, sig };
-    return { sig, mode: net.mode, ...payload(net.graph, net.positions, net.idx.index, layer, lessons) };
+    return { sig, mode: net.mode, ...payload(net.graph, net.positions, net.idx.index, layer) };
   });
 
   // The side panel: a node's facts (text, source, date, trust) and its code — for an entity the units its facts are
@@ -182,20 +181,13 @@ export default async function activate(ctx) {
       else pulses.push({ source: "recall", label: `recalled · ${ids.length} fact${ids.length === 1 ? "" : "s"}`, who: null, at: recalled.at(-1).at, keys: [], facts: ids });
     }
     for (const p of pulses) queue(w, p);
-    if (r.hasSwarm()) {
-      const lessons = r.lessonsAfter(w.cursor.lesson);
-      if (lessons.length) {
-        w.cursor.lesson = lessons.at(-1).received_at;
-        ctx.orbit.broadcast("lessons", { lessons: lessons.map(lessonOf) }).catch((e) => ctx.log.warn(`lessons not sent: ${e.message}`));
-      }
-    }
   }
   async function startWatch() {
     if (watch) return;
     const w = watch = { queue: [], seen: new Map(), cursor: null, timer: null, offDeck: null, flushTimer: null };
     const r = await R();
     const now = new Date().toISOString();
-    w.cursor = { call: r.lastCallId(), recalled: now, lesson: now };
+    w.cursor = { call: r.lastCallId(), recalled: now };
     let deck = null;
     try { deck = await ctx.import("assistant/deck.js"); } catch (e) { ctx.log.warn(`no file pulses: ${e.message}`); }
     if (watch !== w) return; // left while it started

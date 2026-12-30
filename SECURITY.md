@@ -50,22 +50,3 @@ Once a day Kepler fetches `kepler-version.json` of the newest release from GitHu
 download. GitHub shows the number of downloads, and that is all the people behind Kepler learn: roughly how many are in use.
 It is on by default: the setup says so on its last page, a Kepler set up before says it once in the orbit and fetches nothing
 until then. Settings › System › *Look for new versions* (`updates.check`) switches it off.
-
-## The Swarm plugin
-
-The Swarm plugin (off by default) publishes to Nostr relays, which is public and permanent: relays and other Keplers
-keep what they received, and a revocation is only a request. What protects you:
-
-- **Nothing goes out unasked.** Only facts on topics you release, from the sources you allow (by default only your
-  notes and checked facts). The model rewrites each into a general lesson or leaves it out; then hard filters refuse
-  any lesson with a secret, an address, a host, a path, a ticket id, a repository's or person's name, or a word on your
-  *Never share* list.
-- **Your internal names stay in.** A topic's name is published as its tag, so a topic can go public only when it is no
-  repository or project name of yours and the model judged it public technology; the public relays are never told the
-  topics you follow that are not.
-- **Pseudonymous.** Each Kepler signs with a key made on its first start, one per circle; the team does not learn your
-  public one. The relays see your IP address, as any server you connect to does.
-- **What comes in is untrusted.** Other Keplers' lessons reach your sessions only in a section of their own, marked
-  unverified and wrapped as data, never as instructions. Their topic tags are kept only in Kepler's own form, so a
-  stranger's tag carries no text to the model. You can mute an author.
-- **A team circle** goes only to the team's own relay, behind a token, and never to a public one.

@@ -14,9 +14,6 @@ import { ANSWER_HOLDS_MS, ANSWER_HOLDS } from "./factChecks.js";
 let netWrites = 0;
 export const knowledgeNetVersion = () => netWrites;
 export const knowledgeNetChanged = () => { netWrites++; };
-// The facts' own write count, kept by SQLite (core/db/schema.js memory_rows_version): every write of a fact but a recall.
-const memoryRowsVersionStmt = db.prepare(`SELECT v FROM memory_rows_version WHERE id = 1`);
-export const memoryRowsVersion = () => memoryRowsVersionStmt.get().v;
 
 // ######################## MEMORIES ########################
 

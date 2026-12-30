@@ -2,7 +2,7 @@
   "id": "knowledge-net",
   "name": "Knowledge Net",
   "version": "0.1.0",
-  "description": "Your knowledge net and the code atlas as a glowing particle net in the orbit: search it and fly to what you find, watch it light up as your sessions search it and touch files, see which facts are confirmed and which are doubtful, and where other Keplers' lessons land.",
+  "description": "Your knowledge net and the code atlas as a glowing particle net in the orbit: search it and fly to what you find, watch it light up as your sessions search it and touch files, and see which facts are confirmed and which are doubtful.",
   "author": "Kepler contributors",
   "license": "Apache-2.0",
   "kepler": ">=0.1.0",

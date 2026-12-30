@@ -29,7 +29,7 @@ beforeEach(() => { db.exec("DELETE FROM memories"); });
 test("after inserts, updates, archives, deletes and recalls the cache is what a full read gives, read only where it changed", async () => {
   const a = fact("The orbit's sky is NASA's 16k star map.", "2026-11-01T10:00:00.000Z");
   const b = fact("Kepler's port is 8081.", "2026-11-02T10:00:00.000Z");
-  const c = fact("The swarm widget lives in plugins/swarm.", "2026-11-02T10:00:00.000Z"); // the same moment as b: the later id first
+  const c = fact("The flights widget lives in plugins/flights.", "2026-11-02T10:00:00.000Z"); // the same moment as b: the later id first
   const d = fact("The atlas graph is a file of its own.", "2026-11-03T10:00:00.000Z");
   sameAsFullRead("the first read");
   assert.deepEqual(cachedFacts().map((m) => m.id), [d, c, b, a]);
