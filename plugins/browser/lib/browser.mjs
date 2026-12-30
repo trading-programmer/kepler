@@ -153,7 +153,7 @@ async function read(page) {
 const numbered = (lines, n) => lines.join("\n").match(new RegExp(`\\[${n.replace(".", "\\.")}((?: [^\\]]*)?\\][^\\n[]*)`))?.[1].replace(/ (on|off|closed)(?=[ \]])/g, "").replace(/ = ".*$/, "").trim();
 async function spot(page, to, kinds) {
   const { what, words } = to, n = words ? null : what.match(/^(?:(\d+)\.)?(\d+)$/), frame = Number(n?.[1] ?? 0);
-  for (const end = Date.now() + (n ? 0 : 4000); ; await sleep(150)) { // much of a page comes late: what is not there yet gets a moment
+  for (const end = Date.now() + 4000; ; await sleep(150)) { // much of a page comes late, and one that is just being left answers nothing: it gets a moment
     alive(page);
     for (const w of (await within(page)).filter((x) => !n || x.i === frame)) {
       if (n && !w.shown) { // a number from the page before: it holds only where the same thing stands under it here
