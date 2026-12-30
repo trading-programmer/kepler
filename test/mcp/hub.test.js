@@ -52,8 +52,10 @@ async function toolsOf(server) {
 }
 
 test("each server lists its tools under the names the sessions know; the read-only build only its reading ones", async () => {
-  assert.deepEqual(Object.keys(SERVERS).sort(), Object.keys(READS).sort());
-  for (const [name, { load }] of Object.entries(SERVERS)) {
+  const built = Object.entries(SERVERS).filter(([, s]) => s.load); // one that speaks HTTP itself has its own checks (test/plugins/browser.test.js)
+  assert.deepEqual(built.map(([name]) => name).sort(), Object.keys(READS).sort());
+  assert.equal(SERVERS["kepler-browser"].readTools, false, "no turn that must not write gets the browser");
+  for (const [name, { load }] of built) {
     const { build } = await load();
     const all = await toolsOf(build());
     assert.deepEqual(all.map((t) => t.name).sort(), [...READS[name], ...WRITES[name]].sort(), name);

@@ -1,0 +1,30 @@
+{
+  "id": "browser",
+  "name": "Session browser",
+  "version": "0.1.0",
+  "description": "Your sessions get a browser of their own: pages as text instead of pictures, several steps at once, about three times as fast as leading your Chrome.",
+  "author": "Kepler contributors",
+  "license": "Apache-2.0",
+  "kepler": ">=0.11.0",
+  "category": "code",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "defaultEnabled": false,
+  "server": "server.js",
+  "settings": [
+    { "key": "claudeTools", "label": "Tools for Claude sessions", "help": "The browser in your Claude sessions: Kepler runs a shared MCP server and registers it in Claude Code by itself. Takes effect after a restart.", "type": "bool", "default": true },
+    { "key": "visible", "label": "Show its window", "help": "You see what the sessions do in it. Off: it works unseen, and a session opens the window only when you have to sign in somewhere.", "type": "bool", "default": false },
+    { "key": "minutes", "label": "Close after", "help": "Minutes without use. Closed it takes no memory, open about 700 MB; a session finds its page again.", "type": "number", "default": 20, "min": 2, "max": 600 },
+    { "key": "never", "label": "Stay away from", "help": "Sites it does not open, such as example.com; everything under it is meant too.", "type": "list", "default": [] }
+  ],
+  "setup": {
+    "summary": "Gives your Claude sessions a browser made for them, beside your own Chrome: with its own profile, unseen unless you want to watch, and open only while a session needs it.",
+    "cost": "Nothing; sessions need fewer tokens for a web page than with pictures of it.",
+    "steps": [
+      "You need Chrome, Chromium or Edge on this computer.",
+      "Switch the plugin on and restart Kepler. Sessions that begin from then on have the browser.",
+      "Press **Test connection**.",
+      "Optional: list sites it is to stay away from, or switch on **Show its window** to watch."
+    ]
+  }
+}

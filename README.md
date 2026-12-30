@@ -144,6 +144,7 @@ too small or too odd. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps, for plug
 | Jenkins Groovy | runs scripts in Jenkins' script console, for a session only after your yes | the Jenkins plugin, admin rights on Jenkins |
 | Jira & Confluence | knows your sprint and your teams' stories, searches Confluence | Jira Cloud or Server/Data Center, an API token |
 | Watchdog | learns what to watch in your tools and alerts you when something is really off | the tools you connect |
+| Session browser | gives your Claude sessions a browser of their own that hands them pages as text, about three times as fast as steering your Chrome | Chrome, Chromium or Edge |
 | Wire | shows live what changes in your tools, bundled into stories | the plugins of the tools you want in it |
 | FortiClient VPN | logs the free FortiClient back in after its timeout | Windows |
 | **What it knows** | | |

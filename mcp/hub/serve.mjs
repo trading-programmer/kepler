@@ -12,10 +12,12 @@ import { SERVERS } from "./index.mjs";
 
 const name = process.argv[2];
 if (!SERVERS[name]) throw new Error(`No MCP server '${name}' (known: ${Object.keys(SERVERS).join(", ")})`);
-const { build } = await SERVERS[name].load();
+const { build } = SERVERS[name].run ? {} : await SERVERS[name].load();
 
 const port = Number(process.env.MCP_HTTP_PORT ?? 0);
-if (!port) {
+if (!build) {
+  await SERVERS[name].run();
+} else if (!port) {
   await build().connect(new StdioServerTransport());
 } else {
   const token = process.env.MCP_HTTP_TOKEN;
