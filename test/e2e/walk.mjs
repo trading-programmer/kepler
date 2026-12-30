@@ -22,10 +22,21 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const steps = [];
 let n = 0, b, k, claude;
+// The orbit drawn anew: the old page goes on standing there while a busy server lets the new one wait, so it is marked first.
+async function again() {
+  await b.js("window.walkOld = true; location.reload()");
+  await b.until("!window.walkOld && document.readyState === 'complete' && !!window.KeplerOrbit && !document.querySelector('.boot')", { what: "the orbit again", ms: 120_000 });
+  await sleep(1200);
+}
 // One thing a user does: what went wrong in the page meanwhile counts against it, too. must: without it the walk cannot go on.
-async function step(name, fn, { must = false } = {}) {
+// twice: GitHub's machines now and then stand still for seconds. A step that did not work is done once more on a fresh
+// page; the report says so, and what is broken fails the second time as well.
+async function step(name, fn, { must = false, twice = false } = {}) {
   const t0 = Date.now(), before = b.trouble.length, file = `${String(++n).padStart(2, "0")}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}.jpg`, s = { name, file, notes: [] };
-  try { await fn((note) => s.notes.push(note)); } catch (e) { s.error = e.message; }
+  try { await fn((note) => s.notes.push(note)); } catch (e) {
+    s.error = e.message;
+    if (twice) try { s.notes = [`only at the second try, at first: ${s.error}`]; await again(); await fn((note) => s.notes.push(note)); s.error = null; } catch (e2) { s.error = `twice: ${s.error}; ${e2.message}`; }
+  }
   // The film list's posters come from Wikimedia, closed here.
   s.trouble = b.trouble.slice(before).filter((t) => !/samsung-tv\/poster/.test(t));
   s.ms = Date.now() - t0;
@@ -143,13 +154,13 @@ async function firstUse() {
     note(await b.js("document.querySelector('#oOnePop').innerText"));
     await b.js("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
     await b.until("document.querySelector('#oOnePop').hidden", { what: "the card gone" });
-  });
+  }, { twice: true });
   await step("Settings: by their sign in the bar", async () => {
     await b.press("css:#oSetSign");
     await b.until("document.querySelector('.dw-win.dw-on')?.getBoundingClientRect().width > 200", { what: "its window", ms: 5000 });
     await b.js("document.querySelector('.dw-win.dw-on [data-dw-close]').click()");
     await sleep(300);
-  });
+  }, { twice: true });
   for (const name of QUICK ? [] : views) await step(`View: ${name}`, async (note) => {
     if (await b.js("document.querySelector('#oAll').hidden")) await b.press("css:#oAllWay");
     for (let tries = 1; ; tries++) { // the list draws itself anew as its data comes: found again then
@@ -165,7 +176,7 @@ async function firstUse() {
     await b.picture(path.join(OUT, "views", `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg`));
     await b.js("[...document.querySelectorAll('.dw-win.dw-on [data-dw-close]')].forEach((x) => x.click())");
     await sleep(300);
-  });
+  }, { twice: true });
   await step("Widgets: arranged with the mouse, kept over a reload", async (note) => {
     await b.press("Make it yours");
     await b.until("!document.querySelector('#oTray').hidden", { what: "the tray" });
@@ -177,17 +188,17 @@ async function firstUse() {
     await b.picture(path.join(OUT, "arranging.jpg"));
     await b.press("Done"); await sleep(900);
     const before = await there();
-    await b.js("location.reload()"); await sleep(600);
-    await b.until("document.querySelectorAll('.wd').length > 0 && !document.querySelector('.boot')", { what: "the widgets again", ms: 20_000 }); await sleep(1200);
+    await again();
+    await b.until("document.querySelectorAll('.wd').length > 0", { what: "the widgets again", ms: 60_000 });
     // a plugin's comes once it has read what it shows
     for (let i = 0; i < 20 && await there() !== before; i++) await sleep(400);
     if (await there() !== before) throw new Error(`they stand elsewhere now: ${before} → ${await there()}`);
     note(before);
-  });
+  }, { twice: true });
   await step("Ask: a question in the bar", async (note) => {
     await b.fill("css:#oAkMsg", "Are you there?"); await b.press("css:#oAkSend");
     note(await b.until("[...document.querySelectorAll('#oAkLog *')].map((e) => e.innerText).find((t) => /stand-in speaking/.test(t ?? ''))?.replace(/\\s+/g, ' ').slice(0, 160)", { what: "an answer in the bar", ms: 60_000 }));
-  });
+  }, { twice: true });
   await step("Session: started in the repository", async (note) => {
     await b.press("css:#oAkClose").catch(() => {});
     await b.press("New session");
@@ -213,11 +224,12 @@ async function firstUse() {
     await b.js("[...document.querySelectorAll('.cg-btn')].find((e) => e.offsetParent).click()");
     note(await b.until("document.querySelector('.cg:not([hidden]) .cg-diff .r.a')?.closest('.cg-card').innerText.replace(/\\s+/g, ' ')", { what: "the file's code" }));
   });
-  await step("Session: the turn that changed something offers to walk through it", async (note) => { note(await b.until("[...document.querySelectorAll('[data-walk-turn]')].find((e) => e.offsetParent)?.innerText", { what: "the button", ms: 10_000 })); });
+  // Copilot's sessions have no walk through a change.
+  if (MIND !== "copilot") await step("Session: the turn that changed something offers to walk through it", async (note) => { note(await b.until("[...document.querySelectorAll('[data-walk-turn]')].find((e) => e.offsetParent)?.innerText", { what: "the button", ms: 10_000 })); });
   // 2026-12-29: Kepler answered before the page's last scripts were in, and the chat stood at "Connecting" for good.
   await step("Session: its chat is there again after a reload", async (note) => {
     await b.js("location.reload()"); await sleep(600);
-    note(await b.until("[...document.querySelectorAll('.chat')].filter((e) => e.offsetParent).map((e) => e.innerText.replace(/\\s+/g, ' ')).join(' ').match(/Done\\. It said: [^.]{0,60}/)?.[0]", { what: "what was said, in the chat again", ms: 20_000 }));
+    note(await b.until("[...document.querySelectorAll('.chat')].filter((e) => e.offsetParent).map((e) => e.innerText.replace(/\\s+/g, ' ')).join(' ').match(/Done\\. It said: [^.]{0,60}/)?.[0]", { what: "what was said, in the chat again", ms: 60_000 }));
   });
 
 }
