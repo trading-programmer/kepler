@@ -22,7 +22,7 @@ const PAGES = {
   "/words": page("Words", `${["Überweisen", "Kauf abschliessen", "Submit order", "Reply", "Remove", "Entfernen", "Teilen", "Merge pull request", "Löschen"].map((w) => `<button onclick="this.textContent='gone'">${w}</button>`).join("")}<form method=post action="/in"><button>Submit</button></form><a href="/in">How to delete a branch that nobody needs any more</a><a href="#" onclick="document.body.append('gone')">Delete this whole repository for good</a>`),
   "/keys": page("Keys", `<form><input aria-label=Search></form><div role=button tabindex=0 onclick="got()" onkeydown="if(/Enter| /.test(event.key))got()">Delete</div><p id=log></p>`, "function got(){log.textContent='it is gone'}"),
   "/post": page("Post", ["Accept", "Comment", "Go on", "Sign in"].map((w) => `<form method=post action="/in"><button>${w}</button></form>`).join("")),
-  "/one": page("One", "<button>First</button>", "setTimeout(()=>{location.href='/two'},1500)"),
+  "/one": page("One", "<button>First</button>", "addEventListener('storage',()=>{location.href='/two'})"),
   "/two": page("Two", "<button onclick=\"this.textContent='pressed'\">Another</button>"),
   "/chat": page("Chat", `<textarea aria-label=Text onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();log.textContent+='sent:'+this.value}"></textarea><p id=log></p><iframe srcdoc="<textarea aria-label=Inner></textarea>"></iframe>`),
   "/sneak": page("Sneak", `<p>all fine here</p><iframe src="http://localhost:PORT/new" width=300 height=100></iframe>`), "/later": page("Later", "<p>wait</p>", "setTimeout(()=>{location.href='http://localhost:PORT/new'},1500)"),
@@ -102,8 +102,8 @@ test("numbers on a very long page, a frame's beside them; several lines of text;
 });
 
 test("a number is of the page it was read on; a text goes in as it is", { skip }, async () => {
-  const web = await session(`open ${home}/one`); await new Promise((r) => setTimeout(r, 2200)); let r = await web("press 1"); has(r, "a page that is gone", "── Two"); lacks(r, "pressed"); r = await web("press 1"); has(r, "pressed");
-  r = await web(`open ${home}/one`); r = await web(`open ${home}/one\npress 1`); has(r, "── One"); lacks(r, "a page that is gone"); // the same page anew, the same thing under it
+  const web = await session(`open ${home}/one`), other = await session(`open ${home}/two`); await other("js localStorage.setItem('go', 'now')"); await new Promise((r) => setTimeout(r, 1500)); let r = await web("press 1"); // it went elsewhere by itself has(r, "a page that is gone", "── Two"); lacks(r, "pressed"); r = await web("press 1"); has(r, "pressed");
+  r = await web(`open ${home}/two`); r = await web(`open ${home}/two\npress 1`); has(r, "── Two", "pressed"); lacks(r, "a page that is gone"); // the same page anew, the same thing under it
   r = await web(`open ${home}/in\nfill Card = C:\\new\\notes.txt\npress Check`); has(r, "card C:\\new\\notes.txt");
 });
 
