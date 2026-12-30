@@ -9,8 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIRS = ["api", "assistant", "brain", "core", "integrations", "teams", "jira", "work", "git", "sessions", "mcp", "plugins"];
-// Entry points that start work when imported, and the Electron main of a plugin's window (needs Electron's runtime).
-const STARTS_ON_IMPORT = new Set(["assistant/voiceCompanion.js", "mcp/knowledge-server.mjs", "mcp/hub/serve.mjs", "plugins/screensaver/window/main.js"]);
+// Entry points that start work when imported, the Electron main of a plugin's window (needs Electron's runtime), and what
+// the session browser puts into the pages it opens.
+const STARTS_ON_IMPORT = new Set(["assistant/voiceCompanion.js", "mcp/knowledge-server.mjs", "mcp/hub/serve.mjs", "plugins/screensaver/window/main.js", "plugins/browser/serve.mjs", "plugins/browser/lib/page.js"]);
 
 function modules(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
