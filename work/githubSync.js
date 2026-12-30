@@ -2,8 +2,8 @@
 // concern the owner, reads their cause from the failed job's log, and wakes the proactive check, so the assistant can
 // mention it — and offer the re-run — like a colleague would.
 
-import { upsertGithubRuns, readUnnotifiedGithubFailures, markGithubRunNotified } from "../core/db.js";
-import { listWorkflowRuns, getMyLogin, isRelevantRun, summarizeFailure, watchedRepos, isConfigured } from "./github.js";
+import { upsertGithubRuns, readUnnotifiedGithubFailures, markGithubRunNotified, noteGithubRunNoMachine } from "../core/db.js";
+import { listWorkflowRuns, getMyLogin, isRelevantRun, neverRan, summarizeFailure, watchedRepos, isConfigured } from "./github.js";
 import { settings } from "../plugins/github/settings.js";
 
 export async function runGithubSync() {
@@ -28,7 +28,10 @@ export async function runGithubSync() {
   let fresh = 0;
   for (const f of pending) {
     let summary = null;
-    try { summary = await summarizeFailure(f.repo, f.run_id); } catch (e) { summary = `(cause unavailable: ${e.message})`; }
+    try {
+      if (await neverRan(f.repo, f.run_id)) { noteGithubRunNoMachine(f.repo, f.run_id); continue; } // nothing is broken
+      summary = await summarizeFailure(f.repo, f.run_id);
+    } catch (e) { summary = `(cause unavailable: ${e.message})`; }
     markGithubRunNotified(f.repo, f.run_id, summary);
     if (f.updated_at >= freshCutoff) fresh++;
   }

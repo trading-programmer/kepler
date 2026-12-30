@@ -153,6 +153,19 @@ export async function getRunLogs(repo, runId, { tailLines = 200 } = {}) {
   return out;
 }
 
+// Whether a failed run never ran because GitHub had no machine for it (often so for a Mac): it gives the jobs up after a
+// quarter of an hour without a step and counts the run as failed all the same. Said only when no job of it ran at all and
+// GitHub itself gives that reason for each: a run stopped by hand looks the same but for the words, and a deployment that
+// got no machine after green tests is missing.
+const NOT_ACQUIRED = /not acquired by Runner/i;
+export async function neverRan(repo, runId) {
+  const base = await repoPath(repo), { jobs = [], total_count: all = jobs.length } = await call("get", `${base}/actions/runs/${runId}/jobs?per_page=100`);
+  const waited = jobs.filter((j) => j.conclusion !== "skipped");
+  if (!waited.length || all > jobs.length || waited.some((j) => j.conclusion !== "cancelled" || j.steps?.length)) return false;
+  for (const j of waited) if (!(await call("get", `${base}/check-runs/${j.id}/annotations`)).some((n) => NOT_ACQUIRED.test(n.message ?? ""))) return false;
+  return true;
+}
+
 // A compact one-paragraph cause for prompts and the database.
 export async function summarizeFailure(repo, runId) {
   const jobs = await getRunLogs(repo, runId, { tailLines: 12 });

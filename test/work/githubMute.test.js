@@ -10,7 +10,7 @@ import express from "express";
 import db from "../../core/db/connection.js";
 import { getConfig } from "../../core/config.js";
 import {
-  upsertGithubRuns, setPipelineMuted, mutedPipelines,
+  upsertGithubRuns, setPipelineMuted, mutedPipelines, acknowledgeGithubRun,
   readRecentGithubFailures, readUnnotifiedGithubFailures, readGithubRunsSince,
 } from "../../core/db.js";
 import createCockpitRouter, { redPipelines } from "../../api/cockpit.js";
@@ -129,6 +129,39 @@ test("POST /api/github/mute: a pipeline muted and heard again; no repo, workflow
   assert.equal((await post({ repo: "../etc", workflow: "CI", muted: true })).status, 400);
   assert.equal((await post({ repo: "docs-site", workflow: " ", muted: true })).status, 400);
   assert.equal((await post({ repo: "docs-site", workflow: "CI", muted: "yes" })).status, 400);
+});
+
+// GitHub counts a run as failed for which it had no machine: its job is given up without a step. Nobody is told of that.
+test("a run that got no machine is no red run; whatever else went wrong is, and so is its next attempt", async (t) => {
+  const now = new Date().toISOString(), gh = express(), none = { conclusion: "cancelled", steps: [] }, NOT = "The job was not acquired by Runner of type hosted even after multiple attempts";
+  const jobs = {
+    601: [{ ...none, id: 1 }, { conclusion: "skipped", steps: [], id: 2 }], // no machine for the only job that was to run
+    602: [{ ...none, id: 1 }, { id: 7, name: "Tests", conclusion: "failure", steps: [{ name: "npm test", conclusion: "failure" }] }], // one really failed
+    603: [{ id: 1, conclusion: "cancelled", steps: [{ name: "npm test", conclusion: "cancelled" }] }], // stopped halfway
+    604: [{ ...none, id: 9 }], // stopped by hand before it began
+    605: [{ id: 3, conclusion: "success", steps: [{}] }, { ...none, id: 1 }], // green tests, and the deployment is missing
+    606: [{ ...none, id: 1 }], // more jobs than one page shows
+  }, attempt = { 601: 1 };
+  gh.get("/api/v3/repos/acme/apps/actions/runs", (req, res) => res.json({ workflow_runs: Object.keys(jobs).map((id) => ({ id: Number(id), name: `Run ${id}`, status: "completed", conclusion: "failure", head_branch: "main", event: "schedule", actor: { login: "alex" }, created_at: now, updated_at: now, html_url: `https://example.test/${id}`, run_attempt: attempt[id] ?? 1 })) }));
+  gh.get("/api/v3/repos/acme/apps/actions/runs/:id/jobs", (req, res) => res.json({ total_count: req.params.id === "606" ? 101 : jobs[req.params.id].length, jobs: jobs[req.params.id] }));
+  gh.get("/api/v3/repos/acme/apps/check-runs/:id/annotations", (req, res) => res.json([{ annotation_level: "notice", message: "Due to capacity constraints, jobs may wait longer." }, { annotation_level: "failure", message: req.params.id === "9" ? "The run was canceled by @alex." : NOT }]));
+  gh.use((req, res) => res.status(404).json({ message: "Not Found" }));
+  const ghServer = await new Promise((resolve) => { const s = gh.listen(0, "127.0.0.1", () => resolve(s)); });
+  const plugins = getConfig().plugins, before = plugins.github, token = process.env.GH_TOKEN;
+  plugins.github = { apiUrl: `http://127.0.0.1:${ghServer.address().port}/api/v3`, repos: ["acme/apps"], login: "alex", wakeOnFailure: false };
+  process.env.GH_TOKEN = "test-token";
+  t.after(() => { ghServer.close(); if (before === undefined) delete plugins.github; else plugins.github = before; if (token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = token; });
+  db.prepare("UPDATE github_runs SET notified_at = ? WHERE notified_at IS NULL").run(now);
+  const r = await runGithubSync();
+  assert.deepEqual([r.processed, r.newFailures], [6, 5]);
+  const red = () => keys(readRecentGithubFailures(since, 50)).filter((k) => k.startsWith("apps#")), rest = ["apps#602", "apps#603", "apps#604", "apps#605", "apps#606"], said = () => readGithubRunsSince(since).find((x) => x.name === "Run 601").conclusion;
+  assert.deepEqual(red(), rest); assert.equal(said(), "no machine", "to the wire and the edition, too");
+  assert.equal((await runGithubSync()).processed, 0); assert.deepEqual(red(), rest); assert.equal(said(), "no machine", "GitHub goes on calling it failed");
+
+  // run again, on a machine this time, and it breaks; the owner had put another one away before its second attempt
+  acknowledgeGithubRun("apps", 602); assert.deepEqual(red(), rest.slice(1));
+  attempt[601] = attempt[602] = 2; jobs[601] = jobs[602];
+  assert.equal((await runGithubSync()).newFailures, 2); assert.deepEqual(red(), ["apps#601", ...rest]);
 });
 
 // The sync against a stand-in GitHub: a fresh red run of a muted pipeline is neither read for its cause nor counted

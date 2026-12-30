@@ -270,17 +270,23 @@ export function pruneJenkinsAnalyses(keep = 50) {
   }
 }
 
+// The conclusion of a run GitHub had no machine for: to GitHub it failed, here nobody reads it as red.
+const NO_MACHINE = "no machine";
 const upsertGithubRunStmt = db.prepare(`
   INSERT INTO github_runs (repo, run_id, name, status, conclusion, branch, event, actor, url, attempt, relevant, created_at, updated_at)
   VALUES (@repo, @id, @name, @status, @conclusion, @branch, @event, @actor, @url, @attempt, @relevant, @createdAt, @updatedAt)
   ON CONFLICT(repo, run_id) DO UPDATE SET
-    status = excluded.status, conclusion = excluded.conclusion, attempt = excluded.attempt,
+    status = excluded.status, attempt = excluded.attempt,
+    -- what the sync found out about a run (noteGithubRunNoMachine) stands until it is run again: GitHub goes on saying "failure"
+    conclusion = CASE WHEN github_runs.conclusion = '${NO_MACHINE}' AND excluded.attempt = github_runs.attempt THEN github_runs.conclusion ELSE excluded.conclusion END,
     relevant = excluded.relevant, updated_at = excluded.updated_at,
-    -- a rerun that turned red again must be able to notify again
+    -- a rerun that turned red again must be able to notify again, and be seen, whatever was done with the one before
     notified_at = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.notified_at END,
-    failure_summary = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.failure_summary END
+    failure_summary = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.failure_summary END,
+    acknowledged_at = CASE WHEN excluded.attempt > github_runs.attempt THEN NULL ELSE github_runs.acknowledged_at END
   -- a run as it was is not written again: most of a sync's rows are finished runs read once more
-  WHERE github_runs.status IS NOT excluded.status OR github_runs.conclusion IS NOT excluded.conclusion
+  WHERE github_runs.status IS NOT excluded.status
+    OR (github_runs.conclusion IS NOT excluded.conclusion AND github_runs.conclusion IS NOT '${NO_MACHINE}')
     OR github_runs.attempt IS NOT excluded.attempt OR github_runs.relevant IS NOT excluded.relevant
     OR github_runs.updated_at IS NOT excluded.updated_at
 `);
@@ -315,6 +321,10 @@ const markGithubNotifiedStmt = db.prepare(`
 `);
 export function markGithubRunNotified(repo, runId, summary) {
   return markGithubNotifiedStmt.run(new Date().toISOString(), summary ?? null, repo, runId).changes;
+}
+const noteNoMachineStmt = db.prepare(`UPDATE github_runs SET conclusion = '${NO_MACHINE}', notified_at = ? WHERE repo = ? AND run_id = ?`);
+export function noteGithubRunNoMachine(repo, runId) {
+  return noteNoMachineStmt.run(new Date().toISOString(), repo, runId).changes;
 }
 const selectRecentGithubFailuresStmt = db.prepare(`
   SELECT * FROM github_runs WHERE conclusion = 'failure' AND relevant = 1 AND acknowledged_at IS NULL
