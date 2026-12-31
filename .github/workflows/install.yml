@@ -2,7 +2,7 @@ name: Installers
 
 # site/install.ps1 and site/install.sh on computers that have neither Node.js nor git: Kepler is installed from this commit,
 # answers, and an update over it keeps what is the owner's. The web page goes out only after that (site.yml). Once a week the
-# way a visitor takes it: the installers as they are online, and the newest release.
+# way a visitor takes it, and by hand: the installers as they are online, and the newest release.
 on:
   workflow_call:
   push:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  ONLINE: ${{ github.event_name == 'schedule' && '1' || '' }}
+  ONLINE: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Installers')) && '1' || '' }}
 
 jobs:
   windows:
