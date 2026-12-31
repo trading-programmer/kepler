@@ -13,7 +13,7 @@ test("the page is whole", () => {
     build(out);
     const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
     assert.doesNotMatch(html, /\{\{/);
-    const named = [...html.matchAll(/(?:src|href)="(?!https?:|#)([^"]+)"/g)].map((m) => m[1]);
+    const named = [...html.matchAll(/(?:src|href)="(?!https?:|#)([^"?]+)/g)].map((m) => m[1]);
     assert.ok(named.length > 30, `${named.length} files named`);
     assert.deepEqual([...named, "install.ps1", "install.sh", "robots.txt", "sitemap.xml"].filter((f) => !fs.existsSync(path.join(out, f))), []);
     for (const [, json] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) JSON.parse(json);

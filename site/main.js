@@ -12,7 +12,7 @@
     fetch(`${COUNT}${what}.txt`, { mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true }).catch(() => { /* offline or blocked: not counted */ });
   }
   count("visit");
-  $("#app").addEventListener("click", () => count("app"));
+  document.addEventListener("click", (e) => { if (e.target.closest?.('a[href$="kepler-android.apk"]')) count("app"); });
 
   // ── the small Kepler: one session asks after the other, and Allow means go on ──
   const card = $("#card"), kepler = $("#kepler"), star = $("#charges"), said = star.querySelector("span"), hint = $("#hint");

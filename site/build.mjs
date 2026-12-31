@@ -1,6 +1,7 @@
 // The web page (https://trading-programmer.github.io/kepler/): node site/build.mjs [out] puts it together in site/dist, and
 // .github/workflows/site.yml brings that online. The plugins stand here as the README lists them, with their own icons, so
 // there is one list to keep.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +53,10 @@ export function build(out = path.join(HERE, "dist")) {
     { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Kepler", alternateName: "Kepler, a Jarvis for Claude Code", applicationCategory: "DeveloperApplication", operatingSystem: "Windows, macOS, Linux, Android", softwareVersion: version, url: URL_, downloadUrl: `${REPO}/releases/latest`, license: "https://www.apache.org/licenses/LICENSE-2.0", image: `${URL_}img/share.jpg`, offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, description: "A free, open-source AI assistant you run yourself: it runs your Claude Code and GitHub Copilot sessions, answers when you talk, and calls your phone when a session needs you." },
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: QUESTIONS.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
   ];
+  // Browsers keep a file for ten minutes: under a new name with every change, a new page never runs with an old script.
+  const made = createHash("sha256").update(fs.readFileSync(path.join(HERE, "main.js"))).update(fs.readFileSync(path.join(HERE, "style.css"))).digest("hex").slice(0, 8);
   const parts = {
+    made,
     url: URL_, repo: REPO, version, count: String(plugins.length), jsonld: JSON.stringify(jsonld).replace(/</g, "\\u003c"),
     plugins: plugins.map((p) => `<li><button type="button" aria-pressed="false" data-what="${esc(p.what)}" data-needs="${esc(p.needs === "—" ? "" : p.needs)}">${face(p)}<span>${esc(p.name)}</span></button></li>`).join("\n"),
     faq: QUESTIONS.map(([q, a], i) => `<details${i ? "" : " open"}><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("\n"),
