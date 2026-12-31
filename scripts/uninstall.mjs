@@ -8,7 +8,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stopKepler } from "./stop.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), win = process.platform === "win32";
+// As the system itself writes the folder: started from a short path (C:\\Users\\RUNNER~1) it would not know its own entries.
+const root = fs.realpathSync.native(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")), win = process.platform === "win32";
 process.chdir(root); // Kepler finds its data by the folder it runs in
 const { unregisterMcp } = await import("../core/setup.js");
 const say = (line) => console.log(`  ${line}`);
