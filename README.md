@@ -238,7 +238,9 @@ Some plugins make model calls of their own. Their setup page says what they cost
 - Your keys stay in `data/` and are never returned by the API.
 - Text goes only to the providers and services you set up.
 - Once a day Kepler fetches a small file from this repository to see whether there is a new version. GitHub sees your address, as with
-  any download; Kepler sends nothing else about you. GitHub counts the downloads, so we know roughly how many Keplers are in use, and nothing more. Settings › System switches it off.
+  any download; nothing else about you goes along. GitHub counts the downloads, so we know roughly how many Keplers are in use, and nothing more. Settings › System switches it off.
+- Two days after the setup Kepler asks, once, whether you give it a star on GitHub. If GitHub's program `gh` is signed in on your computer, Kepler first looks with that login whether you have
+  given one, and gives it under that name when you click. It never does by itself.
 - Only you can have it act outside Kepler, such as sending a message. People who write to you cannot.
 - A plugin runs with Kepler's rights, so install only plugins from people you trust.
 

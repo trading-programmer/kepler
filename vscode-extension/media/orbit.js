@@ -976,6 +976,7 @@
     drawCards();
     relayout();
     drawAside(); // who waits changed with the list (a Teams chat opened)
+    starMoment();
   }
   sheet.addEventListener("focusout", (e) => { if (sheetKind === "box") many.rename(e); }); // changed or not: the field goes
   sheet.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-kname]")) e.target.blur(); });
@@ -1129,7 +1130,7 @@
   // A Kepler set up before it looked for new versions says so once; only then does it begin (core/updates.js).
   const looksForNew = (check) => vscode.postMessage({ type: "orbit:settingsSave", changes: { "updates.check": check } });
   function tellOnce() {
-    if (onceDone || device || !cockpit?.tellUpdates || document.visibilityState !== "visible") return;
+    if (onceDone || device || !$("oStar").hidden || !cockpit?.tellUpdates || document.visibilityState !== "visible") return;
     onceDone = true;
     $("oOnce").hidden = false;
     looksForNew(true);
@@ -1137,6 +1138,42 @@
   document.addEventListener("visibilitychange", tellOnce);
   $("oOnceYes").addEventListener("click", () => { $("oOnce").hidden = true; });
   $("oOnceNo").addEventListener("click", () => { looksForNew(false); $("oOnce").hidden = true; });
+  // Two days after the setup, once: whether the owner gives Kepler a star on GitHub (core/star.js). Not in the middle of
+  // something: a session that worked for a minute or longer has ended well in the last ten, none waits, no chat lies over the
+  // orbit, and nobody is writing. The server's word takes a while; the card waits with it for the next such moment.
+  const worked = new Map(); // the sessions at work → since when
+  let finishedAt = 0, star = null; // null, "asked", then { ticket, login, at }, at last "over"
+  function starMoment() {
+    for (const s of sessions) {
+      const state = stateOf(s), since = worked.get(s.key);
+      if (state === "working") { if (!since) worked.set(s.key, Date.now()); continue; }
+      if (since && state === "idle" && !s.error && Date.now() - since >= 60_000) finishedAt = Date.now();
+      if (state !== "waiting") worked.delete(s.key);
+    }
+    if (star?.at && Date.now() - star.at > 480_000) star = null; // its ticket runs out
+    if (star === "asked" || star === "over" || device || (!star && !cockpit?.askStar) || Date.now() - finishedAt > 600_000) return;
+    if (document.visibilityState !== "visible" || onceDone || under() || needs().some((n) => !n.quiet) || sessions.some((s) => stateOf(s) === "waiting" || stateOf(s) === "asks")) return;
+    if (document.activeElement?.closest?.("input, textarea, [contenteditable]")) return;
+    if (!star) { star = "asked"; vscode.postMessage({ type: "orbit:starAsk" }); return; }
+    const { ticket, login } = star;
+    starCard({ give: login, open: !login });
+    $("oStar").dataset.ticket = ticket;
+    star = "over";
+    vscode.postMessage({ type: "orbit:starShown", ticket });
+  }
+  // give: the login one click gives the star as; open: the link to the page.
+  function starCard({ title = null, says = null, give = null, open = false }) {
+    if (title) $("oStarTitle").textContent = title;
+    if (says) $("oStarSays").textContent = says;
+    $("oStarGive").hidden = $("oStarAs").hidden = !give;
+    if (give) $("oStarAs").textContent = `As ${give}, who is signed in to GitHub's program gh on this computer.`;
+    $("oStarOpen").hidden = !open;
+    $("oStarNo").hidden = !give && !open;
+    $("oStar").hidden = false;
+  }
+  const starAnswer = (give) => vscode.postMessage({ type: "orbit:starAnswer", ticket: $("oStar").dataset.ticket, give });
+  $("oStarGive").addEventListener("click", () => { $("oStarGive").disabled = true; starAnswer(true); });
+  for (const id of ["oStarOpen", "oStarNo"]) $(id).addEventListener("click", () => { $("oStar").hidden = true; starAnswer(false); });
   // The greeting when it ends, at the stage's top for a minute (a click closes it).
   let greetTimer = null;
   function greet(text) {
@@ -1330,12 +1367,18 @@
         cockpit = m.data;
         if (cockpit?.newVersion !== newWas) drawBar();
         tellOnce();
+        starMoment();
         if (needy(cockpit) !== was) { if (visible) show(); else missed = true; }
         if (JSON.stringify(cockpit?.githubMuted ?? []) !== mutedWas) settingsStation.render(); // its muted pipelines
         drawDay();
         drawAside();
         break;
       }
+      case "orbit:star": star = { ticket: m.ticket, login: m.login, at: Date.now() }; starMoment(); break;
+      case "orbit:starGiven":
+        if (m.given) { starCard({ title: "Thank you!", says: "The star is there, and it helps." }); setTimeout(() => { $("oStar").hidden = true; }, 6000); }
+        else starCard({ says: "Your GitHub login here may not give stars. On the page it is one click, too.", open: true });
+        break;
       case "orbit:oncall":
         oncallO = m.data?.status ? m.data : null;
         drawAside();

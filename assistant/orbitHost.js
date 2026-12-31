@@ -1630,6 +1630,18 @@ export function createOrbitHosts({ base, retryMs = 30_000, active = isPluginActi
             .catch((e) => { post({ type: "orbit:error", error: "Holodeck: " + e.message }); holoList(); });
           break;
         case "orbit:knowledgeClose": knowledgeOpen = false; break;
+        // The one question for a star on GitHub (core/star.js): the page has a good moment for it, shows it, is answered.
+        case "orbit:starAsk":
+          api("/api/cockpit/star/ask", { method: "POST", timeout: 40_000 }).then((d) => { if (d.show) post({ type: "orbit:star", ticket: d.ticket, login: d.login }); })
+            .catch((e) => console.warn(`[star] not asked: ${e.message}`));
+          break;
+        case "orbit:starShown":
+          api("/api/cockpit/star/shown", { method: "POST", body: { ticket: msg.ticket } }).catch((e) => console.warn(`[star] shown, not noted: ${e.message}`));
+          break;
+        case "orbit:starAnswer":
+          api("/api/cockpit/star/answer", { method: "POST", body: { ticket: msg.ticket, give: msg.give === true }, timeout: 40_000 })
+            .then((d) => d.given, () => false).then((given) => { if (msg.give) post({ type: "orbit:starGiven", given }); });
+          break;
         case "orbit:newsRead": news(); break;
         case "orbit:newsDay": newsDay(String(msg.date ?? "")); break;
         // Settings: shown (all of it at once, then its polls) or left; a save; a background task stopped or started until

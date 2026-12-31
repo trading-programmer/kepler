@@ -11,6 +11,7 @@ import { awayNow } from "../core/away.js";
 import { isPluginActive } from "../core/plugins.js";
 import { getKeplerState } from "../core/keplerState.js";
 import { updateState } from "../core/updates.js";
+import { askForStar, answerStar, starDue, starShown } from "../core/star.js";
 import { hourlyUsage } from "../core/usage.js";
 import { respondToOffer } from "../assistant/colleague.js";
 import { cockpitMail, mailConnected } from "../assistant/mail.js";
@@ -66,6 +67,7 @@ export default function createCockpitRouter() {
       now: now.getTime(),
       newVersion: updates.newer,
       tellUpdates: updates.tell,
+      askStar: starDue(),
       mode: state.mode,
       dnd: state.dnd,
       meetings: calendar ? upcomingMeetings(now) : null,
@@ -90,6 +92,16 @@ export default function createCockpitRouter() {
         calls: usage.buckets.reduce((s, b) => s + b.calls, 0),
       },
     });
+  });
+
+  // The one question for a star on GitHub (core/star.js): whether the page may show it, that it is seen, and the answer.
+  router.post("/cockpit/star/ask", async (req, res) => {
+    try { res.json(await askForStar()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post("/cockpit/star/shown", (req, res) => res.json(starShown(String(req.body?.ticket ?? ""))));
+  router.post("/cockpit/star/answer", async (req, res) => {
+    if (typeof req.body?.give !== "boolean") return res.status(400).json({ error: "give (boolean) required" });
+    try { res.json(await answerStar(String(req.body.ticket ?? ""), req.body.give)); } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   router.post("/cockpit/offer", async (req, res) => {

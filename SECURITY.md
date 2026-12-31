@@ -50,3 +50,8 @@ Once a day Kepler fetches `kepler-version.json` of the newest release from GitHu
 download. GitHub shows the number of downloads, and that is all the people behind Kepler learn: roughly how many are in use.
 It is on by default: the setup says so on its last page, a Kepler set up before says it once in the orbit and fetches nothing
 until then. Settings › System › *Look for new versions* (`updates.check`) switches it off.
+
+Two days after the setup, at the earliest, the orbit asks once for a star on GitHub (`core/star.js`). Where GitHub's program `gh` is
+signed in, Kepler has it look just before that whether that login has starred this repository, and what it is called: two
+requests to GitHub with the login `gh` keeps, which Kepler itself never reads. The card names the login, and only a click on it
+gives the star. Without `gh` nothing is asked of GitHub, and the card has a link.
