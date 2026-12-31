@@ -23,7 +23,7 @@ curl -fsSL https://trading-programmer.github.io/kepler/install.sh | sh  # macOS 
 The setup wizard opens in your browser. You need either Claude (an API key or a cloud provider) or GitHub Copilot. More under
 [Quick start](#quick-start), and a look at it without installing anything on [its page](https://trading-programmer.github.io/kepler/).
 
-> Status: **0.12, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
+> Status: **0.13, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges. Windows is the most tested platform. Contributions are welcome.
 
 ## Build yours

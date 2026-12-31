@@ -1,6 +1,6 @@
 {
   "name": "kepler",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "description": "Build your own Jarvis: an open-source, self-hosted AI assistant with voice and an Android app. Remote control for your Claude Code and GitHub Copilot coding sessions from your phone, a memory of what you and your code know, and plugins for the tools you use.",
   "main": "server.js",
