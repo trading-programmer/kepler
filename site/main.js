@@ -2,6 +2,18 @@
 (() => {
   const $ = (s) => document.querySelector(s);
 
+  // ── counting: a visit, the line copied, the app taken ── Each fetches a file of a few bytes from GitHub, which counts how
+  // often. Nothing about the visitor goes along and nothing is kept in their browser. Always 0.13.0's files: the count stays
+  // with the file.
+  const COUNT = "https://github.com/trading-programmer/kepler/releases/download/v0.13.0/page-", counted = new Set();
+  function count(what) {
+    if (location.hostname !== "trading-programmer.github.io" || navigator.webdriver || counted.has(what)) return;
+    counted.add(what);
+    fetch(`${COUNT}${what}.txt`, { mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true }).catch(() => { /* offline or blocked: not counted */ });
+  }
+  count("visit");
+  $("#app").addEventListener("click", () => count("app"));
+
   // ── the small Kepler: one session asks after the other, and Allow means go on ──
   const card = $("#card"), kepler = $("#kepler"), star = $("#charges"), said = star.querySelector("span"), hint = $("#hint");
   const ASKS = [
@@ -68,7 +80,9 @@
   for (const pre of document.querySelectorAll("pre")) {
     const b = document.createElement("button");
     Object.assign(b, { type: "button", textContent: "Copy" });
+    pre.addEventListener("copy", () => count("install")); // by hand
     b.addEventListener("click", async () => {
+      count("install");
       try { await navigator.clipboard.writeText(pre.querySelector("code").textContent); b.textContent = "Copied"; } catch { b.textContent = "Press Ctrl+C"; getSelection().selectAllChildren(pre.querySelector("code")); }
       setTimeout(() => { b.textContent = "Copy"; }, 2000);
     });
