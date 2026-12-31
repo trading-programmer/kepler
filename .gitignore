@@ -35,3 +35,6 @@ e2e-out/
 
 # PowerShell writes its module cache here when the user folder it is given has no AppData\Local
 /Microsoft/
+
+# The web page, put together by site/build.mjs
+site/dist/

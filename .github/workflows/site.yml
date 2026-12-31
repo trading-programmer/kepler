@@ -1,0 +1,39 @@
+name: Web page
+
+# https://trading-programmer.github.io/kepler/, put together by site/build.mjs: the page, and the installers it names. Those run
+# on other people's computers the moment they are out, so they are tried first, every time.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "README.md", "package.json", "plugins/*/plugin.json", "plugins/*/icon.svg", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  installers:
+    uses: ./.github/workflows/install.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: installers
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node site/build.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+      - id: pages
+        uses: actions/deploy-pages@v4

@@ -4,7 +4,6 @@
 
 [![CI](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml/badge.svg)](https://github.com/trading-programmer/kepler/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933)
 [![kepler-knowledge MCP server](https://glama.ai/mcp/servers/trading-programmer/kepler/badges/score.svg)](https://glama.ai/mcp/servers/trading-programmer/kepler)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/trading-programmer/kepler)
 
@@ -17,12 +16,12 @@ talk to it, at your PC or [from your phone](#on-your-phone). It runs on your own
 <br><sub>[Watch it with sound](https://github.com/user-attachments/assets/5b2cd92d-c604-4f34-a8f8-ab17784f869f), 22 seconds. And [what it can do](https://github.com/user-attachments/assets/69684818-5345-4e72-b2eb-35583931fb48), in one minute.</sub>
 
 ```bash
-git clone https://github.com/trading-programmer/kepler && cd kepler
-npm install && npm start   # the setup wizard opens in your browser
+irm https://trading-programmer.github.io/kepler/install.ps1 | iex       # Windows, in PowerShell
+curl -fsSL https://trading-programmer.github.io/kepler/install.sh | sh  # macOS and Linux
 ```
 
-You need Node.js 22+, git, and either Claude (an API key or a cloud provider) or GitHub Copilot. More under
-[Quick start](#quick-start).
+The setup wizard opens in your browser. You need either Claude (an API key or a cloud provider) or GitHub Copilot. More under
+[Quick start](#quick-start), and a look at it without installing anything on [its page](https://trading-programmer.github.io/kepler/).
 
 > Status: **0.12, early.** Kepler grew out of one developer's daily assistant and is now being opened up. Expect rough
 > edges. Windows is the most tested platform. Contributions are welcome.
@@ -164,11 +163,31 @@ too small or too odd. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps, for plug
 
 ## Quick start
 
-You need **Node.js 22+**, **git**, and one of these (or both):
+You need one of these (or both):
 
 - **Claude**, with an [Anthropic API key](https://console.anthropic.com/) or through Amazon Bedrock, Google Vertex AI or
   Microsoft Foundry
 - **GitHub Copilot**, with its CLI installed and signed in
+
+And [git](https://git-scm.com), once Kepler is to work on your code.
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://trading-programmer.github.io/kepler/install.ps1 | iex
+```
+
+**macOS and Linux**, in a terminal:
+
+```bash
+curl -fsSL https://trading-programmer.github.io/kepler/install.sh | sh
+```
+
+The line puts Kepler and a Node.js of its own into one folder (`%LOCALAPPDATA%\Kepler`, `~/.kepler`) and an entry into the Start
+or applications menu. You can read what it does first: [install.ps1](site/install.ps1), [install.sh](site/install.sh). The setup
+asks before it adds anything to Claude Code or Copilot.
+
+**With git**, if you want to change Kepler itself, and Node.js 22 or newer:
 
 ```bash
 git clone https://github.com/trading-programmer/kepler
@@ -182,11 +201,16 @@ connect, and it says what each option costs. When it is done, your Kepler is at 
 
 ![The setup wizard](docs/images/setup.png)
 
-Something wrong before it even starts? `npm run doctor` checks the install and says how to fix what it finds. It never
-prints your keys. For a bug report, `npm run doctor -- --json` gives the same report as JSON.
+Something wrong before it even starts? `npm run doctor` (installed with one line: `%LOCALAPPDATA%\Kepler\kepler doctor` or
+`~/.kepler/kepler doctor`) checks the install and says how to fix what it finds. It never prints your keys. For a bug report,
+add `--json` (`npm run doctor -- --json`).
 
-**A new version?** Once a day Kepler looks on GitHub and puts a small light on the settings' sign when there is one. To get it, end
-Kepler, run `git pull` and `npm install` in its folder and start it again.
+**A new version?** Once a day Kepler looks on GitHub and puts a small light on the settings' sign when there is one. Run
+the line you installed it with again; what is yours stays. With git: end Kepler, run `git pull` and `npm install` in its folder
+and start it again.
+
+**Away with it?** `kepler remove` in the folder above ends it and takes back what it put elsewhere. Then delete the folder; your
+settings and all that Kepler remembers are in it, under `app/data`.
 
 **Other ways to use it**
 

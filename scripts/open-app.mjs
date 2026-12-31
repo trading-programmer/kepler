@@ -88,8 +88,10 @@ function openWindow() {
   const [browser] = appBrowsers();
   const launch = browser ?? (process.platform === "win32" ? { cmd: "cmd", args: ["/c", "start", "", url] }
     : process.platform === "darwin" ? { cmd: "open", args: [url] } : { cmd: "xdg-open", args: [url] });
-  spawn(launch.cmd, launch.args, { detached: true, stdio: "ignore", windowsHide: true }).unref();
-  console.log(browser ? `Kepler opened as an app window (${path.basename(browser.cmd === "open" ? browser.args[1] : browser.cmd)}).` : `Kepler opened in your browser: ${url}`);
+  const child = spawn(launch.cmd, launch.args, { detached: true, stdio: "ignore", windowsHide: true });
+  child.on("error", () => console.log(`No browser was found on this computer. Kepler runs: ${url}`)); // a server without a screen
+  child.unref();
+  if (child.pid) console.log(browser ? `Kepler opened as an app window (${path.basename(browser.cmd === "open" ? browser.args[1] : browser.cmd)}).` : `Kepler opened in your browser: ${url}`);
 }
 
 if (!(await answers())) {

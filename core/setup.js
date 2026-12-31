@@ -402,13 +402,16 @@ export function mcpWanted({ server, port, node = stableNodePath() }) {
 
 // { registered, current } of the entry in an MCP config file (Claude Code's or Copilot's, both { mcpServers: {…} }):
 // current when it starts this Kepler's server, for this port.
-function entryStatus(configFile, owner, { server, port }) {
-  let entry = null;
+function entryOf(configFile, owner) {
   try {
-    entry = JSON.parse(fs.readFileSync(configFile, "utf8")).mcpServers?.[MCP_NAME] ?? null;
+    return JSON.parse(fs.readFileSync(configFile, "utf8")).mcpServers?.[MCP_NAME] ?? null;
   } catch (e) {
     if (e.code !== "ENOENT") throw new Error(`${owner}'s config (${configFile}) could not be read: ${e.message}`);
+    return null;
   }
+}
+function entryStatus(configFile, owner, { server, port }) {
+  const entry = entryOf(configFile, owner);
   if (!entry) return { registered: false, current: false };
   const want = mcpWanted({ server, port });
   const args = entry.args ?? [];
@@ -463,6 +466,19 @@ export async function registerCopilotMcp({ server, port, run = runCopilot, confi
   const want = mcpWanted({ server, port });
   await run(["mcp", "add", MCP_NAME, "--", want.command, ...want.args]);
   return copilotMcpStatus({ server, port, configFile });
+}
+
+// Takes the server out of both again, where the entry is this Kepler's: another one may stand there since. → whose it left.
+export async function unregisterMcp({ server, cli = agentSdkCli(), configFile = claudeUserConfig(), copilotConfig = copilotMcpConfig(), run = runCopilot }) {
+  const left = [], ours = (file, owner) => { const entry = entryOf(file, owner); return !!entry?.args?.[0] && samePath(entry.args[0], server); };
+  if (ours(configFile, "Claude Code")) {
+    if (!cli?.file) throw new Error(cli?.missing ?? "Claude Code's CLI is missing");
+    await new Promise((resolve, reject) => execFile(cli.file, [...cli.args, "mcp", "remove", "--scope", "user", MCP_NAME], { timeout: 60_000, windowsHide: true },
+      (err, stdout, stderr) => (err ? reject(new Error(String(stderr || stdout).trim().split(/\r?\n/)[0] || err.message)) : resolve())));
+    left.push("Claude Code");
+  }
+  if (ours(copilotConfig, "Copilot")) { await run(["mcp", "remove", MCP_NAME]); left.push("Copilot"); }
+  return left;
 }
 
 let toolsCache = null;

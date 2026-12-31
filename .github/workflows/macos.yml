@@ -22,3 +22,12 @@ jobs:
       - run: npm ci --omit=optional || npm ci --omit=optional
       - run: node scripts/check-plugins.mjs
       - run: npm test
+
+  installer:
+    name: Installer (macOS)
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh test/install/try.sh

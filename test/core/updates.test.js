@@ -15,7 +15,7 @@ const look = (answer, { cfg = ON, ci = false } = {}) => lookForUpdate({ cfg, ci,
 const says = (version) => ({ body: { version } });
 
 test("asked once a day, with nothing that tells who asks", async () => {
-  assert.deepEqual(updateState({ have: "0.10.0", cfg: ON, git: true }), { on: true, tell: false, have: "0.10.0", newer: null, url: null, lookedAt: null, error: null, git: true });
+  assert.deepEqual(updateState({ have: "0.10.0", cfg: ON, git: true }), { on: true, tell: false, have: "0.10.0", newer: null, url: null, lookedAt: null, error: null, git: true, install: null });
   await look(says("0.11.0"), { cfg: {} });
   assert.deepEqual([asked.length, updateState({ cfg: {} }).tell, updateState({ cfg: OFF }).tell], [0, true, false], "nothing before the owner was told");
   await look(says("0.11.0"), { cfg: OFF });
@@ -63,4 +63,9 @@ test("no way to GitHub is said once and tried again within the hour; an answer t
 
 test("versions are compared as numbers", () => {
   assert.deepEqual([isNewer("0.10.0", "0.9.0"), isNewer("0.9.0", "0.10.0"), isNewer("1.0.0", "0.99.9"), isNewer("0.10.0", "0.10.0")], [true, false, true, false]);
+});
+
+test("one the installer brought says the line that brings it up to date", () => {
+  assert.equal(updateState({ cfg: ON, install: "irm https://example.org/install.ps1 | iex" }).install, "irm https://example.org/install.ps1 | iex");
+  assert.equal(updateState({ cfg: ON }).install, null, "a checkout has none");
 });

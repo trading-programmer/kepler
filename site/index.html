@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kepler: build your own Jarvis for Claude Code</title>
+<meta name="description" content="Kepler is a free, open-source Jarvis you run yourself. It runs your Claude Code and GitHub Copilot sessions, answers when you talk, and has an Android app that calls you when a session needs you.">
+<link rel="canonical" href="{{url}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Everyone wants a Jarvis. Build your own.">
+<meta property="og:description" content="Kepler runs your Claude Code and Copilot sessions, answers when you talk, and calls your phone when one needs you. Free, open source, on your own computer.">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{url}}img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#04060B">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/space_grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{{jsonld}}</script>
+</head>
+<body>
+<header class="hero">
+  <nav aria-label="Main">
+    <a class="logo" href="#top" id="top">Kepler</a>
+    <a class="wide" href="#what">What it does</a>
+    <a class="wide" href="#phone">On your phone</a>
+    <a href="#plugins">Plugins</a>
+    <a class="wide" href="#questions">Questions</a>
+    <a class="gh" href="{{repo}}">GitHub</a>
+  </nav>
+
+  <div class="open">
+    <div class="say">
+      <h1>Everyone wants a Jarvis. Build your own.</h1>
+      <p>Kepler runs your Claude Code and GitHub Copilot sessions, answers when you talk, and calls your phone when one of them needs you. It is free, open source, and lives on your own computer.</p>
+      <p class="go"><a class="button" href="#install">Install Kepler</a><a class="quiet" href="#film">Watch it, 22 seconds</a></p>
+    </div>
+
+    <div class="orbit" id="orbit">
+      <svg viewBox="0 0 760 420" aria-hidden="true">
+        <defs>
+          <linearGradient id="r1"><stop offset="0" stop-color="#9fc4ea" stop-opacity="0"/><stop offset=".3" stop-color="#9fc4ea" stop-opacity=".55"/><stop offset=".62" stop-color="#9fc4ea" stop-opacity=".18"/><stop offset="1" stop-color="#9fc4ea" stop-opacity=".5"/></linearGradient>
+          <linearGradient id="r2"><stop offset="0" stop-color="#9fc4ea" stop-opacity=".5"/><stop offset=".45" stop-color="#9fc4ea" stop-opacity=".14"/><stop offset="1" stop-color="#9fc4ea" stop-opacity=".45"/></linearGradient>
+        </defs>
+        <ellipse cx="380" cy="205" rx="330" ry="126" fill="none" stroke="url(#r1)" stroke-width="1.3" transform="rotate(8 380 205)"/>
+        <ellipse cx="380" cy="205" rx="286" ry="96" fill="none" stroke="url(#r2)" stroke-width="1.3" transform="rotate(-9 380 205)"/>
+      </svg>
+      <div class="kepler" id="kepler">
+        <img src="img/mascot.webp" width="620" height="427" alt="Kepler, a small glowing planet with a visor and a ring">
+        <i></i><i></i>
+      </div>
+      <ul id="stars">
+        <li class="l one"><b>Offline mode for the order list</b><span>Done, just now</span></li>
+        <li class="l two work"><b>Show the saved cards in checkout</b><span data-for="Runs the checkout tests" data-s="24">Runs the checkout tests, 24 s</span></li>
+        <li class="r three work"><b>Full-text search across all guides</b><span data-for="Builds the search index" data-s="27">Builds the search index, 27 s</span></li>
+        <li class="r four need" id="charges"><b>Retry failed charges</b><span>Needs you</span></li>
+      </ul>
+      <div class="card" id="card" aria-live="polite">
+        <p class="who"><b id="who">Retry failed charges</b> <span id="repo">billing-api</span></p>
+        <p class="ask" id="ask">It wants to add the attempts column.</p>
+        <code id="cmd">npm run db:migrate</code>
+        <p class="do"><button type="button" class="button" id="yes">Allow</button><button type="button" class="quiet" id="no">Not now</button></p>
+      </div>
+      <p class="hint" id="hint">Go on, press it. The sessions here are made up.</p>
+    </div>
+  </div>
+  <div class="horizon" aria-hidden="true"></div>
+</header>
+
+<main>
+<section class="film" id="film">
+  <button type="button" id="play" aria-label="Play the film, 22 seconds, with sound"><img src="img/film.webp" width="1600" height="900" alt="Just talk to it: on a television Kepler says, refunds work again, shall I put it live?"><span>Play, with sound</span></button>
+</section>
+
+<section class="row" id="what">
+  <div>
+    <h2>It runs your coding sessions</h2>
+    <p>Every Claude Code session is a light around your assistant, also the ones you opened in VS Code or a terminal. Sessions on GitHub Copilot run beside them.</p>
+    <p>When one waits for you, its question comes up in the middle. You see what it changed and why, with the diff and whether the tests ran. Or you let it walk you through the change, place by place, while its voice explains.</p>
+  </div>
+  <figure><img src="img/session.webp" width="1632" height="1062" loading="lazy" alt="A session asks to run the tests. Beside it, what it changed: a new test, with the reason above the code."></figure>
+</section>
+
+<section class="row phone" id="phone">
+  <figure><img src="img/phone-need.webp" width="760" height="1648" loading="lazy" alt="The Android app: a session wants to add a column. Two buttons, Not now and Allow."><img src="img/phone-chat.webp" width="760" height="1648" loading="lazy" alt="The same session's chat on the phone, with every step it took."></figure>
+  <div>
+    <h2>Say yes from anywhere</h2>
+    <p>Your sessions work at home while you are out. The Android app shows what each one is doing and tells you when one needs you. Read the command, allow it with a tap, or answer the question straight from the notification. Something urgent can ring like a call.</p>
+    <p>You can start a session from the phone, dictate the next step, send a photo, or see the page it built before and after.</p>
+    <p>The app talks straight to your own Kepler, with no account and no cloud in between. Away from home it gets there over Tailscale or your own HTTPS address.</p>
+    <p class="go"><a class="button" href="{{repo}}/releases/latest/download/kepler-android.apk">Download the Android app</a><a class="quiet" href="{{repo}}/blob/main/mobile/android/README.md#install">How to set it up</a></p>
+  </div>
+</section>
+
+<section class="talk">
+  <h2>Just talk to it</h2>
+  <ol>
+    <li class="you">How is the checkout coming along?</li>
+    <li>Refunds work again. All 48 tests are green. Shall I put it live?</li>
+    <li class="you">Not yet. Which build is red, and why?</li>
+    <li>The nightly one on main. A test counts on the day having 24 hours. Shall a session fix it?</li>
+  </ol>
+  <p>Press a key and speak, call it by its name, or talk hands-free with a session itself. Give it any name and voice you like. Speaking and listening also work offline, and on a television you lead all of it from the sofa.</p>
+</section>
+
+<section class="row net">
+  <div>
+    <h2>It remembers</h2>
+    <p>Kepler keeps facts from your chats, your coding sessions and your notes, and brings them up when they matter. It merges what says the same and drops what a newer fact replaces.</p>
+    <p>You can fly through all of it as a net, see what is confirmed and what is doubtful, and delete what it should not know.</p>
+  </div>
+  <figure><img src="img/net.webp" width="1003" height="694" loading="lazy" alt="The knowledge net: a service in the middle, linked to the people, the team and the databases it has to do with."></figure>
+</section>
+
+<section class="plugins" id="plugins">
+  <h2>Everything is one plugin away</h2>
+  <p>{{count}} come with it. Switch on what you use and leave out the rest. Something missing? A plugin is a folder with two small files, and a session can write it for you.</p>
+  <ul id="tiles">{{plugins}}</ul>
+  <p class="tells" id="tells" aria-live="polite"></p>
+</section>
+
+<section class="install" id="install">
+  <h2>Install it</h2>
+  <div class="how">
+    <div class="tabs" role="tablist" aria-label="Your system"><button type="button" role="tab" data-os="win" aria-selected="true">Windows</button><button type="button" role="tab" data-os="unix" aria-selected="false">macOS and Linux</button><button type="button" role="tab" data-os="git" aria-selected="false">With git</button></div>
+    <div role="tabpanel" data-pane="win"><p>Open PowerShell and paste this. It brings along what Kepler needs and keeps it all in one folder. <a href="{{repo}}/blob/main/site/install.ps1">Read what it does</a></p><pre><code>irm {{url}}install.ps1 | iex</code></pre></div>
+    <div role="tabpanel" data-pane="unix" hidden><p>Open a terminal and paste this. It brings along what Kepler needs and keeps it all in one folder. <a href="{{repo}}/blob/main/site/install.sh">Read what it does</a></p><pre><code>curl -fsSL {{url}}install.sh | sh</code></pre></div>
+    <div role="tabpanel" data-pane="git" hidden><p>With Node.js 22 or newer and git.</p><pre><code>git clone {{repo}} && cd kepler
+npm install && npm start</code></pre></div>
+    <p>Then the setup opens in your browser. It asks for a name, the models and what you want to connect, and says what each choice costs.</p>
+  </div>
+  <div class="need">
+    <h3>You need one of these</h3>
+    <p><b>Claude</b>, with an API key from Anthropic, or through Amazon Bedrock, Google Vertex AI or Microsoft Foundry</p>
+    <p><b>GitHub Copilot</b>, with its CLI installed and signed in</p>
+    <p>And git, once Kepler is to work on your code.</p>
+    <h3>What it costs</h3>
+    <p>Kepler is free. You pay the provider you choose. Work in the background stops at a daily limit you set: at first 3 dollars with Claude, 50 requests with Copilot.</p>
+  </div>
+</section>
+
+<section class="questions" id="questions">
+  <h2>Questions</h2>
+  <div>{{faq}}</div>
+</section>
+</main>
+
+<footer>
+  <p class="logo">Kepler</p>
+  <p><a href="{{repo}}">Source code</a><a href="{{repo}}/blob/main/docs/configuration.md">Every setting</a><a href="{{repo}}/blob/main/docs/plugins.md">Write a plugin</a><a href="{{repo}}/blob/main/SECURITY.md">Security</a><a href="{{repo}}/releases">Releases</a><a href="https://www.instagram.com/kepler_app/">Instagram</a></p>
+  <p class="small">Version {{version}}, Apache License 2.0. Kepler is an independent project, not affiliated with Anthropic, GitHub or Marvel. Claude is a trademark of Anthropic, PBC. This page sets no cookies and counts nobody.</p>
+</footer>
+<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+name: Installers
+
+# site/install.ps1 and site/install.sh on computers that have neither Node.js nor git: Kepler is installed from this commit,
+# answers, and an update over it keeps what is the owner's. The web page goes out only after that (site.yml). Once a week the
+# way a visitor takes it: the installers as they are online, and the newest release.
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: ["package-lock.json", "scripts/open-app.mjs", "scripts/stop.js", "scripts/uninstall.mjs", "test/install/**", ".github/workflows/install.yml"]
+  schedule:
+    - cron: "40 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ONLINE: ${{ github.event_name == 'schedule' && '1' || '' }}
+
+jobs:
+  windows:
+    name: Windows
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: git archive --format=zip --prefix=kepler/ -o ${{ runner.temp }}\kepler.zip HEAD
+        shell: powershell
+      - run: test\install\try.ps1 ${{ runner.temp }}\kepler.zip
+        shell: powershell
+
+  linux:
+    name: Linux
+    if: github.repository == 'trading-programmer/kepler'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container: debian:stable-slim
+    steps:
+      - run: apt-get update -qq && apt-get install -qq -y curl ca-certificates procps >/dev/null
+      - uses: actions/checkout@v4
+      - run: sh test/install/broken.sh
+      - run: sh test/install/try.sh

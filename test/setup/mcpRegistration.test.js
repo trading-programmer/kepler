@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mcpStatus, registerMcp, copilotMcpStatus, registerCopilotMcp, MCP_NAME, stableNodePath } from "../../core/setup.js";
+import { mcpStatus, registerMcp, copilotMcpStatus, registerCopilotMcp, unregisterMcp, MCP_NAME, stableNodePath } from "../../core/setup.js";
 
 const node = stableNodePath(); // process.execPath on Windows; elsewhere the PATH node that is this binary
 
@@ -72,6 +72,18 @@ test("an older registration of the resolved Cellar path is not current: the VS C
   const file = path.join(dir, "older.json");
   fs.writeFileSync(file, JSON.stringify({ mcpServers: { [MCP_NAME]: { type: "stdio", command: "/opt/homebrew/Cellar/node@22/22.21.1/bin/node", args: [server], env: {} } } }));
   assert.deepEqual(mcpStatus({ server, port: 8081, configFile: file }), { registered: true, current: false });
+});
+
+test("taken out again when Kepler goes, in both, and only where the entry is this Kepler's", async () => {
+  const claude = path.join(dir, "leaving.json"), copilotConfig = path.join(dir, "leaving-copilot.json"), asked = [];
+  const entries = (file, at) => fs.writeFileSync(file, JSON.stringify({ mcpServers: { [MCP_NAME]: { command: node, args: [at] } } }));
+  const leave = () => unregisterMcp({ server, cli, configFile: claude, copilotConfig, run: async (args) => { asked.push(args); } });
+  assert.deepEqual(await leave(), [], "never registered");
+  entries(claude, path.join(dir, "another", "knowledge-server.mjs"));
+  assert.deepEqual(await leave(), [], "another Kepler's");
+  entries(claude, server); entries(copilotConfig, server);
+  assert.deepEqual(await leave(), ["Claude Code", "Copilot"]);
+  assert.deepEqual([logged().at(-1), asked], [["mcp", "remove", "--scope", "user", MCP_NAME], [["mcp", "remove", MCP_NAME]]]);
 });
 
 test("without the CLI: said so", async () => {

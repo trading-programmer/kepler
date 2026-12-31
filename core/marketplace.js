@@ -12,6 +12,7 @@ import { promisify } from "util";
 import { getConfig, patchConfig } from "./config.js";
 import { INSTALLED_DIR, BUILTIN_DIR, validateManifest } from "./plugins.js";
 import { KEPLER_VERSION, satisfies } from "./version.js";
+import { withOwnNode } from "./ownNode.js";
 
 const execFile = promisify(execFileCb);
 const BUNDLED_REGISTRY = path.resolve("registry", "index.json");
@@ -68,7 +69,7 @@ export async function installPlugin({ id, repo, commit, path: sub = null }) {
     if (manifest.id !== id) throw new Error(`the plugin at ${repo} is "${manifest.id}", not "${id}"`);
     if (fs.existsSync(path.join(src, "package.json"))) {
       const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-      await execFile(npm, ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: src, timeout: 300_000, windowsHide: true, shell: process.platform === "win32" });
+      await execFile(npm, ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: src, timeout: 300_000, windowsHide: true, shell: process.platform === "win32", env: withOwnNode() });
     }
     fs.renameSync(src, target);
     fs.writeFileSync(path.join(target, ".kepler-install.json"), JSON.stringify({ repo, commit, path: sub, installedAt: new Date().toISOString() }, null, 2));

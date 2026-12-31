@@ -5,8 +5,10 @@ import "./core/logLevels.js"; // first: console.warn is a WARN line, not an ERR 
 import "./core/slowCalls.js"; // next, before core/db.js migrates: a synchronous call of 1 s or more is said with its caller
 import { loadSecrets } from "./core/secrets.js";
 import { prepareDataDir } from "./core/firstRun.js";
+import { offerOwnNode } from "./core/ownNode.js";
 
 loadSecrets();
+offerOwnNode();
 prepareDataDir();
 const { startedAgain, speakersSoon } = await import("./assistant/bootSound.js");
 startedAgain();

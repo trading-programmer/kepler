@@ -45,8 +45,10 @@ export async function lookForUpdate({ get = fetch, now = Date.now, ci = !!proces
 }
 
 // For the settings and the orbit. newer: the version that is out, null when this is the newest or nobody looks; tell: the owner has
-// not been told yet, so nothing is fetched so far; lookedAt: the last look that brought an answer.
-export function updateState({ have = KEPLER_VERSION, cfg = getConfig(), git = fs.existsSync(".git") } = {}) {
+// not been told yet, so nothing is fetched so far; lookedAt: the last look that brought an answer; install: the line that
+// installed it and brings it up to date, where the installer did (site/install.ps1, install.sh leave it here).
+const installLine = () => { try { return fs.readFileSync(".installed", "utf8").trim(); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
+export function updateState({ have = KEPLER_VERSION, cfg = getConfig(), git = fs.existsSync(".git"), install = installLine() } = {}) {
   const on = chosen(cfg) !== false, newest = getMeta(NEWEST), newer = on && newest && isNewer(newest, have) ? newest : null;
-  return { on, tell: chosen(cfg) === undefined, have, newer, url: newer ? `${REPO}/releases/tag/v${newer}` : null, lookedAt: getMeta(LOOKED) ?? null, error: on ? error : null, git };
+  return { on, tell: chosen(cfg) === undefined, have, newer, url: newer ? `${REPO}/releases/tag/v${newer}` : null, lookedAt: getMeta(LOOKED) ?? null, error: on ? error : null, git, install };
 }

@@ -6,6 +6,7 @@
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
+import { withOwnNode } from "./ownNode.js";
 
 const installs = new Map(); // plugin id → { state: "installing" | "failed", error? }
 
@@ -50,7 +51,7 @@ export function installDeps(p, { rebuild = false } = {}) {
   const entry = { state: "installing", error: null };
   entry.done = new Promise((resolve) => {
     let out = "";
-    const child = spawn(win ? "npm.cmd" : "npm", args, { cwd: p.dir, shell: win, windowsHide: true });
+    const child = spawn(win ? "npm.cmd" : "npm", args, { cwd: p.dir, shell: win, windowsHide: true, env: withOwnNode() });
     child.stdout.on("data", (b) => { out = (out + b).slice(-4000); });
     child.stderr.on("data", (b) => { out = (out + b).slice(-4000); });
     child.on("error", (e) => { entry.state = "failed"; entry.error = e.message; resolve(false); });

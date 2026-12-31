@@ -557,7 +557,7 @@ function updatesSection(entries) {
   const u = data.updates;
   if (!u) return ""; // a server from before this page (VS Code brings its own)
   const state = u.newer ? `<div class="st-row"><div class="st-l"><div class="st-lt"><i class="st-dot ok"></i>Kepler ${esc(u.newer)} is out</div><div class="st-help st-in">You have ${esc(u.have)}. <a href="#" data-open="${esc(u.url)}">What is new</a></div>
-      <div class="st-help st-in">${u.git ? `To get it, end Kepler, run this in its folder and start it again:` : "To get it, end Kepler, put its files over the ones you have (your data folder stays), run this in the folder and start it again:"}</div><pre class="st-cmd st-in">${u.git ? "git pull\n" : ""}npm install</pre></div></div>`
+      <div class="st-help st-in">${u.install ? `To get it, run this in ${/\birm /.test(u.install) ? "PowerShell" : "a terminal"}. Kepler ends for it, sessions that are at work too, and opens again. What is yours stays:` : u.git ? `To get it, end Kepler, run this in its folder and start it again:` : "To get it, end Kepler, put its files over the ones you have (your data folder stays), run this in the folder and start it again:"}</div><pre class="st-cmd st-in">${u.install ? esc(u.install) : `${u.git ? "git pull\n" : ""}npm install`}</pre></div></div>`
     : `<div class="st-row"><div class="st-l"><div class="st-help">You have ${esc(u.have)}${!u.on ? "." : u.error ? `. Whether that is the newest is not known: ${esc(u.error.why)}. It tries again ${u.error.again}.` : u.lookedAt ? `, the newest as of ${esc(ago(u.lookedAt))}.` : ". It looks for the first time ten minutes after a start."}</div></div></div>`;
   return sec("Updates", entries.map((e) => row(e)).join("") + state);
 }
